@@ -5,6 +5,7 @@ import { AlertOctagon, CheckCircle2, KeyRound, Link2, ShieldCheck } from "lucide
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
@@ -53,8 +54,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         return {
           payload: {
             method: "turq:connect",
-            appName: "External Stellar dApp",
-            summary: "Share read-only Smart Account C… address and ML-DSA-65 public key.",
+            appName: "External Stellar App",
+            summary: "Share your Turq wallet address with this app.",
           },
           parseError: null,
         };
@@ -128,7 +129,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     callbackValidation.safeUrl ??
     activeRequest?.origin ??
     activeRequest?.appName ??
-    "Direct URL Deep-Link Session";
+    "Direct App Link";
 
   const handleUnlockInline = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +153,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         {
           jsonrpc: "2.0",
           id: postMsgReq.rpcId,
-          error: { code: 4001, message: "User rejected request in Turq Connect" },
+          error: { code: 4001, message: "User declined request in Turq Connect" },
         },
         postMsgReq.origin,
       );
@@ -188,7 +189,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         case "turq:sign_auth_entry": {
           const preimageB64 = activeRequest.preimageXdr ?? "";
           if (!preimageB64) {
-            throw new Error("Missing preimageXdr in turq:sign_auth_entry request");
+            throw new Error("Missing preimageXdr in request");
           }
           const raw = Uint8Array.from(atob(preimageB64), (c) => c.charCodeAt(0));
           const digest = stellarSha256(Buffer.from(raw));
@@ -206,7 +207,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         case "turq:sign_transaction": {
           const unsignedXdr = activeRequest.unsignedXdr ?? "";
           if (!unsignedXdr) {
-            throw new Error("Missing unsignedXdr in turq:sign_transaction request");
+            throw new Error("Missing unsignedXdr in request");
           }
           const rpcUrl = getStellarRpcUrl();
           let expLedger = 60_000;
@@ -255,8 +256,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "loading") {
     return (
-      <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
-        Initializing Turq Connect worker…
+      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
+        Loading Turq Connect…
       </div>
     );
   }
@@ -264,15 +265,15 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   if (status === "no_vault") {
     return (
       <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
-        <h1 className="text-lg font-bold text-ink">No Post-Quantum Vault Found</h1>
+        <h1 className="text-lg font-bold text-ink">Set up your wallet first</h1>
         <p className="text-sm text-muted">
-          Create or restore a 24-word Turq Smart Account before connecting or signing for external dApps.
+          Create or import a Turq wallet before connecting to external apps.
         </p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-lg bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+          className="inline-flex items-center gap-2 rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
         >
-          Open Turq Wallet Setup
+          Go to Turq Setup
         </Link>
       </div>
     );
@@ -283,11 +284,11 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-turq" aria-hidden="true" />
-          <h1 className="text-lg font-bold text-ink">Unlock Vault for Turq Connect</h1>
+          <h1 className="text-lg font-bold text-ink">Unlock your wallet</h1>
         </div>
         <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-3">
           <label htmlFor="connect-unlock-passphrase" className="block text-xs font-medium text-ink">
-            Vault Passphrase
+            Password
           </label>
           <input
             id="connect-unlock-passphrase"
@@ -295,7 +296,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             value={unlockPassphrase}
             onChange={(e) => setUnlockPassphrase(e.target.value)}
             required
-            className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 text-sm text-ink"
+            className="w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 text-sm text-ink"
           />
           {unlockError && (
             <p role="alert" className="text-xs text-danger">
@@ -305,9 +306,9 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           <button
             type="submit"
             disabled={unlockBusy}
-            className="rounded-lg bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+            className="rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
           >
-            {unlockBusy ? "Unlocking…" : "Unlock Vault"}
+            {unlockBusy ? "Unlocking…" : "Unlock"}
           </button>
         </form>
       </div>
@@ -318,13 +319,13 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     <div className="space-y-5">
       <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-turq/30 bg-turq/10 text-turq">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-turq/30 bg-turq/10 text-turq">
             <Link2 className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-ink">Extensionless Turq Connect Request</h1>
+            <h1 className="text-lg font-bold text-ink">App Connection Request</h1>
             <p className="text-xs text-muted">
-              Zero browser extensions required · Post-Quantum ML-DSA-65 approval
+              Review what this app is asking before approving
             </p>
           </div>
         </div>
@@ -337,7 +338,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           >
             <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
-              <p className="font-bold">Blocked Unsafe Callback URL</p>
+              <p className="font-bold">Unsafe Return Link Blocked</p>
               <p className="mt-1">{callbackValidation.blockedError}</p>
             </div>
           </div>
@@ -351,49 +352,51 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
         {activeRequest ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-xs space-y-2">
+            <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-xs space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted">Requesting Origin</span>
-                <span data-testid="connect-origin" className="font-mono font-semibold text-turq">
+                <span className="text-muted">Requesting app</span>
+                <span data-testid="connect-origin" className="font-semibold text-turq">
                   {requestingOrigin}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted">RPC Method</span>
-                <span className="font-mono text-ink">{activeRequest.method}</span>
-              </div>
               {activeRequest.summary && (
-                <p className="border-t border-hairline pt-2 text-sm text-ink">
+                <p className="border-t border-hairline pt-2.5 text-sm font-medium text-ink">
                   {activeRequest.summary}
                 </p>
               )}
               {activeRequest.message && (
-                <div className="border-t border-hairline pt-2">
-                  <span className="text-muted">Message to Sign (turq:message:v1)</span>
-                  <pre className="mt-1 whitespace-pre-wrap rounded bg-slate-panel p-2.5 font-mono text-xs text-ink">
+                <div className="border-t border-hairline pt-2.5">
+                  <span className="text-muted">Message</span>
+                  <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-slate-panel p-2.5 font-mono text-xs text-ink">
                     {activeRequest.message}
-                  </pre>
-                </div>
-              )}
-              {activeRequest.unsignedXdr && (
-                <div className="border-t border-hairline pt-2">
-                  <span className="text-muted">Transaction XDR (turq:soroban-auth:v1)</span>
-                  <pre className="mt-1 max-h-24 overflow-auto break-all rounded bg-slate-panel p-2 font-mono text-[10px] text-muted">
-                    {activeRequest.unsignedXdr}
                   </pre>
                 </div>
               )}
             </div>
 
+            <TechDetails label="View technical request details">
+              <div className="space-y-2">
+                <p>
+                  <span className="text-ink">Method:</span>{" "}
+                  <code className="font-mono">{activeRequest.method}</code>
+                </p>
+                {activeRequest.unsignedXdr && (
+                  <pre className="max-h-24 overflow-auto break-all rounded bg-obsidian p-2 font-mono text-[10px] text-muted">
+                    {activeRequest.unsignedXdr}
+                  </pre>
+                )}
+              </div>
+            </TechDetails>
+
             {actionError && (
-              <div role="alert" className="rounded-lg border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
+              <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
                 {actionError}
               </div>
             )}
 
             {rejected && (
-              <div role="status" className="rounded-lg border border-caution/40 bg-caution/10 p-3 text-xs text-caution">
-                Request rejected. No signature was produced.
+              <div role="status" className="rounded-xl border border-caution/40 bg-caution/10 p-3 text-xs text-caution">
+                Declined. Nothing was signed.
               </div>
             )}
 
@@ -404,17 +407,19 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               >
                 <div className="flex items-center gap-2 font-semibold text-turq">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Approved & Signed with ML-DSA-65
+                  Approved & Signed
                 </div>
-                <pre className="max-h-40 overflow-auto rounded bg-obsidian p-2.5 font-mono text-[11px] text-ink">
-                  {JSON.stringify(signedOutput, null, 2)}
-                </pre>
+                <TechDetails label="View signed response">
+                  <pre className="max-h-40 overflow-auto rounded bg-obsidian p-2.5 font-mono text-[11px] text-ink">
+                    {JSON.stringify(signedOutput, null, 2)}
+                  </pre>
+                </TechDetails>
                 {redirectUrl && (
                   <a
                     href={redirectUrl}
-                    className="inline-flex items-center rounded-lg bg-turq px-3.5 py-2 font-semibold text-obsidian"
+                    className="inline-flex items-center rounded-xl bg-turq px-3.5 py-2 font-semibold text-obsidian"
                   >
-                    Return Signed Payload to dApp
+                    Return to app
                   </a>
                 )}
               </div>
@@ -426,26 +431,26 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                   type="button"
                   onClick={handleReject}
                   disabled={busy}
-                  className="rounded-lg border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-muted hover:text-ink"
+                  className="rounded-xl border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-muted hover:text-ink"
                 >
-                  Reject
+                  Decline
                 </button>
                 <button
                   type="button"
                   data-testid="turq-connect-approve-btn"
                   onClick={() => void handleApprove()}
                   disabled={busy || Boolean(callbackValidation.blockedError)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-turq px-5 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-2 rounded-xl bg-turq px-5 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  {busy ? "Signing ML-DSA-65…" : "Approve & Sign (ML-DSA-65)"}
+                  {busy ? "Signing…" : "Approve"}
                 </button>
               </div>
             )}
           </div>
         ) : (
           <p className="text-xs text-muted">
-            Waiting for a <code className="font-mono text-turq">window.postMessage</code> JSON-RPC 2.0 request or open this page with a <code className="font-mono">?request=&lt;base64url&gt;</code> payload.
+            Waiting for a request from an external Stellar app.
           </p>
         )}
       </div>

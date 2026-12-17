@@ -1,15 +1,28 @@
 "use client";
 
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  AlertOctagon,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddressPill } from "@/components/address-pill";
+import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { encodeTypedScVal } from "@/lib/stellar-xdr";
-import { formatStroopsToUnits7, parseUnits7ToStroops } from "@/lib/stroops";
+import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
 import { useWallet } from "@/context/wallet-context";
 
 export function SettingsView() {
+  const router = useRouter();
   const {
     identity,
     accountInfo,
@@ -22,28 +35,36 @@ export function SettingsView() {
     wipeVault,
     openFreezeModal,
     requestTxApproval,
+    startTour,
     announceNotice,
   } = useWallet();
 
-  // Seed reveal state
+  // Recovery phrase reveal
   const [revealPassphrase, setRevealPassphrase] = useState("");
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
 
-  // On-chain MaxPerTx state
+  // Per-transaction cap
   const [maxPerTxInput, setMaxPerTxInput] = useState("250");
   const [policyError, setPolicyError] = useState<string | null>(null);
 
-  // Rotate signer state
+  // Key rotation (advanced)
   const [rotatePkHex, setRotatePkHex] = useState("");
   const [rotateAck, setRotateAck] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
 
-  // Reset vault state
+  // Reset wallet confirmation
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [showFullPk, setShowFullPk] = useState(false);
 
   if (!identity) return null;
+
+  const isFrozen = accountInfo?.is_frozen ?? false;
+
+  const handleReplayTour = () => {
+    startTour();
+    router.push("/");
+  };
 
   const handleExportMnemonic = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,12 +84,12 @@ export function SettingsView() {
     let summary: string;
     if (clear) {
       scArg = encodeTypedScVal("option_i128", "none");
-      summary = "Clear on-chain TurqAccount MaxPerTx limit";
+      summary = "Remove per-transaction spending limit";
     } else {
       try {
         const stroops = parseUnits7ToStroops(maxPerTxInput);
         scArg = encodeTypedScVal("option_i128", stroops.toString());
-        summary = `Set on-chain MaxPerTx cap to ${formatStroopsToUnits7(stroops)} XLM`;
+        summary = `Set per-transaction spending limit to ${formatFriendlyAmount(stroops)} XLM`;
       } catch (err) {
         setPolicyError(formatActionableError(err));
         return;
@@ -76,12 +97,12 @@ export function SettingsView() {
     }
 
     await requestTxApproval({
-      originLabel: "TurqAccount Policy",
+      originLabel: "Spending limit",
       contractId: identity.c_address,
       method: "set_max_per_tx",
       args: [scArg],
       summary,
-      balanceDeltaLabel: "Policy configuration",
+      balanceDeltaLabel: "Wallet safety rule",
       activityKind: "policy",
       activityAmountStroops: "0",
     });
@@ -92,21 +113,21 @@ export function SettingsView() {
     setRotateError(null);
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
     if (!/^[0-9a-fA-F]{3904}$/.test(cleanHex)) {
-      setRotateError("ML-DSA-65 verifying key must be exactly 3,904 hex characters (1,952 bytes).");
+      setRotateError("Replacement public key must be 3,904 hex characters (1,952 bytes).");
       return;
     }
     if (!rotateAck) {
-      setRotateError("Confirm that you hold the 24-word recovery phrase for the replacement key.");
+      setRotateError("Confirm that you hold the recovery phrase for the replacement key.");
       return;
     }
 
     const receipt = await requestTxApproval({
-      originLabel: "TurqAccount Signer Rotation",
+      originLabel: "Key rotation",
       contractId: identity.c_address,
       method: "rotate_signer",
       args: [encodeTypedScVal("bytes", cleanHex)],
-      summary: "Rotate on-chain ML-DSA-65 owner verifying key",
-      balanceDeltaLabel: "Key rotation",
+      summary: "Rotate account signing key",
+      balanceDeltaLabel: "Signing key update",
       riskFlags: ["LARGE_AMOUNT"],
       activityKind: "policy",
       activityAmountStroops: "0",
@@ -114,37 +135,68 @@ export function SettingsView() {
     if (receipt) {
       setRotatePkHex("");
       setRotateAck(false);
-      announceNotice("success", `Rotated on-chain ML-DSA-65 signer (${receipt.tx_hash.slice(0, 10)}…).`);
+      announceNotice("success", "Account signing key updated.");
     }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-ink">Settings & Cryptographic Transparency</h1>
+        <h1 className="text-xl font-bold text-ink">Settings & Security</h1>
         <p className="text-sm text-muted">
-          Manage vault session auto-lock, on-chain <code className="font-mono text-turq">TurqAccount</code> policy rules, seed phrase backup, and inspect Stage 1 / Stage 2 signing architecture.
+          Manage your password lock, spending limits, recovery phrase backup, and wallet safety controls.
         </p>
       </div>
 
-      {/* Vault Session Controls */}
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+      {/* Help & Classic Upgrade Quick Links */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-slate-panel p-5">
+          <div>
+            <h2 className="text-sm font-bold text-ink">Welcome walkthrough</h2>
+            <p className="mt-0.5 text-xs text-muted">Take a quick guided tour of Turq.</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleReplayTour}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-turq/40 bg-turq/10 px-3.5 py-2 text-xs font-semibold text-turq transition-colors hover:bg-turq/20"
+          >
+            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            Replay tour
+          </button>
+        </section>
+
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-slate-panel p-5">
+          <div>
+            <h2 className="text-sm font-bold text-ink">Classic Stellar account</h2>
+            <p className="mt-0.5 text-xs text-muted">Check & move funds from G… wallets.</p>
+          </div>
+          <Link
+            href="/audit"
+            className="rounded-xl border border-hairline bg-elevated px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:border-turq/60"
+          >
+            Open tool
+          </Link>
+        </section>
+      </div>
+
+      {/* Session & Emergency Pause */}
+      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-ink">Vault Session & Auto-Lock</h2>
+            <h2 className="text-base font-bold text-ink">Auto-lock timer</h2>
             <p className="text-xs text-muted">
-              Locking clears unlocked ML-DSA-65 keys inside the Web Worker memory.
+              Automatically locks your wallet if you leave this tab inactive.
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <label htmlFor="auto-lock-select" className="text-xs text-muted">
-              Idle Lock
+          <div className="flex items-center gap-2.5">
+            <label htmlFor="auto-lock-select" className="sr-only">
+              Auto-lock minutes
             </label>
             <select
               id="auto-lock-select"
               value={autoLockMinutes}
               onChange={(e) => void setAutoLockMinutes(Number(e.target.value))}
-              className="rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs text-ink"
+              className="rounded-xl border border-hairline bg-elevated px-3 py-2 text-xs text-ink"
             >
               <option value={5}>5 minutes</option>
               <option value={15}>15 minutes</option>
@@ -154,124 +206,95 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => void lock()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:border-turq/60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3.5 py-2 text-xs font-medium text-ink hover:border-turq/60"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Lock Vault
+              Lock now
             </button>
           </div>
         </div>
-      </section>
 
-      {/* On-Chain TurqAccount Policy Controls */}
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-ink">On-Chain TurqAccount Policy</h2>
-            <p className="text-xs text-muted">
-              Enforced directly inside Soroban <code className="font-mono text-turq">__check_auth</code>.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-4">
+          <div className="flex items-center gap-3">
+            <AlertOctagon className="h-5 w-5 text-danger" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-bold text-ink">
+                {isFrozen ? "Wallet is paused" : "Emergency wallet pause"}
+              </h3>
+              <p className="text-xs text-muted">
+                Temporarily block outgoing transfers and AI assistant requests.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={openFreezeModal}
-            className="rounded-lg border border-danger/50 bg-danger/10 px-3.5 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20"
+            className={`rounded-xl px-4 py-2 text-xs font-semibold ${
+              isFrozen
+                ? "bg-turq text-obsidian"
+                : "border border-danger/50 bg-danger/10 text-danger hover:bg-danger/20"
+            }`}
           >
-            {accountInfo?.is_frozen ? "Lift Emergency Freeze" : "Open Emergency Freeze"}
+            {isFrozen ? "Unpause wallet" : "Pause wallet"}
           </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-ink">On-Chain MaxPerTx Cap</span>
-              <span className="font-mono tabular-nums text-turq">
-                Current:{" "}
-                {accountInfo?.max_per_tx_stroops
-                  ? `${formatStroopsToUnits7(accountInfo.max_per_tx_stroops)} XLM`
-                  : "Unlimited"}
-              </span>
-            </div>
-            <label htmlFor="max-pertx-input" className="sr-only">
-              MaxPerTx XLM cap
-            </label>
-            <input
-              id="max-pertx-input"
-              type="text"
-              inputMode="decimal"
-              value={maxPerTxInput}
-              onChange={(e) => setMaxPerTxInput(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-slate-panel px-3 py-2 font-mono text-xs tabular-nums text-ink"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => void handleSetMaxPerTx(false)}
-                className="flex-1 rounded-lg bg-turq px-3 py-1.5 text-xs font-semibold text-obsidian"
-              >
-                Set On-Chain Cap
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSetMaxPerTx(true)}
-                className="rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-muted hover:text-ink"
-              >
-                Clear Cap
-              </button>
-            </div>
-            {policyError && (
-              <p role="alert" className="text-xs text-danger">
-                {policyError}
-              </p>
-            )}
-          </div>
-
-          <form
-            onSubmit={(e) => void handleRotateSigner(e)}
-            className="rounded-xl border border-hairline bg-obsidian/70 p-4 space-y-3"
-          >
-            <p className="text-xs font-semibold text-ink">Rotate ML-DSA-65 Verifying Key</p>
-            <label htmlFor="rotate-pk-hex" className="sr-only">
-              New 1952-byte ML-DSA-65 public key hex
-            </label>
-            <input
-              id="rotate-pk-hex"
-              type="text"
-              value={rotatePkHex}
-              onChange={(e) => setRotatePkHex(e.target.value)}
-              placeholder="3,904 hex chars (1,952 bytes)…"
-              className="w-full rounded-lg border border-hairline bg-slate-panel px-3 py-2 font-mono text-xs text-ink"
-            />
-            <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">
-              <input
-                id="rotate-ack"
-                type="checkbox"
-                checked={rotateAck}
-                onChange={(e) => setRotateAck(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#14D8C4]"
-              />
-              I hold the offline seed for this replacement ML-DSA-65 key.
-            </label>
-            {rotateError && (
-              <p role="alert" className="text-xs text-danger">
-                {rotateError}
-              </p>
-            )}
-            <button
-              type="submit"
-              className="w-full rounded-lg border border-caution/50 bg-caution/10 px-3 py-1.5 text-xs font-semibold text-caution hover:bg-caution/20"
-            >
-              Sign rotate_signer (ML-DSA-65)
-            </button>
-          </form>
         </div>
       </section>
 
-      {/* Re-authenticated Seed Backup */}
+      {/* On-Chain Spending Limit */}
+      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-ink">Per-transaction spending limit</h2>
+            <p className="text-xs text-muted">
+              Cap the maximum XLM allowed in a single transaction directly on Stellar.
+            </p>
+          </div>
+          <span className="rounded-full border border-hairline bg-elevated px-3 py-1 font-mono text-xs tabular-nums text-turq">
+            {accountInfo?.max_per_tx_stroops
+              ? `${formatFriendlyAmount(accountInfo.max_per_tx_stroops)} XLM limit`
+              : "No limit set"}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          <label htmlFor="max-pertx-input" className="sr-only">
+            Spending limit in XLM
+          </label>
+          <input
+            id="max-pertx-input"
+            type="text"
+            inputMode="decimal"
+            value={maxPerTxInput}
+            onChange={(e) => setMaxPerTxInput(e.target.value)}
+            className="min-w-44 flex-1 rounded-xl border border-hairline bg-obsidian px-3.5 py-2 font-mono text-xs tabular-nums text-ink"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSetMaxPerTx(false)}
+            className="rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+          >
+            Set limit
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSetMaxPerTx(true)}
+            className="rounded-xl border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-muted hover:text-ink"
+          >
+            Remove limit
+          </button>
+        </div>
+        {policyError && (
+          <p role="alert" className="text-xs text-danger">
+            {policyError}
+          </p>
+        )}
+      </section>
+
+      {/* Recovery Phrase Backup */}
       <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-turq" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-ink">24-Word Recovery Phrase Backup</h2>
+          <h2 className="text-base font-bold text-ink">View Recovery Phrase</h2>
         </div>
 
         {revealedMnemonic ? (
@@ -282,32 +305,32 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => setRevealedMnemonic(null)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3.5 py-2 text-xs font-medium text-ink"
             >
               <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              Hide Recovery Phrase
+              Hide recovery phrase
             </button>
           </div>
         ) : (
           <form onSubmit={(e) => void handleExportMnemonic(e)} className="flex flex-wrap gap-3">
             <label htmlFor="reveal-passphrase" className="sr-only">
-              Vault passphrase to reveal 24-word recovery phrase
+              Enter your password to reveal recovery phrase
             </label>
             <input
               id="reveal-passphrase"
               type="password"
               value={revealPassphrase}
               onChange={(e) => setRevealPassphrase(e.target.value)}
-              placeholder="Enter vault passphrase to reveal 24 words…"
+              placeholder="Enter password to view your 24 words…"
               required
-              className="min-w-64 flex-1 rounded-lg border border-hairline bg-obsidian px-3 py-2 text-xs text-ink"
+              className="min-w-60 flex-1 rounded-xl border border-hairline bg-obsidian px-3.5 py-2 text-xs text-ink"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink hover:border-turq/60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink hover:border-turq/60"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              Reveal 24 Words
+              Show recovery phrase
             </button>
           </form>
         )}
@@ -318,85 +341,121 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* Stage 1 & Stage 2 Cryptographic Transparency */}
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-turq" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-ink">
-              Stage 1 / Stage 2 Cryptographic Transparency
-            </h2>
+      {/* Collapsible Advanced Cryptography & Key Rotation */}
+      <TechDetails label="Advanced cryptography & key settings">
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-2 font-semibold text-ink">
+              <ShieldCheck className="h-4 w-4 text-turq" aria-hidden="true" />
+              Two-Stage Post-Quantum Architecture
+            </span>
+            <span className="font-mono">WASM v{wasmVersion}</span>
           </div>
-          <span className="font-mono text-muted">turq-crypto WASM v{wasmVersion}</span>
-        </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-turq/30 bg-obsidian/70 p-4 space-y-1.5">
-            <p className="font-semibold text-turq">Stage 1: User Account Authorization (PQ)</p>
-            <p className="text-muted">
-              100% NIST FIPS 204 ML-DSA-65 verified on-chain via Stellar Protocol 30 (CAP-0087{" "}
-              <code className="font-mono">verify_sig_ml_dsa_65</code>). Zero Ed25519 keys can ever spend from your <code className="font-mono">C…</code> Smart Account.
-            </p>
-          </div>
-          <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 space-y-1.5">
-            <p className="font-semibold text-ink">Stage 2: Outer Envelope Fee Sponsorship</p>
-            <p className="text-muted">
-              Outer Stellar Testnet transaction wrapper uses a disposable Ed25519 relayer account (<code className="font-mono">{relayerGAddress ?? "relayer"}</code>) exclusively to sponsor XLM inclusion/resource fees with zero authority over smart account state.
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-2 rounded-xl border border-hairline bg-obsidian/60 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-muted">Smart Account (C…)</span>
-            <AddressPill address={identity.c_address} />
-          </div>
-          {factoryContractId && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted">TurqFactory Contract</span>
-              <AddressPill address={factoryContractId} labelPrefix="TurqFactory" />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="rounded-xl border border-hairline bg-slate-panel p-3.5 space-y-1">
+              <p className="font-semibold text-turq">Stage 1: Your Account Signature</p>
+              <p>
+                Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="font-mono">verify_sig_ml_dsa_65</code>).
+              </p>
             </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-muted">ML-DSA-65 PK SHA-256</span>
-            <code className="font-mono text-ink" translate="no">
-              {identity.public_key_sha256_hex}
-            </code>
+            <div className="rounded-xl border border-hairline bg-slate-panel p-3.5 space-y-1">
+              <p className="font-semibold text-ink">Stage 2: Sponsored Fee Relayer</p>
+              <p>
+                Outer Testnet fee sponsorship is paid by relayer <code className="font-mono">{relayerGAddress ?? "relayer"}</code>, which holds zero authority over your wallet funds.
+              </p>
+            </div>
           </div>
-          <div>
+
+          <div className="space-y-2 rounded-xl border border-hairline bg-slate-panel p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted">Smart Account (C…)</span>
+              <AddressPill address={identity.c_address} />
+            </div>
+            {factoryContractId && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted">TurqFactory</span>
+                <AddressPill address={factoryContractId} labelPrefix="TurqFactory" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted">ML-DSA-65 PK SHA-256</span>
+              <code className="break-all font-mono text-ink" translate="no">
+                {identity.public_key_sha256_hex}
+              </code>
+            </div>
             <button
               type="button"
               onClick={() => setShowFullPk((v) => !v)}
               className="font-medium text-turq hover:underline"
             >
-              {showFullPk ? "Hide 1,952-byte Public Key Hex" : "Inspect Full 1,952-byte Public Key Hex"}
+              {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="mt-2 max-h-36 overflow-auto break-all rounded bg-obsidian p-2 font-mono text-[10px] text-muted">
+              <pre className="max-h-32 overflow-auto break-all rounded bg-obsidian p-2 font-mono text-[10px] text-muted">
                 {identity.public_key_hex}
               </pre>
             )}
           </div>
-        </div>
-      </section>
 
-      {/* Danger Zone: Wipe Local Vault */}
+          <form
+            onSubmit={(e) => void handleRotateSigner(e)}
+            className="space-y-3 rounded-xl border border-hairline bg-slate-panel p-4"
+          >
+            <p className="font-semibold text-ink">Rotate ML-DSA-65 Signing Key</p>
+            <label htmlFor="rotate-pk-hex" className="sr-only">
+              Replacement 1952-byte ML-DSA-65 public key hex
+            </label>
+            <input
+              id="rotate-pk-hex"
+              type="text"
+              value={rotatePkHex}
+              onChange={(e) => setRotatePkHex(e.target.value)}
+              placeholder="3,904 hex chars (1,952 bytes)…"
+              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+            />
+            <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">
+              <input
+                id="rotate-ack"
+                type="checkbox"
+                checked={rotateAck}
+                onChange={(e) => setRotateAck(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#14D8C4]"
+              />
+              I hold the recovery phrase for this replacement key.
+            </label>
+            {rotateError && (
+              <p role="alert" className="text-xs text-danger">
+                {rotateError}
+              </p>
+            )}
+            <button
+              type="submit"
+              className="rounded-xl border border-caution/50 bg-caution/10 px-4 py-2 text-xs font-semibold text-caution hover:bg-caution/20"
+            >
+              Rotate signing key
+            </button>
+          </form>
+        </div>
+      </TechDetails>
+
+      {/* Remove Wallet from This Browser */}
       <section className="rounded-2xl border border-danger/30 bg-slate-panel p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-danger">Reset Local Browser Vault</h2>
+            <h2 className="text-sm font-bold text-danger">Remove wallet from this browser</h2>
             <p className="text-xs text-muted">
-              Removes EncryptedVault from IndexedDB on this browser so you can test or restore another 24-word phrase.
+              Clears your encrypted wallet on this device. Make sure you saved your 24 recovery words first.
             </p>
           </div>
           {!confirmWipe ? (
             <button
               type="button"
               onClick={() => setConfirmWipe(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-danger/50 bg-danger/10 px-4 py-2 text-xs font-semibold text-danger hover:bg-danger/20"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-danger/50 bg-danger/10 px-4 py-2 text-xs font-semibold text-danger hover:bg-danger/20"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Wipe Local Vault
+              Remove wallet
             </button>
           ) : (
             <div className="flex items-center gap-2">
@@ -404,14 +463,14 @@ export function SettingsView() {
                 type="button"
                 data-testid="confirm-wipe-vault-btn"
                 onClick={() => void wipeVault()}
-                className="rounded-lg bg-danger px-4 py-2 text-xs font-semibold text-obsidian"
+                className="rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-obsidian"
               >
-                Confirm Wipe Vault
+                Confirm removal
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmWipe(false)}
-                className="rounded-lg border border-hairline bg-elevated px-3 py-2 text-xs text-muted hover:text-ink"
+                className="rounded-xl border border-hairline bg-elevated px-3 py-2 text-xs text-muted hover:text-ink"
               >
                 Cancel
               </button>

@@ -107,37 +107,61 @@ async function navigateSpa(page: Page, href: string) {
 
 async function unlockIfLocked(page: Page, passphrase = "QuantumVault#2026") {
   await expect(
-    page.getByRole("heading", { name: /Unlock Vault for Turq Connect|Unlock Quantum Vault|Extensionless Turq Connect Request/i }),
+    page.getByRole("heading", {
+      name: /Welcome back|Unlock your wallet|App Connection Request/i,
+    }),
   ).toBeVisible();
-  const unlockHeading = page.getByRole("heading", { name: /Unlock/i });
+  const unlockHeading = page.getByRole("heading", { name: /Welcome back|Unlock your wallet/i });
   if (await unlockHeading.isVisible()) {
-    await page.getByLabel("Vault Passphrase").fill(passphrase);
+    await page.getByLabel("Password", { exact: true }).fill(passphrase);
     await page.getByRole("button", { name: /Unlock/i }).click();
   }
 }
 
-async function createAndFundFreshWallet(page: Page) {
+async function createAndFundFreshWallet(
+  page: Page,
+  options: { startTour?: boolean } = {},
+) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Turq Post-Quantum Wallet/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Your quantum-safe Stellar wallet/i })).toBeVisible();
+  await page.getByRole("button", { name: "Create a new wallet" }).click();
 
-  const words = await page.locator('[data-testid="mnemonic-grid"] > div > span:nth-child(2)').allTextContents();
+  await expect(page.getByRole("heading", { name: "Create a password" })).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill("QuantumVault#2026");
+  await page.getByLabel("Confirm password").fill("QuantumVault#2026");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(page.getByRole("heading", { name: "Save your recovery phrase" })).toBeVisible();
+  const words = await page
+    .locator('[data-testid="mnemonic-grid"] > div > span:nth-child(2)')
+    .allTextContents();
   expect(words).toHaveLength(24);
   const phrase = words.join(" ");
 
+  await page.locator("summary", { hasText: "View technical details" }).click();
   await expect(page.getByTestId("preview-c-address")).toHaveText(/^C[A-Z0-9]{55}$/);
   const predictedC = (await page.getByTestId("preview-c-address").textContent())?.trim() ?? "";
 
-  await page.getByLabel(/backed up my 24-word recovery phrase/i).check();
-  await page.getByLabel("Local Vault Passphrase (Argon2id)").fill("QuantumVault#2026");
-  await page.getByLabel("Confirm Passphrase").fill("QuantumVault#2026");
-  await page.getByRole("button", { name: /Deploy Smart Account on Testnet/i }).click();
+  await page.getByLabel(/saved my 24-word recovery phrase/i).check();
+  await page.getByRole("button", { name: "Create wallet" }).click();
 
+  await expect(page.getByRole("heading", { name: "Your wallet is ready" })).toBeVisible();
+  await expect(page.getByTestId("ready-c-address")).toHaveText(predictedC);
+
+  if (options.startTour) {
+    await page.getByTestId("open-wallet-btn").click();
+  } else {
+    await page.getByRole("button", { name: "Skip welcome tour" }).click();
+  }
+
+  await expect(page.getByTestId("portfolio-xlm-balance")).toBeVisible();
+  await page.locator("summary", { hasText: "View full wallet address" }).click();
   await expect(page.getByTestId("portfolio-c-address")).toHaveText(predictedC);
 
-  await page.getByRole("button", { name: /Fund Testnet XLM/i }).click();
+  await page.getByRole("button", { name: "Get Testnet XLM" }).click();
   await expect(
     page.getByTestId("balance-value-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
-  ).toHaveText("100.0000000");
+  ).toHaveText("100.00");
 
   return { cAddress: predictedC, phrase };
 }
@@ -215,36 +239,74 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     );
   });
 
-  test("1. onboarding creates 24-word wallet, deploys & funds 100 XLM, wipes, and deterministically restores", async ({
+  test("1. guided onboarding creates 24-word wallet, plays interactive tour, shows QR Receive, funds 100 XLM, wipes, and deterministically restores", async ({
     page,
   }) => {
-    const { cAddress, phrase } = await createAndFundFreshWallet(page);
+    const { cAddress, phrase } = await createAndFundFreshWallet(page, { startTour: true });
 
-    // Navigate via SPA to Settings -> wipe local IndexedDB vault
+    // Interactive walkthrough tour appears and steps cleanly
+    const tourCard = page.getByTestId("wallet-tour-card");
+    await expect(tourCard).toBeVisible();
+    await expect(tourCard).toContainText("Step 1 of 5");
+    await tourCard.getByRole("button", { name: "Next" }).click();
+    await expect(tourCard).toContainText("Step 2 of 5");
+    await tourCard.getByRole("button", { name: "Back" }).click();
+    await expect(tourCard).toContainText("Step 1 of 5");
+    await tourCard.getByRole("button", { name: "Skip" }).click();
+    await expect(tourCard).toBeHidden();
+
+    // Receive QR modal shows scannable SVG and exact wallet address
+    await page.getByRole("button", { name: "Show wallet QR code to receive tokens" }).click();
+    await expect(page.getByRole("heading", { name: "Receive tokens" })).toBeVisible();
+    await expect(page.getByTestId("receive-qr-svg").locator("svg")).toBeVisible();
+    await expect(page.getByTestId("receive-address-text")).toHaveText(cAddress);
+    await page.getByRole("button", { name: "Close receive modal" }).click();
+
+    // Replay tour from Settings, verify mobile responsive nav + tour overlay, then dismiss and wipe
     await navigateSpa(page, "/settings");
-    await page.getByRole("button", { name: /Wipe Local Vault/i }).click();
+    await page.getByRole("button", { name: "Replay tour" }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('nav[aria-label="Mobile wallet navigation"]')).toBeVisible();
+    await expect(page.getByTestId("wallet-tour-card")).toBeVisible();
+    await page.getByTestId("wallet-tour-card").getByRole("button", { name: "Skip" }).click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    await navigateSpa(page, "/settings");
+    await page.getByRole("button", { name: "Remove wallet" }).click();
     await page.getByTestId("confirm-wipe-vault-btn").click();
 
-    await expect(page.getByRole("heading", { name: /Turq Post-Quantum Wallet/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Your quantum-safe Stellar wallet/i }),
+    ).toBeVisible();
 
-    // Switch to Restore tab -> re-derive identical C... & 100 XLM
-    await page.getByRole("tab", { name: /Restore with 24 Words/i }).click();
-    await page.getByLabel("Enter 24-Word BIP-39 Recovery Phrase").fill(phrase);
+    // Guided Import flow -> re-derive identical C... & 100 XLM
+    await page.getByRole("button", { name: "I already have a recovery phrase" }).click();
+    await expect(page.getByRole("heading", { name: "Import your wallet" })).toBeVisible();
+    await page.getByLabel("24-word recovery phrase").fill(phrase);
+    await page.locator("summary", { hasText: "View technical details" }).click();
     await expect(page.getByTestId("preview-c-address")).toHaveText(cAddress);
-
-    await page.getByLabel("Local Vault Passphrase (Argon2id)").fill("RestoredPass#2026");
-    await page.getByLabel("Confirm Passphrase").fill("RestoredPass#2026");
-    await page.getByRole("button", { name: /Restore Smart Account on Testnet/i }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(
-      page.getByRole("heading", { name: /Settings & Cryptographic Transparency/i }),
+      page.getByRole("heading", { name: "Create a password for this device" }),
+    ).toBeVisible();
+    await page.getByLabel("Password", { exact: true }).fill("RestoredPass#2026");
+    await page.getByLabel("Confirm password").fill("RestoredPass#2026");
+    await page.getByRole("button", { name: "Import wallet" }).click();
+
+    await expect(page.getByRole("heading", { name: "Wallet restored" })).toBeVisible();
+    await page.getByTestId("open-wallet-btn").click();
+
+    await expect(
+      page.getByRole("heading", { name: "Settings & Security" }),
     ).toBeVisible();
     await navigateSpa(page, "/");
 
+    await page.locator("summary", { hasText: "View full wallet address" }).click();
     await expect(page.getByTestId("portfolio-c-address")).toHaveText(cAddress);
     await expect(
       page.getByTestId("balance-value-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
-    ).toHaveText("100.0000000");
+    ).toHaveText("100.00");
   });
 
   test("2. executes ML-DSA-65 sponsored XLM transfer & off-chain message signing with tamper detection", async ({
@@ -254,34 +316,35 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
 
     const destG = Keypair.random().publicKey();
     await navigateSpa(page, "/send");
-    await page.getByLabel("Recipient Stellar Address (G… or C…)").fill(destG);
-    await page.getByLabel("Amount (up to 7 decimal places)").fill("12.5");
-    await page.getByRole("button", { name: /Review & Sign Transfer/i }).click();
+    await page.getByLabel("Recipient address").fill(destG);
+    await page.getByLabel("Amount (XLM)").fill("12.5");
+    await page.getByRole("button", { name: "Review transfer" }).click();
 
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByText("verify_sig_ml_dsa_65")).toBeVisible();
-    await page.getByRole("button", { name: /Sign & Submit \(ML-DSA-65\)/i }).click();
+    await page.getByRole("dialog").locator("summary", { hasText: "View technical details" }).click();
+    await expect(page.getByText(/CAP-0087.*ML-DSA-65/i)).toBeVisible();
+    await page.getByTestId("approval-confirm-btn").click();
     await expect(page.getByRole("dialog")).toBeHidden();
 
     await navigateSpa(page, "/");
     await expect(
       page.getByTestId("balance-value-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
-    ).toHaveText("87.5000000");
+    ).toHaveText("87.50");
 
     // Off-chain signing & verifier
     await navigateSpa(page, "/send");
-    await page.getByRole("tab", { name: /Off-Chain Message/i }).click();
-    await page.getByLabel("Message Payload (UTF-8)").fill("Authenticate post-quantum session #9");
-    await page.getByRole("button", { name: /Sign Message \(ML-DSA-65\)/i }).click();
+    await page.getByRole("tab", { name: "Sign message" }).click();
+    await page.getByLabel("Message to sign").fill("Authenticate post-quantum session #9");
+    await page.getByRole("button", { name: "Sign message" }).click();
     await expect(page.getByTestId("signed-message-bundle")).toBeVisible();
 
-    await page.getByRole("button", { name: /Verify Signature Offline/i }).click();
-    await expect(page.getByTestId("verify-message-result")).toContainText("VALID");
+    await page.getByRole("button", { name: "Verify signature" }).click();
+    await expect(page.getByTestId("verify-message-result")).toContainText("Verified");
 
-    // Tamper with verified message -> INVALID
-    await page.getByLabel("Message to Verify").fill("Tampered message payload");
-    await page.getByRole("button", { name: /Verify Signature Offline/i }).click();
-    await expect(page.getByTestId("verify-message-result")).toContainText("INVALID");
+    // Tamper with verified message -> Invalid
+    await page.getByLabel("Message", { exact: true }).fill("Tampered message payload");
+    await page.getByRole("button", { name: "Verify signature" }).click();
+    await expect(page.getByTestId("verify-message-result")).toContainText("Invalid signature");
   });
 
   test("3. interacts with TurqPulse vault + attestation and blocks unsafe Turq Connect callback URLs", async ({
@@ -292,23 +355,24 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await navigateSpa(page, "/explore");
     await expect(page.getByTestId("turq-pulse-console")).toBeVisible();
 
-    await page.getByLabel("Deposit XLM to Vault").fill("10");
-    await page.getByRole("button", { name: /Deposit to TurqPulse/i }).click();
+    await page.getByLabel("Save XLM to vault").fill("10");
+    await page.getByRole("button", { name: "Save to vault" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.getByRole("button", { name: /Sign & Submit \(ML-DSA-65\)/i }).click();
+    await page.getByTestId("approval-confirm-btn").click();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await expect(page.getByTestId("pulse-vault-balance")).toHaveText("10.0000000 XLM");
+    await expect(page.getByTestId("pulse-vault-balance")).toHaveText("10.00 XLM");
 
-    await page.getByLabel(/Attest Digest or UTF-8 Claim/i).fill("Audit-2026-Release");
-    await page.getByLabel("Attestation note").fill("Verified PQ build");
-    await page.getByRole("button", { name: /Publish PQ Attestation/i }).click();
+    await page.getByLabel("Record permanent note").fill("Audit-2026-Release");
+    await page.getByLabel("Short note").fill("Verified PQ build");
+    await page.getByRole("button", { name: "Save note on Stellar" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.getByRole("button", { name: /Sign & Submit \(ML-DSA-65\)/i }).click();
+    await page.getByTestId("approval-confirm-btn").click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByTestId("pulse-attestation-readout")).toContainText("Verified PQ build");
 
-    // Extensionless Turq Connect demo flow
-    await page.getByRole("link", { name: /Launch Turq Connect Demo/i }).click();
+    // Open Developer & custom contract tools -> Extensionless Turq Connect demo flow
+    await page.locator("summary", { hasText: "Developer & custom contract tools" }).click();
+    await page.getByRole("link", { name: "Try Turq Connect" }).click();
     await expect(page.getByTestId("turq-connect-approve-btn")).toBeEnabled();
     await page.getByTestId("turq-connect-approve-btn").click();
     await expect(page.getByTestId("turq-connect-result")).toContainText("Approved & Signed");
@@ -332,12 +396,17 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await createAndFundFreshWallet(page);
 
     await navigateSpa(page, "/audit");
-    await page.getByLabel("Classic Stellar Address (G…)").fill(mockStellar.exposedClassicG);
-    await page.getByRole("button", { name: /Run Quantum Audit/i }).click();
+    await page.getByLabel("Classic Stellar address (G…)").fill(mockStellar.exposedClassicG);
+    await page.getByRole("button", { name: "Check account" }).click();
 
     await expect(page.getByTestId("audit-report-panel")).toBeVisible();
-    await expect(page.getByTestId("audit-exposure-tier")).toHaveText("EXPOSED_ACTIVE_ED25519");
-    await expect(page.getByTestId("audit-asset-CORP")).toContainText("AUTH_CLAWBACK_ENABLED");
+    await expect(page.getByTestId("audit-exposure-tier")).toContainText(
+      "Recommend upgrading",
+    );
+    await page.locator("summary", { hasText: "View technical audit details" }).click();
+    await expect(page.getByTestId("audit-tech-details")).toContainText("EXPOSED_ACTIVE_ED25519");
+    await expect(page.getByTestId("audit-asset-CORP")).toContainText("Clawback enabled");
+    await page.locator("summary", { hasText: "View unsigned XDR & Stellar CLI command" }).click();
     await expect(page.getByTestId("migration-unsigned-xdr")).not.toBeEmpty();
     await expect(page.getByTestId("migration-cli-command")).toContainText("stellar contract invoke");
   });
@@ -349,8 +418,8 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
 
     // Issue scoped AI agent token
     await navigateSpa(page, "/agents");
-    await page.getByLabel("Agent Label").fill("Playwright MCP Client");
-    await page.getByRole("button", { name: /Issue Scoped Agent Token|Issue Scoped Token/i }).click();
+    await page.getByLabel("Assistant name").fill("Playwright MCP Client");
+    await page.getByRole("button", { name: "Create connection key" }).click();
     await expect(page.getByTestId("issued-raw-token")).toBeVisible();
     const rawToken = (await page.getByTestId("issued-raw-token").textContent())?.trim() ?? "";
     expect(rawToken).toMatch(/^turq_tok_/);
@@ -398,10 +467,10 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await expect(card1).toBeVisible();
 
     // Open deep-link approval route via SPA and approve with ML-DSA-65
-    await card1.getByRole("link", { name: /Inspect Full XDR/i }).click();
-    await expect(page.getByTestId("approval-detail-status")).toHaveText("PENDING_APPROVAL");
+    await card1.getByRole("link", { name: "Details" }).click();
+    await expect(page.getByTestId("approval-detail-status")).toHaveText("Waiting for approval");
     await page.getByTestId("approve-detail-sign-btn").click();
-    await expect(page.getByTestId("approval-detail-status")).toHaveText("APPROVED_SETTLED");
+    await expect(page.getByTestId("approval-detail-status")).toHaveText("Completed");
     await expect(page.getByTestId("approval-settled-banner")).toBeVisible();
 
     // Poll via MCP to confirm terminal settled state & tx_hash
@@ -418,7 +487,7 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     expect(pollData.status).toBe("APPROVED_SETTLED");
     expect(pollData.tx_hash).toBeTruthy();
 
-    // Queue a second MCP proposal, return to AI Agents, and activate Emergency Freeze
+    // Queue a second MCP proposal, return to AI Agents, and activate Emergency Pause (Freeze)
     const propose2 = await mcpJsonRpc(mcpUrl, rawToken, sessionId, {
       jsonrpc: "2.0",
       id: 4,
@@ -435,16 +504,16 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     const propData2 = extractMcpToolJson(propose2.data);
     const approvalId2 = propData2.approval_id;
 
-    await page.getByRole("link", { name: /Back to AI Agents/i }).click();
+    await page.getByRole("link", { name: "Back to AI Agents" }).click();
     await expect(page.getByTestId(`pending-approval-${approvalId2}`)).toBeVisible();
 
-    await page.getByRole("button", { name: /Emergency Freeze/i }).click();
+    await page.getByRole("button", { name: "Pause wallet" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.getByRole("button", { name: /Freeze Wallet Now/i }).click();
+    await page.getByRole("button", { name: "Pause wallet now" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
 
     await expect(page.getByTestId(`history-approval-${approvalId2}`)).toContainText(
-      "CANCELLED_BY_FREEZE",
+      "Cancelled (Wallet paused)",
     );
 
     // Confirm MCP proposals are now blocked by WALLET_FROZEN

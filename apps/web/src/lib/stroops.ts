@@ -1,4 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import type { ApprovalStatus, RiskFlag } from "@/lib/types";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 export const MAX_I128 = (1n << 127n) - 1n;
@@ -42,6 +43,87 @@ export function formatStroopsToUnits7(stroops: string | bigint): string {
   const whole = abs / STROOPS_PER_UNIT;
   const frac = (abs % STROOPS_PER_UNIT).toString().padStart(7, "0");
   return `${negative ? "-" : ""}${whole.toString()}.${frac}`;
+}
+
+/** Formats integer stroops for consumer display with commas and trimmable decimals (minimum 2 digits). */
+export function formatFriendlyAmount(stroops: string | bigint): string {
+  const raw = typeof stroops === "bigint" ? stroops : BigInt(stroops.trim() || "0");
+  const negative = raw < 0n;
+  const abs = negative ? -raw : raw;
+  const wholeStr = (abs / STROOPS_PER_UNIT).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const fracFull = (abs % STROOPS_PER_UNIT).toString().padStart(7, "0");
+  const trimmedTail = fracFull.slice(2).replace(/0+$/, "");
+  const frac = fracFull.slice(0, 2) + trimmedTail;
+  return `${negative ? "-" : ""}${wholeStr}.${frac}`;
+}
+
+/** Maps a token contract address or raw server label to clean consumer-facing symbol and name. */
+export function friendlyAssetMeta(
+  sacAddress: string,
+  fallbackLabel?: string,
+): { symbol: string; name: string } {
+  if (sacAddress === NATIVE_XLM_SAC_TESTNET) {
+    return { symbol: "XLM", name: "Stellar Lumens" };
+  }
+  if (sacAddress === USDC_SAC_TESTNET) {
+    return { symbol: "USDC", name: "USD Coin" };
+  }
+  const clean = (fallbackLabel ?? "Token")
+    .replace(/\s*\([^)]*SAC[^)]*\)/gi, "")
+    .replace(/\s+SAC\b/gi, "")
+    .trim();
+  const token = clean || "Token";
+  const symbol = token.split(/\s+/)[0]?.toUpperCase().slice(0, 8) || "TOKEN";
+  return { symbol, name: token };
+}
+
+/** Translates protocol approval states into plain consumer labels. */
+export function friendlyApprovalStatus(status: ApprovalStatus): string {
+  switch (status) {
+    case "APPROVED_SETTLED":
+      return "Completed";
+    case "PENDING_APPROVAL":
+      return "Waiting for approval";
+    case "REJECTED":
+      return "Declined";
+    case "CANCELLED_BY_FREEZE":
+      return "Cancelled (Wallet paused)";
+    case "FAILED_ONCHAIN":
+      return "Failed";
+    case "EXPIRED":
+      return "Expired";
+  }
+}
+
+/** Translates automated safety flags into calm, actionable consumer guidance. */
+export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: string } {
+  switch (flag) {
+    case "NEW_RECIPIENT":
+      return {
+        title: "First-time recipient",
+        description: "You have not sent tokens to this address before. Double-check who you are paying.",
+      };
+    case "UNVERIFIED_CONTRACT":
+      return {
+        title: "Unverified app contract",
+        description: "This app is outside Turq's verified directory. Confirm you trust it before signing.",
+      };
+    case "LARGE_AMOUNT":
+      return {
+        title: "Large transfer amount",
+        description: "This amount is unusually large compared to typical wallet activity.",
+      };
+    case "HIGH_DAILY_UTILIZATION":
+      return {
+        title: "Close to your daily budget",
+        description: "Approving this will use most of your assistant's 24-hour spending limit.",
+      };
+    case "REGULATED_ASSET_FLAG":
+      return {
+        title: "Issuer compliance rules",
+        description: "This token's issuer retains freeze or clawback controls on Stellar.",
+      };
+  }
 }
 
 export function formatIntegerCompact(num: number): string {

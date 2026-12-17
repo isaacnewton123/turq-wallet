@@ -1,42 +1,43 @@
 "use client";
 
 import {
+  ArrowDownLeft,
   ArrowUpRight,
-  Bot,
   Compass,
   Droplets,
   ExternalLink,
   RefreshCw,
   Send,
-  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
+import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import {
   NATIVE_XLM_SAC_TESTNET,
   USDC_SAC_TESTNET,
-  formatStroopsToUnits7,
-  stellarExpertTxUrl,
+  formatFriendlyAmount,
+  friendlyApprovalStatus,
+  friendlyAssetMeta,
   stellarLabTxUrl,
-  truncateStrKey,
 } from "@/lib/stroops";
 import type { ApprovalStatus } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 
 interface UnifiedActivityRow {
   id: string;
-  source: "Owner Wallet" | "AI Agent";
+  source: "You" | "AI Assistant";
   summary: string;
   amountStroops: string;
+  symbol: string;
   status: ApprovalStatus;
   txHash: string | null;
   createdAt: string;
 }
 
-function statusPillClass(status: ApprovalStatus): string {
+function statusBadgeStyle(status: ApprovalStatus): string {
   switch (status) {
     case "APPROVED_SETTLED":
       return "border-turq/40 bg-turq/10 text-turq";
@@ -51,6 +52,17 @@ function statusPillClass(status: ApprovalStatus): string {
   }
 }
 
+function formatActivityDate(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ts));
+}
+
 export function PortfolioView() {
   const {
     identity,
@@ -59,6 +71,7 @@ export function PortfolioView() {
     localActivity,
     fundFromFaucet,
     refreshWalletState,
+    openReceiveModal,
     announceNotice,
   } = useWallet();
 
@@ -70,13 +83,13 @@ export function PortfolioView() {
     const bySac = new Map(existing.map((b) => [b.sac_address, b]));
     const ordered = [
       bySac.get(NATIVE_XLM_SAC_TESTNET) ?? {
-        asset: "XLM (Native SAC)",
+        asset: "XLM",
         sac_address: NATIVE_XLM_SAC_TESTNET,
         amount_stroops: "0",
         display: "0.0000000",
       },
       bySac.get(USDC_SAC_TESTNET) ?? {
-        asset: "USDC (Testnet SAC)",
+        asset: "USDC",
         sac_address: USDC_SAC_TESTNET,
         amount_stroops: "0",
         display: "0.0000000",
@@ -93,28 +106,33 @@ export function PortfolioView() {
     return ordered;
   }, [accountInfo?.balances]);
 
+  const primaryXlmStroops =
+    balances.find((b) => b.sac_address === NATIVE_XLM_SAC_TESTNET)?.amount_stroops ?? "0";
+
   const activityRows = useMemo<UnifiedActivityRow[]>(() => {
     const merged: UnifiedActivityRow[] = [
       ...localActivity.map((item) => ({
         id: item.id,
-        source: "Owner Wallet" as const,
+        source: "You" as const,
         summary: item.summary,
         amountStroops: item.amount_stroops,
+        symbol: item.kind === "faucet" ? "XLM" : "",
         status: item.status,
         txHash: item.tx_hash,
         createdAt: item.created_at,
       })),
       ...approvals.map((a) => ({
         id: a.approval_id,
-        source: "AI Agent" as const,
+        source: "AI Assistant" as const,
         summary: a.summary,
         amountStroops: a.amount_stroops,
+        symbol: friendlyAssetMeta(a.asset_or_contract).symbol,
         status: a.status,
         txHash: a.tx_hash,
         createdAt: a.updated_at || a.created_at,
       })),
     ];
-    return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 20);
+    return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 15);
   }, [approvals, localActivity]);
 
   if (!identity) return null;
@@ -146,229 +164,246 @@ export function PortfolioView() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-turq/40 bg-turq/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-turq">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                ML-DSA-65 Smart Account
+      {/* Consumer Hero Balance Card */}
+      <section
+        data-tour="hero-balance"
+        className="rounded-2xl border border-hairline bg-slate-panel p-6 sm:p-7"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-turq/30 bg-turq/10 px-2.5 py-0.5 text-xs font-medium text-turq">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              {isFrozen ? "Paused" : "Quantum-safe"}
+            </span>
+            {maxPerTx && (
+              <span className="rounded-full border border-hairline bg-elevated px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted">
+                Limit: {formatFriendlyAmount(maxPerTx)} XLM / tx
               </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                  isFrozen
-                    ? "border-danger/50 bg-danger/15 text-danger"
-                    : "border-hairline bg-elevated text-ink"
-                }`}
-              >
-                {isFrozen ? "FROZEN" : "ACTIVE"}
-              </span>
-              {maxPerTx && (
-                <span className="rounded-full border border-hairline bg-elevated px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted">
-                  MaxPerTx: {formatStroopsToUnits7(maxPerTx)} XLM
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-ink">Post-Quantum Portfolio</h1>
-            <div className="flex flex-wrap items-center gap-2">
-              <code
-                data-testid="portfolio-c-address"
-                className="break-all font-mono text-xs text-muted"
-                translate="no"
-              >
-                {identity.c_address}
-              </code>
-              <AddressPill address={identity.c_address} labelPrefix="Smart Account" />
-            </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
             <button
               type="button"
               onClick={() => void handleRefresh()}
               disabled={refreshBusy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-turq/50 disabled:opacity-50"
+              aria-label="Refresh balances"
+              className="rounded-lg border border-hairline bg-elevated p-2 text-muted transition-colors hover:border-turq/50 hover:text-ink disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshBusy ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              Refresh
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleFund()}
-              disabled={faucetBusy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-turq px-4 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-              {faucetBusy ? "Requesting Drip…" : "Fund Testnet XLM"}
             </button>
           </div>
         </div>
-      </section>
 
-      <section aria-labelledby="balances-heading" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 id="balances-heading" className="text-sm font-semibold uppercase tracking-wider text-muted">
-            Asset Balances
-          </h2>
-          <span className="font-mono text-xs text-muted">Soroban SAC Ledger</span>
+        <div className="mt-5">
+          <p className="text-xs font-medium text-muted">Total XLM Balance</p>
+          <p
+            data-testid="portfolio-xlm-balance"
+            className="mt-1 font-mono text-4xl font-bold tracking-tight tabular-nums text-ink sm:text-5xl"
+          >
+            {formatFriendlyAmount(primaryXlmStroops)}{" "}
+            <span className="text-xl font-semibold text-muted">XLM</span>
+          </p>
+          <p className="mt-1.5 text-xs text-muted">
+            {primaryXlmStroops === "0"
+              ? "Click Get Testnet XLM below to try transfers for free."
+              : "Stellar Testnet · Network fees sponsored for your transactions"}
+          </p>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {balances.map((entry) => (
-            <div
-              key={entry.sac_address}
-              data-testid={`balance-card-${entry.sac_address}`}
-              className="rounded-xl border border-hairline bg-slate-panel p-5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold text-ink">{entry.asset}</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-muted" translate="no">
-                    {truncateStrKey(entry.sac_address, 8, 8)}
-                  </p>
-                </div>
-                <span className="rounded border border-hairline bg-elevated px-2 py-0.5 font-mono text-[10px] text-muted">
-                  7 decimals
-                </span>
-              </div>
-              <p
-                data-testid={`balance-value-${entry.sac_address}`}
-                className="mt-4 font-mono text-2xl font-bold tabular-nums text-ink"
-              >
-                {formatStroopsToUnits7(entry.amount_stroops)}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
 
-      <section aria-labelledby="quick-actions-heading" className="space-y-3">
-        <h2 id="quick-actions-heading" className="text-sm font-semibold uppercase tracking-wider text-muted">
-          Quick Actions
-        </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {/* 4 Clean Primary Actions */}
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={openReceiveModal}
+            className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 py-3 text-xs font-semibold text-ink transition-colors hover:border-turq/60"
+          >
+            <ArrowDownLeft className="h-4 w-4 text-turq" aria-hidden="true" />
+            <span>Receive</span>
+          </button>
+
           <Link
             href="/send"
-            className="group rounded-xl border border-hairline bg-slate-panel p-4 transition-colors hover:border-turq/60"
+            data-tour="action-send"
+            className="flex flex-col items-center justify-center gap-1.5 rounded-xl bg-turq px-3 py-3 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90"
           >
-            <div className="flex items-center justify-between">
-              <Send className="h-4 w-4 text-turq" aria-hidden="true" />
-              <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-turq" aria-hidden="true" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-ink">Send XLM / USDC</p>
-            <p className="mt-0.5 text-xs text-muted">Fee-sponsored ML-DSA-65 SAC transfers</p>
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span>Send</span>
           </Link>
+
+          <button
+            type="button"
+            data-tour="action-faucet"
+            onClick={() => void handleFund()}
+            disabled={faucetBusy}
+            className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 py-3 text-xs font-semibold text-ink transition-colors hover:border-turq/60 disabled:opacity-50"
+          >
+            <Droplets className="h-4 w-4 text-turq" aria-hidden="true" />
+            <span>{faucetBusy ? "Adding XLM…" : "Get Testnet XLM"}</span>
+          </button>
 
           <Link
             href="/explore"
-            className="group rounded-xl border border-hairline bg-slate-panel p-4 transition-colors hover:border-turq/60"
+            className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 py-3 text-xs font-semibold text-ink transition-colors hover:border-turq/60"
           >
-            <div className="flex items-center justify-between">
-              <Compass className="h-4 w-4 text-turq" aria-hidden="true" />
-              <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-turq" aria-hidden="true" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-ink">Explore dApps</p>
-            <p className="mt-0.5 text-xs text-muted">TurqPulse vault, attestations & contracts</p>
-          </Link>
-
-          <Link
-            href="/audit"
-            className="group rounded-xl border border-hairline bg-slate-panel p-4 transition-colors hover:border-turq/60"
-          >
-            <div className="flex items-center justify-between">
-              <ShieldAlert className="h-4 w-4 text-caution" aria-hidden="true" />
-              <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-turq" aria-hidden="true" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-ink">Quantum Audit</p>
-            <p className="mt-0.5 text-xs text-muted">Inspect classic G… exposure & migrate</p>
-          </Link>
-
-          <Link
-            href="/agents"
-            className="group rounded-xl border border-hairline bg-slate-panel p-4 transition-colors hover:border-turq/60"
-          >
-            <div className="flex items-center justify-between">
-              <Bot className="h-4 w-4 text-turq" aria-hidden="true" />
-              <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-turq" aria-hidden="true" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-ink">Connect AI Agent</p>
-            <p className="mt-0.5 text-xs text-muted">Scoped MCP tokens & live SSE approvals</p>
+            <Compass className="h-4 w-4 text-turq" aria-hidden="true" />
+            <span>Explore</span>
           </Link>
         </div>
+
+        <TechDetails label="View full wallet address" className="mt-5">
+          <p data-testid="portfolio-c-address" className="break-all font-mono text-ink" translate="no">
+            {identity.c_address}
+          </p>
+        </TechDetails>
       </section>
 
-      <section aria-labelledby="activity-heading" className="rounded-2xl border border-hairline bg-slate-panel p-6">
+      {/* Clean Token List */}
+      <section
+        aria-labelledby="tokens-heading"
+        className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h1 id="tokens-heading" className="text-base font-bold text-ink">
+            Tokens
+          </h1>
+          <span className="text-xs text-muted">{balances.length} assets</span>
+        </div>
+
+        <div className="divide-y divide-hairline/70">
+          {balances.map((entry) => {
+            const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
+            return (
+              <div
+                key={entry.sac_address}
+                data-testid={`balance-card-${entry.sac_address}`}
+                className="flex items-center justify-between gap-4 py-3.5 first:pt-1 last:pb-1"
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    aria-hidden="true"
+                    className={`flex h-10 w-10 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                      meta.symbol === "XLM"
+                        ? "border border-turq/40 bg-turq/15 text-turq"
+                        : "border border-hairline bg-elevated text-ink"
+                    }`}
+                  >
+                    {meta.symbol.slice(0, 4)}
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">{meta.name}</p>
+                    <p className="text-xs text-muted">{meta.symbol}</p>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <p
+                    data-testid={`balance-value-${entry.sac_address}`}
+                    className="font-mono text-base font-bold tabular-nums text-ink"
+                  >
+                    {formatFriendlyAmount(entry.amount_stroops)}
+                  </p>
+                  <p className="text-[11px] text-muted">{meta.symbol}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <TechDetails label="View token contract addresses">
+          <div className="space-y-1.5 font-mono text-[11px]">
+            {balances.map((entry) => {
+              const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
+              return (
+                <div key={entry.sac_address} className="flex flex-wrap justify-between gap-2">
+                  <span className="text-ink">{meta.symbol}</span>
+                  <span className="break-all" translate="no">
+                    {entry.sac_address}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </TechDetails>
+      </section>
+
+      {/* Friendly Human-Readable Activity Feed */}
+      <section
+        aria-labelledby="activity-heading"
+        className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4"
+      >
         <div className="flex items-center justify-between gap-2">
-          <h2 id="activity-heading" className="text-base font-semibold text-ink">
-            Recent ML-DSA-65 Activity
+          <h2 id="activity-heading" className="text-base font-bold text-ink">
+            Recent Activity
           </h2>
-          <span className="font-mono text-xs text-muted">{activityRows.length} entries</span>
+          <span className="text-xs text-muted">
+            {activityRows.length === 0 ? "Empty" : `${activityRows.length} recent`}
+          </span>
         </div>
 
         {activityRows.length === 0 ? (
-          <p className="mt-4 text-sm text-muted">
-            No transactions yet. Click <strong>Fund Testnet XLM</strong> above to receive a Testnet SAC drip and test ML-DSA-65 transfers.
-          </p>
+          <div className="rounded-xl border border-hairline bg-obsidian/50 p-5 text-center">
+            <p className="text-sm font-medium text-ink">No activity yet</p>
+            <p className="mt-1 text-xs text-muted">
+              Click <strong>Get Testnet XLM</strong> above to receive free test funds and make your first transfer.
+            </p>
+          </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-hairline text-muted">
-                <tr>
-                  <th className="pb-2 pr-4 font-medium">Source</th>
-                  <th className="pb-2 pr-4 font-medium">Action</th>
-                  <th className="pb-2 pr-4 font-medium">Amount (7 dec)</th>
-                  <th className="pb-2 pr-4 font-medium">Status</th>
-                  <th className="pb-2 font-medium">Explorer</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline/70">
-                {activityRows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="py-3 pr-4 font-medium text-ink">{row.source}</td>
-                    <td className="py-3 pr-4 text-ink">{row.summary}</td>
-                    <td className="py-3 pr-4 font-mono tabular-nums text-ink">
-                      {formatStroopsToUnits7(row.amountStroops)}
-                    </td>
-                    <td className="py-3 pr-4">
+          <div className="divide-y divide-hairline/70">
+            {activityRows.map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-turq">
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-ink">{row.summary}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                      <span>{row.source}</span>
+                      {row.createdAt && (
+                        <>
+                          <span>·</span>
+                          <span>{formatActivityDate(row.createdAt)}</span>
+                        </>
+                      )}
                       <span
-                        className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${statusPillClass(
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusBadgeStyle(
                           row.status,
                         )}`}
                       >
-                        {row.status}
+                        {friendlyApprovalStatus(row.status)}
                       </span>
-                    </td>
-                    <td className="py-3">
-                      {row.txHash ? (
-                        <div className="flex items-center gap-2 font-mono">
-                          <a
-                            href={stellarLabTxUrl(row.txHash)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-turq hover:underline"
-                          >
-                            {row.txHash.slice(0, 8)}…
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                          <a
-                            href={stellarExpertTxUrl(row.txHash)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-muted hover:text-ink hover:underline"
-                          >
-                            Expert
-                          </a>
-                        </div>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {BigInt(row.amountStroops || "0") > 0n && (
+                    <span className="font-mono text-xs font-semibold tabular-nums text-ink">
+                      {formatFriendlyAmount(row.amountStroops)} {row.symbol}
+                    </span>
+                  )}
+                  {row.txHash && (
+                    <a
+                      href={stellarLabTxUrl(row.txHash)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium text-turq transition-colors hover:border-turq/60"
+                    >
+                      Receipt
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>

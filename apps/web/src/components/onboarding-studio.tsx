@@ -1,26 +1,38 @@
 "use client";
 
-import { Check, Copy, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import { AddressPill } from "@/components/address-pill";
+import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
 import type { PublicWalletIdentity } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 
-type TabMode = "create" | "restore";
+type FlowMode = "create" | "import";
 
 export function OnboardingStudio() {
-  const { factoryContractId, refreshHealth, createOrRestoreAndDeploy } = useWallet();
+  const {
+    identity,
+    factoryContractId,
+    onboardingCompletePending,
+    refreshHealth,
+    createOrRestoreAndDeploy,
+    finishOnboarding,
+  } = useWallet();
 
-  const [tab, setTab] = useState<TabMode>("create");
-  const [generatedMnemonic, setGeneratedMnemonic] = useState<string>("");
-  const [restorePhrase, setRestorePhrase] = useState<string>("");
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [flow, setFlow] = useState<FlowMode>("create");
+
+  const [generatedMnemonic, setGeneratedMnemonic] = useState("");
+  const [restorePhrase, setRestorePhrase] = useState("");
   const [backedUp, setBackedUp] = useState(false);
   const [copiedPhrase, setCopiedPhrase] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [confirmPassphrase, setConfirmPassphrase] = useState("");
+
   const [previewState, setPreviewState] = useState<{
     key: string;
     identity: PublicWalletIdentity | null;
@@ -29,16 +41,7 @@ export function OnboardingStudio() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadNewMnemonic = async () => {
-    setErrorMsg(null);
-    setBackedUp(false);
-    try {
-      const phrase = await cryptoWorker.generateMnemonic();
-      setGeneratedMnemonic(phrase);
-    } catch (err) {
-      setErrorMsg(formatActionableError(err));
-    }
-  };
+  const effectiveStep: 1 | 2 | 3 | 4 = onboardingCompletePending ? 4 : step;
 
   useEffect(() => {
     let active = true;
@@ -56,14 +59,30 @@ export function OnboardingStudio() {
     };
   }, [refreshHealth]);
 
+  const loadNewMnemonic = async () => {
+    setErrorMsg(null);
+    setBackedUp(false);
+    try {
+      const phrase = await cryptoWorker.generateMnemonic();
+      setGeneratedMnemonic(phrase);
+    } catch (err) {
+      setErrorMsg(formatActionableError(err));
+    }
+  };
+
   const activeMnemonic = useMemo(
-    () => (tab === "create" ? generatedMnemonic : restorePhrase.trim().replace(/\s+/g, " ")),
-    [generatedMnemonic, restorePhrase, tab],
+    () => (flow === "create" ? generatedMnemonic : restorePhrase.trim().replace(/\s+/g, " ")),
+    [flow, generatedMnemonic, restorePhrase],
   );
 
-  const activeWords = useMemo(
+  const generatedWords = useMemo(
     () => (generatedMnemonic ? generatedMnemonic.split(/\s+/) : []),
     [generatedMnemonic],
+  );
+
+  const importWordCount = useMemo(
+    () => (restorePhrase.trim() ? restorePhrase.trim().split(/\s+/).filter(Boolean).length : 0),
+    [restorePhrase],
   );
 
   const previewKey = `${factoryContractId ?? ""}::${activeMnemonic}`;
@@ -94,8 +113,10 @@ export function OnboardingStudio() {
     };
   }, [activeMnemonic, factoryContractId, previewKey, valid24AndFactory]);
 
-  const preview = valid24AndFactory && previewState?.key === previewKey ? previewState.identity : null;
-  const previewError = valid24AndFactory && previewState?.key === previewKey ? previewState.error : null;
+  const preview =
+    valid24AndFactory && previewState?.key === previewKey ? previewState.identity : null;
+  const previewError =
+    valid24AndFactory && previewState?.key === previewKey ? previewState.error : null;
 
   const handleCopyMnemonic = async () => {
     if (!generatedMnemonic) return;
@@ -108,26 +129,53 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handlePasswordContinue = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    if (passphrase.length < 8) {
+      setErrorMsg("Choose a password with at least 8 characters.");
+      return;
+    }
+    if (passphrase !== confirmPassphrase) {
+      setErrorMsg("Your passwords do not match yet.");
+      return;
+    }
+    if (flow === "create") {
+      setStep(3);
+    } else {
+      void handleFinalDeploy();
+    }
+  };
+
+  const handleImportPhraseContinue = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (importWordCount !== 24) {
+      setErrorMsg(`Enter all 24 recovery words (${importWordCount} entered so far).`);
+      return;
+    }
+    if (previewError) {
+      setErrorMsg(previewError);
+      return;
+    }
+    setStep(3);
+  };
+
+  const handleFinalDeploy = async () => {
     if (busy) return;
     setErrorMsg(null);
 
-    if (tab === "create" && !backedUp) {
-      setErrorMsg("Confirm offline backup of your 24-word recovery phrase before continuing.");
+    if (flow === "create" && !backedUp) {
+      setErrorMsg("Confirm you saved your 24-word recovery phrase before creating your wallet.");
       return;
     }
     const wordCount = activeMnemonic.split(/\s+/).filter(Boolean).length;
     if (wordCount !== 24) {
-      setErrorMsg(`Expected exactly 24 BIP-39 words (got ${wordCount}).`);
+      setErrorMsg(`Expected 24 recovery words (found ${wordCount}).`);
       return;
     }
-    if (passphrase.length < 8) {
-      setErrorMsg("Vault encryption passphrase must be at least 8 characters.");
-      return;
-    }
-    if (passphrase !== confirmPassphrase) {
-      setErrorMsg("Passphrase confirmation does not match.");
+    if (passphrase.length < 8 || passphrase !== confirmPassphrase) {
+      setErrorMsg("Check your password before continuing.");
       return;
     }
 
@@ -136,7 +184,9 @@ export function OnboardingStudio() {
       await createOrRestoreAndDeploy({
         mnemonicPhrase: activeMnemonic,
         passphrase,
+        holdReadyStep: true,
       });
+      setStep(4);
     } catch (err) {
       setErrorMsg(formatActionableError(err));
     } finally {
@@ -144,259 +194,408 @@ export function OnboardingStudio() {
     }
   };
 
+  const startFlow = (nextFlow: FlowMode) => {
+    setFlow(nextFlow);
+    setErrorMsg(null);
+    setStep(2);
+  };
+
+  const goBack = () => {
+    setErrorMsg(null);
+    setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : 1));
+  };
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-center px-4 py-10">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+    <div className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-4 py-10">
+      <div className="mb-6 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
           <Image
             src="/brand/dark-mode-logo.png"
-            alt="Turq Wallet emblem"
-            width={40}
-            height={40}
+            alt="Turq Wallet"
+            width={34}
+            height={34}
             className="rounded-lg border border-turq/30"
           />
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-ink">
-              Turq Post-Quantum Wallet
-            </h1>
-            <p className="text-sm text-muted">
-              Client-Side NIST FIPS 204 ML-DSA-65 Custody · Stellar Protocol 30 (CAP-0087)
-            </p>
-          </div>
+          <span className="text-base font-bold tracking-tight text-ink">Turq</span>
         </div>
-        <span className="rounded-full border border-turq/40 bg-turq/10 px-3 py-1 font-mono text-xs text-turq">
-          Zero Server Key Custody
+        <span className="rounded-full border border-hairline bg-slate-panel px-3 py-1 text-xs text-muted">
+          Step {effectiveStep} of 4
         </span>
       </div>
 
-      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 shadow-xl sm:p-8">
-        <div
-          role="tablist"
-          aria-label="Wallet onboarding mode"
-          className="inline-flex rounded-lg border border-hairline bg-obsidian p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "create"}
-            onClick={() => {
-              setTab("create");
-              setErrorMsg(null);
-            }}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "create"
-                ? "bg-elevated text-turq"
-                : "text-muted hover:text-ink"
+      {/* Progress bar */}
+      <div
+        aria-hidden="true"
+        className="mb-6 grid grid-cols-4 gap-2"
+      >
+        {[1, 2, 3, 4].map((idx) => (
+          <div
+            key={idx}
+            className={`h-1.5 rounded-full transition-colors ${
+              idx <= effectiveStep ? "bg-turq" : "bg-hairline"
             }`}
-          >
-            Create Quantum Wallet
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "restore"}
-            onClick={() => {
-              setTab("restore");
-              setErrorMsg(null);
-            }}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-              tab === "restore"
-                ? "bg-elevated text-turq"
-                : "text-muted hover:text-ink"
-            }`}
-          >
-            Restore with 24 Words
-          </button>
-        </div>
+          />
+        ))}
+      </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-6">
-          {tab === "create" ? (
+      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 shadow-xl sm:p-8">
+        {effectiveStep === 1 && (
+          <div className="space-y-6">
+            <div className="space-y-2 text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-turq/30 bg-turq/10">
+                <ShieldCheck className="h-7 w-7 text-turq" aria-hidden="true" />
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">
+                Your quantum-safe Stellar wallet
+              </h1>
+              <p className="text-sm leading-relaxed text-muted">
+                Send tokens, explore Stellar apps, and set safe spending rules for AI assistants. Your keys never leave this device.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => startFlow("create")}
+                className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90"
+              >
+                Create a new wallet
+              </button>
+              <button
+                type="button"
+                onClick={() => startFlow("import")}
+                className="w-full rounded-xl border border-hairline bg-elevated px-5 py-3 text-sm font-semibold text-ink transition-colors hover:border-turq/60"
+              >
+                I already have a recovery phrase
+              </button>
+            </div>
+
+            <TechDetails label="How Turq protects your funds">
+              <p className="leading-relaxed">
+                Your 24-word recovery phrase stays encrypted inside this browser with Argon2id and AES-256-GCM, and your account signs transactions with post-quantum FIPS 204 ML-DSA-65 on Stellar Protocol 30 (CAP-0087).
+              </p>
+            </TechDetails>
+          </div>
+        )}
+
+        {/* Create Path Step 2 OR Import Path Step 3: Create Password */}
+        {((flow === "create" && effectiveStep === 2) ||
+          (flow === "import" && effectiveStep === 3)) && (
+          <form onSubmit={handlePasswordContinue} className="space-y-5">
+            <button
+              type="button"
+              onClick={goBack}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back
+            </button>
+
+            <div>
+              <h1 className="text-xl font-bold text-ink">
+                {flow === "create" ? "Create a password" : "Create a password for this device"}
+              </h1>
+              <p className="mt-1 text-sm text-muted">
+                This locks your wallet on this browser so nobody else using your device can open it.
+              </p>
+            </div>
+
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">
-                    Your 24-Word Post-Quantum Recovery Phrase
-                  </h2>
-                  <p className="text-xs text-muted">
-                    Generated strictly inside your browser WASM worker. Never transmitted to any server.
+              <div>
+                <label htmlFor="onboard-password" className="block text-sm font-medium text-ink">
+                  Password
+                </label>
+                <input
+                  id="onboard-password"
+                  type="password"
+                  value={passphrase}
+                  onChange={(e) => setPassphrase(e.target.value)}
+                  placeholder="At least 8 characters…"
+                  autoComplete="new-password"
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                />
+              </div>
+              <div>
+                <label htmlFor="onboard-password-confirm" className="block text-sm font-medium text-ink">
+                  Confirm password
+                </label>
+                <input
+                  id="onboard-password-confirm"
+                  type="password"
+                  value={confirmPassphrase}
+                  onChange={(e) => setConfirmPassphrase(e.target.value)}
+                  placeholder="Re-enter your password…"
+                  autoComplete="new-password"
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                />
+              </div>
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {flow === "create"
+                ? "Continue"
+                : busy
+                  ? "Restoring your wallet…"
+                  : "Import wallet"}
+            </button>
+          </form>
+        )}
+
+        {/* Create Path Step 3: Save 24-Word Phrase */}
+        {flow === "create" && effectiveStep === 3 && (
+          <div className="space-y-5">
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back
+            </button>
+
+            <div>
+              <h1 className="text-xl font-bold text-ink">Save your recovery phrase</h1>
+              <p className="mt-1 text-sm text-muted">
+                Write these 24 words down somewhere safe. Nobody at Turq can reset or recover them if lost.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyMnemonic()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-turq/60"
+              >
+                {copiedPhrase ? (
+                  <Check className="h-3.5 w-3.5 text-turq" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                )}
+                {copiedPhrase ? "Copied" : "Copy phrase"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void loadNewMnemonic()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-turq/60"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                New phrase
+              </button>
+            </div>
+
+            <div
+              data-testid="mnemonic-grid"
+              className="grid grid-cols-2 gap-2 rounded-xl border border-hairline bg-obsidian/80 p-3.5 sm:grid-cols-3"
+            >
+              {generatedWords.map((word, idx) => (
+                <div
+                  key={`${idx}-${word}`}
+                  className="flex items-center gap-2 rounded-lg border border-hairline bg-elevated/60 px-2.5 py-1.5 font-mono text-xs"
+                  translate="no"
+                >
+                  <span className="w-5 text-right text-[11px] text-muted">{idx + 1}.</span>
+                  <span className="font-medium text-ink">{word}</span>
+                </div>
+              ))}
+            </div>
+
+            <label
+              htmlFor="confirm-mnemonic-backup"
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-hairline bg-obsidian/50 p-3 text-xs text-ink"
+            >
+              <input
+                id="confirm-mnemonic-backup"
+                type="checkbox"
+                checked={backedUp}
+                onChange={(e) => setBackedUp(e.target.checked)}
+                className="h-4 w-4 accent-[#14D8C4]"
+              />
+              <span>I saved my 24-word recovery phrase in a safe place</span>
+            </label>
+
+            <TechDetails label="View technical details">
+              {preview ? (
+                <div className="space-y-1.5">
+                  <p>
+                    <span className="text-ink">Account address:</span>{" "}
+                    <code data-testid="preview-c-address" className="break-all font-mono text-turq" translate="no">
+                      {preview.c_address}
+                    </code>
+                  </p>
+                  <p>
+                    <span className="text-ink">Post-quantum key fingerprint:</span>{" "}
+                    <code className="font-mono" translate="no">
+                      {truncateStrKey(preview.public_key_sha256_hex, 10, 10)}
+                    </code>
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-turq/60"
-                  >
-                    {copiedPhrase ? (
-                      <Check className="h-3.5 w-3.5 text-turq" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    )}
-                    {copiedPhrase ? "Copied" : "Copy Phrase"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadNewMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-turq/60"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    Regenerate
-                  </button>
-                </div>
-              </div>
+              ) : (
+                <p>{previewError ?? "Connecting to Testnet server to compute wallet preview…"}</p>
+              )}
+            </TechDetails>
 
+            {errorMsg && (
               <div
-                data-testid="mnemonic-grid"
-                className="grid grid-cols-2 gap-2.5 rounded-xl border border-hairline bg-obsidian/80 p-4 sm:grid-cols-4 md:grid-cols-6"
+                role="alert"
+                className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
               >
-                {activeWords.map((word, idx) => (
-                  <div
-                    key={`${idx}-${word}`}
-                    className="flex items-center gap-2 rounded-md border border-hairline bg-elevated/70 px-2.5 py-1.5 font-mono text-xs"
-                    translate="no"
-                  >
-                    <span className="w-5 text-right text-[11px] text-muted">{idx + 1}.</span>
-                    <span className="font-medium text-ink">{word}</span>
-                  </div>
-                ))}
+                {errorMsg}
               </div>
+            )}
 
-              <label
-                htmlFor="confirm-mnemonic-backup"
-                className="flex cursor-pointer items-center gap-2.5 text-xs text-ink"
-              >
-                <input
-                  id="confirm-mnemonic-backup"
-                  type="checkbox"
-                  checked={backedUp}
-                  onChange={(e) => setBackedUp(e.target.checked)}
-                  className="h-4 w-4 accent-[#14D8C4]"
-                />
-                <span>
-                  I have backed up my 24-word recovery phrase offline and understand Turq Server cannot recover it.
-                </span>
-              </label>
+            <button
+              type="button"
+              onClick={() => void handleFinalDeploy()}
+              disabled={busy}
+              className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {busy ? "Setting up your wallet…" : "Create wallet"}
+            </button>
+          </div>
+        )}
+
+        {/* Import Path Step 2: Paste 24 Words */}
+        {flow === "import" && effectiveStep === 2 && (
+          <form onSubmit={handleImportPhraseContinue} className="space-y-5">
+            <button
+              type="button"
+              onClick={goBack}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back
+            </button>
+
+            <div>
+              <h1 className="text-xl font-bold text-ink">Import your wallet</h1>
+              <p className="mt-1 text-sm text-muted">
+                Enter your 24-word recovery phrase separated by spaces. Your existing Stellar balance and settings will load automatically.
+              </p>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <label htmlFor="restore-mnemonic-input" className="block text-sm font-medium text-ink">
-                Enter 24-Word BIP-39 Recovery Phrase
-              </label>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="restore-mnemonic-input" className="text-sm font-medium text-ink">
+                  24-word recovery phrase
+                </label>
+                <span className="font-mono text-xs text-muted">{importWordCount} / 24 words</span>
+              </div>
               <textarea
                 id="restore-mnemonic-input"
                 rows={4}
                 value={restorePhrase}
                 onChange={(e) => setRestorePhrase(e.target.value)}
-                placeholder="word1 word2 word3 … word24"
+                placeholder="Paste or type your 24 words…"
                 spellCheck={false}
                 autoComplete="off"
-                className="w-full rounded-xl border border-hairline bg-obsidian p-3 font-mono text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian p-3 font-mono text-sm text-ink placeholder:text-muted/60"
               />
-              <p className="text-xs text-muted">
-                Restoring deterministically re-derives your identical ML-DSA-65 keypair and{" "}
-                <code className="font-mono text-turq">C…</code> Smart Account via HKDF-SHA256.
-              </p>
             </div>
-          )}
 
-          <div className="rounded-xl border border-hairline bg-elevated/50 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-ink">
-              <span className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-turq" aria-hidden="true" />
-                Deterministic Counterfactual Identity Preview
-              </span>
-              <span className="font-mono text-muted">1,952 B ML-DSA-65 PK</span>
-            </div>
-            {preview ? (
-              <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                <div>
-                  <span className="text-muted">Predicted Smart Account (C…)</span>
-                  <p
-                    data-testid="preview-c-address"
-                    className="mt-0.5 break-all font-mono text-turq"
-                    translate="no"
-                  >
+            <TechDetails label="View technical details">
+              {preview ? (
+                <p>
+                  <span className="text-ink">Matched wallet address:</span>{" "}
+                  <code data-testid="preview-c-address" className="break-all font-mono text-turq" translate="no">
                     {preview.c_address}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-muted">Verifying Key SHA-256 Fingerprint</span>
-                  <p className="mt-0.5 font-mono text-ink" translate="no">
-                    {truncateStrKey(preview.public_key_sha256_hex, 12, 12)}
-                  </p>
-                </div>
+                  </code>
+                </p>
+              ) : (
+                <p>{previewError ?? "Enter all 24 valid words to verify the matching wallet address."}</p>
+              )}
+            </TechDetails>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+              >
+                {errorMsg}
               </div>
-            ) : (
-              <p className="mt-2 text-xs text-muted">
-                {previewError
-                  ? previewError
-                  : factoryContractId
-                    ? "Enter all 24 valid BIP-39 words to preview your deterministic C… Smart Account."
-                    : "Waiting for turq-server health endpoint to resolve TurqFactory…"}
-              </p>
             )}
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="vault-passphrase" className="block text-sm font-medium text-ink">
-                Local Vault Passphrase (Argon2id)
-              </label>
-              <input
-                id="vault-passphrase"
-                type="password"
-                value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Minimum 8 characters…"
-                autoComplete="new-password"
-                required
-                className="mt-1.5 w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 text-sm text-ink placeholder:text-muted/60"
-              />
-            </div>
-            <div>
-              <label htmlFor="vault-passphrase-confirm" className="block text-sm font-medium text-ink">
-                Confirm Passphrase
-              </label>
-              <input
-                id="vault-passphrase-confirm"
-                type="password"
-                value={confirmPassphrase}
-                onChange={(e) => setConfirmPassphrase(e.target.value)}
-                placeholder="Re-enter passphrase…"
-                autoComplete="new-password"
-                required
-                className="mt-1.5 w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 text-sm text-ink placeholder:text-muted/60"
-              />
-            </div>
-          </div>
-
-          {errorMsg && (
-            <div
-              role="alert"
-              className="rounded-lg border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
-            <p className="text-xs text-muted">
-              Encrypted locally with Argon2id + AES-256-GCM in IndexedDB.
-            </p>
             <button
               type="submit"
-              disabled={busy}
-              className="inline-flex items-center gap-2 rounded-lg bg-turq px-5 py-2.5 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90"
             >
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {busy
-                ? "Deploying Smart Account…"
-                : tab === "create"
-                  ? "Deploy Smart Account on Testnet"
-                  : "Restore Smart Account on Testnet"}
+              Continue
             </button>
+          </form>
+        )}
+
+        {/* Step 4: Ready */}
+        {effectiveStep === 4 && identity && (
+          <div className="space-y-6 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-turq/40 bg-turq/15 text-turq">
+              {flow === "import" ? (
+                <KeyRound className="h-7 w-7" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
+              )}
+            </div>
+
+            <div>
+              <h1 className="text-2xl font-bold text-ink">
+                {flow === "import" ? "Wallet restored" : "Your wallet is ready"}
+              </h1>
+              <p className="mt-1.5 text-sm text-muted">
+                {flow === "import"
+                  ? "Your account and balances have been restored to this device."
+                  : "You can now receive tokens, try free Testnet XLM, and explore apps."}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted">Your wallet address</span>
+                <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
+              </div>
+              <p
+                data-testid="ready-c-address"
+                className="mt-2 break-all font-mono text-xs text-ink"
+                translate="no"
+              >
+                {identity.c_address}
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                data-testid="open-wallet-btn"
+                onClick={() => finishOnboarding({ startTour: flow === "create" })}
+                className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90"
+              >
+                Open wallet
+              </button>
+              {flow === "create" && (
+                <button
+                  type="button"
+                  onClick={() => finishOnboarding({ startTour: false })}
+                  className="w-full rounded-xl py-2 text-xs font-medium text-muted transition-colors hover:text-ink"
+                >
+                  Skip welcome tour
+                </button>
+              )}
+            </div>
           </div>
-        </form>
+        )}
       </div>
     </div>
   );

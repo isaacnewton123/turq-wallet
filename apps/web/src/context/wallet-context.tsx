@@ -18,7 +18,7 @@ import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   STELLAR_TESTNET_PASSPHRASE,
-  formatStroopsToUnits7,
+  formatFriendlyAmount,
 } from "@/lib/stroops";
 import type {
   AccountInfoResponse,
@@ -84,6 +84,9 @@ interface WalletContextValue {
   bannerNotice: BannerNotice | null;
   modalTarget: ApprovalModalTarget | null;
   freezeModalOpen: boolean;
+  receiveModalOpen: boolean;
+  onboardingCompletePending: boolean;
+  tourOpen: boolean;
   clearNotice: () => void;
   announceNotice: (kind: BannerNotice["kind"], text: string) => void;
   refreshHealth: () => Promise<HealthResponse | null>;
@@ -95,7 +98,13 @@ interface WalletContextValue {
   createOrRestoreAndDeploy: (params: {
     mnemonicPhrase: string;
     passphrase: string;
+    holdReadyStep?: boolean;
   }) => Promise<DeployAccountResponse>;
+  finishOnboarding: (options?: { startTour?: boolean }) => void;
+  startTour: () => void;
+  closeTour: () => void;
+  openReceiveModal: () => void;
+  closeReceiveModal: () => void;
   fundFromFaucet: () => Promise<void>;
   requestTxApproval: (input: UserApprovalInput) => Promise<SponsorTxResponse | null>;
   openAgentApprovalModal: (approval: ApprovalRecord) => Promise<ApprovalRecord | null>;
@@ -104,6 +113,26 @@ interface WalletContextValue {
   completeAgentApproval: (updated: ApprovalRecord) => Promise<void>;
   openFreezeModal: () => void;
   closeFreezeModal: () => void;
+}
+
+const TOUR_STORAGE_KEY = "turq_tour_v1_done";
+
+function readTourCompleted(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(TOUR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markTourCompleted() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -120,6 +149,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [bannerNotice, setBannerNotice] = useState<BannerNotice | null>(null);
   const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
   const [freezeModalOpen, setFreezeModalOpen] = useState(false);
+  const [receiveModalOpen, setReceiveModalOpen] = useState(false);
+  const [onboardingCompletePending, setOnboardingCompletePending] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
 
   const modalRef = useRef<ApprovalModalTarget | null>(null);
 
@@ -223,7 +255,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (ev.status === "PENDING_APPROVAL") {
         setBannerNotice({
           kind: "info",
-          text: `New AI Agent request (${ev.approval_id}): ${ev.summary}`,
+          text: `New AI assistant request waiting: ${ev.summary}`,
         });
       }
     });
@@ -266,6 +298,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const snap = await cryptoWorker.lockVault();
     setStatus(snap.status);
     setIdentity(snap.identity);
+    setOnboardingCompletePending(false);
+    setTourOpen(false);
+    setReceiveModalOpen(false);
   }, []);
 
   const wipeVault = useCallback(async () => {
@@ -275,7 +310,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setAccountInfo(null);
     setApprovals([]);
     setLocalActivity([]);
-    setBannerNotice({ kind: "info", text: "Local browser vault wiped." });
+    setOnboardingCompletePending(false);
+    setTourOpen(false);
+    setReceiveModalOpen(false);
+    setBannerNotice({ kind: "info", text: "Wallet removed from this browser." });
   }, []);
 
   const setAutoLockMinutes = useCallback(async (minutes: number) => {
@@ -284,13 +322,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const createOrRestoreAndDeploy = useCallback(
-    async (params: { mnemonicPhrase: string; passphrase: string }) => {
+    async (params: { mnemonicPhrase: string; passphrase: string; holdReadyStep?: boolean }) => {
       let currentHealth = health;
       if (!currentHealth) {
         currentHealth = await refreshHealth();
       }
       if (!currentHealth) {
-        throw new Error("Backend server unreachable — cannot resolve TurqFactory contract");
+        throw new Error("Could not reach the Turq server — verify the backend is running.");
       }
       const resolvedFactory =
         currentHealth.factory_contract_id ??
@@ -312,29 +350,54 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         c_address: deployed.c_address,
         factory_contract_id: deployed.factory_contract_id,
       };
+      setOnboardingCompletePending(Boolean(params.holdReadyStep));
       setStatus(snap.status);
       setIdentity(updatedIdentity);
       setWasmVersion(snap.wasmVersion);
       setAutoLockMinutesState(snap.autoLockMinutes);
 
       await Promise.all([refreshHealth(), refreshWalletData(deployed.c_address)]);
-      announceNotice(
-        "success",
-        deployed.already_deployed
-          ? `Restored Smart Account ${deployed.c_address}`
-          : `Deployed Post-Quantum Smart Account ${deployed.c_address}`,
-      );
+      if (!params.holdReadyStep) {
+        announceNotice(
+          "success",
+          deployed.already_deployed
+            ? "Wallet restored and ready."
+            : "Your new quantum-safe wallet is ready.",
+        );
+      }
       return deployed;
     },
     [announceNotice, health, refreshHealth, refreshWalletData],
   );
+
+  const finishOnboarding = useCallback((options?: { startTour?: boolean }) => {
+    setOnboardingCompletePending(false);
+    if (options?.startTour && !readTourCompleted()) {
+      setTourOpen(true);
+    } else if (options?.startTour === false) {
+      markTourCompleted();
+      setTourOpen(false);
+    }
+  }, []);
+
+  const startTour = useCallback(() => {
+    setTourOpen(true);
+  }, []);
+
+  const closeTour = useCallback(() => {
+    markTourCompleted();
+    setTourOpen(false);
+  }, []);
+
+  const openReceiveModal = useCallback(() => setReceiveModalOpen(true), []);
+  const closeReceiveModal = useCallback(() => setReceiveModalOpen(false), []);
 
   const fundFromFaucet = useCallback(async () => {
     if (!identity?.c_address) return;
     const res = await turqApi.fundAccount(identity.c_address);
     await appendLocalActivity(identity.c_address, {
       id: `faucet_${res.tx_hash}`,
-      summary: `Testnet Faucet Drip (+${formatStroopsToUnits7(res.amount_stroops)} XLM)`,
+      summary: `Received ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM`,
       tx_hash: res.tx_hash,
       status: "APPROVED_SETTLED",
       amount_stroops: res.amount_stroops,
@@ -344,7 +407,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     await refreshWalletData(identity.c_address);
     announceNotice(
       "success",
-      `Funded ${formatStroopsToUnits7(res.amount_stroops)} Testnet XLM (${res.tx_hash.slice(0, 10)}…)`,
+      `Added ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM to your wallet.`,
     );
   }, [announceNotice, identity, refreshWalletData]);
 
@@ -436,6 +499,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     bannerNotice,
     modalTarget,
     freezeModalOpen,
+    receiveModalOpen,
+    onboardingCompletePending,
+    tourOpen,
     clearNotice,
     announceNotice,
     refreshHealth,
@@ -445,6 +511,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     wipeVault,
     setAutoLockMinutes,
     createOrRestoreAndDeploy,
+    finishOnboarding,
+    startTour,
+    closeTour,
+    openReceiveModal,
+    closeReceiveModal,
     fundFromFaucet,
     requestTxApproval,
     openAgentApprovalModal,

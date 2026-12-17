@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatFriendlyAmount,
   formatStroopsToUnits7,
+  friendlyApprovalStatus,
+  friendlyAssetMeta,
+  friendlyRiskMeta,
   isValidCAddress,
   isValidGAddress,
   isValidRecipientAddress,
@@ -8,6 +12,7 @@ import {
   parseUnits7ToStroops,
   truncateStrKey,
   USDC_ISSUER_TESTNET,
+  USDC_SAC_TESTNET,
 } from "@/lib/stroops";
 
 describe("integer stroop math and StrKey helpers", () => {
@@ -41,5 +46,42 @@ describe("integer stroop math and StrKey helpers", () => {
     expect(isValidRecipientAddress(USDC_ISSUER_TESTNET)).toBe(true);
     expect(isValidRecipientAddress("bad-address")).toBe(false);
     expect(truncateStrKey(NATIVE_XLM_SAC_TESTNET)).toBe("CDLZFC…HGCYSC");
+  });
+
+  it("formats consumer-friendly amounts with commas and clean trailing zeroes", () => {
+    expect(formatFriendlyAmount(0n)).toBe("0.00");
+    expect(formatFriendlyAmount("1000000000")).toBe("100.00");
+    expect(formatFriendlyAmount("875000000")).toBe("87.50");
+    expect(formatFriendlyAmount("123456789000")).toBe("12,345.6789");
+    expect(formatFriendlyAmount("4500")).toBe("0.00045");
+    expect(formatFriendlyAmount("1")).toBe("0.0000001");
+  });
+
+  it("maps asset addresses, statuses, and risk flags to friendly consumer copy", () => {
+    expect(friendlyAssetMeta(NATIVE_XLM_SAC_TESTNET, "XLM (Native SAC)")).toEqual({
+      symbol: "XLM",
+      name: "Stellar Lumens",
+    });
+    expect(friendlyAssetMeta(USDC_SAC_TESTNET, "USDC (Testnet SAC)")).toEqual({
+      symbol: "USDC",
+      name: "USD Coin",
+    });
+    expect(friendlyAssetMeta("CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM", "AQUA (SAC)")).toEqual({
+      symbol: "AQUA",
+      name: "AQUA",
+    });
+
+    expect(friendlyApprovalStatus("APPROVED_SETTLED")).toBe("Completed");
+    expect(friendlyApprovalStatus("PENDING_APPROVAL")).toBe("Waiting for approval");
+    expect(friendlyApprovalStatus("REJECTED")).toBe("Declined");
+    expect(friendlyApprovalStatus("CANCELLED_BY_FREEZE")).toBe("Cancelled (Wallet paused)");
+    expect(friendlyApprovalStatus("FAILED_ONCHAIN")).toBe("Failed");
+    expect(friendlyApprovalStatus("EXPIRED")).toBe("Expired");
+
+    expect(friendlyRiskMeta("NEW_RECIPIENT").title).toContain("First-time");
+    expect(friendlyRiskMeta("UNVERIFIED_CONTRACT").title).toContain("Unverified");
+    expect(friendlyRiskMeta("LARGE_AMOUNT").title).toContain("Large");
+    expect(friendlyRiskMeta("HIGH_DAILY_UTILIZATION").title).toContain("daily");
+    expect(friendlyRiskMeta("REGULATED_ASSET_FLAG").title).toContain("compliance");
   });
 });

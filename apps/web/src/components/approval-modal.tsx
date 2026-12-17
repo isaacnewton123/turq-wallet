@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ExternalLink, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
@@ -12,8 +13,10 @@ import {
 } from "@/lib/stellar-xdr";
 import {
   STELLAR_TESTNET_PASSPHRASE,
+  formatFriendlyAmount,
   formatStroopsToUnits7,
-  stellarLabTxUrl,
+  friendlyAssetMeta,
+  friendlyRiskMeta,
   truncateStrKey,
 } from "@/lib/stroops";
 import type { PublicWalletIdentity, RiskFlag } from "@/lib/types";
@@ -29,21 +32,6 @@ interface RecordingPreview {
   expirationLedger: number;
   minResourceFeeStroops: string;
   returnValue: unknown;
-}
-
-function riskFlagLabel(flag: RiskFlag): string {
-  switch (flag) {
-    case "NEW_RECIPIENT":
-      return "NEW RECIPIENT";
-    case "UNVERIFIED_CONTRACT":
-      return "UNVERIFIED CONTRACT";
-    case "LARGE_AMOUNT":
-      return "LARGE AMOUNT";
-    case "HIGH_DAILY_UTILIZATION":
-      return "HIGH 24H UTILIZATION";
-    case "REGULATED_ASSET_FLAG":
-      return "REGULATED ASSET FLAG";
-  }
 }
 
 export function ApprovalModal() {
@@ -83,8 +71,12 @@ interface ApprovalModalDialogProps {
   relayerGAddress: string | null;
   modalTarget: ApprovalModalTarget;
   closeApprovalModal: () => void;
-  completeUserApproval: (res: Parameters<ReturnType<typeof useWallet>["completeUserApproval"]>[0]) => Promise<void>;
-  completeAgentApproval: (res: Parameters<ReturnType<typeof useWallet>["completeAgentApproval"]>[0]) => Promise<void>;
+  completeUserApproval: (
+    res: Parameters<ReturnType<typeof useWallet>["completeUserApproval"]>[0],
+  ) => Promise<void>;
+  completeAgentApproval: (
+    res: Parameters<ReturnType<typeof useWallet>["completeAgentApproval"]>[0],
+  ) => Promise<void>;
   announceNotice: (kind: "success" | "error" | "info", text: string) => void;
 }
 
@@ -150,15 +142,15 @@ function ApprovalModalDialog({
     ? (modalTarget.riskFlags ?? [])
     : modalTarget.approval.risk_flags;
 
-  const originLabel = isUser ? modalTarget.originLabel : "AI Agent Proposal";
+  const originLabel = isUser ? modalTarget.originLabel : "AI Assistant Request";
   const summaryText = isUser ? modalTarget.summary : modalTarget.approval.summary;
   const contractLabel = isUser
     ? modalTarget.contractId
     : modalTarget.approval.asset_or_contract;
   const methodLabel = isUser ? modalTarget.method : modalTarget.approval.method;
-  const deltaLabel = isUser
+  const amountLabel = isUser
     ? modalTarget.balanceDeltaLabel
-    : `${formatStroopsToUnits7(modalTarget.approval.amount_stroops)} units`;
+    : `${formatFriendlyAmount(modalTarget.approval.amount_stroops)} ${friendlyAssetMeta(modalTarget.approval.asset_or_contract).symbol}`;
 
   const handleApproveAndSign = async () => {
     if (submitLockRef.current || submitting) return;
@@ -190,10 +182,7 @@ function ApprovalModalDialog({
         });
 
         const receipt = await turqApi.sponsorTx(enforced.enforcingTxXdr);
-        announceNotice(
-          "success",
-          `Settled with ML-DSA-65 on Stellar Testnet (${receipt.tx_hash.slice(0, 10)}…)`,
-        );
+        announceNotice("success", "Transaction completed on Stellar Testnet.");
         await completeUserApproval(receipt);
       } else {
         let expirationLedger = 60_000;
@@ -217,10 +206,7 @@ function ApprovalModalDialog({
           modalTarget.approval.approval_id,
           enforced.enforcingTxXdr,
         );
-        announceNotice(
-          "success",
-          `Approved & settled AI agent request ${res.approval.approval_id} (${res.approval.tx_hash?.slice(0, 10) ?? "confirmed"}…)`,
-        );
+        announceNotice("success", "AI assistant request approved and settled.");
         await completeAgentApproval(res.approval);
       }
     } catch (err) {
@@ -240,10 +226,10 @@ function ApprovalModalDialog({
     try {
       const updated = await turqApi.rejectApproval(
         modalTarget.approval.approval_id,
-        "Rejected by wallet owner in Turq Wallet modal",
+        "Declined by wallet owner",
         (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
       );
-      announceNotice("info", `Rejected AI agent proposal ${updated.approval_id}`);
+      announceNotice("info", "Request declined.");
       await completeAgentApproval(updated);
     } catch (err) {
       setSubmitError(formatActionableError(err));
@@ -262,152 +248,128 @@ function ApprovalModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="approval-modal-title"
-        className="w-full max-w-xl rounded-xl border border-hairline bg-slate-panel p-6 shadow-2xl"
+        className="w-full max-w-lg rounded-2xl border border-hairline bg-slate-panel p-6 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-turq/30 bg-turq/10 text-turq">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-turq/30 bg-turq/10 text-turq">
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 id="approval-modal-title" className="text-lg font-semibold text-ink">
-                Approve & Sign with ML-DSA-65
+              <h2 id="approval-modal-title" className="text-lg font-bold text-ink">
+                {isUser ? "Review transaction" : "Approve AI request"}
               </h2>
-              <p className="text-xs text-muted">
-                Origin: <span className="font-medium text-ink">{originLabel}</span>
-              </p>
+              <p className="text-xs text-muted">{originLabel}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={closeApprovalModal}
             disabled={submitting}
-            aria-label="Close approval modal"
-            className="rounded-md p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink disabled:opacity-40"
+            aria-label="Close transaction review"
+            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="mt-5 space-y-4">
-          <div className="rounded-lg border border-hairline bg-elevated/80 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-              <span>Authorizing Smart Account</span>
-              <span className="font-mono text-ink" translate="no">
-                {truncateStrKey(identity.c_address, 8, 8)}
+          <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 space-y-3">
+            <p className="text-sm font-medium text-ink">{summaryText}</p>
+            <div className="flex items-center justify-between border-t border-hairline pt-3 text-xs">
+              <span className="text-muted">Amount / Effect</span>
+              <span className="font-mono text-sm font-semibold tabular-nums text-ink">
+                {amountLabel}
               </span>
             </div>
-            <p className="mt-2 text-sm font-medium text-ink">{summaryText}</p>
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-hairline pt-3 text-xs sm:grid-cols-2">
-              <div>
-                <span className="text-muted">Contract</span>
-                <p className="mt-0.5 font-mono text-ink" translate="no">
-                  {truncateStrKey(contractLabel, 8, 6)}
-                </p>
-              </div>
-              <div>
-                <span className="text-muted">Function</span>
-                <p className="mt-0.5 font-mono text-turq">{methodLabel}</p>
-              </div>
-              <div>
-                <span className="text-muted">Asset / Scope</span>
-                <p className="mt-0.5 font-mono tabular-nums text-ink">{deltaLabel}</p>
-              </div>
-              <div>
-                <span className="text-muted">User XLM Gas Fee</span>
-                <p className="mt-0.5 font-mono tabular-nums text-turq">
-                  0.0000000 XLM (Sponsored)
-                </p>
-              </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">Network fee</span>
+              <span className="font-medium text-turq">Free (Sponsored on Testnet)</span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">Signing wallet</span>
+              <span className="font-mono text-ink" translate="no">
+                {truncateStrKey(identity.c_address, 6, 6)}
+              </span>
             </div>
           </div>
 
           {riskFlags.length > 0 && (
-            <div className="rounded-lg border border-caution/40 bg-caution/10 p-3.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-caution">
+            <div className="rounded-xl border border-caution/40 bg-caution/10 p-3.5 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-caution">
                 <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Risk Flags Detected</span>
+                <span>Things to check</span>
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {riskFlags.map((flag) => (
-                  <span
-                    key={flag}
-                    className="rounded border border-caution/50 bg-obsidian/70 px-2 py-0.5 font-mono text-[11px] font-medium text-caution"
-                  >
-                    {riskFlagLabel(flag)}
-                  </span>
-                ))}
-              </div>
+              <ul className="space-y-1.5 text-xs text-ink">
+                {riskFlags.map((flag) => {
+                  const info = friendlyRiskMeta(flag);
+                  return (
+                    <li key={flag}>
+                      <span className="font-semibold text-caution">{info.title}:</span>{" "}
+                      <span className="text-muted">{info.description}</span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
 
-          <div className="rounded-lg border border-hairline bg-obsidian/60 p-3.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-ink">Post-Quantum Two-Pass Simulation</span>
-              <span className="rounded bg-turq/15 px-2 py-0.5 font-mono text-[11px] text-turq">
-                CAP-0087 · verify_sig_ml_dsa_65
-              </span>
+          {simLoading && (
+            <p className="text-xs text-muted">Checking transaction safety before signing…</p>
+          )}
+
+          {simError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+            >
+              Simulation could not complete: {simError}
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-2 text-muted sm:grid-cols-3">
+          )}
+
+          <TechDetails label="View technical details">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
-                <span>Signature Size</span>
-                <p className="font-mono text-ink">3,309 bytes</p>
+                <span className="text-muted">Contract</span>
+                <p className="mt-0.5 break-all font-mono text-ink" translate="no">
+                  {contractLabel}
+                </p>
               </div>
               <div>
-                <span>Context Domain</span>
-                <p className="font-mono text-ink">turq:soroban-auth:v1</p>
+                <span className="text-muted">Method</span>
+                <p className="mt-0.5 font-mono text-turq">{methodLabel}</p>
               </div>
               <div>
-                <span>Metered Resource Fee</span>
-                <p className="font-mono tabular-nums text-ink">
-                  {simLoading
-                    ? "Simulating…"
-                    : preview
-                      ? `${formatStroopsToUnits7(preview.minResourceFeeStroops)} XLM`
-                      : "Enforcing pass"}
+                <span className="text-muted">Verification</span>
+                <p className="mt-0.5 font-mono text-ink">CAP-0087 · ML-DSA-65 (3,309 B)</p>
+              </div>
+              <div>
+                <span className="text-muted">Sponsored resource fee</span>
+                <p className="mt-0.5 font-mono tabular-nums text-ink">
+                  {preview
+                    ? `${formatStroopsToUnits7(preview.minResourceFeeStroops)} XLM`
+                    : "Metered on confirmation"}
                 </p>
               </div>
             </div>
-            {simError && (
-              <p className="mt-2 text-danger" role="alert">
-                Pre-sign Recording simulation failed: {simError}
-              </p>
-            )}
-          </div>
-
-          {!isUser && modalTarget.approval.tx_hash && (
-            <div className="flex items-center justify-between rounded-lg border border-turq/30 bg-turq/10 px-3 py-2 text-xs text-turq">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                Settled
-              </span>
-              <a
-                href={stellarLabTxUrl(modalTarget.approval.tx_hash)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 underline"
-              >
-                Stellar Lab <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            </div>
-          )}
+          </TechDetails>
 
           {submitError && (
             <div
               role="alert"
-              className="rounded-lg border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+              className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
             >
               {submitError}
             </div>
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={closeApprovalModal}
             disabled={submitting}
-            className="rounded-lg border border-hairline bg-elevated px-4 py-2 text-sm font-medium text-muted transition-colors hover:text-ink disabled:opacity-40"
+            className="rounded-xl border border-hairline bg-elevated px-4 py-2.5 text-sm font-medium text-muted transition-colors hover:text-ink disabled:opacity-40"
           >
             Cancel
           </button>
@@ -416,19 +378,20 @@ function ApprovalModalDialog({
               type="button"
               onClick={() => void handleRejectAgent()}
               disabled={submitting}
-              className="rounded-lg border border-danger/50 bg-danger/15 px-4 py-2 text-sm font-medium text-danger transition-colors hover:bg-danger/25 disabled:opacity-40"
+              className="rounded-xl border border-danger/50 bg-danger/15 px-4 py-2.5 text-sm font-medium text-danger transition-colors hover:bg-danger/25 disabled:opacity-40"
             >
-              Reject
+              Decline
             </button>
           )}
           <button
             type="button"
+            data-testid="approval-confirm-btn"
             onClick={() => void handleApproveAndSign()}
             disabled={submitting || simLoading || (isUser && Boolean(simError))}
-            className="inline-flex items-center gap-2 rounded-lg bg-turq px-5 py-2 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-turq px-5 py-2.5 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            {submitting ? "Signing & Settling…" : "Sign & Submit (ML-DSA-65)"}
+            {submitting ? "Confirming…" : "Confirm"}
           </button>
         </div>
       </div>

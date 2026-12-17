@@ -114,7 +114,7 @@ function FreezeModalDialog({
         await refreshWalletState();
         announceNotice(
           "info",
-          `Emergency Freeze activated — cancelled ${res.cancelled_approvals} pending AI agent proposal(s).`,
+          `Wallet paused — cancelled ${res.cancelled_approvals} waiting AI request(s).`,
         );
       } else {
         await turqApi.freezeWallet(
@@ -127,12 +127,7 @@ function FreezeModalDialog({
           txHash = await submitOnChainFreeze(false);
         }
         await refreshWalletState();
-        announceNotice(
-          "success",
-          txHash
-            ? `Wallet unfrozen on server & on-chain (${txHash.slice(0, 10)}…).`
-            : "Wallet unfrozen on Turq relayer.",
-        );
+        announceNotice("success", "Wallet activity resumed.");
       }
 
       closeFreezeModal();
@@ -152,12 +147,12 @@ function FreezeModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="freeze-modal-title"
-        className="w-full max-w-md rounded-xl border border-hairline bg-slate-panel p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-hairline bg-slate-panel p-6 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
-              className={`flex h-10 w-10 items-center justify-center rounded-lg border ${
+              className={`flex h-10 w-10 items-center justify-center rounded-xl border ${
                 targetFreezeState
                   ? "border-danger/40 bg-danger/15 text-danger"
                   : "border-turq/40 bg-turq/15 text-turq"
@@ -170,18 +165,18 @@ function FreezeModalDialog({
               )}
             </div>
             <div>
-              <h2 id="freeze-modal-title" className="text-lg font-semibold text-ink">
-                {targetFreezeState ? "Activate Emergency Freeze" : "Lift Emergency Freeze"}
+              <h2 id="freeze-modal-title" className="text-lg font-bold text-ink">
+                {targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
               </h2>
-              <p className="text-xs text-muted">ML-DSA-65 Authenticated Kill Switch</p>
+              <p className="text-xs text-muted">Emergency safety switch</p>
             </div>
           </div>
           <button
             type="button"
             onClick={closeFreezeModal}
             disabled={busy}
-            aria-label="Close freeze modal"
-            className="rounded-md p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink disabled:opacity-40"
+            aria-label="Close wallet pause dialog"
+            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -189,13 +184,13 @@ function FreezeModalDialog({
 
         <p className="mt-4 text-sm leading-relaxed text-muted">
           {targetFreezeState
-            ? "Activating Emergency Freeze immediately blocks all AI agent MCP proposals, cancels every unsigned pending approval (CANCELLED_BY_FREEZE), and halts outbound contract transfers."
-            : "Lifting Emergency Freeze restores normal MCP agent queueing and outbound Smart Account transfers signed by your ML-DSA-65 key."}
+            ? "Pausing immediately blocks AI assistants, cancels any pending approval requests, and stops outgoing transfers until you unpause."
+            : "Resuming lets you send tokens and approve AI assistant requests normally again."}
         </p>
 
         <label
           htmlFor="sync-onchain-freeze"
-          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-hairline bg-elevated/60 p-3 text-xs text-ink"
+          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-hairline bg-obsidian/70 p-3 text-xs text-ink"
         >
           <input
             id="sync-onchain-freeze"
@@ -205,18 +200,14 @@ function FreezeModalDialog({
             className="mt-0.5 h-4 w-4 accent-[#14D8C4]"
           />
           <span>
-            Also execute on-chain{" "}
-            <code className="font-mono text-turq">
-              TurqAccount.set_frozen({String(targetFreezeState)})
-            </code>{" "}
-            via ML-DSA-65 signature (recommended).
+            Also enforce this pause directly on the Stellar network (recommended).
           </span>
         </label>
 
         {errorMsg && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+            className="mt-4 rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
           >
             {errorMsg}
           </div>
@@ -227,7 +218,7 @@ function FreezeModalDialog({
             type="button"
             onClick={closeFreezeModal}
             disabled={busy}
-            className="rounded-lg border border-hairline bg-elevated px-4 py-2 text-sm font-medium text-muted transition-colors hover:text-ink"
+            className="rounded-xl border border-hairline bg-elevated px-4 py-2 text-sm font-medium text-muted transition-colors hover:text-ink"
           >
             Cancel
           </button>
@@ -235,15 +226,15 @@ function FreezeModalDialog({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={busy}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 ${
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 ${
               targetFreezeState ? "bg-danger text-obsidian" : "bg-turq text-obsidian"
             }`}
           >
             {busy
               ? "Updating…"
               : targetFreezeState
-                ? "Freeze Wallet Now"
-                : "Unfreeze Wallet"}
+                ? "Pause wallet now"
+                : "Unpause wallet"}
           </button>
         </div>
       </div>
