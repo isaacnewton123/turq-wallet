@@ -39,7 +39,7 @@ use crate::{
     error::AppError,
     mcp::build_mcp_http_service,
     state::AppState,
-    xdr_guard::verify_approval_submission_xdr,
+    xdr_guard::{verify_approval_submission_xdr, verify_sponsored_wallet_transaction},
 };
 
 struct ClientIp(IpAddr);
@@ -256,10 +256,12 @@ async fn fund_account_handler(
     Path(c_address): Path<String>,
 ) -> Result<Json<FundAccountResponse>, AppError> {
     validate_c_address(&c_address)?;
-    if !state.rpc.is_contract_deployed(&c_address).await? {
+    if state.db.get_wallet(&c_address).await?.is_none()
+        || !state.rpc.is_contract_deployed(&c_address).await?
+    {
         return Err(AppError::not_found(
             "ACCOUNT_NOT_DEPLOYED",
-            "smart account must be deployed before requesting Testnet XLM faucet funding",
+            "smart account must be deployed via Turq before requesting Testnet XLM faucet funding",
         ));
     }
     state.rate_limiter.check_fund(ip, &c_address)?;
@@ -329,8 +331,17 @@ struct SponsorTxResponse {
 
 async fn sponsor_tx_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<SponsorTxRequest>,
 ) -> Result<Json<SponsorTxResponse>, AppError> {
+    let c_address = verify_sponsored_wallet_transaction(
+        &state.db,
+        &req.signed_tx_xdr,
+        &state.config.network_passphrase,
+        &state.relayer.public_key_bytes(),
+    )
+    .await?;
+    state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
     let stellar_lab_url = format!(
         "https://lab.stellar.org/transactions-dashboard?txHash={}&network=testnet",
@@ -625,9 +636,21 @@ struct SubmitApprovalResponse {
 
 async fn submit_approval_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Path(approval_id): Path<String>,
     Json(req): Json<SubmitApprovalRequest>,
 ) -> Result<Json<SubmitApprovalResponse>, AppError> {
+    let _in_flight = state.db.try_claim_approval_in_flight(&approval_id)?;
+
+    let initial_rec = state
+        .db
+        .get_approval(&approval_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    let wallet_lock = state.db.wallet_lock(&initial_rec.c_address).await;
+    let _wallet_guard = wallet_lock.lock().await;
+
     let rec = state
         .db
         .get_approval(&approval_id)
@@ -668,6 +691,8 @@ async fn submit_approval_handler(
         &state.config.network_passphrase,
         &state.relayer.public_key_bytes(),
     )?;
+
+    state.rate_limiter.check_sponsor(ip, &rec.c_address)?;
 
     match state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await {
         Ok(receipt) => {
@@ -755,6 +780,9 @@ async fn reject_approval_handler(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "rejected by wallet owner".to_owned());
+
+    let wallet_lock = state.db.wallet_lock(&existing.c_address).await;
+    let _wallet_guard = wallet_lock.lock().await;
 
     let updated = state
         .db

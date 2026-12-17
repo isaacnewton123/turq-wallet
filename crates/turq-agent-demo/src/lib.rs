@@ -31,6 +31,9 @@ pub enum DemoError {
     /// Missing or malformed agent configuration.
     #[error("configuration error: {0}")]
     Config(String),
+    /// Unrecognized CLI flag passed to `turq-agent-demo`.
+    #[error("unknown argument: {0}")]
+    UnknownArg(String),
     /// MCP transport or handshake error.
     #[error("MCP transport error: {0}")]
     Transport(String),
@@ -111,6 +114,95 @@ impl DemoConfig {
             wait_for_approval: true,
         })
     }
+
+    /// Builds [`DemoConfig`] from CLI arguments and an environment variable lookup closure.
+    pub fn from_args_and_env<I, S, F>(args: I, get_env: F) -> Result<Self, DemoError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+        F: Fn(&str) -> Option<String>,
+    {
+        let non_empty_env = |key: &str| {
+            get_env(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+
+        let mcp_url =
+            non_empty_env("TURQ_MCP_URL").unwrap_or_else(|| "http://127.0.0.1:4000/mcp".to_owned());
+        let token = non_empty_env("TURQ_AGENT_TOKEN").ok_or_else(|| {
+            DemoError::Config("TURQ_AGENT_TOKEN environment variable is required".to_owned())
+        })?;
+
+        let mut cfg = Self::new(mcp_url, token)?;
+        if let Some(rec) = non_empty_env("TURQ_DEMO_RECIPIENT") {
+            cfg.recipient = rec;
+        }
+        if let Some(audit_addr) = non_empty_env("TURQ_DEMO_AUDIT_ADDRESS") {
+            cfg.audit_g_address = Some(audit_addr);
+        }
+
+        let mut iter = args.into_iter().map(Into::into);
+        while let Some(flag) = iter.next() {
+            match flag.as_str() {
+                "--mcp-url" => {
+                    cfg.mcp_url = next_flag_value("--mcp-url", &mut iter)?;
+                }
+                "--recipient" => {
+                    cfg.recipient = next_flag_value("--recipient", &mut iter)?;
+                }
+                "--audit-address" => {
+                    cfg.audit_g_address = Some(next_flag_value("--audit-address", &mut iter)?);
+                }
+                "--amount-stroops" => {
+                    let raw = next_flag_value("--amount-stroops", &mut iter)?;
+                    let amt = raw
+                        .parse::<StroopAmount>()
+                        .map_err(|e| DemoError::Config(format!("invalid --amount-stroops: {e}")))?;
+                    if amt.as_i128() <= 0 {
+                        return Err(DemoError::Config(
+                            "--amount-stroops must be strictly positive".to_owned(),
+                        ));
+                    }
+                    cfg.amount_stroops = amt;
+                }
+                "--poll-timeout-secs" => {
+                    let raw = next_flag_value("--poll-timeout-secs", &mut iter)?;
+                    let secs = raw.parse::<u64>().map_err(|e| {
+                        DemoError::Config(format!("invalid --poll-timeout-secs: {e}"))
+                    })?;
+                    if secs == 0 {
+                        return Err(DemoError::Config(
+                            "--poll-timeout-secs must be greater than zero".to_owned(),
+                        ));
+                    }
+                    cfg.poll_timeout = Duration::from_secs(secs);
+                }
+                "--no-wait" => {
+                    cfg.wait_for_approval = false;
+                }
+                _ => return Err(DemoError::UnknownArg(flag)),
+            }
+        }
+
+        Ok(cfg)
+    }
+}
+
+fn next_flag_value(
+    flag: &str,
+    iter: &mut impl Iterator<Item = String>,
+) -> Result<String, DemoError> {
+    let val = iter
+        .next()
+        .ok_or_else(|| DemoError::Config(format!("{flag} requires a value")))?;
+    let trimmed = val.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(DemoError::Config(format!(
+            "{flag} requires a non-empty value"
+        )));
+    }
+    Ok(trimmed)
 }
 
 /// Summary captured after completing the Turq MCP client verification run.
@@ -357,5 +449,144 @@ fn format_status(status: ApprovalStatus) -> &'static str {
         ApprovalStatus::Expired => "EXPIRED",
         ApprovalStatus::FailedOnchain => "FAILED_ONCHAIN",
         ApprovalStatus::CancelledByFreeze => "CANCELLED_BY_FREEZE",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn map_env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |key| map.get(key).cloned()
+    }
+
+    #[test]
+    fn config_normalizes_bearer_and_rejects_empty_token() {
+        let cfg = DemoConfig::new("http://127.0.0.1:4000/mcp", "  Bearer turq_tok_abc  ").unwrap();
+        assert_eq!(cfg.agent_token.as_str(), "turq_tok_abc");
+
+        let lower = DemoConfig::new("http://127.0.0.1:4000/mcp", "bearer turq_tok_xyz").unwrap();
+        assert_eq!(lower.agent_token.as_str(), "turq_tok_xyz");
+
+        assert!(matches!(
+            DemoConfig::new("http://127.0.0.1:4000/mcp", "   "),
+            Err(DemoError::Config(_))
+        ));
+    }
+
+    #[test]
+    fn from_args_and_env_applies_env_and_cli_overrides() {
+        let env = map_env(&[
+            ("TURQ_AGENT_TOKEN", "Bearer turq_tok_secret"),
+            ("TURQ_MCP_URL", "http://127.0.0.1:9999/mcp"),
+            ("TURQ_DEMO_RECIPIENT", "C_ENV_RECIPIENT"),
+            ("TURQ_DEMO_AUDIT_ADDRESS", "G_ENV_AUDIT"),
+        ]);
+        let args = [
+            "--mcp-url",
+            "http://127.0.0.1:4555/mcp",
+            "--recipient",
+            "C_CLI_RECIPIENT",
+            "--audit-address",
+            "G_CLI_AUDIT",
+            "--amount-stroops",
+            "42000000",
+            "--poll-timeout-secs",
+            "15",
+            "--no-wait",
+        ];
+
+        let cfg = DemoConfig::from_args_and_env(args, env).unwrap();
+        assert_eq!(cfg.mcp_url, "http://127.0.0.1:4555/mcp");
+        assert_eq!(cfg.agent_token.as_str(), "turq_tok_secret");
+        assert_eq!(cfg.recipient, "C_CLI_RECIPIENT");
+        assert_eq!(cfg.audit_g_address.as_deref(), Some("G_CLI_AUDIT"));
+        assert_eq!(cfg.amount_stroops, StroopAmount(42_000_000));
+        assert_eq!(cfg.poll_timeout, Duration::from_secs(15));
+        assert!(!cfg.wait_for_approval);
+    }
+
+    #[test]
+    fn from_args_and_env_rejects_missing_values_invalid_numbers_and_unknown_flags() {
+        let missing_tok = DemoConfig::from_args_and_env(["--no-wait"], map_env(&[]));
+        assert!(matches!(missing_tok, Err(DemoError::Config(_))));
+
+        let env = map_env(&[("TURQ_AGENT_TOKEN", "turq_tok_valid")]);
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--mcp-url"], &env),
+            Err(DemoError::Config(_))
+        ));
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--amount-stroops", "0"], &env),
+            Err(DemoError::Config(_))
+        ));
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--amount-stroops", "not-a-num"], &env),
+            Err(DemoError::Config(_))
+        ));
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--poll-timeout-secs", "0"], &env),
+            Err(DemoError::Config(_))
+        ));
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--poll-timeout-secs", "abc"], &env),
+            Err(DemoError::Config(_))
+        ));
+        assert!(matches!(
+            DemoConfig::from_args_and_env(["--bogus-flag"], &env),
+            Err(DemoError::UnknownArg(ref f)) if f == "--bogus-flag"
+        ));
+    }
+
+    #[test]
+    fn decode_call_tool_result_supports_structured_and_text_payloads() {
+        let structured = CallToolResult::structured(serde_json::json!({
+            "dapps": []
+        }));
+        let decoded: ListDappsOutput = decode_call_tool_result(&structured, "turq_list_dapps")
+            .expect("decode structured output");
+        assert!(decoded.dapps.is_empty());
+
+        let text: CallToolResult = serde_json::from_value(serde_json::json!({
+            "content": [{ "type": "text", "text": r#"{"dapps":[]}"# }]
+        }))
+        .expect("construct text CallToolResult");
+        let decoded_text: ListDappsOutput =
+            decode_call_tool_result(&text, "turq_list_dapps").expect("decode text output");
+        assert!(decoded_text.dapps.is_empty());
+
+        let empty = CallToolResult::success(vec![]);
+        assert!(matches!(
+            decode_call_tool_result::<ListDappsOutput>(&empty, "turq_list_dapps"),
+            Err(DemoError::Decode(_))
+        ));
+    }
+
+    #[test]
+    fn format_status_maps_all_approval_variants() {
+        assert_eq!(
+            format_status(ApprovalStatus::PendingApproval),
+            "PENDING_APPROVAL"
+        );
+        assert_eq!(
+            format_status(ApprovalStatus::ApprovedSettled),
+            "APPROVED_SETTLED"
+        );
+        assert_eq!(format_status(ApprovalStatus::Rejected), "REJECTED");
+        assert_eq!(format_status(ApprovalStatus::Expired), "EXPIRED");
+        assert_eq!(
+            format_status(ApprovalStatus::FailedOnchain),
+            "FAILED_ONCHAIN"
+        );
+        assert_eq!(
+            format_status(ApprovalStatus::CancelledByFreeze),
+            "CANCELLED_BY_FREEZE"
+        );
     }
 }

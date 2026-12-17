@@ -3,13 +3,16 @@
 use sha2::{Digest, Sha256};
 use stellar_xdr::{
     AccountId, ContractId, Hash, HashIdPreimage, HashIdPreimageSorobanAuthorization,
-    HashIdPreimageSorobanAuthorizationWithAddress, HostFunction, Limits, OperationBody, PublicKey,
-    ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry, SorobanCredentials, Transaction,
-    TransactionEnvelope, TransactionV1Envelope, Uint256, WriteXdr,
+    HashIdPreimageSorobanAuthorizationWithAddress, HostFunction, LedgerKey, Limits, OperationBody,
+    PublicKey, ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry, SorobanCredentials,
+    SorobanDelegateSignature, Transaction, TransactionEnvelope, TransactionExt,
+    TransactionV1Envelope, Uint256, WriteXdr,
 };
 use turq_crypto::{verify_soroban_auth_payload, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-use crate::error::AppError;
+use crate::{db::TurqDb, error::AppError};
+
+const MAX_DELEGATE_DEPTH: usize = 8;
 
 /// Extracts the inner `Transaction` from a client-supplied `TransactionV1Envelope`.
 pub fn parse_v1_envelope(xdr_b64: &str) -> Result<TransactionV1Envelope, AppError> {
@@ -110,16 +113,34 @@ fn check_auth_entry_no_relayer(
                 ));
             }
             for delegate in delegated.delegates.iter() {
-                if &delegate.address == relayer_sc_address {
-                    return Err(AppError::forbidden(
-                        "RELAYER_AUTH_FORBIDDEN",
-                        "authorization delegates must not reference the relayer account",
-                    ));
-                }
+                check_delegate_no_relayer(delegate, relayer_sc_address, 0)?;
             }
             Ok(())
         }
     }
+}
+
+fn check_delegate_no_relayer(
+    delegate: &SorobanDelegateSignature,
+    relayer_sc_address: &ScAddress,
+    depth: usize,
+) -> Result<(), AppError> {
+    if depth >= MAX_DELEGATE_DEPTH {
+        return Err(AppError::forbidden(
+            "RELAYER_AUTH_FORBIDDEN",
+            "authorization delegate nesting exceeds maximum allowed depth",
+        ));
+    }
+    if &delegate.address == relayer_sc_address {
+        return Err(AppError::forbidden(
+            "RELAYER_AUTH_FORBIDDEN",
+            "authorization delegates must not reference the relayer account",
+        ));
+    }
+    for nested in delegate.nested_delegates.iter() {
+        check_delegate_no_relayer(nested, relayer_sc_address, depth + 1)?;
+    }
+    Ok(())
 }
 
 /// Computes the 32-byte SHA-256 `signature_payload` for a Soroban address credential entry.
@@ -216,45 +237,19 @@ pub fn verify_approval_submission_xdr(
 
     let mut verified_wallet_sig = false;
     for entry in s_ihf.auth.iter() {
-        let sig_val = match &entry.credentials {
-            SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds)
-                if creds.address == expected_sc_addr =>
-            {
-                &creds.signature
+        let primary_addr = match &entry.credentials {
+            SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
+                &creds.address
             }
-            SorobanCredentials::AddressWithDelegates(delegated)
-                if delegated.address_credentials.address == expected_sc_addr =>
-            {
-                &delegated.address_credentials.signature
+            SorobanCredentials::AddressWithDelegates(delegated) => {
+                &delegated.address_credentials.address
             }
-            _ => continue,
+            SorobanCredentials::SourceAccount => continue,
         };
-
-        let ScVal::Bytes(sig_bytes) = sig_val else {
-            return Err(AppError::unauthorized(
-                "INVALID_ML_DSA_SIGNATURE",
-                "wallet authorization signature must be XDR ScVal::Bytes",
-            ));
-        };
-        let sig_arr: [u8; ML_DSA_65_SIG_LEN] = sig_bytes.as_slice().try_into().map_err(|_| {
-            AppError::unauthorized(
-                "INVALID_ML_DSA_SIGNATURE",
-                "wallet authorization signature must be 3,309 bytes (ML-DSA-65)",
-            )
-        })?;
-
-        let payload = compute_soroban_auth_payload(entry, network_id)?.ok_or_else(|| {
-            AppError::unauthorized(
-                "INVALID_ML_DSA_SIGNATURE",
-                "unable to compute Soroban auth preimage",
-            )
-        })?;
-        verify_soroban_auth_payload(owner_ml_dsa_pk, &payload, &sig_arr).map_err(|_| {
-            AppError::unauthorized(
-                "INVALID_ML_DSA_SIGNATURE",
-                "ML-DSA-65 Soroban authorization signature verification failed",
-            )
-        })?;
+        if primary_addr != &expected_sc_addr {
+            continue;
+        }
+        verify_entry_ml_dsa_sig(entry, owner_ml_dsa_pk, network_id)?;
         verified_wallet_sig = true;
     }
 
@@ -266,6 +261,202 @@ pub fn verify_approval_submission_xdr(
     }
 
     Ok(())
+}
+
+/// Validates and authenticates an externally submitted sponsored transaction (`POST /api/v1/tx/sponsor`).
+///
+/// Prevents unauthenticated fee-drain abuse by requiring:
+/// 1. Full `validate_sponsored_xdr` checks (single op, no relayer spoofing).
+/// 2. For `InvokeContract`: at least one `SorobanAuthorizationEntry` belonging to a registered Turq
+///    Smart Account in `db` with a valid 3,309-byte ML-DSA-65 signature (`turq:soroban-auth:v1`).
+///    When `wallet.is_frozen`, only direct self-calls (`set_frozen` / `rotate_signer` on `c_address`)
+///    are permitted.
+/// 3. For `ExtendFootprintTtl` / `RestoreFootprint`: non-empty footprint touching exclusively
+///    `LedgerKey::ContractData` belonging to a single registered Turq Smart Account.
+///
+/// Returns the authenticated `C...` Smart Account StrKey to charge against per-wallet quotas.
+pub async fn verify_sponsored_wallet_transaction(
+    db: &TurqDb,
+    xdr_b64: &str,
+    network_passphrase: &str,
+    relayer_pk: &[u8; 32],
+) -> Result<String, AppError> {
+    let tx = validate_sponsored_xdr(xdr_b64, relayer_pk)?;
+
+    match &tx.operations[0].body {
+        OperationBody::InvokeHostFunction(ihf) => {
+            let HostFunction::InvokeContract(ref invoke_args) = ihf.host_function else {
+                return Err(AppError::forbidden(
+                    "RELAYER_HOST_FN_FORBIDDEN",
+                    "only HostFunction::InvokeContract may be sponsored via external endpoints",
+                ));
+            };
+
+            let network_id = sha256_bytes(network_passphrase.as_bytes());
+            let mut authenticated_wallet: Option<String> = None;
+
+            for entry in ihf.auth.iter() {
+                let signer_addr = match &entry.credentials {
+                    SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
+                        &creds.address
+                    }
+                    SorobanCredentials::AddressWithDelegates(delegated) => {
+                        &delegated.address_credentials.address
+                    }
+                    SorobanCredentials::SourceAccount => continue,
+                };
+                let ScAddress::Contract(ContractId(Hash(bytes))) = signer_addr else {
+                    continue;
+                };
+                let cand_c = stellar_strkey::Contract(*bytes)
+                    .to_string()
+                    .as_str()
+                    .to_owned();
+                let Some(wallet) = db.get_wallet(&cand_c).await? else {
+                    continue;
+                };
+
+                let pk_bytes = hex::decode(&wallet.ml_dsa_pk_hex).map_err(|_| {
+                    AppError::Internal("corrupt stored ml_dsa_pk_hex for wallet".to_owned())
+                })?;
+                let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.try_into().map_err(|_| {
+                    AppError::Internal("corrupt stored ml_dsa_pk length for wallet".to_owned())
+                })?;
+
+                verify_entry_ml_dsa_sig(entry, &pk_arr, network_id)?;
+
+                if wallet.is_frozen {
+                    let is_self_target = &invoke_args.contract_address == signer_addr;
+                    let is_recovery_fn = matches!(
+                        invoke_args.function_name.0.as_slice(),
+                        b"set_frozen" | b"rotate_signer"
+                    );
+                    if !(is_self_target && is_recovery_fn) {
+                        return Err(AppError::forbidden(
+                            "WALLET_FROZEN",
+                            "cannot sponsor non-recovery transaction while Emergency Freeze is active",
+                        ));
+                    }
+                }
+
+                authenticated_wallet.get_or_insert(cand_c);
+            }
+
+            authenticated_wallet.ok_or_else(|| {
+                AppError::unauthorized(
+                    "UNAUTHORIZED_SPONSOR_REQUEST",
+                    "sponsored transactions must carry a valid ML-DSA-65 authorization from a registered Turq Smart Account",
+                )
+            })
+        }
+        OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_) => {
+            let TransactionExt::V1(ref soroban_data) = tx.ext else {
+                return Err(AppError::invalid_input(
+                    "ExtendFootprintTtl and RestoreFootprint require SorobanTransactionData",
+                ));
+            };
+
+            let mut target_wallet: Option<String> = None;
+            for ledger_key in soroban_data
+                .resources
+                .footprint
+                .read_only
+                .iter()
+                .chain(soroban_data.resources.footprint.read_write.iter())
+            {
+                let LedgerKey::ContractData(cd) = ledger_key else {
+                    return Err(AppError::forbidden(
+                        "UNAUTHORIZED_FOOTPRINT_TARGET",
+                        "footprint sponsorship is restricted to registered Turq Smart Account contract data",
+                    ));
+                };
+                let ScAddress::Contract(ContractId(Hash(bytes))) = &cd.contract else {
+                    return Err(AppError::forbidden(
+                        "UNAUTHORIZED_FOOTPRINT_TARGET",
+                        "footprint sponsorship requires a C... Smart Account contract key",
+                    ));
+                };
+                let cand_c = stellar_strkey::Contract(*bytes)
+                    .to_string()
+                    .as_str()
+                    .to_owned();
+                if let Some(ref existing) = target_wallet {
+                    if existing != &cand_c {
+                        return Err(AppError::forbidden(
+                            "UNAUTHORIZED_FOOTPRINT_TARGET",
+                            "footprint sponsorship must target a single registered Turq Smart Account",
+                        ));
+                    }
+                } else {
+                    if db.get_wallet(&cand_c).await?.is_none() {
+                        return Err(AppError::forbidden(
+                            "UNAUTHORIZED_FOOTPRINT_TARGET",
+                            "footprint sponsorship targets an unregistered contract",
+                        ));
+                    }
+                    target_wallet = Some(cand_c);
+                }
+            }
+
+            target_wallet.ok_or_else(|| {
+                AppError::forbidden(
+                    "UNAUTHORIZED_FOOTPRINT_TARGET",
+                    "footprint sponsorship requires at least one registered Smart Account ContractData key",
+                )
+            })
+        }
+        _ => Err(AppError::forbidden(
+            "RELAYER_OPERATION_FORBIDDEN",
+            "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored",
+        )),
+    }
+}
+
+fn verify_entry_ml_dsa_sig(
+    entry: &SorobanAuthorizationEntry,
+    owner_ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    network_id: [u8; 32],
+) -> Result<(), AppError> {
+    let sig_val = match &entry.credentials {
+        SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
+            &creds.signature
+        }
+        SorobanCredentials::AddressWithDelegates(delegated) => {
+            &delegated.address_credentials.signature
+        }
+        SorobanCredentials::SourceAccount => {
+            return Err(AppError::unauthorized(
+                "INVALID_ML_DSA_SIGNATURE",
+                "SourceAccount credentials are not supported for ML-DSA verification",
+            ));
+        }
+    };
+
+    let ScVal::Bytes(sig_bytes) = sig_val else {
+        return Err(AppError::unauthorized(
+            "INVALID_ML_DSA_SIGNATURE",
+            "wallet authorization signature must be XDR ScVal::Bytes",
+        ));
+    };
+    let sig_arr: [u8; ML_DSA_65_SIG_LEN] = sig_bytes.as_slice().try_into().map_err(|_| {
+        AppError::unauthorized(
+            "INVALID_ML_DSA_SIGNATURE",
+            "wallet authorization signature must be 3,309 bytes (ML-DSA-65)",
+        )
+    })?;
+
+    let payload = compute_soroban_auth_payload(entry, network_id)?.ok_or_else(|| {
+        AppError::unauthorized(
+            "INVALID_ML_DSA_SIGNATURE",
+            "unable to compute Soroban auth preimage",
+        )
+    })?;
+    verify_soroban_auth_payload(owner_ml_dsa_pk, &payload, &sig_arr).map_err(|_| {
+        AppError::unauthorized(
+            "INVALID_ML_DSA_SIGNATURE",
+            "ML-DSA-65 Soroban authorization signature verification failed",
+        )
+    })
 }
 
 /// Computes SHA-256 of arbitrary bytes.

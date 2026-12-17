@@ -815,6 +815,241 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     assert_eq!(wrong_json["error"]["code"], "INVALID_ML_DSA_SIGNATURE");
 }
 
+#[tokio::test]
+async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nested_delegates() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let other_kp = generate_test_keypair();
+    let relayer_pk = harness.state.relayer.public_key_bytes();
+    let relayer_sc = ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+        relayer_pk,
+    ))));
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 500_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+    // 1. Empty auth: [] view/no-op spam MUST fail with 401 UNAUTHORIZED_SPONSOR_REQUEST.
+    let no_auth_xdr = build_invoke_contract_envelope_b64(
+        recipient,
+        1,
+        NATIVE_XLM_SAC_TESTNET,
+        "balance",
+        vec![ScVal::Address(strkey_to_sc_address(&c_address).unwrap())],
+        vec![],
+        100,
+    )
+    .expect("no auth xdr");
+    let no_auth_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": no_auth_xdr }))
+        .send()
+        .await
+        .expect("sponsor no auth");
+    assert_eq!(no_auth_resp.status(), 401);
+    let no_auth_json: Value = no_auth_resp.json().await.expect("json");
+    assert_eq!(
+        no_auth_json["error"]["code"],
+        "UNAUTHORIZED_SPONSOR_REQUEST"
+    );
+
+    // 2. Unregistered contract C... auth MUST fail with 401 UNAUTHORIZED_SPONSOR_REQUEST.
+    let unregistered_c = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+    let unreg_base = build_invoke_contract_envelope_b64(
+        recipient,
+        1,
+        NATIVE_XLM_SAC_TESTNET,
+        "transfer",
+        vec![
+            ScVal::Address(strkey_to_sc_address(unregistered_c).unwrap()),
+            ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
+            i128_to_scval(1_000),
+        ],
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+                address: strkey_to_sc_address(unregistered_c).unwrap(),
+                nonce: 1,
+                signature_expiration_ledger: 50_500,
+                signature: ScVal::Void,
+            }),
+            root_invocation: dummy_invocation(
+                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
+            ),
+        }],
+        100,
+    )
+    .expect("unreg base");
+    let unreg_signed = sign_soroban_auth_entries(
+        &unreg_base,
+        STELLAR_TESTNET_PASSPHRASE,
+        unregistered_c,
+        &kp,
+        50_500,
+    )
+    .expect("sign unreg");
+    let unreg_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": unreg_signed }))
+        .send()
+        .await
+        .expect("sponsor unreg");
+    assert_eq!(unreg_resp.status(), 401);
+    assert_eq!(
+        unreg_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "UNAUTHORIZED_SPONSOR_REQUEST"
+    );
+
+    // 3. Invalid / mismatched ML-DSA signature for registered c_address rejected (401 INVALID_ML_DSA_SIGNATURE).
+    let (unsigned_xdr, _) = harness
+        .state
+        .relayer
+        .prepare_recording_proposal_xdr(
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![
+                ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
+                ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
+                i128_to_scval(10_000_000),
+            ],
+        )
+        .await
+        .expect("prepare");
+    let bad_sig_xdr = sign_soroban_auth_entries(
+        &unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &other_kp,
+        55_000,
+    )
+    .expect("bad sig");
+    let bad_sig_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": bad_sig_xdr }))
+        .send()
+        .await
+        .expect("sponsor bad sig");
+    assert_eq!(bad_sig_resp.status(), 401);
+    assert_eq!(
+        bad_sig_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "INVALID_ML_DSA_SIGNATURE"
+    );
+
+    // 4. Nested SorobanDelegateSignature referencing relayer G... MUST fail with 403 RELAYER_AUTH_FORBIDDEN.
+    let nested_delegate_xdr = build_invoke_contract_envelope_b64(
+        recipient,
+        1,
+        NATIVE_XLM_SAC_TESTNET,
+        "transfer",
+        vec![],
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressWithDelegates(
+                SorobanAddressCredentialsWithDelegates {
+                    address_credentials: SorobanAddressCredentials {
+                        address: strkey_to_sc_address(&c_address).unwrap(),
+                        nonce: 7,
+                        signature_expiration_ledger: 55_000,
+                        signature: ScVal::Void,
+                    },
+                    delegates: vec![SorobanDelegateSignature {
+                        address: strkey_to_sc_address(recipient).unwrap(),
+                        signature: ScVal::Void,
+                        nested_delegates: vec![SorobanDelegateSignature {
+                            address: relayer_sc,
+                            signature: ScVal::Void,
+                            nested_delegates: Default::default(),
+                        }]
+                        .try_into()
+                        .unwrap(),
+                    }]
+                    .try_into()
+                    .unwrap(),
+                },
+            ),
+            root_invocation: dummy_invocation(
+                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
+            ),
+        }],
+        100,
+    )
+    .expect("nested delegate xdr");
+    let nested_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": nested_delegate_xdr }))
+        .send()
+        .await
+        .expect("sponsor nested delegate");
+    assert_eq!(nested_resp.status(), 403);
+    assert_eq!(
+        nested_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "RELAYER_AUTH_FORBIDDEN"
+    );
+
+    // 5. Frozen wallet cannot sponsor non-recovery SAC transfer (403 WALLET_FROZEN).
+    harness
+        .state
+        .db
+        .set_wallet_frozen(&c_address, true, None)
+        .await
+        .expect("freeze db");
+    let valid_sig_xdr = sign_soroban_auth_entries(
+        &unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .expect("sign valid");
+    let frozen_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": valid_sig_xdr }))
+        .send()
+        .await
+        .expect("sponsor while frozen");
+    assert_eq!(frozen_resp.status(), 403);
+    assert_eq!(
+        frozen_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "WALLET_FROZEN"
+    );
+
+    // 6. Unregistered non-Turq deployed contract cannot drain Testnet faucet (404 ACCOUNT_NOT_DEPLOYED).
+    harness
+        .stellar
+        .ledger
+        .lock()
+        .await
+        .deployed_contracts
+        .insert(unregistered_c.to_owned());
+    let fund_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/accounts/{unregistered_c}/fund",
+            harness.base_url
+        ))
+        .send()
+        .await
+        .expect("fund unreg");
+    assert_eq!(fund_resp.status(), 404);
+}
+
 fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation {
     SorobanAuthorizedInvocation {
         function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {

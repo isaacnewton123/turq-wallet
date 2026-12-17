@@ -46,6 +46,14 @@ pub struct ServerConfig {
     pub fund_cooldown_secs: u64,
     /// Per-IP hourly cap on faucet drip requests.
     pub fund_ip_hourly_limit: usize,
+    /// Global hourly cap on faucet drip requests.
+    pub fund_global_hourly_limit: usize,
+    /// Per-IP hourly cap on sponsored transaction submissions.
+    pub sponsor_ip_hourly_limit: usize,
+    /// Per-wallet hourly cap on sponsored transaction submissions.
+    pub sponsor_wallet_hourly_limit: usize,
+    /// Global hourly cap on sponsored transaction submissions.
+    pub sponsor_global_hourly_limit: usize,
     /// Allowed `Host` header values for Streamable HTTP MCP DNS-rebinding defense.
     pub mcp_allowed_hosts: Vec<String>,
     /// Validity TTL in seconds for newly created agent approval proposals (default 600s).
@@ -73,6 +81,10 @@ impl Default for ServerConfig {
             deploy_global_hourly_limit: 100,
             fund_cooldown_secs: 3_600,
             fund_ip_hourly_limit: 10,
+            fund_global_hourly_limit: 100,
+            sponsor_ip_hourly_limit: 60,
+            sponsor_wallet_hourly_limit: 30,
+            sponsor_global_hourly_limit: 300,
             mcp_allowed_hosts: vec![
                 "localhost".to_owned(),
                 "127.0.0.1".to_owned(),
@@ -170,6 +182,22 @@ impl ServerConfig {
             fund_ip_hourly_limit: env_parse_usize(
                 "TURQ_FUND_IP_HOURLY_LIMIT",
                 defaults.fund_ip_hourly_limit,
+            ),
+            fund_global_hourly_limit: env_parse_usize(
+                "TURQ_FUND_GLOBAL_HOURLY_LIMIT",
+                defaults.fund_global_hourly_limit,
+            ),
+            sponsor_ip_hourly_limit: env_parse_usize(
+                "TURQ_SPONSOR_IP_HOURLY_LIMIT",
+                defaults.sponsor_ip_hourly_limit,
+            ),
+            sponsor_wallet_hourly_limit: env_parse_usize(
+                "TURQ_SPONSOR_WALLET_HOURLY_LIMIT",
+                defaults.sponsor_wallet_hourly_limit,
+            ),
+            sponsor_global_hourly_limit: env_parse_usize(
+                "TURQ_SPONSOR_GLOBAL_HOURLY_LIMIT",
+                defaults.sponsor_global_hourly_limit,
             ),
             mcp_allowed_hosts,
             approval_ttl_secs: env_parse_u64("TURQ_APPROVAL_TTL_SECS", defaults.approval_ttl_secs),

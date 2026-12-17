@@ -6,11 +6,11 @@ use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 use stellar_xdr::{
     ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
-    HashIdPreimageContractId, Limits, OperationBody, ReadXdr, ScBytes, ScVal, SequenceNumber,
-    Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
+    HashIdPreimageContractId, Limits, Memo, OperationBody, Preconditions, ReadXdr, ScBytes, ScVal,
+    SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
     TransactionEnvelope, TransactionExt, Uint256, WriteXdr,
 };
-use tokio::sync::Mutex;
+use tokio::{io::AsyncWriteExt, sync::Mutex};
 use turq_crypto::{derive_smart_account_address, ML_DSA_65_PK_LEN};
 use turq_types::{McpErrorCode, StroopAmount, NATIVE_XLM_SAC_TESTNET};
 use zeroize::Zeroizing;
@@ -481,6 +481,8 @@ impl Relayer {
         let mut env = parse_v1_envelope(input_xdr_b64)?;
         env.tx.source_account = crate::tx_builder::g_address_to_muxed(&self.relayer_g_address)?;
         env.tx.seq_num = SequenceNumber(current_seq + 1);
+        env.tx.memo = Memo::None;
+        env.tx.cond = Preconditions::None;
         env.signatures = Vec::new()
             .try_into()
             .map_err(|_| AppError::Internal("failed to reset signatures".into()))?;
@@ -566,7 +568,8 @@ impl Relayer {
             ));
         }
 
-        let base_inclusion = u64::from(env.tx.fee.clamp(100, 100_000));
+        // Always stamp standard 100-stroop inclusion fee so client Recording fees cannot inflate relayer cost.
+        let base_inclusion = 100_u64;
         if base_inclusion > self.config.max_inclusion_fee_stroops {
             return Err(AppError::forbidden(
                 "RELAYER_FEE_CEILING_EXCEEDED",
@@ -657,8 +660,60 @@ impl Relayer {
     }
 }
 
+async fn enforce_owner_only_permissions(path: &Path) -> Result<(), AppError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .await
+            .map_err(|e| {
+                AppError::Internal(format!(
+                    "failed to restrict permissions on relayer key {}: {e}",
+                    path.display()
+                ))
+            })?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
+async fn write_owner_only_secret_file(path: &Path, contents: &[u8]) -> Result<(), AppError> {
+    let mut opts = tokio::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        opts.mode(0o600);
+    }
+
+    let mut file = opts.open(path).await.map_err(|e| {
+        AppError::Internal(format!(
+            "failed to create relayer key {}: {e}",
+            path.display()
+        ))
+    })?;
+    file.write_all(contents).await.map_err(|e| {
+        AppError::Internal(format!(
+            "failed to write relayer key {}: {e}",
+            path.display()
+        ))
+    })?;
+    file.flush().await.map_err(|e| {
+        AppError::Internal(format!(
+            "failed to flush relayer key {}: {e}",
+            path.display()
+        ))
+    })?;
+    drop(file);
+
+    enforce_owner_only_permissions(path).await
+}
+
 async fn load_or_create_relayer_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, AppError> {
     if tokio::fs::try_exists(path).await.unwrap_or(false) {
+        enforce_owner_only_permissions(path).await?;
         let raw = Zeroizing::new(tokio::fs::read_to_string(path).await.map_err(|e| {
             AppError::Internal(format!(
                 "failed to read relayer key {}: {e}",
@@ -691,14 +746,53 @@ async fn load_or_create_relayer_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, 
         .map_err(|e| AppError::Internal(format!("CSPRNG failed generating relayer key: {e}")))?;
 
     let hex_encoded = Zeroizing::new(hex::encode(*secret));
-    tokio::fs::write(path, hex_encoded.as_bytes())
-        .await
-        .map_err(|e| {
-            AppError::Internal(format!(
-                "failed to persist relayer key {}: {e}",
-                path.display()
-            ))
-        })?;
+    write_owner_only_secret_file(path, hex_encoded.as_bytes()).await?;
 
     Ok(secret)
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn creates_and_reloads_relayer_key_across_hex_and_strkey_formats() {
+        let dir = TempDir::new().unwrap();
+        let key_path = dir.path().join("nested").join("relayer.key");
+
+        let generated = load_or_create_relayer_key(&key_path).await.unwrap();
+        let reloaded = load_or_create_relayer_key(&key_path).await.unwrap();
+        assert_eq!(*generated, *reloaded);
+
+        // Verify loading S... StrKey seed format works too.
+        let s_path = dir.path().join("relayer_s.key");
+        let s_str = stellar_strkey::Unredacted(&stellar_strkey::ed25519::PrivateKey(*generated))
+            .to_string();
+        write_owner_only_secret_file(&s_path, s_str.as_bytes())
+            .await
+            .unwrap();
+        let reloaded_s = load_or_create_relayer_key(&s_path).await.unwrap();
+        assert_eq!(*generated, *reloaded_s);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn enforces_owner_only_0600_permissions_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new().unwrap();
+        let key_path = dir.path().join("relayer.key");
+        let _ = load_or_create_relayer_key(&key_path).await.unwrap();
+
+        let mode = std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "newly created key must be 0600");
+
+        // Loosen permissions to 0644 and confirm reload tightens back to 0600.
+        std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let _ = load_or_create_relayer_key(&key_path).await.unwrap();
+        let tightened = std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(tightened, 0o600, "reloaded key must be tightened to 0600");
+    }
 }

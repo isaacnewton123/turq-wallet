@@ -20,3 +20,9 @@ thiserror.workspace = true
 tokio.workspace = true
 turq-types = { path = "../turq-types" }
 zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+rmcp = { workspace = true, features = ["server", "macros", "schemars", "base64", "transport-streamable-http-server"] }
+schemars.workspace = true
+tokio-util.workspace = true

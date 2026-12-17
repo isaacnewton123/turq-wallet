@@ -223,4 +223,4 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 ## Security & License
 
 - **Security:** Never paste a 24-word mnemonic or raw seed outside the local Turq Wallet browser session. Report security issues following the threat-model and disclosure guidance in [docs/security-and-testing.md](./docs/security-and-testing.md).
-- **License:** Dual-licensed under **MIT** or **Apache-2.0**, at your option.
+- **License:** Dual-licensed under **[MIT](./LICENSE-MIT)** or **[Apache-2.0](./LICENSE-APACHE)**, at your option.

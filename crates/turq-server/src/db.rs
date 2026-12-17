@@ -1,7 +1,12 @@
 //! SQLite persistence layer for public wallet metadata, hashed agent tokens,
 //! linearizable budget accounting, approval queue state machine, and replay nonces.
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::Arc,
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -307,11 +312,27 @@ pub struct NewApprovalParams {
     pub ttl_secs: u64,
 }
 
+/// RAII guard releasing an in-flight approval claim on drop.
+#[derive(Debug)]
+pub struct InFlightApprovalGuard {
+    approval_id: String,
+    registry: Arc<std::sync::Mutex<HashSet<String>>>,
+}
+
+impl Drop for InFlightApprovalGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.registry.lock() {
+            guard.remove(&self.approval_id);
+        }
+    }
+}
+
 /// SQLite-backed persistence store with per-wallet serialization locks.
 #[derive(Clone, Debug)]
 pub struct TurqDb {
     pool: SqlitePool,
     wallet_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
 }
 
 impl TurqDb {
@@ -354,6 +375,7 @@ impl TurqDb {
         let db = Self {
             pool,
             wallet_locks: Arc::new(Mutex::new(HashMap::new())),
+            in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
         };
         db.init_schema().await?;
         Ok(db)
@@ -376,6 +398,28 @@ impl TurqDb {
         map.entry(c_address.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    /// Claims an exclusive in-flight submission slot for `approval_id`, failing fast with
+    /// `409 APPROVAL_SUBMISSION_IN_PROGRESS` on concurrent duplicate submissions.
+    pub fn try_claim_approval_in_flight(
+        &self,
+        approval_id: &str,
+    ) -> Result<InFlightApprovalGuard, AppError> {
+        let mut guard = self
+            .in_flight_approvals
+            .lock()
+            .map_err(|_| AppError::Internal("in-flight approval registry poisoned".to_owned()))?;
+        if !guard.insert(approval_id.to_owned()) {
+            return Err(AppError::conflict(
+                "APPROVAL_SUBMISSION_IN_PROGRESS",
+                "approval submission is already in progress",
+            ));
+        }
+        Ok(InFlightApprovalGuard {
+            approval_id: approval_id.to_owned(),
+            registry: self.in_flight_approvals.clone(),
+        })
     }
 
     /// Retrieves a persistent key/value entry from `server_meta`.

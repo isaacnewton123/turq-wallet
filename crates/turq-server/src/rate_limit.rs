@@ -1,48 +1,87 @@
-//! Sliding-window and cooldown rate limiting for Testnet relayer deploy & faucet endpoints.
+//! Sliding-window and cooldown rate limiting for Testnet relayer deploy, faucet, and sponsorship endpoints.
 
 use std::{
     collections::{HashMap, VecDeque},
+    hash::Hash,
     net::IpAddr,
     sync::Mutex,
     time::{Duration, Instant},
 };
 
-use crate::error::AppError;
+use crate::{config::ServerConfig, error::AppError};
 
 const HOUR: Duration = Duration::from_secs(3_600);
+const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+const SWEEP_KEY_THRESHOLD: usize = 256;
+
+/// Threshold configuration for [`EndpointRateLimiter`].
+#[derive(Debug, Clone)]
+pub struct RateLimitConfig {
+    /// Per-IP hourly cap on new Smart Account deployments.
+    pub deploy_ip_hourly_limit: usize,
+    /// Global hourly cap on new Smart Account deployments.
+    pub deploy_global_hourly_limit: usize,
+    /// Cooldown duration between faucet drips to the same `C...` Smart Account.
+    pub fund_cooldown: Duration,
+    /// Per-IP hourly cap on faucet drips.
+    pub fund_ip_hourly_limit: usize,
+    /// Global hourly cap on faucet drips.
+    pub fund_global_hourly_limit: usize,
+    /// Per-IP hourly cap on sponsored transactions.
+    pub sponsor_ip_hourly_limit: usize,
+    /// Per-wallet (`C...`) hourly cap on sponsored transactions.
+    pub sponsor_wallet_hourly_limit: usize,
+    /// Global hourly cap on sponsored transactions.
+    pub sponsor_global_hourly_limit: usize,
+}
+
+impl From<&ServerConfig> for RateLimitConfig {
+    fn from(cfg: &ServerConfig) -> Self {
+        Self {
+            deploy_ip_hourly_limit: cfg.deploy_ip_hourly_limit,
+            deploy_global_hourly_limit: cfg.deploy_global_hourly_limit,
+            fund_cooldown: Duration::from_secs(cfg.fund_cooldown_secs),
+            fund_ip_hourly_limit: cfg.fund_ip_hourly_limit,
+            fund_global_hourly_limit: cfg.fund_global_hourly_limit,
+            sponsor_ip_hourly_limit: cfg.sponsor_ip_hourly_limit,
+            sponsor_wallet_hourly_limit: cfg.sponsor_wallet_hourly_limit,
+            sponsor_global_hourly_limit: cfg.sponsor_global_hourly_limit,
+        }
+    }
+}
 
 #[derive(Debug, Default)]
 struct RateLimitState {
+    last_sweep: Option<Instant>,
     deploy_global: VecDeque<Instant>,
     deploy_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+    fund_global: VecDeque<Instant>,
     fund_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     fund_by_account: HashMap<String, Instant>,
+    sponsor_global: VecDeque<Instant>,
+    sponsor_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+    sponsor_by_wallet: HashMap<String, VecDeque<Instant>>,
 }
 
 /// Thread-safe rate limiter protecting the Testnet fee-payer and faucet account from drain.
 #[derive(Debug)]
 pub struct EndpointRateLimiter {
-    deploy_ip_hourly_limit: usize,
-    deploy_global_hourly_limit: usize,
-    fund_cooldown: Duration,
-    fund_ip_hourly_limit: usize,
+    limits: RateLimitConfig,
     state: Mutex<RateLimitState>,
 }
 
 impl EndpointRateLimiter {
-    /// Creates a new rate limiter using the configured thresholds.
+    /// Creates a new rate limiter from [`ServerConfig`].
     #[must_use]
-    pub fn new(
-        deploy_ip_hourly_limit: usize,
-        deploy_global_hourly_limit: usize,
-        fund_cooldown_secs: u64,
-        fund_ip_hourly_limit: usize,
-    ) -> Self {
+    pub fn from_config(config: &ServerConfig) -> Self {
+        Self::with_limits(RateLimitConfig::from(config))
+    }
+
+    /// Creates a new rate limiter from explicit [`RateLimitConfig`] thresholds.
+    #[must_use]
+    pub fn with_limits(limits: RateLimitConfig) -> Self {
         Self {
-            deploy_ip_hourly_limit,
-            deploy_global_hourly_limit,
-            fund_cooldown: Duration::from_secs(fund_cooldown_secs),
-            fund_ip_hourly_limit,
+            limits,
             state: Mutex::new(RateLimitState::default()),
         }
     }
@@ -57,20 +96,68 @@ impl EndpointRateLimiter {
         }
     }
 
-    /// Consumes a deployment slot for `ip` if within per-IP and global hourly ceilings.
-    pub fn check_deploy(&self, ip: IpAddr) -> Result<(), AppError> {
-        let now = Instant::now();
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+    fn shrink_if_sparse<K, V>(map: &mut HashMap<K, V>)
+    where
+        K: Eq + Hash,
+    {
+        if map.capacity() > 64 && map.len().saturating_mul(4) < map.capacity() {
+            map.shrink_to_fit();
+        }
+    }
 
+    fn sweep_window_map<K: Eq + Hash>(map: &mut HashMap<K, VecDeque<Instant>>, now: Instant) {
+        map.retain(|_, queue| {
+            Self::prune_window(queue, now, HOUR);
+            !queue.is_empty()
+        });
+        Self::shrink_if_sparse(map);
+    }
+
+    fn total_map_keys(guard: &RateLimitState) -> usize {
+        guard.deploy_by_ip.len()
+            + guard.fund_by_ip.len()
+            + guard.fund_by_account.len()
+            + guard.sponsor_by_ip.len()
+            + guard.sponsor_by_wallet.len()
+    }
+
+    fn sweep_expired(&self, guard: &mut RateLimitState, now: Instant) {
         Self::prune_window(&mut guard.deploy_global, now, HOUR);
-        if self.deploy_global_hourly_limit == 0
-            || guard.deploy_global.len() >= self.deploy_global_hourly_limit
-        {
-            let retry = guard
-                .deploy_global
+        Self::prune_window(&mut guard.fund_global, now, HOUR);
+        Self::prune_window(&mut guard.sponsor_global, now, HOUR);
+
+        Self::sweep_window_map(&mut guard.deploy_by_ip, now);
+        Self::sweep_window_map(&mut guard.fund_by_ip, now);
+        Self::sweep_window_map(&mut guard.sponsor_by_ip, now);
+        Self::sweep_window_map(&mut guard.sponsor_by_wallet, now);
+
+        let cooldown = self.limits.fund_cooldown;
+        guard
+            .fund_by_account
+            .retain(|_, &mut last_funded| now.saturating_duration_since(last_funded) < cooldown);
+        Self::shrink_if_sparse(&mut guard.fund_by_account);
+
+        guard.last_sweep = Some(now);
+    }
+
+    fn maybe_sweep(&self, guard: &mut RateLimitState, now: Instant) {
+        let time_due = guard
+            .last_sweep
+            .is_none_or(|last| now.saturating_duration_since(last) >= SWEEP_INTERVAL);
+        if time_due || Self::total_map_keys(guard) >= SWEEP_KEY_THRESHOLD {
+            self.sweep_expired(guard, now);
+        }
+    }
+
+    fn check_global(
+        queue: &mut VecDeque<Instant>,
+        limit: usize,
+        now: Instant,
+        message: &str,
+    ) -> Result<(), AppError> {
+        Self::prune_window(queue, now, HOUR);
+        if limit == 0 || queue.len() >= limit {
+            let retry = queue
                 .front()
                 .map_or(60, |t| {
                     HOUR.saturating_sub(now.duration_since(*t)).as_secs()
@@ -78,77 +165,287 @@ impl EndpointRateLimiter {
                 .max(1);
             return Err(AppError::RateLimited {
                 retry_after_secs: retry,
-                message: "global deployment rate limit exceeded".to_owned(),
+                message: message.to_owned(),
             });
         }
-
-        let per_ip_len = {
-            let entry = guard.deploy_by_ip.entry(ip).or_default();
-            Self::prune_window(entry, now, HOUR);
-            entry.len()
-        };
-
-        if self.deploy_ip_hourly_limit == 0 || per_ip_len >= self.deploy_ip_hourly_limit {
-            let retry = guard
-                .deploy_by_ip
-                .get(&ip)
-                .and_then(|q| q.front())
-                .map_or(60, |t| {
-                    HOUR.saturating_sub(now.duration_since(*t)).as_secs()
-                })
-                .max(1);
-            return Err(AppError::RateLimited {
-                retry_after_secs: retry,
-                message: "per-IP deployment rate limit exceeded".to_owned(),
-            });
-        }
-
-        guard.deploy_global.push_back(now);
-        guard.deploy_by_ip.entry(ip).or_default().push_back(now);
         Ok(())
     }
 
-    /// Consumes a Testnet faucet drip slot if `ip` and `c_address` satisfy limits.
-    pub fn check_fund(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
-        let now = Instant::now();
+    fn check_keyed<K: Eq + Hash>(
+        map: &mut HashMap<K, VecDeque<Instant>>,
+        key: &K,
+        limit: usize,
+        now: Instant,
+        message: &str,
+    ) -> Result<(), AppError> {
+        if limit == 0 {
+            return Err(AppError::RateLimited {
+                retry_after_secs: 60,
+                message: message.to_owned(),
+            });
+        }
+        if let Some(queue) = map.get_mut(key) {
+            Self::prune_window(queue, now, HOUR);
+            if queue.is_empty() {
+                map.remove(key);
+                return Ok(());
+            }
+            if queue.len() >= limit {
+                let retry = queue
+                    .front()
+                    .map_or(60, |t| {
+                        HOUR.saturating_sub(now.duration_since(*t)).as_secs()
+                    })
+                    .max(1);
+                return Err(AppError::RateLimited {
+                    retry_after_secs: retry,
+                    message: message.to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn record_keyed<K: Eq + Hash + Clone>(
+        map: &mut HashMap<K, VecDeque<Instant>>,
+        key: &K,
+        now: Instant,
+    ) {
+        map.entry(key.clone()).or_default().push_back(now);
+    }
+
+    /// Consumes a deployment slot for `ip` using current wall clock if within ceilings.
+    pub fn check_deploy(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.check_deploy_at(ip, Instant::now())
+    }
+
+    /// Consumes a deployment slot for `ip` at `now` if within per-IP and global hourly ceilings.
+    pub fn check_deploy_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
         let mut guard = self
             .state
             .lock()
             .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+        self.maybe_sweep(&mut guard, now);
+
+        Self::check_global(
+            &mut guard.deploy_global,
+            self.limits.deploy_global_hourly_limit,
+            now,
+            "global deployment rate limit exceeded",
+        )?;
+        Self::check_keyed(
+            &mut guard.deploy_by_ip,
+            &ip,
+            self.limits.deploy_ip_hourly_limit,
+            now,
+            "per-IP deployment rate limit exceeded",
+        )?;
+
+        guard.deploy_global.push_back(now);
+        Self::record_keyed(&mut guard.deploy_by_ip, &ip, now);
+        Ok(())
+    }
+
+    /// Consumes a Testnet faucet drip slot using current wall clock if within cooldown and hourly limits.
+    pub fn check_fund(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
+        self.check_fund_at(ip, c_address, Instant::now())
+    }
+
+    /// Consumes a Testnet faucet drip slot at `now` if `ip` and `c_address` satisfy limits.
+    pub fn check_fund_at(&self, ip: IpAddr, c_address: &str, now: Instant) -> Result<(), AppError> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+        self.maybe_sweep(&mut guard, now);
 
         if let Some(&last_funded) = guard.fund_by_account.get(c_address) {
             let elapsed = now.saturating_duration_since(last_funded);
-            if elapsed < self.fund_cooldown {
-                let remaining = self.fund_cooldown.saturating_sub(elapsed).as_secs().max(1);
+            if elapsed < self.limits.fund_cooldown {
+                let remaining = self
+                    .limits
+                    .fund_cooldown
+                    .saturating_sub(elapsed)
+                    .as_secs()
+                    .max(1);
                 return Err(AppError::RateLimited {
                     retry_after_secs: remaining,
                     message: format!("smart account faucet cooldown active; retry in {remaining}s"),
                 });
             }
+            guard.fund_by_account.remove(c_address);
         }
 
-        let ip_len = {
-            let entry = guard.fund_by_ip.entry(ip).or_default();
-            Self::prune_window(entry, now, HOUR);
-            entry.len()
-        };
-        if self.fund_ip_hourly_limit == 0 || ip_len >= self.fund_ip_hourly_limit {
-            let retry = guard
-                .fund_by_ip
-                .get(&ip)
-                .and_then(|q| q.front())
-                .map_or(60, |t| {
-                    HOUR.saturating_sub(now.duration_since(*t)).as_secs()
-                })
-                .max(1);
-            return Err(AppError::RateLimited {
-                retry_after_secs: retry,
-                message: "per-IP faucet rate limit exceeded".to_owned(),
-            });
-        }
+        Self::check_global(
+            &mut guard.fund_global,
+            self.limits.fund_global_hourly_limit,
+            now,
+            "global faucet rate limit exceeded",
+        )?;
+        Self::check_keyed(
+            &mut guard.fund_by_ip,
+            &ip,
+            self.limits.fund_ip_hourly_limit,
+            now,
+            "per-IP faucet rate limit exceeded",
+        )?;
 
+        guard.fund_global.push_back(now);
         guard.fund_by_account.insert(c_address.to_owned(), now);
-        guard.fund_by_ip.entry(ip).or_default().push_back(now);
+        Self::record_keyed(&mut guard.fund_by_ip, &ip, now);
         Ok(())
+    }
+
+    /// Consumes a transaction sponsorship slot for `ip` and `c_address` using current wall clock.
+    pub fn check_sponsor(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
+        self.check_sponsor_at(ip, c_address, Instant::now())
+    }
+
+    /// Consumes a transaction sponsorship slot at `now` if per-IP, per-wallet, and global limits allow.
+    pub fn check_sponsor_at(
+        &self,
+        ip: IpAddr,
+        c_address: &str,
+        now: Instant,
+    ) -> Result<(), AppError> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+        self.maybe_sweep(&mut guard, now);
+
+        Self::check_global(
+            &mut guard.sponsor_global,
+            self.limits.sponsor_global_hourly_limit,
+            now,
+            "global transaction sponsorship rate limit exceeded",
+        )?;
+        Self::check_keyed(
+            &mut guard.sponsor_by_ip,
+            &ip,
+            self.limits.sponsor_ip_hourly_limit,
+            now,
+            "per-IP transaction sponsorship rate limit exceeded",
+        )?;
+
+        let wallet_key = c_address.to_owned();
+        Self::check_keyed(
+            &mut guard.sponsor_by_wallet,
+            &wallet_key,
+            self.limits.sponsor_wallet_hourly_limit,
+            now,
+            "per-wallet transaction sponsorship rate limit exceeded",
+        )?;
+
+        guard.sponsor_global.push_back(now);
+        Self::record_keyed(&mut guard.sponsor_by_ip, &ip, now);
+        Self::record_keyed(&mut guard.sponsor_by_wallet, &wallet_key, now);
+        Ok(())
+    }
+
+    /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
+    pub fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+        self.sweep_expired(&mut guard, now);
+        let count = Self::total_map_keys(&guard)
+            + usize::from(!guard.deploy_global.is_empty())
+            + usize::from(!guard.fund_global.is_empty())
+            + usize::from(!guard.sponsor_global.is_empty());
+        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    fn test_limiter() -> EndpointRateLimiter {
+        EndpointRateLimiter::with_limits(RateLimitConfig {
+            deploy_ip_hourly_limit: 2,
+            deploy_global_hourly_limit: 1_000,
+            fund_cooldown: Duration::from_secs(3_600),
+            fund_ip_hourly_limit: 2,
+            fund_global_hourly_limit: 1_000,
+            sponsor_ip_hourly_limit: 3,
+            sponsor_wallet_hourly_limit: 2,
+            sponsor_global_hourly_limit: 4,
+        })
+    }
+
+    #[test]
+    fn expired_entries_are_swept_and_rejected_calls_do_not_allocate_keys() {
+        let limiter = test_limiter();
+        let start = Instant::now();
+
+        for i in 0..300u32 {
+            let ip = IpAddr::V4(Ipv4Addr::new(
+                10,
+                ((i >> 8) & 0xff) as u8,
+                (i & 0xff) as u8,
+                1,
+            ));
+            let wallet = format!("C_WALLET_{i}");
+            limiter.check_deploy_at(ip, start).unwrap();
+            limiter.check_fund_at(ip, &wallet, start).unwrap();
+        }
+
+        // Rejected global-exhausted or zero-limit sponsor checks must not grow map keys indefinitely.
+        let overflow_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+        for _ in 0..5 {
+            let _ = limiter.check_sponsor_at(overflow_ip, "C_OVERFLOW", start);
+        }
+
+        // Advance well past 1 hour; the next check triggers automatic periodic sweep of all old keys.
+        let later = start + Duration::from_secs(3_660);
+        let fresh_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+        limiter.check_deploy_at(fresh_ip, later).unwrap();
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(guard.deploy_by_ip.len(), 1);
+            assert!(guard.fund_by_ip.is_empty());
+            assert!(guard.fund_by_account.is_empty());
+            assert!(guard.sponsor_by_ip.is_empty());
+            assert!(guard.sponsor_by_wallet.is_empty());
+        }
+
+        let after_all = later + Duration::from_secs(3_660);
+        assert_eq!(limiter.sweep_and_count_at(after_all).unwrap(), 0);
+    }
+
+    #[test]
+    fn sponsor_limits_enforce_per_wallet_per_ip_and_global_caps() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip1 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+        let ip2 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+
+        // Wallet cap = 2
+        limiter.check_sponsor_at(ip1, "C_A", t0).unwrap();
+        limiter.check_sponsor_at(ip2, "C_A", t0).unwrap();
+        assert!(matches!(
+            limiter.check_sponsor_at(ip2, "C_A", t0),
+            Err(AppError::RateLimited { .. })
+        ));
+
+        // IP cap = 3 across wallets on ip2 (already 1 used for C_A on ip2)
+        limiter.check_sponsor_at(ip2, "C_B", t0).unwrap();
+        limiter.check_sponsor_at(ip2, "C_C", t0).unwrap();
+        assert!(matches!(
+            limiter.check_sponsor_at(ip2, "C_D", t0),
+            Err(AppError::RateLimited { .. })
+        ));
+
+        // Global cap = 4 already exhausted across ip1 (1) + ip2 (3) = 4
+        let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 3));
+        assert!(matches!(
+            limiter.check_sponsor_at(ip3, "C_E", t0),
+            Err(AppError::RateLimited { .. })
+        ));
     }
 }

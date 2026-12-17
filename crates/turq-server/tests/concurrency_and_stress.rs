@@ -309,3 +309,298 @@ async fn rate_limiter_returns_429_for_deploy_and_fund_floods() {
         .unwrap();
     assert_eq!(f2.status(), 429);
 }
+
+#[tokio::test]
+async fn sponsor_endpoint_enforces_per_wallet_rate_limit_429() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.sponsor_wallet_hourly_limit = 2;
+        cfg.sponsor_ip_hourly_limit = 50;
+        cfg.sponsor_global_hourly_limit = 50;
+    })
+    .await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 500_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let mut statuses = Vec::new();
+    let mut retry_after = None;
+    for _ in 0..3 {
+        let (unsigned_xdr, _) = harness
+            .state
+            .relayer
+            .prepare_recording_proposal_xdr(
+                NATIVE_XLM_SAC_TESTNET,
+                "transfer",
+                vec![
+                    stellar_xdr::ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
+                    stellar_xdr::ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
+                    i128_to_scval(1_000_000),
+                ],
+            )
+            .await
+            .unwrap();
+        let signed = sign_soroban_auth_entries(
+            &unsigned_xdr,
+            STELLAR_TESTNET_PASSPHRASE,
+            &c_address,
+            &kp,
+            55_000,
+        )
+        .unwrap();
+        let resp = harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .json(&json!({ "signed_tx_xdr": signed }))
+            .send()
+            .await
+            .unwrap();
+        if resp.status() == 429 {
+            retry_after = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .map(ToOwned::to_owned);
+        }
+        statuses.push(resp.status().as_u16());
+    }
+
+    assert_eq!(statuses, vec![200, 200, 429]);
+    assert!(retry_after.is_some());
+}
+
+#[tokio::test]
+async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement() {
+    let harness = Arc::new(spawn_test_server(|_| {}).await);
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
+        .await;
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Double Click Race Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "100000000",
+        "daily_limit_stroops": "500000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_res: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(tok_res["raw_token"].as_str().unwrap())
+        .await
+        .unwrap();
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned();
+    let p1 = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: turq_types::StroopAmount(25_000_000),
+                memo: Some("double click test".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let item1: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, p1.approval_id
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signed1 = sign_soroban_auth_entries(
+        item1["unsigned_xdr"].as_str().unwrap(),
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .unwrap();
+
+    // 1. Fire 5 simultaneous double-click submissions for the same approval_id.
+    let mut submit_tasks = Vec::with_capacity(5);
+    for _ in 0..5 {
+        let h = harness.clone();
+        let aid = p1.approval_id.clone();
+        let xdr = signed1.clone();
+        submit_tasks.push(tokio::spawn(async move {
+            let resp = h
+                .http
+                .post(format!("{}/api/v1/approvals/{aid}/submit", h.base_url))
+                .json(&json!({ "signed_tx_xdr": xdr }))
+                .send()
+                .await
+                .unwrap();
+            resp.status().as_u16()
+        }));
+    }
+    let statuses: Vec<u16> = join_all(submit_tasks)
+        .await
+        .into_iter()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(statuses.iter().filter(|&&s| s == 200).count(), 1);
+    assert_eq!(statuses.iter().filter(|&&s| s == 409).count(), 4);
+    assert_eq!(
+        harness
+            .stellar
+            .get_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address)
+            .await,
+        975_000_000,
+        "double-click must debit balance strictly once"
+    );
+
+    // 2. Race approval submission against concurrent Emergency Freeze.
+    let p2 = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &turq_types::ProposeTransferInput {
+                recipient,
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: turq_types::StroopAmount(10_000_000),
+                memo: Some("freeze race test".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let item2: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, p2.approval_id
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signed2 = sign_soroban_auth_entries(
+        item2["unsigned_xdr"].as_str().unwrap(),
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .unwrap();
+
+    let freeze_body = serde_json::to_vec(&json!({ "is_frozen": true })).unwrap();
+    let freeze_headers = sign_admin_headers(
+        &kp,
+        &c_address,
+        "POST",
+        &format!("/api/v1/wallets/{c_address}/freeze"),
+        &freeze_body,
+    );
+
+    let submit_fut = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, p2.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": signed2 }))
+        .send();
+    let freeze_fut = apply_headers(
+        harness
+            .http
+            .post(format!(
+                "{}/api/v1/wallets/{c_address}/freeze",
+                harness.base_url
+            ))
+            .header("content-type", "application/json")
+            .body(freeze_body),
+        freeze_headers,
+    )
+    .send();
+
+    let (sub_res, frz_res) = tokio::join!(submit_fut, freeze_fut);
+    let sub_status = sub_res.unwrap().status().as_u16();
+    let frz_resp = frz_res.unwrap();
+    assert_eq!(frz_resp.status(), 200);
+    let frz_json: Value = frz_resp.json().await.unwrap();
+    let cancelled = frz_json["cancelled_approvals"].as_u64().unwrap();
+
+    let final_rec = harness
+        .state
+        .db
+        .get_approval(&p2.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let final_bal = harness
+        .stellar
+        .get_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address)
+        .await;
+
+    if sub_status == 200 {
+        assert_eq!(
+            final_rec.status,
+            turq_types::ApprovalStatus::ApprovedSettled
+        );
+        assert!(final_rec.tx_hash.is_some());
+        assert_eq!(cancelled, 0);
+        assert_eq!(final_bal, 965_000_000);
+    } else {
+        assert!(matches!(sub_status, 403 | 409));
+        assert_eq!(
+            final_rec.status,
+            turq_types::ApprovalStatus::CancelledByFreeze
+        );
+        assert_eq!(cancelled, 1);
+        assert_eq!(final_bal, 975_000_000);
+    }
+}

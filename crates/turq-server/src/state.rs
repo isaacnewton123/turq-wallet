@@ -54,12 +54,7 @@ impl AppState {
             config.network_passphrase.clone(),
             rpc.clone(),
         )?;
-        let rate_limiter = Arc::new(EndpointRateLimiter::new(
-            config.deploy_ip_hourly_limit,
-            config.deploy_global_hourly_limit,
-            config.fund_cooldown_secs,
-            config.fund_ip_hourly_limit,
-        ));
+        let rate_limiter = Arc::new(EndpointRateLimiter::from_config(&config));
         let (sse_tx, _) = broadcast::channel(256);
 
         Ok(Arc::new(Self {
