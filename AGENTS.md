@@ -1,0 +1,154 @@
+# AGENTS.md — Turq MCP Integration & Repository Engineering Guide
+
+This guide serves two audiences:
+1. **External AI Agents & MCP Client Integrators** connecting safely to a user's post-quantum Stellar wallet via **Turq MCP**.
+2. **Codebase Contributors** building, testing, and auditing the Turq monorepo.
+
+---
+
+## Part 1: Connecting AI Agents via Turq MCP
+
+### Security Model & Core Guarantees
+
+Turq lets AI agents (such as Claude Desktop, Cursor, or custom autonomous agents) read Stellar account state, audit classic accounts, and propose transactions **without ever accessing a 24-word seed phrase or ML-DSA-65 private key**:
+
+- **Zero Key Custody:** The MCP server (`turq-server`) holds zero mnemonics and zero ML-DSA signing keys.
+- **Revocable Scoped Tokens (`turq_tok_...`):** Every agent receives a dedicated bearer token bound to a single `C...` Smart Account, explicit permission scopes, per-transaction and rolling 24-hour XLM/token stroop caps, optional recipient/contract allowlists, and an expiration timestamp.
+- **Human-in-the-Loop ML-DSA Approval:** State-changing proposals (`turq_propose_transfer`, `turq_propose_contract_call`) never broadcast automatically. They create a `PENDING_APPROVAL` record and return an **Approval Link** (`approval_url`). Execution occurs only after the human owner reviews the summary and risk flags in **Turq Wallet** and signs with **ML-DSA-65** in their browser.
+- **Instant Kill Switches:** Revoking the scoped token or activating **Emergency Freeze** immediately blocks all MCP proposals and rejects any pending unsigned approvals.
+
+---
+
+### Quick Pairing Configuration
+
+Generate a **Scoped Agent Token** inside **Turq Wallet → Connect AI Agent**, then configure your MCP client using either **Streamable HTTP** (recommended when `turq-server` is running) or **Stdio**.
+
+#### Option A: Streamable HTTP (Claude Desktop / Cursor / Remote-Capable MCP Clients)
+
+Ensure `turq-server` is running (`cargo run -p turq-server`, listening on `http://127.0.0.1:4000`), then add:
+
+```json
+{
+  "mcpServers": {
+    "turq-wallet": {
+      "url": "http://127.0.0.1:4000/mcp",
+      "headers": {
+        "Authorization": "Bearer turq_tok_REPLACE_WITH_SCOPED_TOKEN"
+      }
+    }
+  }
+}
+```
+
+#### Option B: Local Stdio Transport
+
+For clients that spawn local stdio MCP processes directly:
+
+```json
+{
+  "mcpServers": {
+    "turq-wallet": {
+      "command": "cargo",
+      "args": ["run", "--quiet", "-p", "turq-server", "--", "--mcp-stdio"],
+      "env": {
+        "TURQ_AGENT_TOKEN": "turq_tok_REPLACE_WITH_SCOPED_TOKEN",
+        "TURQ_DB_PATH": "./data/turq.db",
+        "STELLAR_RPC_URL": "https://soroban-testnet.stellar.org"
+      }
+    }
+  }
+}
+```
+
+#### Option C: Headless CLI Verification (`turq-agent-demo`)
+
+Test the entire agent pairing, quantum audit, proposal, approval polling, and revocation flow from any terminal without Claude Desktop:
+
+```bash
+TURQ_AGENT_TOKEN="turq_tok_REPLACE_WITH_SCOPED_TOKEN" cargo run -p turq-agent-demo
+```
+
+---
+
+### Turq MCP Tool Reference (8 Tools)
+
+All amounts are denominated in **stroops** (`1 XLM = 10,000,000 stroops`, `10^7`) as base-10 integer strings to prevent floating-point precision loss. See [docs/mcp-protocol.md](./docs/mcp-protocol.md) for complete JSON input/output schemas.
+
+| Tool Name | Mode | Required Scope | Purpose |
+| :--- | :--- | :--- | :--- |
+| `turq_get_wallet_overview` | Read-only | `read:balances` | Returns the bound `C...` Smart Account address, deployment state, XLM/SAC balances, and frozen status. |
+| `turq_get_policy_status` | Read-only | `read:policy` | Returns token scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, and token expiry. |
+| `turq_audit_classic_account` | Read-only | `read:audit` | Audits any classic `G...` address for Ed25519 exposure, signers/thresholds, asset compliance flags (`clawback`, `auth_required`), and migration readiness. |
+| `turq_list_dapps` | Read-only | `read:dapps` | Lists curated Stellar ecosystem and live Testnet Soroban dApps (`TurqPulse`, SACs, DeFi, Oracles) with contract IDs and method specs. |
+| `turq_propose_transfer` | State-proposing | `propose:transfer` | Validates policy limits, simulates on Stellar RPC, attaches risk flags, queues an approval request, and returns `approval_id` + `approval_url`. |
+| `turq_propose_contract_call` | State-proposing | `propose:contract_call` | Validates contract allowlist and budget, simulates an external Soroban invocation, and queues it for human ML-DSA-65 approval. |
+| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions (`PENDING_APPROVAL`, `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`) and `tx_hash`. |
+| `turq_list_recent_activity` | Read-only | `read:activity` | Returns recent agent proposals, approvals, rejections, and settled Testnet transaction hashes. |
+
+---
+
+### Agent Interaction Playbook
+
+Follow this behavioral loop when operating on a user's Turq Wallet:
+
+1. **Preflight Before Acting:** Call `turq_get_wallet_overview` and `turq_get_policy_status` first to confirm the wallet is not frozen (`is_frozen == false`) and verify remaining 24h budget and allowlists.
+2. **Audit Before Migrating:** Before proposing transfers from or interacting with a classic `G...` account, call `turq_audit_classic_account` and report any `AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`, or `AUTH_REVOCABLE` asset flags to the user.
+3. **Never Claim Settlement Prematurely:** `turq_propose_transfer` and `turq_propose_contract_call` only **queue** an action. Always present the user with:
+   - Exact recipient / target contract, method, and human-readable amount (`stroops` converted to asset units),
+   - Any returned `risk_flags` (e.g., `NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `LARGE_AMOUNT`), and
+   - The clickable `approval_url` so the user can approve and sign with **ML-DSA-65** in Turq Wallet.
+4. **Poll & Verify On-Chain:** Poll `turq_get_approval_status` (with backoff, e.g., every 2–3 seconds) until terminal status. Report the final Stellar Testnet `tx_hash` and Stellar Lab / StellarExpert URL only after `status == "APPROVED_SETTLED"`.
+5. **Respect Policy & Freeze Rejections Cleanly:** Never attempt to split a blocked transfer into multiple smaller proposals to evade `per_tx_limit` or `daily_limit`. If `POLICY_LIMIT_EXCEEDED`, `RECIPIENT_NOT_ALLOWLISTED`, `TOKEN_REVOKED`, or `WALLET_FROZEN` is returned, explain the exact constraint to the user and stop.
+
+---
+
+## Part 2: Repository Engineering & Contributor Guidelines
+
+### Monorepo Boundaries
+
+| Workspace Path | Language / Runtime | Responsibility |
+| :--- | :--- | :--- |
+| `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`) | Post-quantum `CustomAccountInterface` verifying ML-DSA-65 via Protocol 30 (`CAP-0087`) |
+| `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic `C...` deployment from `SHA-256("turq:account:v1" \|\| pk)` |
+| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | Live Testnet savings vault and post-quantum attestation reference dApp |
+| `crates/turq-crypto` | Rust (native + `wasm32-unknown-unknown`) | BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-256-GCM vault, `zeroize` |
+| `crates/turq-types` | Rust | Canonical policy, audit, error, and approval domain models |
+| `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
+| `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
+| `apps/web` | TypeScript (Next.js App Router) | Standalone dark-mode consumer Web Wallet and `turq-crypto` WASM UI |
+
+### Non-Negotiable Cryptographic & Security Invariants
+
+1. **Zero Server Custody:** Never accept, log, transmit, or store a 24-word mnemonic, BIP-39 seed, HKDF output, or ML-DSA-65 secret key in `crates/turq-server`, SQLite, URLs, or server logs.
+2. **Strict FIPS 204 Context Separation:**
+   - Soroban on-chain `__check_auth` MUST use `b"turq:soroban-auth:v1"` (`20` bytes) over the 32-byte host `signature_payload`.
+   - Off-chain personal/dApp message signing MUST use `b"turq:message:v1"` (`15` bytes) over the domain-bound `Turq Signed Message` digest.
+   - Never pass an empty context or share a context string across protocols.
+3. **Two-Pass Soroban Simulation:** Always run **Recording Mode** simulation first to extract `SorobanAuthorizationEntry` preimages, sign with ML-DSA-65 (`3,309` bytes) in the browser, and then run **Enforcing Mode** simulation before submission so CPU instructions (~2.74M) and footprint bytes (~5.3 KB) are accurately metered.
+4. **Secret Zeroization:** Wrap all mnemonic buffers, HKDF seeds, expanded signing keys (`4,032` bytes), and Argon2id wrapping keys in `Zeroize` / `ZeroizeOnDrop` types in `crates/turq-crypto`.
+5. **Relayer XDR Hardening:** Before sponsoring fees, `crates/turq-server` MUST parse incoming XDR and verify that:
+   - The transaction contains exactly one `InvokeHostFunction` (or `ExtendFootprintTtl` / `RestoreFootprint`) operation,
+   - Neither the operation `source` nor any `SorobanAuthorizationEntry` references the relayer's `G...` fee-payer address, and
+   - Resource fees and inclusion fees do not exceed configured per-transaction ceilings.
+6. **Integer Stroop Accounting:** Represent all balances, spending caps, and rolling 24h totals as `i128` stroops (never IEEE-754 floats).
+7. **Deterministic Contract Hygiene:** Keep `#![no_std]` contracts within the 128 KB WASM limit, use a single `#[contracttype] enum DataKey`, avoid unbounded loops in `__check_auth`, and extend persistent/instance TTLs explicitly on state writes.
+
+### Standard Verification Commands
+
+```bash
+# 1. Build Soroban contracts (requires stellar-cli 30.0.0+ and wasm32v1-none)
+stellar contract build
+
+# 2. Run all Rust unit, crypto, contract, and integration tests
+cargo test --workspace
+
+# 3. Build and test browser WASM crypto crate
+wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+wasm-pack test --headless --chrome crates/turq-crypto
+
+# 4. Static analysis and frontend verification
+cargo clippy --workspace --all-targets -- -D warnings
+cd apps/web && pnpm lint && pnpm typecheck && pnpm build
+```
+
+For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).

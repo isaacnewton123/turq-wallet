@@ -1,0 +1,131 @@
+# Post-Quantum Cryptography & Key Custody Specification
+
+> **Related Docs:** [Architecture](./architecture.md) · [Smart Contracts](./smart-contracts.md) · [Security & Testing](./security-and-testing.md)
+
+---
+
+## 1. Cryptographic Rationale
+
+Classical Stellar accounts use **Ed25519** (Curve25519), and many passkey smart wallets use **secp256r1** (NIST P-256). Both rely on the hardness of the Elliptic Curve Discrete Logarithm Problem (ECDLP), which Shor's algorithm solves in polynomial time on a sufficiently large fault-tolerant quantum computer.
+
+Stellar **Protocol 30 ("Bell")** enacted **[CAP-0087](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0087.md)**, introducing native host functions inside Soroban for **ML-DSA** (Module-Lattice-Based Digital Signature Algorithm, standardized in **[NIST FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf)**). Turq adopts **ML-DSA-65** as its default cryptographic foundation.
+
+### Why ML-DSA-65
+
+| Parameter Set | NIST Security Category | Public Key Size | Secret Key (Expanded) | Signature Size | Turq Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used by default |
+| **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default Turq Smart Account signer** |
+| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported future upgrade path via `rotate_signer` |
+
+**ML-DSA-65** strikes the optimal balance between NIST Category 3 quantum security margin, Soroban transaction footprint (~5.3 KB per signed authorization), and on-chain verification cost (~2.74M CPU instructions inside `verify_sig_ml_dsa_65`).
+
+---
+
+## 2. Deterministic Key Derivation Pipeline
+
+Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address solely from a standard **24-word BIP-39 English mnemonic**, guaranteeing identical wallet restoration across browsers and devices:
+
+```text
+  256-bit CSPRNG Entropy (browser crypto.getRandomValues)
+           │
+           ▼  BIP-39 (English wordlist, 8-bit checksum)
+  24-Word Mnemonic Phrase (UTF-8 NFKD)
+           │
+           ▼  PBKDF2-HMAC-SHA512 (2,048 rounds, salt = "mnemonic", empty passphrase)
+  64-byte Master Seed S_bip39
+           │
+           ▼  HKDF-SHA256
+              • salt = b"turq-wallet-stellar-mldsa65-v1"
+              • info = b"m/turq/65'/148'/0'"
+  32-byte ML-DSA Seed ξ (xi)
+           │
+           ▼  FIPS 204 KeyGen_internal(ξ) (RustCrypto ml-dsa::SigningKey::<MlDsa65>::from_seed)
+  ┌────────┴───────────────────────────────────────┐
+  ▼                                                ▼
+  ML-DSA-65 Signing Key (4,032 B, zeroized)        ML-DSA-65 Public Key pk (1,952 B)
+                                                   │
+                                                   ▼  SHA-256("turq:account:v1" || pk)
+                                                   32-byte Factory Deploy Salt
+                                                   │
+                                                   ▼  Stellar StrKey Contract Address
+                                                   Deterministic C... Smart Account
+```
+
+### Normative Constants
+
+- **Entropy Length:** Exactly `32 bytes` (`256 bits`) yielding `24 words`. (12-word / 128-bit phrases are rejected to preserve post-quantum preimage resistance against Grover's algorithm).
+- **HKDF Salt:** `"turq-wallet-stellar-mldsa65-v1"` (`30` ASCII bytes).
+- **HKDF Info Path:** `"m/turq/65'/148'/0'"` (`18` ASCII bytes, encoding algorithm `65'`, Stellar SLIP-0044 coin type `148'`, and account index `0'`).
+- **Deterministic Salt:** `SHA-256(b"turq:account:v1" || pk_1952)` passed to `TurqFactory` (`env.deployer().with_address(factory_id, salt)`).
+
+---
+
+## 3. Canonical Signing Payloads & FIPS 204 Context Separation
+
+NIST FIPS 204 Pure ML-DSA accepts a domain-separation **context string** `ctx` (`0..=255` bytes). As documented in Stellar's CAP-0087 specification, the host function `verify_sig_ml_dsa_65(public_key, message, signature, context)` enforces an exact byte-for-byte match between signer `ctx` and verifier `ctx`.
+
+Turq defines **two strictly disjoint contexts** so no signature can ever cross protocols:
+
+### 3.1 On-Chain Soroban Authorization (`CONTEXT_ONCHAIN_AUTH`)
+
+- **Context String:** `b"turq:soroban-auth:v1"` (`20` bytes)
+- **Signed Message (`32 bytes`):** The host-computed `signature_payload: Hash<32>`, which is `SHA-256` of the XDR `HashIdPreimage` (`ENVELOPE_TYPE_SOROBAN_AUTHORIZATION_WITH_ADDRESS` / V2 credentials) binding:
+  1. `network_id` (`SHA-256("Test SDF Network ; September 2015")`)
+  2. `nonce` (host-enforced replay protection)
+  3. `signature_expiration_ledger` (short-lived window, default `latestLedger + 60` ledgers ≈ 5 minutes)
+  4. `invocation` (exact `SorobanAuthorizedInvocation` call tree and arguments)
+- **Signing Mode:** Deterministic FIPS 204 signing (`SigningKey::sign_deterministic(&signature_payload, b"turq:soroban-auth:v1")`) over the raw 32-byte digest (pure ML-DSA, not HashML-DSA).
+
+### 3.2 Off-Chain Message & Admin Proof Signing (`CONTEXT_OFFCHAIN_MSG`)
+
+- **Context String:** `b"turq:message:v1"` (`15` bytes)
+- **Preimage Construction:**
+
+```text
+msg_digest = SHA-256(
+    b"Turq Signed Message:\n"
+    || (domain.len() as u16).to_be_bytes()
+    || domain.as_bytes()          -- e.g. "turq.local" or external dApp origin
+    || c_address.as_bytes()       -- 56-byte C... StrKey
+    || timestamp_unix_secs.to_be_bytes()  -- 8-byte u64 big-endian
+    || (payload.len() as u32).to_be_bytes()
+    || payload_bytes
+)
+```
+
+- **Use Cases:** User-initiated message signing in Turq Wallet, `Turq Connect` external dApp authentication challenges, and short-lived (`<= 60s` replay window) browser-to-`turq-server` administrative proofs for issuing/revoking agent tokens or toggling Emergency Freeze.
+- **Verification:** Verifiable offline by any client using `turq-crypto` or `@noble/post-quantum` (`ml_dsa65.verify(pk, msg_digest, sig, { context: utf8("turq:message:v1") })`).
+
+---
+
+## 4. Browser Key Custody & Memory Hygiene (`turq-crypto` WASM)
+
+### Encrypted IndexedDB Vault
+
+When the user creates or imports a wallet and sets a local unlock passphrase:
+1. A fresh `16-byte` random salt and `12-byte` AES-GCM nonce are sampled from `crypto.getRandomValues`.
+2. **Argon2id** (`m = 65536 KiB`, `t = 3`, `p = 1`, output `32 bytes`) derives the vault encryption key `KEK`.
+3. **AES-256-GCM** encrypts the 24-word mnemonic (and cached `ml_dsa_pk_hex` / `c_address` metadata as AAD) into IndexedDB.
+4. `KEK`, plaintext mnemonic bytes, `S_bip39`, `ξ`, and the 4,032-byte `SigningKey` are wrapped in `zeroize::Zeroizing` / `ZeroizeOnDrop` structs so WASM linear memory is scrubbed immediately after key generation or signing.
+
+### WebAssembly Side-Channel Posture
+
+Browser JavaScript/WASM JIT runtimes do not provide hardware-enforced constant-time execution guarantees due to dynamic compilation and shared CPU caches. Turq mitigates exposure by:
+- Executing `crates/turq-crypto` inside a dedicated **Web Worker** isolated from third-party page scripts,
+- Deriving the 4,032-byte expanded `SigningKey` ephemerally only during an active signing gesture and zeroizing it immediately afterward, and
+- Prohibiting any third-party scripts or inline `eval` via strict Content Security Policy (`CSP`).
+
+---
+
+## 5. Cryptographic Honesty: Protocol 30 Stage 1 vs. Stage 2
+
+Stellar's Quantum Preparedness Plan rolls out in three stages:
+
+1. **Stage 1 (Live in Protocol 30 "Bell" / CAP-0087):** Smart contract accounts (`C...`) verify `ML-DSA-44/65/87` natively inside `__check_auth`.
+2. **Stage 2 (Planned):** Classic `G...` accounts gain native post-quantum signers without changing addresses.
+3. **Stage 3 (Future):** Deprecation of Ed25519 transaction authorization network-wide.
+
+**What this means for Turq today:**
+- **Post-Quantum Protected:** All custody of XLM, USDC, and Soroban assets inside a user's Turq `C...` Smart Account, all dApp authorizations, and all signer-rotation / freeze policies are **ML-DSA-65 protected**.
+- **Classical Layer:** Because Soroban `C...` contracts cannot act as the outer transaction `source_account` or pay XLM gas directly on Stellar Protocol 30, `turq-server`'s fee-payer relayer uses a classic `G...` account signed with **Ed25519** to wrap and sponsor transactions. Compromising the relayer's Ed25519 key **cannot** forge a `TurqAccount::__check_auth` call or drain user funds.

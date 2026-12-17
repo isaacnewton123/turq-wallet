@@ -1,0 +1,48 @@
+# Local AI agent toolkits & skill lockfiles
+.agents/
+.agent/
+.claude/
+.cursor/
+.gemini/
+skills-lock.json
+
+# Rust, Soroban & WASM build artifacts
+target/
+pkg/
+apps/web/src/lib/wasm/
+.stellar/
+.soroban/
+**/*.rs.bk
+
+# Node.js, Next.js & Playwright
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets
+.env*
+!.env.example
+*.key
+*.pem
+*.secret
+
+# Local SQLite databases & runtime state
+data/*.db
+data/*.db-shm
+data/*.db-wal
+*.db
+*.db-shm
+*.db-wal
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

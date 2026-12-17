@@ -1,0 +1,87 @@
+# Threat Model, Security Controls & Testing Strategy
+
+> **Related Docs:** [Architecture](./architecture.md) · [Cryptography](./cryptography.md) · [Smart Contracts](./smart-contracts.md) · [MCP Protocol](./mcp-protocol.md)
+
+---
+
+## 1. Threat Model & Trust Assumptions
+
+### Attacker Profiles
+
+| Adversary | Capabilities | Out of Scope / Explicit Assumptions |
+| :--- | :--- | :--- |
+| **Prompt-Injected / Rogue AI Agent** | Holds a valid `turq_tok_...` bearer token; can invoke any MCP tool within its scopes and craft arbitrary arguments. | Cannot access the user's browser IndexedDB, unlock passphrase, or 24-word mnemonic. |
+| **Malicious External dApp** | Can open `/connect` or `/sign` popups/deep links and send deceptive `postMessage` payloads or spoofed `origin` metadata. | Cannot read cross-origin browser IndexedDB or WASM memory due to same-origin isolation and `frame-ancestors 'none'`. |
+| **Localhost / Network Observer** | Can inspect HTTP traffic to `turq-server`, SQLite `data/turq.db`, or server logs. | Relayer TLS/HTTPS recommended outside `127.0.0.1` development. |
+| **Compromised Fee-Payer Relayer** | Controls the Testnet `G...` Ed25519 fee-payer key and `turq-server` process. | Can deny transaction relay (liveness/DoS) or inspect public addresses, **cannot** forge `TurqAccount::__check_auth` or steal user funds. |
+| **Future Quantum Computer (CRQC)** | Runs Shor's algorithm to recover Ed25519 or secp256r1 private keys from on-chain public keys. | Assumed unable to break NIST FIPS 204 **ML-DSA-65** (Category 3) or 256-bit SHA-256 preimage security. |
+
+---
+
+## 2. Defense-in-Depth Security Controls
+
+### 2.1 Key Custody & Memory Hygiene
+- **Zero Server Custody:** `turq-server` never receives, validates, or stores 24-word mnemonics, BIP-39 seeds, HKDF outputs, or ML-DSA-65 secret keys.
+- **Encrypted Storage at Rest:** Mnemonics are encrypted in browser IndexedDB using **Argon2id** (`64 MiB`, `t = 3`) + **AES-256-GCM** with random 16-byte salts and 12-byte nonces.
+- **Zeroization (`zeroize`):** All secret structs in `crates/turq-crypto` implement `ZeroizeOnDrop` so plaintext mnemonics, 32-byte seeds, and 4,032-byte expanded `SigningKey` buffers are wiped immediately after use.
+- **Hashed Agent Tokens:** `turq-server` stores only `SHA-256(turq_tok_...)` and compares bearer tokens in constant time.
+
+### 2.2 Cryptographic & Soroban Protocol Hardening
+- **Disjoint FIPS 204 Contexts:** `b"turq:soroban-auth:v1"` (on-chain `__check_auth`) vs. `b"turq:message:v1"` (off-chain messages & admin proofs) strictly prevent cross-protocol signature replay.
+- **Preimage & Expiry Binding:** Every Soroban authorization binds `network_id`, host-enforced `nonce`, `signature_expiration_ledger` (60 ledgers), and the exact `SorobanAuthorizedInvocation` tree.
+- **Authenticated Policy Mutations:** Issuing/revoking MCP tokens, rejecting approvals, and toggling off-chain Emergency Freeze on `turq-server` require a fresh browser-signed `ML-DSA-65` administrative proof (`timestamp` delta `<= 60s`).
+- **On-Chain Policy Backstop:** `TurqAccount::__check_auth` enforces `Frozen` and optional `MaxPerTx` directly on-ledger, independent of `turq-server`.
+
+### 2.3 Fee-Payer Relayer Hardening
+Before signing and broadcasting any transaction via `/api/v1/tx/sponsor`:
+1. Parse `TransactionEnvelope` XDR strictly; reject multi-operation transactions or non-Soroban operations.
+2. Verify that neither `op.source` nor any `SorobanAuthorizationEntry.credentials` references the relayer's `G...` fee-payer address (preventing relayer fund drain).
+3. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.
+4. Enforce configurable max fee ceiling and per-IP/per-wallet rate limits.
+
+### 2.4 Connector & Web Security
+- `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` prevent clickjacking of `/approve/[id]` and `/sign`.
+- `Turq Connect` validates `event.origin` strictly on every `window.postMessage` event and blocks `javascript:`/`data:` callback schemes.
+
+---
+
+## 3. Multi-Layer Testing & Verification Matrix
+
+### Layer 1: `crates/turq-crypto` (Native + Browser WASM)
+- **Unit & Determinism Tests:** Verify identical 24-word mnemonic → HKDF-SHA256 → ML-DSA-65 public key (`1,952 B`) → `TurqFactory` salt across native Rust and `wasm-pack test --headless --chrome`.
+- **NIST FIPS 204 Known-Answer Vectors:** Validate `MlDsa65` keygen, deterministic signing, and verification against official NIST ACVP / FIPS 204 test vectors.
+- **Negative & Domain-Separation Tests:** Flipping 1 bit in signature, message, public key, or `ctx` string (`turq:soroban-auth:v1` vs `turq:message:v1`) must fail verification.
+- **Vault Round-Trip & Zeroize Audit:** Property tests (`proptest`) verifying Argon2id + AES-GCM decrypts with correct passphrase, fails cleanly on wrong passphrase/tampered AAD, and leaves zero plaintext remnants in dropped buffers.
+
+### Layer 2: Soroban Smart Contracts (`contracts/*`)
+- **Unit Tests (`soroban-sdk` `testutils`):**
+  - `TurqFactory`: deterministic `get_account_address == deploy_account`, idempotent re-deploy returns same `C...` address, emits `AccountDeployed`.
+  - `TurqAccount`: exercise `env.try_invoke_contract_check_auth` with real `ml_dsa` signatures; assert `Ok(())` for valid signature, `Error(Crypto, InvalidInput)` for 1-bit flipped signature, wrong key, wrong payload, or mismatched context.
+  - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` blocks oversized SEP-41 `transfer` (`ExceedsMaxPerTx = #3`).
+  - `TurqPulse`: verify `deposit`, `withdraw`, and `attest` fail without `TurqAccount` auth and succeed when authorized by `TurqAccount` via `ml_dsa_65_verify`.
+- **Resource Budget & Fuzzing:**
+  - Assert Enforcing Mode CPU instructions, memory, and tx size remain well under Protocol 30 limits (`400M` CPU, `~129 KB` tx size).
+  - `cargo-fuzz` targets over `__check_auth` signature/context inputs and `TurqPulse` arithmetic bounds.
+
+### Layer 3: `crates/turq-server` & `crates/turq-agent-demo`
+- **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (including pending requests to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
+- **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
+- **Relayer XDR Security Tests:** Reject malformed XDR, multi-op envelopes, and payloads attempting to inject the fee-payer's `G...` address into `SorobanAuthorizationEntry`.
+- **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions.
+
+### Layer 4: End-to-End Browser & Live Testnet Verification
+- **Playwright E2E (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Friendbot funding, ML-DSA transfer confirmation, `TurqPulse` dApp execution, classic `G...` quantum audit rendering, and Agent Approval Queue approval/rejection/freeze.
+- **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable Stellar Lab transaction hashes.
+
+---
+
+## 4. Specification Traceability Matrix
+
+| Release Criterion ([spec.md §6](../spec.md#6-release-criteria-definition-of-done)) | Primary Implementation | Verification Evidence |
+| :--- | :--- | :--- |
+| 24-word creation, Testnet funding, real ML-DSA transfer + Stellar Lab Tx Hash | `turq-crypto`, `turq-factory`, `turq-account`, `turq-server`, `apps/web` | WASM test + Soroban Testnet settlement + Playwright E2E |
+| Deterministic 24-word restore resolves identical ML-DSA wallet | `turq-crypto` HKDF + `TurqFactory` SHA-256 salt | Cross-target determinism unit test + E2E restore check |
+| Explore / dApps browse + live Testnet Soroban dApp call signed with ML-DSA | `TurqPulse`, `apps/web` Explore + Contract Invoker, `Turq Connect` | `turq-pulse` contract tests + Testnet dApp tx hash |
+| AI Agent / CLI connects via MCP scoped token, audits `G...`, proposes tx to queue | `turq-server` (`rmcp` + auditor), `turq-agent-demo` | Integration tests + `turq-agent-demo` CLI run |
+| Browser ML-DSA approval settles on Testnet; revoke/freeze blocks immediately | `turq-server` policy + SQLite + SSE, `TurqAccount.set_frozen` | Approval state-machine tests + revocation/freeze tests |
+| Clean `git clone` builds and runs cleanly from docs | Workspace Cargo + Next.js + `README.md` / `AGENTS.md` | Fresh-clone build, `cargo test --workspace`, and `pnpm build` |

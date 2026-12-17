@@ -1,0 +1,220 @@
+# Turq MCP Specification, Policy Engine & Approval Queue
+
+> **Related Docs:** [AGENTS.md](../AGENTS.md) · [Architecture](./architecture.md) · [Security & Testing](./security-and-testing.md)
+
+---
+
+## 1. Overview & Design Goals
+
+**Turq MCP** enables external AI agents (Claude Desktop, Cursor, autonomous payment/research agents, and `crates/turq-agent-demo`) to read Stellar wallet state, audit classic accounts, and propose transactions through a standardized **Model Context Protocol (MCP)** interface while enforcing two invariants:
+
+1. **No Secret Exposure:** Agents never receive a 24-word mnemonic, HKDF seed, or ML-DSA-65 private key.
+2. **No Autonomous Fund Movement:** Agents cannot sign or broadcast transactions on their own. Every state-changing action (`turq_propose_transfer`, `turq_propose_contract_call`) passes through a deterministic **Policy & Risk Engine** and enters the **Agent Approval Queue**, returning an `approval_url` that requires human **ML-DSA-65** signing inside Turq Wallet.
+
+Turq MCP is implemented in Rust inside `crates/turq-server` using the official **`rmcp`** SDK (`modelcontextprotocol/rust-sdk`) with `schemars` JSON schema generation.
+
+---
+
+## 2. Transports & Authentication
+
+| Transport | Endpoint / Invocation | Authentication | Primary Use Case |
+| :--- | :--- | :--- | :--- |
+| **Streamable HTTP** | `POST/GET http://127.0.0.1:4000/mcp` | `Authorization: Bearer turq_tok_<secret>` | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
+| **Stdio** | `turq-server --mcp-stdio` | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout. |
+
+### Scoped Agent Token Format & Storage
+
+- **Token Format:** `turq_tok_` followed by `32` cryptographically random bytes encoded in base62 (`~189` bits of entropy).
+- **Zero Plaintext Storage:** The full token is displayed **once** in the Turq Wallet UI when created. `turq-server` persists only `token_id` (`tok_...`) and `SHA-256(raw_token)` in SQLite `scoped_tokens`, comparing hashes in constant time (`subtle::ConstantTimeEq`).
+- **Scopes:**
+  - `read:balances`
+  - `read:policy`
+  - `read:audit`
+  - `read:dapps`
+  - `read:activity`
+  - `propose:transfer`
+  - `propose:contract_call`
+- **Instant Kill Switches:**
+  - **Revoke Token:** Sets `revoked_at` on `scoped_tokens`; subsequent MCP calls immediately fail with `TOKEN_REVOKED`.
+  - **Emergency Freeze:** Sets `is_frozen = 1` on `wallets` (and can be paired with on-chain `TurqAccount.set_frozen(true)`). Immediately blocks all MCP proposals (`WALLET_FROZEN`) and transitions any active `PENDING_APPROVAL` items for that wallet to `CANCELLED_BY_FREEZE`.
+
+---
+
+## 3. MCP Tool Catalog & JSON Schemas
+
+All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) serialized as decimal strings (e.g., `"25000000"` = `2.5 XLM`).
+
+### 3.1 `turq_get_wallet_overview`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
+- **Scope:** `read:balances`
+- **Input:** `{}` (bound automatically to the token's `c_address`)
+- **Output:**
+  ```json
+  {
+    "c_address": "C...",
+    "network": "stellar:testnet",
+    "deployed": true,
+    "is_frozen": false,
+    "balances": [
+      { "asset": "XLM", "sac_address": "CDLZ...", "amount_stroops": "1000000000", "display": "100.0000000" }
+    ]
+  }
+  ```
+
+### 3.2 `turq_get_policy_status`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
+- **Scope:** `read:policy`
+- **Input:** `{}`
+- **Output:**
+  ```json
+  {
+    "token_id": "tok_01J...",
+    "label": "Claude Desktop",
+    "scopes": ["read:balances", "read:policy", "read:audit", "propose:transfer"],
+    "per_tx_limit_stroops": "500000000",
+    "daily_limit_stroops": "2000000000",
+    "daily_spent_or_pending_stroops": "150000000",
+    "daily_remaining_stroops": "1850000000",
+    "allowed_recipients": [],
+    "allowed_contracts": ["C..."],
+    "is_frozen": false,
+    "expires_at": "2027-01-01T00:00:00Z"
+  }
+  ```
+
+### 3.3 `turq_audit_classic_account`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
+- **Scope:** `read:audit`
+- **Input:**
+  ```json
+  {
+    "g_address": "G..."
+  }
+  ```
+- **Output:** Full quantum exposure tier (`EXPOSED_ACTIVE_ED25519`, `EXPOSED_MULTISIG_ED25519`, `DORMANT_STRKEY_PUBLIC`, `LOCKED_ISSUER_OR_CONTRACT_MANAGED`, `UNFUNDED`), signer weights/thresholds, asset flags (`auth_required`, `auth_revocable`, `auth_clawback_enabled`), blocking liabilities, and migration guidance.
+
+### 3.4 `turq_list_dapps`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
+- **Scope:** `read:dapps`
+- **Input:**
+  ```json
+  {
+    "category": "all"
+  }
+  ```
+  (`category` optional: `"all" | "defi" | "payments" | "oracles" | "rwa" | "agentic"`)
+- **Output:** Array of directory entries with `id`, `name`, `category`, `network`, `contract_id`, `live_on_testnet`, `supported_methods`, and explorer URL.
+
+### 3.5 `turq_propose_transfer`
+- **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
+- **Scope:** `propose:transfer`
+- **Input:**
+  ```json
+  {
+    "recipient": "G... or C...",
+    "asset_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "amount_stroops": "25000000",
+    "memo": "Agent invoice #42"
+  }
+  ```
+- **Server Pre-Flight:**
+  1. Verifies token active/unexpired, `is_frozen == false`, scope `propose:transfer`.
+  2. Verifies `amount_stroops > 0`, `amount_stroops <= per_tx_limit_stroops`, and `daily_spent_or_pending + amount_stroops <= daily_limit_stroops`.
+  3. Checks `allowed_recipients` (if non-empty, rejects unlisted recipients with `RECIPIENT_NOT_ALLOWLISTED`).
+  4. Builds SEP-41 `transfer(from: c_address, to: recipient, amount)` transaction and runs Recording Mode simulation on Stellar Testnet RPC.
+  5. Evaluates **Risk Flags** and inserts `PENDING_APPROVAL` row.
+- **Output:**
+  ```json
+  {
+    "approval_id": "apr_01J...",
+    "status": "PENDING_APPROVAL",
+    "approval_url": "http://localhost:3000/approve/apr_01J...",
+    "risk_flags": ["NEW_RECIPIENT"],
+    "expires_at": "2026-12-17T06:40:00Z",
+    "summary": "Transfer 2.5000000 XLM from C... to G..."
+  }
+  ```
+
+### 3.6 `turq_propose_contract_call`
+- **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
+- **Scope:** `propose:contract_call`
+- **Input:**
+  ```json
+  {
+    "contract_id": "C...",
+    "method": "attest",
+    "args": [
+      { "type": "address", "value": "C..." },
+      { "type": "bytesN32", "value": "0x..." },
+      { "type": "string", "value": "Invoice verified" }
+    ],
+    "estimated_value_stroops": "0",
+    "reason": "Record post-quantum attestation on TurqPulse"
+  }
+  ```
+- **Output:** Same structured approval response (`approval_id`, `status`, `approval_url`, `risk_flags`, `expires_at`, `summary`).
+
+### 3.7 `turq_get_approval_status`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
+- **Scope:** `read:activity`
+- **Input:** `{ "approval_id": "apr_01J..." }`
+- **Output:** `{ "approval_id": "apr_01J...", "status": "APPROVED_SETTLED", "tx_hash": "...", "stellar_lab_url": "...", "error_message": null }`
+
+### 3.8 `turq_list_recent_activity`
+- **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
+- **Scope:** `read:activity`
+- **Input:** `{ "limit": 20 }`
+- **Output:** Ordered list of recent proposals, approvals, rejections, and settled transactions.
+
+---
+
+## 4. Risk Engine & Approval Queue State Machine
+
+### Deterministic Risk Flags
+
+| Flag | Trigger Condition |
+| :--- | :--- |
+| `NEW_RECIPIENT` | Destination address has never received a settled transfer from this `c_address`. |
+| `UNVERIFIED_CONTRACT` | Target `contract_id` is not in Turq's curated directory (`turq_list_dapps`). |
+| `LARGE_AMOUNT` | `amount_stroops >= 50%` of `per_tx_limit_stroops`. |
+| `HIGH_DAILY_UTILIZATION` | Rolling 24h usage (including this proposal) exceeds `80%` of `daily_limit_stroops`. |
+| `REGULATED_ASSET_FLAG` | Target SAC wraps a classic asset whose issuer has `AUTH_REQUIRED`, `AUTH_REVOCABLE`, or `AUTH_CLAWBACK_ENABLED`. |
+
+### Approval Queue State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING_APPROVAL: Agent calls turq_propose_*
+    PENDING_APPROVAL --> APPROVED_SETTLED: Owner signs ML-DSA-65 & relayer confirms SUCCESS
+    PENDING_APPROVAL --> FAILED_ONCHAIN: Owner signed, but simulation/ledger returned error
+    PENDING_APPROVAL --> REJECTED: Owner clicks Reject in Turq Wallet
+    PENDING_APPROVAL --> EXPIRED: TTL elapsed (default 10 min) without signature
+    PENDING_APPROVAL --> CANCELLED_BY_FREEZE: Owner activates Emergency Freeze or revokes token
+```
+
+### Standard MCP Error Codes
+
+| Code | Meaning & Agent Recovery Action |
+| :--- | :--- |
+| `UNAUTHORIZED` | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration. |
+| `TOKEN_REVOKED` | User revoked this agent token. Stop immediately and inform the user. |
+| `TOKEN_EXPIRED` | Token TTL elapsed. Request a fresh token from Turq Wallet. |
+| `INSUFFICIENT_SCOPE` | Token lacks the required scope (e.g., `propose:contract_call`). |
+| `WALLET_FROZEN` | Emergency Freeze is active. All proposals are blocked until the owner unfreezes. |
+| `POLICY_LIMIT_EXCEEDED` | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs. |
+| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from strict `allowed_recipients` list. |
+| `CONTRACT_NOT_ALLOWLISTED` | Target contract missing from strict `allowed_contracts` list. |
+| `SIMULATION_FAILED` | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic). |
+| `NOT_FOUND` | Unknown `approval_id` or unowned resource. |
+
+---
+
+## 5. End-to-End CLI Verification (`crates/turq-agent-demo`)
+
+`turq-agent-demo` uses the `rmcp` Rust client SDK over Streamable HTTP against `http://127.0.0.1:4000/mcp`:
+
+1. Authenticates with `TURQ_AGENT_TOKEN` and prints the bound `C...` Smart Account and remaining 24h budget (`turq_get_wallet_overview`, `turq_get_policy_status`).
+2. Audits a sample Testnet classic `G...` address (`turq_audit_classic_account`) and prints its exposure tier and asset flags.
+3. Proposes a small Testnet XLM transfer (`turq_propose_transfer`), prints the returned `risk_flags` and `approval_url`, and polls `turq_get_approval_status`.
+4. Once the user clicks **Approve & Sign (ML-DSA)** in Turq Wallet, prints the confirmed Stellar Testnet `tx_hash` and Stellar Lab link.
+5. Optionally verifies rejection/revocation behavior when the token is revoked or the wallet is frozen.
