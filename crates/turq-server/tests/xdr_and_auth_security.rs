@@ -1,0 +1,827 @@
+//! Security, XDR hardening, Soroban host CAP-0087 cross-check, and replay-protected
+//! ML-DSA-65 administrative proof test suite.
+
+mod common;
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+use soroban_sdk::testutils::{EnvTestConfig, Ledger as _};
+use soroban_sdk::IntoVal;
+use stellar_xdr::{
+    AccountId, Asset, ContractId, Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp,
+    Limits, Memo, MuxedAccount, Operation, OperationBody, PaymentOp, Preconditions, PublicKey,
+    ScAddress, ScSymbol, ScVal, SequenceNumber, SorobanAddressCredentials,
+    SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
+    SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature, Transaction,
+    TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
+};
+use turq_crypto::{sign_admin_proof, verify_soroban_auth_payload, ML_DSA_65_SIG_LEN};
+use turq_server::{
+    tx_builder::{
+        build_invoke_contract_envelope_b64, derive_sac_address, i128_to_scval,
+        sign_soroban_auth_entries, strkey_to_sc_address,
+    },
+    xdr_guard::{compute_soroban_auth_payload, sha256_bytes},
+};
+use turq_types::{NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE};
+
+use common::{
+    apply_headers, generate_test_keypair, sign_admin_headers, sign_admin_headers_with_params,
+    spawn_test_server,
+};
+
+#[test]
+fn derives_exact_testnet_native_xlm_sac_address() {
+    let xlm_sac =
+        derive_sac_address(STELLAR_TESTNET_PASSPHRASE, &Asset::Native).expect("derive XLM SAC");
+    assert_eq!(xlm_sac, NATIVE_XLM_SAC_TESTNET);
+}
+
+#[test]
+fn cap0087_host_contract_verifies_tx_builder_signed_soroban_auth() {
+    // Cross-check our host Soroban contract WASM (`turq_factory` + `turq_account`) directly in `soroban_sdk::Env`
+    // using an ML-DSA-65 signature generated through `turq_server::xdr_guard::compute_soroban_auth_payload`
+    // & `TurqKeypair::sign_soroban_auth_payload`.
+    let env = soroban_sdk::Env::new_with_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+    env.ledger()
+        .set_network_id(sha256_bytes(STELLAR_TESTNET_PASSPHRASE.as_bytes()));
+    let account_wasm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm32v1-none/release/turq_account.wasm");
+    let factory_wasm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm32v1-none/release/turq_factory.wasm");
+
+    let account_wasm = std::fs::read(&account_wasm_path).expect("read turq_account.wasm");
+    let factory_wasm = std::fs::read(&factory_wasm_path).expect("read turq_factory.wasm");
+
+    let acct_wasm_hash = env.deployer().upload_contract_wasm(account_wasm.as_slice());
+    let factory_id = env.register(factory_wasm.as_slice(), (acct_wasm_hash,));
+
+    let kp = generate_test_keypair();
+    let pk_bytes = *kp.public_key_bytes();
+    let pk_soroban = soroban_sdk::BytesN::<1952>::from_array(&env, &pk_bytes);
+
+    let factory_sym = soroban_sdk::Symbol::new(&env, "deploy_account");
+    let c_addr_soroban: soroban_sdk::Address = env.invoke_contract(
+        &factory_id,
+        &factory_sym,
+        soroban_sdk::vec![&env, pk_soroban.into()],
+    );
+    let c_address = c_addr_soroban.to_string().to_string();
+
+    // Verify counterfactual derivation matches on-chain factory deployment!
+    let factory_c_id = factory_id.to_string().to_string();
+    let expected_c = turq_crypto::derive_smart_account_address(
+        &factory_c_id,
+        STELLAR_TESTNET_PASSPHRASE,
+        &pk_bytes,
+    )
+    .expect("derive_smart_account_address");
+    assert_eq!(c_address, expected_c);
+
+    // Build an XDR auth entry & sign via `sign_soroban_auth_entries`, then verify host signature verification.
+    let g_source = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let unsigned_base = build_invoke_contract_envelope_b64(
+        g_source,
+        10,
+        NATIVE_XLM_SAC_TESTNET,
+        "transfer",
+        vec![
+            ScVal::Address(strkey_to_sc_address(&c_address).expect("c addr")),
+            ScVal::Address(strkey_to_sc_address(g_source).expect("g addr")),
+            i128_to_scval(10_000_000),
+        ],
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+                address: strkey_to_sc_address(&c_address).expect("c sc"),
+                nonce: 42,
+                signature_expiration_ledger: 999,
+                signature: ScVal::Void,
+            }),
+            root_invocation: SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                    contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).expect("sac"),
+                    function_name: ScSymbol("transfer".try_into().expect("sym")),
+                    args: vec![
+                        ScVal::Address(strkey_to_sc_address(&c_address).expect("c addr")),
+                        ScVal::Address(strkey_to_sc_address(g_source).expect("g addr")),
+                        i128_to_scval(10_000_000),
+                    ]
+                    .try_into()
+                    .expect("args"),
+                }),
+                sub_invocations: Default::default(),
+            },
+        }],
+        100,
+    )
+    .expect("build envelope");
+
+    let signed_b64 = sign_soroban_auth_entries(
+        &unsigned_base,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        1200,
+    )
+    .expect("sign_soroban_auth_entries");
+
+    let signed_env = turq_server::xdr_guard::parse_v1_envelope(&signed_b64).expect("parse signed");
+    let OperationBody::InvokeHostFunction(ref ihf) = signed_env.tx.operations[0].body else {
+        panic!("expected ihf");
+    };
+    let entry = &ihf.auth[0];
+    let payload_32 =
+        compute_soroban_auth_payload(entry, sha256_bytes(STELLAR_TESTNET_PASSPHRASE.as_bytes()))
+            .expect("payload")
+            .expect("some payload");
+    let SorobanCredentials::AddressV2(ref creds) = entry.credentials else {
+        panic!("expected AddressV2");
+    };
+    let ScVal::Bytes(ref sig_bytes) = creds.signature else {
+        panic!("expected signature bytes");
+    };
+    let sig_arr: [u8; ML_DSA_65_SIG_LEN] = sig_bytes.as_slice().try_into().expect("3309 sig");
+
+    // Verify both in `turq-crypto` AND by invoking real `turq_account.wasm::__check_auth` inside Soroban host!
+    verify_soroban_auth_payload(&pk_bytes, &payload_32, &sig_arr).expect("native ML-DSA verify");
+    let host_sig = soroban_sdk::BytesN::<3309>::from_array(&env, &sig_arr);
+    let mut soroban_payload = [0u8; 32];
+    soroban_payload.copy_from_slice(&payload_32);
+    let empty_contexts: soroban_sdk::Vec<soroban_sdk::auth::Context> = soroban_sdk::vec![&env];
+    let payload_bytes_n = soroban_sdk::BytesN::<32>::from_array(&env, &soroban_payload);
+    let res = env.try_invoke_contract_check_auth::<soroban_sdk::Error>(
+        &c_addr_soroban,
+        &payload_bytes_n,
+        host_sig.into_val(&env),
+        &empty_contexts,
+    );
+    assert!(res.is_ok(), "CAP-0087 host __check_auth failed: {res:?}");
+}
+
+#[tokio::test]
+async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.max_resource_fee_stroops = 1_000_000;
+    })
+    .await;
+
+    let relayer_g = harness.state.relayer.g_address().to_owned();
+    let relayer_pk = harness.state.relayer.public_key_bytes();
+    let relayer_sc = ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+        relayer_pk,
+    ))));
+    let dummy_c = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+    let dummy_contract_sc = strkey_to_sc_address(dummy_c).expect("sac");
+
+    let send_sponsor = |xdr: String| {
+        let http = harness.http.clone();
+        let url = format!("{}/api/v1/tx/sponsor", harness.base_url);
+        async move {
+            let resp = http
+                .post(url)
+                .json(&json!({ "signed_tx_xdr": xdr }))
+                .send()
+                .await
+                .expect("post sponsor");
+            let status = resp.status();
+            let body: Value = resp.json().await.expect("json");
+            (status, body)
+        }
+    };
+
+    // 1. Multi-operation XDR rejected (403)
+    let single_op = Operation {
+        source_account: None,
+        body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+            host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                contract_address: dummy_contract_sc.clone(),
+                function_name: ScSymbol("balance".try_into().expect("sym")),
+                args: vec![ScVal::Address(dummy_contract_sc.clone())]
+                    .try_into()
+                    .expect("args"),
+            }),
+            auth: Default::default(),
+        }),
+    };
+    let multi_tx = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256(relayer_pk)),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![single_op.clone(), single_op]
+                .try_into()
+                .expect("two ops"),
+            ext: TransactionExt::V0,
+        },
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .expect("xdr");
+    let (status, body) = send_sponsor(multi_tx).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_SINGLE_OP_REQUIRED");
+
+    // 2. Classic Payment op rejected (403)
+    let classic_op_tx = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256(relayer_pk)),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::Payment(PaymentOp {
+                    destination: MuxedAccount::Ed25519(Uint256([9u8; 32])),
+                    asset: Asset::Native,
+                    amount: 10_000_000,
+                }),
+            }]
+            .try_into()
+            .expect("op"),
+            ext: TransactionExt::V0,
+        },
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .expect("xdr");
+    let (status, body) = send_sponsor(classic_op_tx).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_OPERATION_FORBIDDEN");
+
+    // 3. Operation-level source_account override rejected (403)
+    let op_source_tx = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([1u8; 32])),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: Some(MuxedAccount::Ed25519(Uint256(relayer_pk))),
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                        contract_address: dummy_contract_sc.clone(),
+                        function_name: ScSymbol("balance".try_into().expect("sym")),
+                        args: Default::default(),
+                    }),
+                    auth: Default::default(),
+                }),
+            }]
+            .try_into()
+            .expect("op"),
+            ext: TransactionExt::V0,
+        },
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .expect("xdr");
+    let (status, body) = send_sponsor(op_source_tx).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_OP_SOURCE_FORBIDDEN");
+
+    // 4. UploadContractWasm on external /sponsor rejected (403)
+    let upload_tx = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([1u8; 32])),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: HostFunction::UploadContractWasm(
+                        vec![0x00, 0x61, 0x73, 0x6d].try_into().expect("bytes"),
+                    ),
+                    auth: Default::default(),
+                }),
+            }]
+            .try_into()
+            .expect("op"),
+            ext: TransactionExt::V0,
+        },
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .expect("xdr");
+    let (status, body) = send_sponsor(upload_tx).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_HOST_FN_FORBIDDEN");
+
+    // 5. SorobanCredentials::SourceAccount rejected (403)
+    let spoof_source = build_invoke_contract_envelope_b64(
+        &relayer_g,
+        1,
+        dummy_c,
+        "transfer",
+        vec![],
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::SourceAccount,
+            root_invocation: dummy_invocation(dummy_contract_sc.clone()),
+        }],
+        100,
+    )
+    .expect("xdr");
+    let (status, body) = send_sponsor(spoof_source).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_AUTH_FORBIDDEN");
+
+    // 6. Address / AddressV2 / AddressWithDelegates referencing relayer G... (both primary and delegate!) rejected (403)
+    for bad_creds in [
+        SorobanCredentials::Address(SorobanAddressCredentials {
+            address: relayer_sc.clone(),
+            nonce: 1,
+            signature_expiration_ledger: 99,
+            signature: ScVal::Void,
+        }),
+        SorobanCredentials::AddressV2(SorobanAddressCredentials {
+            address: relayer_sc.clone(),
+            nonce: 1,
+            signature_expiration_ledger: 99,
+            signature: ScVal::Void,
+        }),
+        SorobanCredentials::AddressWithDelegates(SorobanAddressCredentialsWithDelegates {
+            address_credentials: SorobanAddressCredentials {
+                address: ScAddress::Contract(ContractId(Hash([2u8; 32]))),
+                nonce: 1,
+                signature_expiration_ledger: 99,
+                signature: ScVal::Void,
+            },
+            delegates: vec![SorobanDelegateSignature {
+                address: relayer_sc.clone(),
+                signature: ScVal::Void,
+                nested_delegates: Default::default(),
+            }]
+            .try_into()
+            .expect("delegates"),
+        }),
+    ] {
+        let spoof_addr = build_invoke_contract_envelope_b64(
+            "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            1,
+            dummy_c,
+            "transfer",
+            vec![],
+            vec![SorobanAuthorizationEntry {
+                credentials: bad_creds,
+                root_invocation: dummy_invocation(dummy_contract_sc.clone()),
+            }],
+            100,
+        )
+        .expect("xdr");
+        let (status, body) = send_sponsor(spoof_addr).await;
+        assert_eq!(status, 403);
+        assert_eq!(body["error"]["code"], "RELAYER_AUTH_FORBIDDEN");
+    }
+
+    // 7. Excessive resource fee ceiling rejected (403 RELAYER_FEE_CEILING_EXCEEDED)
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_addr, 500_000_000)
+        .await;
+    let (unsigned_fee_xdr, _) = harness
+        .state
+        .relayer
+        .prepare_recording_proposal_xdr(
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![
+                ScVal::Address(strkey_to_sc_address(&c_addr).unwrap()),
+                ScVal::Address(
+                    strkey_to_sc_address(
+                        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                    )
+                    .unwrap(),
+                ),
+                i128_to_scval(100),
+            ],
+        )
+        .await
+        .expect("recording fee tx");
+    let valid_shaped = sign_soroban_auth_entries(
+        &unsigned_fee_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_addr,
+        &kp,
+        55_000,
+    )
+    .expect("sign fee tx");
+    harness.stellar.set_min_resource_fee(5_000_000).await;
+    let (status, body) = send_sponsor(valid_shaped).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["code"], "RELAYER_FEE_CEILING_EXCEEDED");
+
+    // 8. Verify HTTP clickjacking / MIME sniffing security headers on REST responses
+    let health_resp = harness
+        .http
+        .get(format!("{}/api/v1/health", harness.base_url))
+        .send()
+        .await
+        .expect("health");
+    assert_eq!(health_resp.status(), 200);
+    assert_eq!(
+        health_resp.headers().get("x-frame-options").unwrap(),
+        "DENY"
+    );
+    assert_eq!(
+        health_resp
+            .headers()
+            .get("content-security-policy")
+            .unwrap(),
+        "frame-ancestors 'none'"
+    );
+    assert_eq!(
+        health_resp.headers().get("x-content-type-options").unwrap(),
+        "nosniff"
+    );
+}
+
+#[tokio::test]
+async fn admin_proof_replay_tampering_and_cross_wallet_isolation() {
+    let harness = spawn_test_server(|_| {}).await;
+
+    let kp_a = generate_test_keypair();
+    let kp_b = generate_test_keypair();
+
+    let deploy_a: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp_a.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy A")
+        .json()
+        .await
+        .expect("json A");
+    let addr_a = deploy_a["c_address"]
+        .as_str()
+        .expect("c_address A")
+        .to_owned();
+
+    let deploy_b: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp_b.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy B")
+        .json()
+        .await
+        .expect("json B");
+    let addr_b = deploy_b["c_address"]
+        .as_str()
+        .expect("c_address B")
+        .to_owned();
+
+    let req_body = serde_json::to_vec(&json!({
+        "c_address": &addr_a,
+        "label": "Admin Proof Test",
+        "scopes": ["read:balances", "read:policy", "propose:transfer"],
+        "per_tx_limit_stroops": "50000000",
+        "daily_limit_stroops": "100000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .expect("body");
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let fixed_nonce = "nonce_single_use_replay_check_1234";
+    let headers = sign_admin_headers_with_params(
+        &kp_a,
+        &addr_a,
+        now,
+        fixed_nonce,
+        "POST",
+        "/api/v1/tokens",
+        &req_body,
+    );
+
+    // 1. Valid ML-DSA admin proof succeeds (200)
+    let ok_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(req_body.clone()),
+        headers.clone(),
+    )
+    .send()
+    .await
+    .expect("create token");
+    assert_eq!(ok_resp.status(), 200);
+    let ok_json: Value = ok_resp.json().await.expect("token json");
+    let token_id_a = ok_json["token"]["token_id"]
+        .as_str()
+        .expect("token_id")
+        .to_owned();
+
+    // 2. Exact replay of same headers + nonce MUST fail with 401 ADMIN_PROOF_REPLAYED
+    let replay_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(req_body.clone()),
+        headers,
+    )
+    .send()
+    .await
+    .expect("replay");
+    assert_eq!(replay_resp.status(), 401);
+    let replay_json: Value = replay_resp.json().await.expect("replay json");
+    assert_eq!(replay_json["error"]["code"], "ADMIN_PROOF_REPLAYED");
+
+    // 3. Mutated body byte with fresh signature over original body fails (401)
+    let fresh_headers = sign_admin_headers(&kp_a, &addr_a, "POST", "/api/v1/tokens", &req_body);
+    let mut tampered_body = req_body.clone();
+    tampered_body.push(b' ');
+    let tampered_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tampered_body),
+        fresh_headers,
+    )
+    .send()
+    .await
+    .expect("tampered body");
+    assert_eq!(tampered_resp.status(), 401);
+
+    // 4. Stale timestamp (> 60s old) rejected (401)
+    let stale_ts = now.saturating_sub(120);
+    let stale_headers = sign_admin_headers_with_params(
+        &kp_a,
+        &addr_a,
+        stale_ts,
+        "stale_nonce_12345678",
+        "GET",
+        &format!("/api/v1/tokens/{addr_a}"),
+        &[],
+    );
+    let stale_resp = apply_headers(
+        harness
+            .http
+            .get(format!("{}/api/v1/tokens/{addr_a}", harness.base_url)),
+        stale_headers,
+    )
+    .send()
+    .await
+    .expect("stale proof");
+    assert_eq!(stale_resp.status(), 401);
+
+    // 5. Cross-wallet isolation: Wallet B cannot list tokens or freeze or revoke Wallet A!
+    let cross_list_headers = sign_admin_headers(
+        &kp_b,
+        &addr_b,
+        "GET",
+        &format!("/api/v1/tokens/{addr_a}"),
+        &[],
+    );
+    let cross_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}/api/v1/tokens/{addr_a}", harness.base_url)),
+        cross_list_headers,
+    )
+    .send()
+    .await
+    .expect("cross list");
+    assert_eq!(cross_list.status(), 403);
+
+    let cross_del_headers = sign_admin_headers(
+        &kp_b,
+        &addr_b,
+        "DELETE",
+        &format!("/api/v1/tokens/{token_id_a}"),
+        &[],
+    );
+    let cross_del = apply_headers(
+        harness
+            .http
+            .delete(format!("{}/api/v1/tokens/{token_id_a}", harness.base_url)),
+        cross_del_headers,
+    )
+    .send()
+    .await
+    .expect("cross delete");
+    assert_eq!(cross_del.status(), 403);
+
+    // 6. Signature signed under `admin` proof targeting wrong HTTP path fails (401)
+    let wrong_path_sig = sign_admin_proof(
+        &kp_a,
+        &addr_a,
+        now,
+        "DELETE",
+        "/api/v1/tokens/tok_other",
+        &[],
+        "path_mismatch_nonce_1234",
+    )
+    .expect("sig");
+    let bad_path_resp = apply_headers(
+        harness
+            .http
+            .delete(format!("{}/api/v1/tokens/{token_id_a}", harness.base_url)),
+        vec![
+            ("x-turq-address", addr_a),
+            ("x-turq-timestamp", now.to_string()),
+            ("x-turq-nonce", "path_mismatch_nonce_1234".to_owned()),
+            ("x-turq-signature", hex::encode(wrong_path_sig)),
+        ],
+    )
+    .send()
+    .await
+    .expect("bad path");
+    assert_eq!(bad_path_resp.status(), 401);
+}
+
+#[tokio::test]
+async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let other_kp = generate_test_keypair();
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
+
+    // Fund account via faucet
+    let fund = harness
+        .http
+        .post(format!(
+            "{}/api/v1/accounts/{c_address}/fund",
+            harness.base_url
+        ))
+        .send()
+        .await
+        .expect("fund");
+    assert_eq!(fund.status(), 200);
+
+    // Issue token
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Tamper Check Agent",
+        "scopes": ["read:balances", "read:policy", "read:activity", "propose:transfer"],
+        "per_tx_limit_stroops": "500000000",
+        "daily_limit_stroops": "500000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .expect("tok body");
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .expect("issue token")
+    .json()
+    .await
+    .expect("json");
+    let raw_token = tok_resp["raw_token"]
+        .as_str()
+        .expect("raw_token")
+        .to_owned();
+    let tok_row = harness
+        .state
+        .db
+        .authenticate_bearer_token(&raw_token)
+        .await
+        .expect("auth token");
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned();
+    let prop = harness
+        .state
+        .propose_transfer_action(
+            &tok_row,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: turq_types::StroopAmount(25_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .expect("propose transfer");
+
+    let detail: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, prop.approval_id
+        ))
+        .send()
+        .await
+        .expect("detail")
+        .json()
+        .await
+        .expect("detail json");
+    let unsigned_xdr = detail["unsigned_xdr"].as_str().expect("unsigned_xdr");
+
+    // 1. Tamper signed XDR so InvokeContract sends 999_000_000 instead of 25_000_000
+    let mut tampered_env =
+        turq_server::xdr_guard::parse_v1_envelope(unsigned_xdr).expect("parse unsigned");
+    let mut ops = tampered_env.tx.operations.to_vec();
+    if let OperationBody::InvokeHostFunction(ref mut ihf) = ops[0].body {
+        if let HostFunction::InvokeContract(ref mut args) = ihf.host_function {
+            let mut v = args.args.to_vec();
+            v[2] = i128_to_scval(999_000_000);
+            args.args = v.try_into().expect("args");
+        }
+    }
+    tampered_env.tx.operations = ops.try_into().expect("ops");
+    let tampered_b64 = TransactionEnvelope::Tx(tampered_env)
+        .to_xdr_base64(Limits::none())
+        .expect("tampered b64");
+    let tampered_signed = sign_soroban_auth_entries(
+        &tampered_b64,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        50_500,
+    )
+    .expect("sign tampered");
+
+    let tamper_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": tampered_signed }))
+        .send()
+        .await
+        .expect("submit tampered");
+    assert_eq!(tamper_resp.status(), 403);
+    let tamper_json: Value = tamper_resp.json().await.expect("json");
+    assert_eq!(tamper_json["error"]["code"], "APPROVAL_XDR_MISMATCH");
+
+    // 2. Wrong ML-DSA signer key rejected (401 INVALID_ML_DSA_SIGNATURE)
+    let wrong_key_signed = sign_soroban_auth_entries(
+        unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &other_kp,
+        50_500,
+    )
+    .expect("sign wrong key");
+    let wrong_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": wrong_key_signed }))
+        .send()
+        .await
+        .expect("submit wrong key");
+    assert_eq!(wrong_resp.status(), 401);
+    let wrong_json: Value = wrong_resp.json().await.expect("json");
+    assert_eq!(wrong_json["error"]["code"], "INVALID_ML_DSA_SIGNATURE");
+}
+
+fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation {
+    SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address,
+            function_name: ScSymbol("transfer".try_into().expect("sym")),
+            args: Default::default(),
+        }),
+        sub_invocations: Default::default(),
+    }
+}

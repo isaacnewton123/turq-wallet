@@ -1,0 +1,22 @@
+[package]
+name = "turq-agent-demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "turq-agent-demo"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest", "reqwest-native-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+turq-types = { path = "../turq-types" }
+zeroize.workspace = true

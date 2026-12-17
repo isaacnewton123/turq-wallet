@@ -26,8 +26,8 @@ pub use error::TypesError;
 pub use mcp::{
     AuditClassicAccountInput, BalanceEntry, ContractCallArg, GetApprovalStatusInput,
     GetApprovalStatusOutput, GetPolicyStatusOutput, GetWalletOverviewOutput, ListDappsInput,
-    ListRecentActivityInput, ProposeActionOutput, ProposeContractCallInput, ProposeTransferInput,
-    RecentActivityEntry,
+    ListDappsOutput, ListRecentActivityInput, ListRecentActivityOutput, McpErrorPayload,
+    ProposeActionOutput, ProposeContractCallInput, ProposeTransferInput, RecentActivityEntry,
 };
 pub use policy::{
     validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,

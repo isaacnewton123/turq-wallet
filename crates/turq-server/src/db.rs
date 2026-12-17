@@ -1,0 +1,1483 @@
+//! SQLite persistence layer for public wallet metadata, hashed agent tokens,
+//! linearizable budget accounting, approval queue state machine, and replay nonces.
+
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
+    Row, SqlitePool,
+};
+use tokio::sync::Mutex;
+use turq_crypto::verify_scoped_token_hash;
+use turq_types::{
+    validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,
+    ContractCallEvaluationInput, McpErrorCode, PolicyGuardrails, RecentActivityEntry, RiskFlag,
+    StroopAmount, TokenScope, TransferEvaluationInput,
+};
+use uuid::Uuid;
+
+use crate::error::AppError;
+
+const SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS wallets (
+    c_address       TEXT PRIMARY KEY,
+    ml_dsa_pk_hex   TEXT NOT NULL,
+    is_frozen       INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scoped_tokens (
+    token_id            TEXT PRIMARY KEY,
+    c_address           TEXT NOT NULL REFERENCES wallets(c_address),
+    label               TEXT NOT NULL,
+    token_hash          TEXT NOT NULL UNIQUE,
+    scopes_json         TEXT NOT NULL,
+    per_tx_limit_stroop TEXT NOT NULL,
+    daily_limit_stroop  TEXT NOT NULL,
+    allowed_recipients  TEXT NOT NULL,
+    allowed_contracts   TEXT NOT NULL,
+    expires_at          TEXT NOT NULL,
+    revoked_at          TEXT,
+    created_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approval_requests (
+    approval_id         TEXT PRIMARY KEY,
+    c_address           TEXT NOT NULL REFERENCES wallets(c_address),
+    token_id            TEXT NOT NULL REFERENCES scoped_tokens(token_id),
+    kind                TEXT NOT NULL,
+    status              TEXT NOT NULL,
+    asset_or_contract   TEXT NOT NULL,
+    method              TEXT NOT NULL,
+    recipient           TEXT,
+    amount_stroops      TEXT NOT NULL DEFAULT '0',
+    args_json           TEXT NOT NULL,
+    unsigned_xdr        TEXT NOT NULL,
+    risk_flags_json     TEXT NOT NULL,
+    summary             TEXT NOT NULL,
+    tx_hash             TEXT,
+    error_message       TEXT,
+    expires_at          TEXT NOT NULL,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    c_address       TEXT NOT NULL REFERENCES wallets(c_address),
+    actor           TEXT NOT NULL,
+    action          TEXT NOT NULL,
+    tx_hash         TEXT,
+    amount_stroops  TEXT,
+    metadata_json   TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_nonces (
+    c_address   TEXT NOT NULL REFERENCES wallets(c_address),
+    nonce       TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    PRIMARY KEY (c_address, nonce)
+);
+
+CREATE TABLE IF NOT EXISTS server_meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
+    ON approval_requests (c_address, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_tokens_wallet_active
+    ON scoped_tokens (c_address, revoked_at);
+
+CREATE INDEX IF NOT EXISTS idx_admin_nonces_expires
+    ON admin_nonces (expires_at);
+"#;
+
+/// Stored public Smart Account metadata row.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WalletRecord {
+    /// Deterministic `C...` Smart Account StrKey.
+    pub c_address: String,
+    /// Hex-encoded 1,952-byte ML-DSA-65 public key (`3,904` hex chars).
+    pub ml_dsa_pk_hex: String,
+    /// Whether off-chain MCP proposals and submissions are frozen.
+    pub is_frozen: bool,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+}
+
+/// Authenticated scoped agent token context returned on bearer validation.
+#[derive(Debug, Clone)]
+pub struct AuthenticatedToken {
+    /// Public token identifier (`tok_...`).
+    pub token_id: String,
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Human-readable agent label.
+    pub label: String,
+    /// Granted permission scopes.
+    pub scopes: Vec<TokenScope>,
+    /// Per-transaction stroop ceiling.
+    pub per_tx_limit_stroops: StroopAmount,
+    /// Rolling 24-hour stroop ceiling.
+    pub daily_limit_stroops: StroopAmount,
+    /// Strict recipient allowlist (empty = unrestricted with risk flags).
+    pub allowed_recipients: Vec<String>,
+    /// Strict Soroban contract allowlist (empty = unrestricted with risk flags).
+    pub allowed_contracts: Vec<String>,
+    /// RFC-3339 expiration timestamp.
+    pub expires_at: String,
+    /// RFC-3339 revocation timestamp, if revoked.
+    pub revoked_at: Option<String>,
+    /// Whether Emergency Freeze is active on the bound wallet.
+    pub wallet_is_frozen: bool,
+}
+
+impl AuthenticatedToken {
+    /// Checks whether the token is expired relative to `now`.
+    #[must_use]
+    pub fn is_expired_at(&self, now: DateTime<Utc>) -> bool {
+        parse_rfc3339(&self.expires_at).is_none_or(|exp| now >= exp)
+    }
+
+    /// Evaluates active state, expiry, freeze (when required), and scope.
+    pub fn check_access(
+        &self,
+        required_scope: TokenScope,
+        require_unfrozen: bool,
+        now: DateTime<Utc>,
+    ) -> Result<(), McpErrorCode> {
+        if self.revoked_at.is_some() {
+            return Err(McpErrorCode::TokenRevoked);
+        }
+        if self.is_expired_at(now) {
+            return Err(McpErrorCode::TokenExpired);
+        }
+        if require_unfrozen && self.wallet_is_frozen {
+            return Err(McpErrorCode::WalletFrozen);
+        }
+        if !self.scopes.contains(&required_scope) {
+            return Err(McpErrorCode::InsufficientScope);
+        }
+        Ok(())
+    }
+}
+
+/// Public summary of a scoped agent token (never contains bearer secrets or hashes).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScopedTokenSummary {
+    /// Public token identifier (`tok_...`).
+    pub token_id: String,
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Human-readable label.
+    pub label: String,
+    /// Granted scopes.
+    pub scopes: Vec<TokenScope>,
+    /// Per-transaction stroop ceiling.
+    pub per_tx_limit_stroops: StroopAmount,
+    /// Rolling 24h stroop ceiling.
+    pub daily_limit_stroops: StroopAmount,
+    /// Rolling 24h settled + pending stroop total.
+    pub daily_spent_or_pending_stroops: StroopAmount,
+    /// Strict recipient allowlist.
+    pub allowed_recipients: Vec<String>,
+    /// Strict contract allowlist.
+    pub allowed_contracts: Vec<String>,
+    /// RFC-3339 expiration timestamp.
+    pub expires_at: String,
+    /// RFC-3339 revocation timestamp, if revoked.
+    pub revoked_at: Option<String>,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+}
+
+/// Input parameters for issuing a new scoped agent token.
+#[derive(Debug, Clone)]
+pub struct NewScopedTokenParams {
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Human-readable label.
+    pub label: String,
+    /// Granted scopes.
+    pub scopes: Vec<TokenScope>,
+    /// Per-transaction stroop cap.
+    pub per_tx_limit_stroops: StroopAmount,
+    /// Rolling 24h stroop cap.
+    pub daily_limit_stroops: StroopAmount,
+    /// Optional recipient allowlist.
+    pub allowed_recipients: Vec<String>,
+    /// Optional contract allowlist.
+    pub allowed_contracts: Vec<String>,
+    /// Token lifetime in seconds.
+    pub ttl_seconds: u64,
+}
+
+/// Approval queue row returned by REST & internal handlers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalRecord {
+    /// Unique approval ID (`apr_...`).
+    pub approval_id: String,
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Originating public token ID (`tok_...`).
+    pub token_id: String,
+    /// Action kind (`transfer` or `contract_call`).
+    pub kind: ApprovalKind,
+    /// Current lifecycle state.
+    pub status: ApprovalStatus,
+    /// Target SAC address or contract ID.
+    pub asset_or_contract: String,
+    /// Soroban method name (`transfer` or custom symbol).
+    pub method: String,
+    /// Transfer destination (`G...` or `C...`), if applicable.
+    pub recipient: Option<String>,
+    /// Amount or estimated value in stroops.
+    pub amount_stroops: StroopAmount,
+    /// Human-readable JSON arguments.
+    pub args_json: serde_json::Value,
+    /// Recording-mode assembled unsigned TransactionEnvelope XDR (base64).
+    pub unsigned_xdr: String,
+    /// Deterministic risk flags triggered by this proposal.
+    pub risk_flags: Vec<RiskFlag>,
+    /// Human-readable action summary.
+    pub summary: String,
+    /// Confirmed Testnet transaction hash, if settled.
+    pub tx_hash: Option<String>,
+    /// Diagnostic message if rejected/expired/failed.
+    pub error_message: Option<String>,
+    /// RFC-3339 expiry timestamp.
+    pub expires_at: String,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+    /// RFC-3339 last-update timestamp.
+    pub updated_at: String,
+}
+
+/// Real-time SSE notification payload emitted on approval creation or status changes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalSseEvent {
+    /// Bound Smart Account address (`C...`).
+    pub c_address: String,
+    /// Approval ID (`apr_...`).
+    pub approval_id: String,
+    /// New or current status.
+    pub status: ApprovalStatus,
+    /// Human-readable summary.
+    pub summary: String,
+    /// Settled transaction hash, if any.
+    pub tx_hash: Option<String>,
+    /// Deterministic risk flags.
+    pub risk_flags: Vec<RiskFlag>,
+    /// Event timestamp (RFC-3339).
+    pub timestamp: String,
+}
+
+/// Parameters for queuing a validated proposal into `approval_requests`.
+#[derive(Debug, Clone)]
+pub struct NewApprovalParams {
+    /// Target wallet `C...` address.
+    pub c_address: String,
+    /// Originating token ID.
+    pub token_id: String,
+    /// Action kind.
+    pub kind: ApprovalKind,
+    /// SAC or target contract `C...` address.
+    pub asset_or_contract: String,
+    /// Method symbol.
+    pub method: String,
+    /// Destination address for transfers.
+    pub recipient: Option<String>,
+    /// Amount or value at risk in stroops.
+    pub amount_stroops: StroopAmount,
+    /// JSON representation of arguments.
+    pub args_json: serde_json::Value,
+    /// Recording-mode assembled unsigned XDR (base64).
+    pub unsigned_xdr: String,
+    /// Evaluated deterministic risk flags.
+    pub risk_flags: Vec<RiskFlag>,
+    /// Human-readable summary.
+    pub summary: String,
+    /// Proposal lifetime in seconds.
+    pub ttl_secs: u64,
+}
+
+/// SQLite-backed persistence store with per-wallet serialization locks.
+#[derive(Clone, Debug)]
+pub struct TurqDb {
+    pool: SqlitePool,
+    wallet_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+}
+
+impl TurqDb {
+    /// Opens SQLite storage (`:memory:` or file path) and initializes schema/indexes.
+    pub async fn connect(db_path: &str) -> Result<Self, AppError> {
+        let is_memory = db_path == ":memory:" || db_path.starts_with("sqlite::memory:");
+        let pool = if is_memory {
+            let opts = SqliteConnectOptions::new()
+                .filename(":memory:")
+                .in_memory(true)
+                .shared_cache(true)
+                .foreign_keys(true);
+            SqlitePoolOptions::new()
+                .max_connections(1)
+                .min_connections(1)
+                .idle_timeout(None)
+                .max_lifetime(None)
+                .connect_with(opts)
+                .await?
+        } else {
+            let path = Path::new(db_path);
+            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                tokio::fs::create_dir_all(parent).await.map_err(|e| {
+                    AppError::Internal(format!("failed to create SQLite directory: {e}"))
+                })?;
+            }
+            let opts = SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Normal)
+                .busy_timeout(Duration::from_secs(10))
+                .foreign_keys(true);
+            SqlitePoolOptions::new()
+                .max_connections(8)
+                .connect_with(opts)
+                .await?
+        };
+
+        let db = Self {
+            pool,
+            wallet_locks: Arc::new(Mutex::new(HashMap::new())),
+        };
+        db.init_schema().await?;
+        Ok(db)
+    }
+
+    /// Exposes the underlying `SqlitePool` for read-only diagnostic/test assertions.
+    #[must_use]
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    async fn init_schema(&self) -> Result<(), AppError> {
+        sqlx::raw_sql(SCHEMA_SQL).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
+    pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
+        let mut map = self.wallet_locks.lock().await;
+        map.entry(c_address.to_owned())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
+    }
+
+    /// Retrieves a persistent key/value entry from `server_meta`.
+    pub async fn get_meta(&self, key: &str) -> Result<Option<String>, AppError> {
+        let val: Option<String> = sqlx::query_scalar("SELECT value FROM server_meta WHERE key = ?")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(val)
+    }
+
+    /// Stores or updates a persistent key/value entry in `server_meta`.
+    pub async fn set_meta(&self, key: &str, value: &str) -> Result<(), AppError> {
+        sqlx::query(
+            "INSERT INTO server_meta (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(key)
+        .bind(value)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Inserts or verifies a Smart Account public record (`wallets`).
+    pub async fn upsert_wallet(
+        &self,
+        c_address: &str,
+        ml_dsa_pk_hex: &str,
+    ) -> Result<WalletRecord, AppError> {
+        let now = now_rfc3339();
+        if let Some(existing) = self.get_wallet(c_address).await? {
+            if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(ml_dsa_pk_hex) {
+                return Err(AppError::conflict(
+                    "WALLET_PK_MISMATCH",
+                    "existing wallet public key does not match supplied key",
+                ));
+            }
+            return Ok(existing);
+        }
+
+        sqlx::query(
+            "INSERT INTO wallets (c_address, ml_dsa_pk_hex, is_frozen, created_at)
+             VALUES (?, ?, 0, ?)
+             ON CONFLICT(c_address) DO NOTHING",
+        )
+        .bind(c_address)
+        .bind(ml_dsa_pk_hex.to_ascii_lowercase())
+        .bind(&now)
+        .execute(&self.pool)
+        .await?;
+
+        self.get_wallet(c_address).await?.ok_or_else(|| {
+            AppError::Internal("wallet disappeared immediately after upsert".to_owned())
+        })
+    }
+
+    /// Fetches a wallet record by `C...` address.
+    pub async fn get_wallet(&self, c_address: &str) -> Result<Option<WalletRecord>, AppError> {
+        let row = sqlx::query(
+            "SELECT c_address, ml_dsa_pk_hex, is_frozen, created_at FROM wallets WHERE c_address = ?",
+        )
+        .bind(c_address)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(|r| {
+            Ok(WalletRecord {
+                c_address: r.try_get("c_address")?,
+                ml_dsa_pk_hex: r.try_get("ml_dsa_pk_hex")?,
+                is_frozen: r.try_get::<i64, _>("is_frozen")? != 0,
+                created_at: r.try_get("created_at")?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Records a single-use administrative proof nonce; rejects duplicates within the replay window.
+    pub async fn consume_admin_nonce(
+        &self,
+        c_address: &str,
+        nonce: &str,
+        expires_at_unix: i64,
+        now_unix: i64,
+    ) -> Result<(), AppError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM admin_nonces WHERE expires_at < ?")
+            .bind(now_unix)
+            .execute(&mut *tx)
+            .await?;
+
+        let res =
+            sqlx::query("INSERT INTO admin_nonces (c_address, nonce, expires_at) VALUES (?, ?, ?)")
+                .bind(c_address)
+                .bind(nonce)
+                .bind(expires_at_unix)
+                .execute(&mut *tx)
+                .await;
+
+        match res {
+            Ok(_) => {
+                tx.commit().await?;
+                Ok(())
+            }
+            Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
+                Err(AppError::unauthorized(
+                    "ADMIN_PROOF_REPLAYED",
+                    "administrative proof nonce has already been consumed",
+                ))
+            }
+            Err(other) => Err(other.into()),
+        }
+    }
+
+    /// Issues a new scoped agent bearer token and persists ONLY its SHA-256 hash.
+    pub async fn create_scoped_token(
+        &self,
+        params: NewScopedTokenParams,
+        token_hash_hex: &str,
+    ) -> Result<ScopedTokenSummary, AppError> {
+        if params.label.trim().is_empty() || params.label.len() > 64 {
+            return Err(AppError::invalid_input(
+                "token label must be between 1 and 64 characters",
+            ));
+        }
+        if params.scopes.is_empty() {
+            return Err(AppError::invalid_input(
+                "at least one token scope is required",
+            ));
+        }
+        if params.per_tx_limit_stroops.as_i128() < 0
+            || params.daily_limit_stroops.as_i128() < 0
+            || params.per_tx_limit_stroops > params.daily_limit_stroops
+        {
+            return Err(AppError::invalid_input(
+                "per_tx_limit_stroops must be non-negative and <= daily_limit_stroops",
+            ));
+        }
+        if params.ttl_seconds == 0 || params.ttl_seconds > 365 * 24 * 3_600 {
+            return Err(AppError::invalid_input(
+                "ttl_seconds must be between 1 and 31536000",
+            ));
+        }
+
+        let now = Utc::now();
+        let expires_at = now
+            + chrono::TimeDelta::seconds(
+                i64::try_from(params.ttl_seconds)
+                    .map_err(|_| AppError::invalid_input("ttl_seconds overflow"))?,
+            );
+        let token_id = format!("tok_{}", Uuid::new_v4().simple());
+        let scopes_json = serde_json::to_string(&params.scopes)
+            .map_err(|e| AppError::Internal(format!("serialize scopes: {e}")))?;
+        let recipients_json = serde_json::to_string(&params.allowed_recipients)
+            .map_err(|e| AppError::Internal(format!("serialize recipients: {e}")))?;
+        let contracts_json = serde_json::to_string(&params.allowed_contracts)
+            .map_err(|e| AppError::Internal(format!("serialize contracts: {e}")))?;
+
+        let now_str = format_rfc3339(now);
+        let exp_str = format_rfc3339(expires_at);
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO scoped_tokens (
+                token_id, c_address, label, token_hash, scopes_json,
+                per_tx_limit_stroop, daily_limit_stroop, allowed_recipients,
+                allowed_contracts, expires_at, revoked_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(&token_id)
+        .bind(&params.c_address)
+        .bind(params.label.trim())
+        .bind(token_hash_hex)
+        .bind(&scopes_json)
+        .bind(params.per_tx_limit_stroops.to_string())
+        .bind(params.daily_limit_stroops.to_string())
+        .bind(&recipients_json)
+        .bind(&contracts_json)
+        .bind(&exp_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await?;
+
+        let meta = serde_json::json!({
+            "token_id": &token_id,
+            "label": params.label.trim(),
+            "scopes": &params.scopes,
+        })
+        .to_string();
+        Self::insert_activity_tx(
+            &mut tx,
+            &params.c_address,
+            "owner",
+            "token_issued",
+            None,
+            None,
+            &meta,
+            &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+
+        Ok(ScopedTokenSummary {
+            token_id,
+            c_address: params.c_address,
+            label: params.label.trim().to_owned(),
+            scopes: params.scopes,
+            per_tx_limit_stroops: params.per_tx_limit_stroops,
+            daily_limit_stroops: params.daily_limit_stroops,
+            daily_spent_or_pending_stroops: StroopAmount::ZERO,
+            allowed_recipients: params.allowed_recipients,
+            allowed_contracts: params.allowed_contracts,
+            expires_at: exp_str,
+            revoked_at: None,
+            created_at: now_str,
+        })
+    }
+
+    /// Lists all scoped agent tokens belonging to `c_address` along with rolling 24h utilization.
+    pub async fn list_tokens_for_wallet(
+        &self,
+        c_address: &str,
+    ) -> Result<Vec<ScopedTokenSummary>, AppError> {
+        let now = Utc::now();
+        self.expire_stale_approvals_for_wallet(c_address, now)
+            .await?;
+        let rows = sqlx::query(
+            "SELECT token_id, c_address, label, scopes_json, per_tx_limit_stroop,
+                    daily_limit_stroop, allowed_recipients, allowed_contracts,
+                    expires_at, revoked_at, created_at
+             FROM scoped_tokens
+             WHERE c_address = ?
+             ORDER BY created_at DESC",
+        )
+        .bind(c_address)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let token_id: String = row.try_get("token_id")?;
+            let daily_used = self.compute_rolling_24h_used(&token_id, now).await?;
+            let scopes: Vec<TokenScope> =
+                serde_json::from_str(&row.try_get::<String, _>("scopes_json")?)
+                    .map_err(|e| AppError::Internal(format!("corrupt scopes_json: {e}")))?;
+            let per_tx: StroopAmount = row.try_get::<String, _>("per_tx_limit_stroop")?.parse()?;
+            let daily: StroopAmount = row.try_get::<String, _>("daily_limit_stroop")?.parse()?;
+            let allowed_recipients: Vec<String> =
+                serde_json::from_str(&row.try_get::<String, _>("allowed_recipients")?)
+                    .map_err(|e| AppError::Internal(format!("corrupt allowed_recipients: {e}")))?;
+            let allowed_contracts: Vec<String> =
+                serde_json::from_str(&row.try_get::<String, _>("allowed_contracts")?)
+                    .map_err(|e| AppError::Internal(format!("corrupt allowed_contracts: {e}")))?;
+
+            out.push(ScopedTokenSummary {
+                token_id,
+                c_address: row.try_get("c_address")?,
+                label: row.try_get("label")?,
+                scopes,
+                per_tx_limit_stroops: per_tx,
+                daily_limit_stroops: daily,
+                daily_spent_or_pending_stroops: daily_used,
+                allowed_recipients,
+                allowed_contracts,
+                expires_at: row.try_get("expires_at")?,
+                revoked_at: row.try_get("revoked_at")?,
+                created_at: row.try_get("created_at")?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Authenticates a raw `turq_tok_...` bearer token against stored SHA-256 hashes.
+    pub async fn authenticate_bearer_token(
+        &self,
+        raw_token: &str,
+    ) -> Result<AuthenticatedToken, McpErrorCode> {
+        if !raw_token.starts_with("turq_tok_") || raw_token.len() < 24 {
+            return Err(McpErrorCode::Unauthorized);
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(raw_token.as_bytes());
+        let computed_digest: [u8; 32] = hasher.finalize().into();
+        let computed_hex = hex::encode(computed_digest);
+
+        let row = sqlx::query(
+            "SELECT t.token_id, t.c_address, t.label, t.token_hash, t.scopes_json,
+                    t.per_tx_limit_stroop, t.daily_limit_stroop, t.allowed_recipients,
+                    t.allowed_contracts, t.expires_at, t.revoked_at, w.is_frozen
+             FROM scoped_tokens t
+             JOIN wallets w ON t.c_address = w.c_address
+             WHERE t.token_hash = ?",
+        )
+        .bind(&computed_hex)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+
+        let Some(row) = row else {
+            return Err(McpErrorCode::Unauthorized);
+        };
+
+        let stored_hash_hex: String = row
+            .try_get("token_hash")
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let stored_bytes = hex::decode(stored_hash_hex).map_err(|_| McpErrorCode::Unauthorized)?;
+        let stored_arr: [u8; 32] = stored_bytes
+            .try_into()
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        if !verify_scoped_token_hash(raw_token, &stored_arr) {
+            return Err(McpErrorCode::Unauthorized);
+        }
+
+        let scopes: Vec<TokenScope> = serde_json::from_str(
+            &row.try_get::<String, _>("scopes_json")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let per_tx: StroopAmount = row
+            .try_get::<String, _>("per_tx_limit_stroop")
+            .map_err(|_| McpErrorCode::Unauthorized)?
+            .parse()
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let daily: StroopAmount = row
+            .try_get::<String, _>("daily_limit_stroop")
+            .map_err(|_| McpErrorCode::Unauthorized)?
+            .parse()
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let allowed_recipients: Vec<String> = serde_json::from_str(
+            &row.try_get::<String, _>("allowed_recipients")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let allowed_contracts: Vec<String> = serde_json::from_str(
+            &row.try_get::<String, _>("allowed_contracts")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+
+        Ok(AuthenticatedToken {
+            token_id: row
+                .try_get("token_id")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+            c_address: row
+                .try_get("c_address")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+            label: row
+                .try_get("label")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+            scopes,
+            per_tx_limit_stroops: per_tx,
+            daily_limit_stroops: daily,
+            allowed_recipients,
+            allowed_contracts,
+            expires_at: row
+                .try_get("expires_at")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+            revoked_at: row
+                .try_get("revoked_at")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+            wallet_is_frozen: row
+                .try_get::<i64, _>("is_frozen")
+                .map_err(|_| McpErrorCode::Unauthorized)?
+                != 0,
+        })
+    }
+
+    /// Computes exact rolling 24h `PENDING_APPROVAL` + `APPROVED_SETTLED` stroop usage in Rust (`i128`).
+    pub async fn compute_rolling_24h_used(
+        &self,
+        token_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<StroopAmount, AppError> {
+        let cutoff = format_rfc3339(now - chrono::TimeDelta::hours(24));
+        let rows = sqlx::query_scalar::<_, String>(
+            "SELECT amount_stroops
+             FROM approval_requests
+             WHERE token_id = ?
+               AND status IN ('PENDING_APPROVAL', 'APPROVED_SETTLED')
+               AND created_at >= ?",
+        )
+        .bind(token_id)
+        .bind(cutoff)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut total = StroopAmount::ZERO;
+        for s in rows {
+            let amt: StroopAmount = s.parse()?;
+            total = total.checked_add(amt)?;
+        }
+        Ok(total)
+    }
+
+    /// Returns `PolicyGuardrails` snapshot for `token` after auto-expiring stale proposals.
+    pub async fn load_policy_guardrails(
+        &self,
+        token_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<PolicyGuardrails, McpErrorCode> {
+        let row = sqlx::query(
+            "SELECT t.c_address, t.scopes_json, t.per_tx_limit_stroop, t.daily_limit_stroop,
+                    t.allowed_recipients, t.allowed_contracts, t.expires_at, t.revoked_at,
+                    w.is_frozen
+             FROM scoped_tokens t
+             JOIN wallets w ON t.c_address = w.c_address
+             WHERE t.token_id = ?",
+        )
+        .bind(token_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| McpErrorCode::Unauthorized)?
+        .ok_or(McpErrorCode::Unauthorized)?;
+
+        let c_address: String = row
+            .try_get("c_address")
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let _ = self
+            .expire_stale_approvals_for_wallet(&c_address, now)
+            .await;
+
+        let scopes: Vec<TokenScope> = serde_json::from_str(
+            &row.try_get::<String, _>("scopes_json")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let per_tx: StroopAmount = row
+            .try_get::<String, _>("per_tx_limit_stroop")
+            .map_err(|_| McpErrorCode::Unauthorized)?
+            .parse()
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let daily: StroopAmount = row
+            .try_get::<String, _>("daily_limit_stroop")
+            .map_err(|_| McpErrorCode::Unauthorized)?
+            .parse()
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let allowed_recipients: Vec<String> = serde_json::from_str(
+            &row.try_get::<String, _>("allowed_recipients")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let allowed_contracts: Vec<String> = serde_json::from_str(
+            &row.try_get::<String, _>("allowed_contracts")
+                .map_err(|_| McpErrorCode::Unauthorized)?,
+        )
+        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let expires_at: String = row
+            .try_get("expires_at")
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let revoked_at: Option<String> = row
+            .try_get("revoked_at")
+            .map_err(|_| McpErrorCode::Unauthorized)?;
+        let is_frozen = row
+            .try_get::<i64, _>("is_frozen")
+            .map_err(|_| McpErrorCode::Unauthorized)?
+            != 0;
+        let daily_used = self
+            .compute_rolling_24h_used(token_id, now)
+            .await
+            .map_err(|_| McpErrorCode::PolicyLimitExceeded)?;
+
+        Ok(PolicyGuardrails {
+            is_frozen,
+            is_revoked: revoked_at.is_some(),
+            is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
+            scopes,
+            per_tx_limit_stroops: per_tx,
+            daily_limit_stroops: daily,
+            daily_spent_or_pending_stroops: daily_used,
+            allowed_recipients,
+            allowed_contracts,
+        })
+    }
+
+    /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
+    pub async fn evaluate_transfer_under_lock(
+        &self,
+        token_id: &str,
+        recipient: &str,
+        amount_stroops: StroopAmount,
+        is_regulated_asset: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
+        let policy = self.load_policy_guardrails(token_id, now).await?;
+        let c_address: String =
+            sqlx::query_scalar("SELECT c_address FROM scoped_tokens WHERE token_id = ?")
+                .bind(token_id)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|_| McpErrorCode::Unauthorized)?;
+
+        let known_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM approval_requests
+             WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'",
+        )
+        .bind(&c_address)
+        .bind(recipient)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| McpErrorCode::InvalidInput)?;
+
+        let input = TransferEvaluationInput {
+            recipient: recipient.to_owned(),
+            amount_stroops,
+            is_known_recipient: known_count > 0,
+            is_regulated_asset,
+        };
+        validate_transfer_policy(&policy, &input)
+    }
+
+    /// Evaluates contract-call guardrails (must be invoked while holding `wallet_lock(c_address)`).
+    pub async fn evaluate_contract_call_under_lock(
+        &self,
+        token_id: &str,
+        contract_id: &str,
+        estimated_value_stroops: StroopAmount,
+        is_verified_dapp: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
+        let policy = self.load_policy_guardrails(token_id, now).await?;
+        let input = ContractCallEvaluationInput {
+            contract_id: contract_id.to_owned(),
+            estimated_value_stroops,
+            is_verified_dapp,
+        };
+        validate_contract_call_policy(&policy, &input)
+    }
+
+    /// Inserts a pre-validated and Recording-simulated proposal atomically (call while holding `wallet_lock`).
+    pub async fn insert_approval(
+        &self,
+        params: NewApprovalParams,
+    ) -> Result<ApprovalRecord, AppError> {
+        let now = Utc::now();
+        let expires = now
+            + chrono::TimeDelta::seconds(
+                i64::try_from(params.ttl_secs)
+                    .map_err(|_| AppError::invalid_input("approval ttl overflow"))?,
+            );
+        let now_str = format_rfc3339(now);
+        let exp_str = format_rfc3339(expires);
+        let approval_id = format!("apr_{}", Uuid::new_v4().simple());
+        let kind_str = approval_kind_to_str(params.kind);
+        let status_str = approval_status_to_str(ApprovalStatus::PendingApproval);
+        let args_str = serde_json::to_string(&params.args_json)
+            .map_err(|e| AppError::Internal(format!("serialize args_json: {e}")))?;
+        let flags_str = serde_json::to_string(&params.risk_flags)
+            .map_err(|e| AppError::Internal(format!("serialize risk_flags: {e}")))?;
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                approval_id, c_address, token_id, kind, status, asset_or_contract,
+                method, recipient, amount_stroops, args_json, unsigned_xdr,
+                risk_flags_json, summary, tx_hash, error_message,
+                expires_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)",
+        )
+        .bind(&approval_id)
+        .bind(&params.c_address)
+        .bind(&params.token_id)
+        .bind(kind_str)
+        .bind(status_str)
+        .bind(&params.asset_or_contract)
+        .bind(&params.method)
+        .bind(&params.recipient)
+        .bind(params.amount_stroops.to_string())
+        .bind(&args_str)
+        .bind(&params.unsigned_xdr)
+        .bind(&flags_str)
+        .bind(&params.summary)
+        .bind(&exp_str)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await?;
+
+        let meta = serde_json::json!({
+            "approval_id": &approval_id,
+            "kind": params.kind,
+            "method": &params.method,
+            "risk_flags": &params.risk_flags,
+        })
+        .to_string();
+        Self::insert_activity_tx(
+            &mut tx,
+            &params.c_address,
+            &params.token_id,
+            "proposal_created",
+            None,
+            Some(&params.amount_stroops.to_string()),
+            &meta,
+            &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+
+        Ok(ApprovalRecord {
+            approval_id,
+            c_address: params.c_address,
+            token_id: params.token_id,
+            kind: params.kind,
+            status: ApprovalStatus::PendingApproval,
+            asset_or_contract: params.asset_or_contract,
+            method: params.method,
+            recipient: params.recipient,
+            amount_stroops: params.amount_stroops,
+            args_json: params.args_json,
+            unsigned_xdr: params.unsigned_xdr,
+            risk_flags: params.risk_flags,
+            summary: params.summary,
+            tx_hash: None,
+            error_message: None,
+            expires_at: exp_str,
+            created_at: now_str.clone(),
+            updated_at: now_str,
+        })
+    }
+
+    /// Fetches a single approval request by ID, lazily expiring it if past `expires_at`.
+    pub async fn get_approval(
+        &self,
+        approval_id: &str,
+    ) -> Result<Option<ApprovalRecord>, AppError> {
+        let now = Utc::now();
+        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
+            .bind(approval_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let record = Self::row_to_approval(row)?;
+        if record.status == ApprovalStatus::PendingApproval
+            && parse_rfc3339(&record.expires_at).is_some_and(|exp| now >= exp)
+        {
+            let expired = self
+                .transition_approval(
+                    &record.approval_id,
+                    ApprovalStatus::Expired,
+                    None,
+                    Some("approval request TTL elapsed".to_owned()),
+                    "system",
+                )
+                .await;
+            if let Ok(updated) = expired {
+                return Ok(Some(updated));
+            }
+            return self.get_approval_raw(approval_id).await;
+        }
+        Ok(Some(record))
+    }
+
+    async fn get_approval_raw(
+        &self,
+        approval_id: &str,
+    ) -> Result<Option<ApprovalRecord>, AppError> {
+        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
+            .bind(approval_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(Self::row_to_approval).transpose()
+    }
+
+    /// Lists approval requests for `c_address`, optionally filtered by status.
+    pub async fn list_approvals_for_wallet(
+        &self,
+        c_address: &str,
+        status_filter: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> Result<Vec<ApprovalRecord>, AppError> {
+        let now = Utc::now();
+        self.expire_stale_approvals_for_wallet(c_address, now)
+            .await?;
+        let bounded_limit = i64::from(limit.clamp(1, 100));
+
+        let rows = match status_filter {
+            Some(status) => {
+                sqlx::query(
+                    "SELECT * FROM approval_requests
+                     WHERE c_address = ? AND status = ?
+                     ORDER BY created_at DESC LIMIT ?",
+                )
+                .bind(c_address)
+                .bind(approval_status_to_str(status))
+                .bind(bounded_limit)
+                .fetch_all(&self.pool)
+                .await?
+            }
+            None => {
+                sqlx::query(
+                    "SELECT * FROM approval_requests
+                     WHERE c_address = ?
+                     ORDER BY created_at DESC LIMIT ?",
+                )
+                .bind(c_address)
+                .bind(bounded_limit)
+                .fetch_all(&self.pool)
+                .await?
+            }
+        };
+
+        rows.into_iter().map(Self::row_to_approval).collect()
+    }
+
+    /// Lists recent activity entries formatted for `turq_list_recent_activity`.
+    pub async fn list_recent_activity(
+        &self,
+        c_address: &str,
+        limit: u32,
+    ) -> Result<Vec<RecentActivityEntry>, AppError> {
+        let records = self
+            .list_approvals_for_wallet(c_address, None, limit)
+            .await?;
+        Ok(records
+            .into_iter()
+            .map(|r| RecentActivityEntry {
+                approval_id: Some(r.approval_id),
+                kind: r.kind,
+                status: r.status,
+                summary: r.summary,
+                amount_stroops: r.amount_stroops,
+                tx_hash: r.tx_hash,
+                created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    /// Transitions a `PENDING_APPROVAL` request to a terminal state atomically.
+    pub async fn transition_approval(
+        &self,
+        approval_id: &str,
+        next_status: ApprovalStatus,
+        tx_hash: Option<String>,
+        error_message: Option<String>,
+        actor: &str,
+    ) -> Result<ApprovalRecord, AppError> {
+        let existing = self
+            .get_approval_raw(approval_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+        if !existing.status.can_transition_to(next_status) {
+            return Err(AppError::conflict(
+                "INVALID_APPROVAL_STATE",
+                format!(
+                    "cannot transition approval {} from {:?} to {:?}",
+                    approval_id, existing.status, next_status
+                ),
+            ));
+        }
+
+        let now_str = now_rfc3339();
+        let next_str = approval_status_to_str(next_status);
+        let mut tx = self.pool.begin().await?;
+        let res = sqlx::query(
+            "UPDATE approval_requests
+             SET status = ?, tx_hash = COALESCE(?, tx_hash), error_message = ?, updated_at = ?
+             WHERE approval_id = ? AND status = 'PENDING_APPROVAL'",
+        )
+        .bind(next_str)
+        .bind(&tx_hash)
+        .bind(&error_message)
+        .bind(&now_str)
+        .bind(approval_id)
+        .execute(&mut *tx)
+        .await?;
+
+        if res.rows_affected() != 1 {
+            return Err(AppError::conflict(
+                "APPROVAL_ALREADY_FINALIZED",
+                "approval request is no longer pending",
+            ));
+        }
+
+        let meta = serde_json::json!({
+            "approval_id": approval_id,
+            "new_status": next_status,
+            "error_message": &error_message,
+        })
+        .to_string();
+        Self::insert_activity_tx(
+            &mut tx,
+            &existing.c_address,
+            actor,
+            next_str,
+            tx_hash.as_deref(),
+            Some(&existing.amount_stroops.to_string()),
+            &meta,
+            &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+
+        self.get_approval_raw(approval_id)
+            .await?
+            .ok_or_else(|| AppError::Internal("approval disappeared after update".to_owned()))
+    }
+
+    /// Revokes a scoped token owned by `owner_c_address` and cancels its pending approvals.
+    pub async fn revoke_token(
+        &self,
+        owner_c_address: &str,
+        token_id: &str,
+    ) -> Result<Vec<ApprovalRecord>, AppError> {
+        let lock = self.wallet_lock(owner_c_address).await;
+        let _guard = lock.lock().await;
+
+        let now_str = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query("SELECT c_address, revoked_at FROM scoped_tokens WHERE token_id = ?")
+            .bind(token_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+        let Some(row) = row else {
+            return Err(AppError::not_found("NOT_FOUND", "scoped token not found"));
+        };
+        let bound_c: String = row.try_get("c_address")?;
+        if bound_c != owner_c_address {
+            return Err(AppError::forbidden(
+                "FORBIDDEN",
+                "token does not belong to authenticated smart account",
+            ));
+        }
+        let already_revoked: Option<String> = row.try_get("revoked_at")?;
+        if already_revoked.is_none() {
+            sqlx::query("UPDATE scoped_tokens SET revoked_at = ? WHERE token_id = ?")
+                .bind(&now_str)
+                .bind(token_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        let cancelled_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT approval_id FROM approval_requests
+             WHERE token_id = ? AND status = 'PENDING_APPROVAL'",
+        )
+        .bind(token_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE approval_requests
+             SET status = 'CANCELLED_BY_FREEZE',
+                 error_message = 'scoped agent token was revoked by wallet owner',
+                 updated_at = ?
+             WHERE token_id = ? AND status = 'PENDING_APPROVAL'",
+        )
+        .bind(&now_str)
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let meta = serde_json::json!({
+            "token_id": token_id,
+            "cancelled_approvals": &cancelled_ids,
+        })
+        .to_string();
+        Self::insert_activity_tx(
+            &mut tx,
+            owner_c_address,
+            "owner",
+            "token_revoked",
+            None,
+            None,
+            &meta,
+            &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+
+        let mut cancelled = Vec::with_capacity(cancelled_ids.len());
+        for id in cancelled_ids {
+            if let Some(rec) = self.get_approval_raw(&id).await? {
+                cancelled.push(rec);
+            }
+        }
+        Ok(cancelled)
+    }
+
+    /// Returns `true` if `token_id` has been revoked.
+    pub async fn is_token_revoked(&self, token_id: &str) -> Result<bool, AppError> {
+        let revoked_at: Option<Option<String>> =
+            sqlx::query_scalar("SELECT revoked_at FROM scoped_tokens WHERE token_id = ?")
+                .bind(token_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(revoked_at.is_none_or(|opt| opt.is_some()))
+    }
+
+    /// Toggles Emergency Freeze for `c_address` and cancels all pending approvals when freezing.
+    pub async fn set_wallet_frozen(
+        &self,
+        c_address: &str,
+        is_frozen: bool,
+        tx_hash: Option<&str>,
+    ) -> Result<Vec<ApprovalRecord>, AppError> {
+        let lock = self.wallet_lock(c_address).await;
+        let _guard = lock.lock().await;
+
+        let now_str = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let res = sqlx::query("UPDATE wallets SET is_frozen = ? WHERE c_address = ?")
+            .bind(i64::from(is_frozen))
+            .bind(c_address)
+            .execute(&mut *tx)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(AppError::not_found("NOT_FOUND", "wallet not found"));
+        }
+
+        let mut cancelled_ids: Vec<String> = Vec::new();
+        if is_frozen {
+            cancelled_ids = sqlx::query_scalar(
+                "SELECT approval_id FROM approval_requests
+                 WHERE c_address = ? AND status = 'PENDING_APPROVAL'",
+            )
+            .bind(c_address)
+            .fetch_all(&mut *tx)
+            .await?;
+
+            sqlx::query(
+                "UPDATE approval_requests
+                 SET status = 'CANCELLED_BY_FREEZE',
+                     error_message = 'cancelled due to emergency wallet freeze',
+                     updated_at = ?
+                 WHERE c_address = ? AND status = 'PENDING_APPROVAL'",
+            )
+            .bind(&now_str)
+            .bind(c_address)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        let action = if is_frozen {
+            "wallet_frozen"
+        } else {
+            "wallet_unfrozen"
+        };
+        let meta = serde_json::json!({
+            "is_frozen": is_frozen,
+            "cancelled_approvals": &cancelled_ids,
+        })
+        .to_string();
+        Self::insert_activity_tx(
+            &mut tx, c_address, "owner", action, tx_hash, None, &meta, &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+
+        let mut cancelled = Vec::with_capacity(cancelled_ids.len());
+        for id in cancelled_ids {
+            if let Some(rec) = self.get_approval_raw(&id).await? {
+                cancelled.push(rec);
+            }
+        }
+        Ok(cancelled)
+    }
+
+    async fn expire_stale_approvals_for_wallet(
+        &self,
+        c_address: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), AppError> {
+        let now_str = format_rfc3339(now);
+        sqlx::query(
+            "UPDATE approval_requests
+             SET status = 'EXPIRED',
+                 error_message = 'approval request TTL elapsed',
+                 updated_at = ?
+             WHERE c_address = ?
+               AND status = 'PENDING_APPROVAL'
+               AND expires_at <= ?",
+        )
+        .bind(&now_str)
+        .bind(c_address)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_activity_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        c_address: &str,
+        actor: &str,
+        action: &str,
+        tx_hash: Option<&str>,
+        amount_stroops: Option<&str>,
+        metadata_json: &str,
+        created_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO activity_log (c_address, actor, action, tx_hash, amount_stroops, metadata_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(c_address)
+        .bind(actor)
+        .bind(action)
+        .bind(tx_hash)
+        .bind(amount_stroops)
+        .bind(metadata_json)
+        .bind(created_at)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    fn row_to_approval(row: sqlx::sqlite::SqliteRow) -> Result<ApprovalRecord, AppError> {
+        let kind_str: String = row.try_get("kind")?;
+        let status_str: String = row.try_get("status")?;
+        let args_str: String = row.try_get("args_json")?;
+        let flags_str: String = row.try_get("risk_flags_json")?;
+        let amount_str: String = row.try_get("amount_stroops")?;
+
+        Ok(ApprovalRecord {
+            approval_id: row.try_get("approval_id")?,
+            c_address: row.try_get("c_address")?,
+            token_id: row.try_get("token_id")?,
+            kind: str_to_approval_kind(&kind_str)?,
+            status: str_to_approval_status(&status_str)?,
+            asset_or_contract: row.try_get("asset_or_contract")?,
+            method: row.try_get("method")?,
+            recipient: row.try_get("recipient")?,
+            amount_stroops: amount_str.parse()?,
+            args_json: serde_json::from_str(&args_str)
+                .map_err(|e| AppError::Internal(format!("corrupt args_json: {e}")))?,
+            unsigned_xdr: row.try_get("unsigned_xdr")?,
+            risk_flags: serde_json::from_str(&flags_str)
+                .map_err(|e| AppError::Internal(format!("corrupt risk_flags_json: {e}")))?,
+            summary: row.try_get("summary")?,
+            tx_hash: row.try_get("tx_hash")?,
+            error_message: row.try_get("error_message")?,
+            expires_at: row.try_get("expires_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+}
+
+/// Formats a UTC datetime in lexically sortable second-precision RFC-3339 format (`Z` suffix).
+#[must_use]
+pub fn format_rfc3339(dt: DateTime<Utc>) -> String {
+    dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Formats current UTC timestamp as RFC-3339.
+#[must_use]
+pub fn now_rfc3339() -> String {
+    format_rfc3339(Utc::now())
+}
+
+/// Parses an RFC-3339 timestamp string into UTC.
+#[must_use]
+pub fn parse_rfc3339(raw: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+fn approval_kind_to_str(kind: ApprovalKind) -> &'static str {
+    match kind {
+        ApprovalKind::Transfer => "transfer",
+        ApprovalKind::ContractCall => "contract_call",
+    }
+}
+
+fn str_to_approval_kind(raw: &str) -> Result<ApprovalKind, AppError> {
+    match raw {
+        "transfer" => Ok(ApprovalKind::Transfer),
+        "contract_call" => Ok(ApprovalKind::ContractCall),
+        other => Err(AppError::Internal(format!(
+            "corrupt approval kind '{other}'"
+        ))),
+    }
+}
+
+fn approval_status_to_str(status: ApprovalStatus) -> &'static str {
+    match status {
+        ApprovalStatus::PendingApproval => "PENDING_APPROVAL",
+        ApprovalStatus::ApprovedSettled => "APPROVED_SETTLED",
+        ApprovalStatus::Rejected => "REJECTED",
+        ApprovalStatus::Expired => "EXPIRED",
+        ApprovalStatus::FailedOnchain => "FAILED_ONCHAIN",
+        ApprovalStatus::CancelledByFreeze => "CANCELLED_BY_FREEZE",
+    }
+}
+
+/// Parses an approval status query string (`PENDING_APPROVAL`, etc.).
+pub fn str_to_approval_status(raw: &str) -> Result<ApprovalStatus, AppError> {
+    match raw {
+        "PENDING_APPROVAL" => Ok(ApprovalStatus::PendingApproval),
+        "APPROVED_SETTLED" => Ok(ApprovalStatus::ApprovedSettled),
+        "REJECTED" => Ok(ApprovalStatus::Rejected),
+        "EXPIRED" => Ok(ApprovalStatus::Expired),
+        "FAILED_ONCHAIN" => Ok(ApprovalStatus::FailedOnchain),
+        "CANCELLED_BY_FREEZE" => Ok(ApprovalStatus::CancelledByFreeze),
+        _ => Err(AppError::invalid_input(format!(
+            "unknown approval status '{raw}'"
+        ))),
+    }
+}

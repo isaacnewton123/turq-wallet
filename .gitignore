@@ -37,6 +37,8 @@ next-env.d.ts
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/*.key
+data/*.json
 *.db
 *.db-shm
 *.db-wal

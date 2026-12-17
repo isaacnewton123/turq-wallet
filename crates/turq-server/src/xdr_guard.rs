@@ -1,0 +1,277 @@
+//! Stellar XDR validation, fee-payer spoofing defense, and ML-DSA-65 auth verification.
+
+use sha2::{Digest, Sha256};
+use stellar_xdr::{
+    AccountId, ContractId, Hash, HashIdPreimage, HashIdPreimageSorobanAuthorization,
+    HashIdPreimageSorobanAuthorizationWithAddress, HostFunction, Limits, OperationBody, PublicKey,
+    ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry, SorobanCredentials, Transaction,
+    TransactionEnvelope, TransactionV1Envelope, Uint256, WriteXdr,
+};
+use turq_crypto::{verify_soroban_auth_payload, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
+
+use crate::error::AppError;
+
+/// Extracts the inner `Transaction` from a client-supplied `TransactionV1Envelope`.
+pub fn parse_v1_envelope(xdr_b64: &str) -> Result<TransactionV1Envelope, AppError> {
+    let env = TransactionEnvelope::from_xdr_base64(xdr_b64.trim(), Limits::none())
+        .map_err(|e| AppError::invalid_input(format!("invalid transaction envelope XDR: {e}")))?;
+
+    match env {
+        TransactionEnvelope::Tx(tx_env) => Ok(tx_env),
+        TransactionEnvelope::TxV0(_) | TransactionEnvelope::TxFeeBump(_) => {
+            Err(AppError::forbidden(
+                "UNSUPPORTED_ENVELOPE_TYPE",
+                "only TransactionV1Envelope payloads are accepted for fee sponsorship",
+            ))
+        }
+    }
+}
+
+/// Validates an external client-submitted transaction prior to Testnet fee sponsorship.
+///
+/// Enforces `AGENTS.md` Relayer XDR Hardening Invariant 5:
+/// 1. Exactly one operation, with `op.source_account == None`.
+/// 2. Operation body must be `InvokeHostFunction(InvokeContract)`, `ExtendFootprintTtl`, or `RestoreFootprint`.
+/// 3. Zero `SorobanCredentials::SourceAccount` entries (prevents authorizing actions as the relayer `G...`).
+/// 4. Zero `Address`, `AddressV2`, or `AddressWithDelegates` credentials (or delegates) matching `relayer_pk`.
+pub fn validate_sponsored_xdr(
+    xdr_b64: &str,
+    relayer_pk: &[u8; 32],
+) -> Result<Transaction, AppError> {
+    let env = parse_v1_envelope(xdr_b64)?;
+    let tx = env.tx;
+
+    if tx.operations.len() != 1 {
+        return Err(AppError::forbidden(
+            "RELAYER_SINGLE_OP_REQUIRED",
+            "sponsored transactions must contain exactly one Soroban operation",
+        ));
+    }
+
+    let op = &tx.operations[0];
+    if op.source_account.is_some() {
+        return Err(AppError::forbidden(
+            "RELAYER_OP_SOURCE_FORBIDDEN",
+            "operation-level source_account overrides are prohibited on sponsored transactions",
+        ));
+    }
+
+    let relayer_sc_address = ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(
+        Uint256(*relayer_pk),
+    )));
+
+    match &op.body {
+        OperationBody::InvokeHostFunction(ihf) => {
+            if !matches!(ihf.host_function, HostFunction::InvokeContract(_)) {
+                return Err(AppError::forbidden(
+                    "RELAYER_HOST_FN_FORBIDDEN",
+                    "only HostFunction::InvokeContract may be sponsored via external endpoints",
+                ));
+            }
+            for entry in ihf.auth.iter() {
+                check_auth_entry_no_relayer(entry, &relayer_sc_address)?;
+            }
+        }
+        OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_) => {}
+        _ => {
+            return Err(AppError::forbidden(
+                "RELAYER_OPERATION_FORBIDDEN",
+                "only Soroban InvokeContract, ExtendFootprintTtl, and RestoreFootprint operations may be sponsored",
+            ));
+        }
+    }
+
+    Ok(tx)
+}
+
+fn check_auth_entry_no_relayer(
+    entry: &SorobanAuthorizationEntry,
+    relayer_sc_address: &ScAddress,
+) -> Result<(), AppError> {
+    match &entry.credentials {
+        SorobanCredentials::SourceAccount => Err(AppError::forbidden(
+            "RELAYER_AUTH_FORBIDDEN",
+            "SorobanCredentials::SourceAccount is prohibited on externally sponsored transactions",
+        )),
+        SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
+            if &creds.address == relayer_sc_address {
+                return Err(AppError::forbidden(
+                    "RELAYER_AUTH_FORBIDDEN",
+                    "authorization credentials must not reference the relayer account",
+                ));
+            }
+            Ok(())
+        }
+        SorobanCredentials::AddressWithDelegates(delegated) => {
+            if &delegated.address_credentials.address == relayer_sc_address {
+                return Err(AppError::forbidden(
+                    "RELAYER_AUTH_FORBIDDEN",
+                    "delegated authorization credentials must not reference the relayer account",
+                ));
+            }
+            for delegate in delegated.delegates.iter() {
+                if &delegate.address == relayer_sc_address {
+                    return Err(AppError::forbidden(
+                        "RELAYER_AUTH_FORBIDDEN",
+                        "authorization delegates must not reference the relayer account",
+                    ));
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Computes the 32-byte SHA-256 `signature_payload` for a Soroban address credential entry.
+pub fn compute_soroban_auth_payload(
+    entry: &SorobanAuthorizationEntry,
+    network_id: [u8; 32],
+) -> Result<Option<[u8; 32]>, AppError> {
+    let preimage = match &entry.credentials {
+        SorobanCredentials::SourceAccount => return Ok(None),
+        SorobanCredentials::Address(creds) => {
+            HashIdPreimage::SorobanAuthorization(HashIdPreimageSorobanAuthorization {
+                network_id: Hash(network_id),
+                nonce: creds.nonce,
+                signature_expiration_ledger: creds.signature_expiration_ledger,
+                invocation: entry.root_invocation.clone(),
+            })
+        }
+        SorobanCredentials::AddressV2(creds) => HashIdPreimage::SorobanAuthorizationWithAddress(
+            HashIdPreimageSorobanAuthorizationWithAddress {
+                network_id: Hash(network_id),
+                nonce: creds.nonce,
+                signature_expiration_ledger: creds.signature_expiration_ledger,
+                address: creds.address.clone(),
+                invocation: entry.root_invocation.clone(),
+            },
+        ),
+        SorobanCredentials::AddressWithDelegates(delegated) => {
+            HashIdPreimage::SorobanAuthorizationWithAddress(
+                HashIdPreimageSorobanAuthorizationWithAddress {
+                    network_id: Hash(network_id),
+                    nonce: delegated.address_credentials.nonce,
+                    signature_expiration_ledger: delegated
+                        .address_credentials
+                        .signature_expiration_ledger,
+                    address: delegated.address_credentials.address.clone(),
+                    invocation: entry.root_invocation.clone(),
+                },
+            )
+        }
+    };
+
+    let bytes = preimage
+        .to_xdr(Limits::none())
+        .map_err(|e| AppError::Internal(format!("failed to encode HashIdPreimage XDR: {e}")))?;
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    Ok(Some(hasher.finalize().into()))
+}
+
+/// Validates a signed submission against its queued unsigned approval proposal:
+/// - Passes `validate_sponsored_xdr` (no relayer auth spoofing or classic ops)
+/// - `HostFunction::InvokeContract` (`contract_address`, `function_name`, `args`) matches `unsigned_xdr`
+/// - Contains a valid 3,309-byte ML-DSA-65 signature (`turq:soroban-auth:v1`) for `expected_c_address`.
+pub fn verify_approval_submission_xdr(
+    unsigned_xdr_b64: &str,
+    signed_xdr_b64: &str,
+    expected_c_address: &str,
+    owner_ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    network_passphrase: &str,
+    relayer_pk: &[u8; 32],
+) -> Result<(), AppError> {
+    let signed_tx = validate_sponsored_xdr(signed_xdr_b64, relayer_pk)?;
+    let unsigned_env = parse_v1_envelope(unsigned_xdr_b64)?;
+    if unsigned_env.tx.operations.len() != 1 {
+        return Err(AppError::Internal(
+            "stored unsigned approval XDR does not contain a single operation".to_owned(),
+        ));
+    }
+
+    let (u_ihf, s_ihf) = match (
+        &unsigned_env.tx.operations[0].body,
+        &signed_tx.operations[0].body,
+    ) {
+        (OperationBody::InvokeHostFunction(u), OperationBody::InvokeHostFunction(s)) => (u, s),
+        _ => {
+            return Err(AppError::forbidden(
+                "APPROVAL_XDR_MISMATCH",
+                "submitted transaction operation does not match queued approval",
+            ));
+        }
+    };
+
+    if u_ihf.host_function != s_ihf.host_function {
+        return Err(AppError::forbidden(
+            "APPROVAL_XDR_MISMATCH",
+            "submitted contract invocation arguments differ from the queued approval request",
+        ));
+    }
+
+    let contract = stellar_strkey::Contract::from_string(expected_c_address)
+        .map_err(|_| AppError::Internal("invalid wallet c_address".to_owned()))?;
+    let expected_sc_addr = ScAddress::Contract(ContractId(Hash(contract.0)));
+    let network_id = sha256_bytes(network_passphrase.as_bytes());
+
+    let mut verified_wallet_sig = false;
+    for entry in s_ihf.auth.iter() {
+        let sig_val = match &entry.credentials {
+            SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds)
+                if creds.address == expected_sc_addr =>
+            {
+                &creds.signature
+            }
+            SorobanCredentials::AddressWithDelegates(delegated)
+                if delegated.address_credentials.address == expected_sc_addr =>
+            {
+                &delegated.address_credentials.signature
+            }
+            _ => continue,
+        };
+
+        let ScVal::Bytes(sig_bytes) = sig_val else {
+            return Err(AppError::unauthorized(
+                "INVALID_ML_DSA_SIGNATURE",
+                "wallet authorization signature must be XDR ScVal::Bytes",
+            ));
+        };
+        let sig_arr: [u8; ML_DSA_65_SIG_LEN] = sig_bytes.as_slice().try_into().map_err(|_| {
+            AppError::unauthorized(
+                "INVALID_ML_DSA_SIGNATURE",
+                "wallet authorization signature must be 3,309 bytes (ML-DSA-65)",
+            )
+        })?;
+
+        let payload = compute_soroban_auth_payload(entry, network_id)?.ok_or_else(|| {
+            AppError::unauthorized(
+                "INVALID_ML_DSA_SIGNATURE",
+                "unable to compute Soroban auth preimage",
+            )
+        })?;
+        verify_soroban_auth_payload(owner_ml_dsa_pk, &payload, &sig_arr).map_err(|_| {
+            AppError::unauthorized(
+                "INVALID_ML_DSA_SIGNATURE",
+                "ML-DSA-65 Soroban authorization signature verification failed",
+            )
+        })?;
+        verified_wallet_sig = true;
+    }
+
+    if !verified_wallet_sig {
+        return Err(AppError::unauthorized(
+            "MISSING_WALLET_SIGNATURE",
+            "submitted transaction does not contain a valid ML-DSA-65 authorization for this smart account",
+        ));
+    }
+
+    Ok(())
+}
+
+/// Computes SHA-256 of arbitrary bytes.
+#[must_use]
+pub fn sha256_bytes(input: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(input);
+    hasher.finalize().into()
+}

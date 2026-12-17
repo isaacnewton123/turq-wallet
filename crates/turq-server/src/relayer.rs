@@ -1,0 +1,704 @@
+//! Ed25519 Testnet fee-payer relayer, SAC drip faucet, and two-pass Soroban orchestrator.
+
+use std::{path::Path, sync::Arc, time::Duration};
+
+use ed25519_dalek::{Signer, SigningKey};
+use sha2::{Digest, Sha256};
+use stellar_xdr::{
+    ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
+    HashIdPreimageContractId, Limits, OperationBody, ReadXdr, ScBytes, ScVal, SequenceNumber,
+    Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
+    TransactionEnvelope, TransactionExt, Uint256, WriteXdr,
+};
+use tokio::sync::Mutex;
+use turq_crypto::{derive_smart_account_address, ML_DSA_65_PK_LEN};
+use turq_types::{McpErrorCode, StroopAmount, NATIVE_XLM_SAC_TESTNET};
+use zeroize::Zeroizing;
+
+use crate::{
+    config::ServerConfig,
+    db::TurqDb,
+    error::AppError,
+    stellar_rpc::{sha256_wasm, StellarRpcClient},
+    tx_builder::{
+        build_create_contract_envelope_b64, build_create_contract_v2_envelope_b64,
+        build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, i128_to_scval,
+        strkey_to_sc_address,
+    },
+    xdr_guard::{parse_v1_envelope, sha256_bytes, validate_sponsored_xdr},
+};
+
+/// Receipt returned after a Testnet transaction reaches `SUCCESS`.
+#[derive(Debug, Clone)]
+pub struct SponsoredTxReceipt {
+    /// Confirmed hex-encoded Stellar transaction hash.
+    pub tx_hash: String,
+    /// Confirmed ledger sequence.
+    pub ledger: u32,
+    /// Total fee stamped on the submitted transaction in stroops.
+    pub fee_stroops: u32,
+}
+
+/// Deployment result for a deterministic `TurqAccount`.
+#[derive(Debug, Clone)]
+pub struct DeployAccountOutcome {
+    /// Deterministic `C...` Smart Account StrKey.
+    pub c_address: String,
+    /// `true` once deployed on-chain.
+    pub deployed: bool,
+    /// `true` if short-circuited via existing ledger state.
+    pub already_deployed: bool,
+    /// Deployment transaction hash, if newly submitted.
+    pub tx_hash: Option<String>,
+    /// Resolved `TurqFactory` contract ID used to derive/deploy `c_address`.
+    pub factory_contract_id: String,
+}
+
+/// Manages the server's Ed25519 Testnet fee-payer account and serialized sequence submission.
+pub struct Relayer {
+    signing_key: SigningKey,
+    public_key_bytes: [u8; 32],
+    relayer_g_address: String,
+    network_id: [u8; 32],
+    network_passphrase: String,
+    rpc: StellarRpcClient,
+    db: TurqDb,
+    config: ServerConfig,
+    /// Serializes sequence-number fetch -> Enforcing simulation -> sign -> sendTransaction.
+    submit_mutex: Arc<Mutex<()>>,
+    contract_bootstrap_mutex: Arc<Mutex<()>>,
+}
+
+impl Relayer {
+    /// Initializes the relayer by loading or generating its Ed25519 fee-payer keypair.
+    pub async fn initialize(
+        config: ServerConfig,
+        rpc: StellarRpcClient,
+        db: TurqDb,
+    ) -> Result<Self, AppError> {
+        let secret_bytes = load_or_create_relayer_key(&config.relayer_key_path).await?;
+        let signing_key = SigningKey::from_bytes(&secret_bytes);
+        let public_key_bytes = signing_key.verifying_key().to_bytes();
+        let relayer_g_address = stellar_strkey::ed25519::PublicKey(public_key_bytes)
+            .to_string()
+            .as_str()
+            .to_owned();
+        let network_id = sha256_bytes(config.network_passphrase.as_bytes());
+
+        Ok(Self {
+            signing_key,
+            public_key_bytes,
+            relayer_g_address,
+            network_id,
+            network_passphrase: config.network_passphrase.clone(),
+            rpc,
+            db,
+            config,
+            submit_mutex: Arc::new(Mutex::new(())),
+            contract_bootstrap_mutex: Arc::new(Mutex::new(())),
+        })
+    }
+
+    /// Returns the relayer's classic `G...` public address.
+    #[must_use]
+    pub fn g_address(&self) -> &str {
+        &self.relayer_g_address
+    }
+
+    /// Returns the relayer's raw 32-byte Ed25519 public key.
+    #[must_use]
+    pub fn public_key_bytes(&self) -> [u8; 32] {
+        self.public_key_bytes
+    }
+
+    /// Returns the active `TurqFactory` contract ID if configured or already bootstrapped.
+    pub async fn current_factory_id(&self) -> Result<Option<String>, AppError> {
+        if let Some(id) = &self.config.factory_contract_id {
+            return Ok(Some(id.clone()));
+        }
+        self.db.get_meta("factory_contract_id").await
+    }
+
+    /// Returns the active `TurqPulse` contract ID if configured or already bootstrapped.
+    pub async fn current_pulse_id(&self) -> Result<Option<String>, AppError> {
+        if let Some(id) = &self.config.pulse_contract_id {
+            return Ok(Some(id.clone()));
+        }
+        self.db.get_meta("pulse_contract_id").await
+    }
+
+    /// Resolves (and auto-bootstraps from compiled WASM if needed) `(factory_id, pulse_id)`.
+    pub async fn ensure_contracts_bootstrapped(
+        &self,
+    ) -> Result<(String, Option<String>), AppError> {
+        if let Some(factory_id) = self.current_factory_id().await? {
+            let pulse_id = self.current_pulse_id().await?;
+            return Ok((factory_id, pulse_id));
+        }
+
+        let _guard = self.contract_bootstrap_mutex.lock().await;
+        if let Some(factory_id) = self.current_factory_id().await? {
+            let pulse_id = self.current_pulse_id().await?;
+            return Ok((factory_id, pulse_id));
+        }
+
+        let acct_wasm_path = self.config.wasm_artifacts_dir.join("turq_account.wasm");
+        let factory_wasm_path = self.config.wasm_artifacts_dir.join("turq_factory.wasm");
+        if !acct_wasm_path.exists() || !factory_wasm_path.exists() {
+            return Err(AppError::Internal(
+                "TURQ_FACTORY_CONTRACT_ID is unset and compiled WASM artifacts were not found"
+                    .to_owned(),
+            ));
+        }
+
+        let acct_wasm = tokio::fs::read(&acct_wasm_path).await.map_err(|e| {
+            AppError::Internal(format!("failed to read {}: {e}", acct_wasm_path.display()))
+        })?;
+        let acct_hash = sha256_wasm(&acct_wasm);
+        self.upload_wasm_bytes(acct_wasm).await?;
+
+        let factory_wasm = tokio::fs::read(&factory_wasm_path).await.map_err(|e| {
+            AppError::Internal(format!(
+                "failed to read {}: {e}",
+                factory_wasm_path.display()
+            ))
+        })?;
+        let factory_hash = sha256_wasm(&factory_wasm);
+        self.upload_wasm_bytes(factory_wasm).await?;
+
+        let factory_salt = sha256_bytes(b"turq:bootstrap:factory:v1");
+        let acct_hash_scval =
+            ScVal::Bytes(ScBytes(acct_hash.to_vec().try_into().map_err(|_| {
+                AppError::Internal("invalid wasm hash length".into())
+            })?));
+        let factory_id = self
+            .create_contract_v2(factory_salt, factory_hash, vec![acct_hash_scval])
+            .await?;
+        self.db.set_meta("factory_contract_id", &factory_id).await?;
+
+        let pulse_id = if let Some(existing_pulse) = self.current_pulse_id().await? {
+            Some(existing_pulse)
+        } else {
+            let pulse_wasm_path = self.config.wasm_artifacts_dir.join("turq_pulse.wasm");
+            if pulse_wasm_path.exists() {
+                let pulse_wasm = tokio::fs::read(&pulse_wasm_path).await.map_err(|e| {
+                    AppError::Internal(format!("failed to read {}: {e}", pulse_wasm_path.display()))
+                })?;
+                let pulse_hash = sha256_wasm(&pulse_wasm);
+                self.upload_wasm_bytes(pulse_wasm).await?;
+                let pulse_salt = sha256_bytes(b"turq:bootstrap:pulse:v1");
+                let id = self.create_contract(pulse_salt, pulse_hash).await?;
+                self.db.set_meta("pulse_contract_id", &id).await?;
+                Some(id)
+            } else {
+                None
+            }
+        };
+
+        Ok((factory_id, pulse_id))
+    }
+
+    async fn ensure_funded_locked(&self) -> Result<(i64, StroopAmount), AppError> {
+        if let Some(info) = self
+            .rpc
+            .get_account_seq_and_balance(&self.relayer_g_address)
+            .await?
+        {
+            return Ok(info);
+        }
+
+        tracing::info!(
+            relayer = %self.relayer_g_address,
+            "relayer account absent on ledger; requesting Testnet Friendbot funding"
+        );
+        self.rpc.fund_via_friendbot(&self.relayer_g_address).await?;
+        self.rpc
+            .get_account_seq_and_balance(&self.relayer_g_address)
+            .await?
+            .ok_or_else(|| {
+                AppError::UpstreamRpc("relayer account still absent after Friendbot funding".into())
+            })
+    }
+
+    /// Ensures the relayer G... account is funded and returns its current balance + sequence.
+    pub async fn relayer_status(&self) -> Result<Option<(i64, StroopAmount)>, AppError> {
+        self.rpc
+            .get_account_seq_and_balance(&self.relayer_g_address)
+            .await
+    }
+
+    /// Runs Recording Mode simulation for an unsigned contract call and returns assembled base64 XDR + latest ledger.
+    pub async fn prepare_recording_proposal_xdr(
+        &self,
+        contract_c_address: &str,
+        method: &str,
+        args: Vec<ScVal>,
+    ) -> Result<(String, u32), McpErrorCode> {
+        let initial_b64 = build_invoke_contract_envelope_b64(
+            &self.relayer_g_address,
+            1,
+            contract_c_address,
+            method,
+            args,
+            Vec::new(),
+            100,
+        )
+        .map_err(|_| McpErrorCode::InvalidInput)?;
+
+        let sim = self
+            .rpc
+            .simulate_transaction(&initial_b64, Some("record"), true)
+            .await
+            .map_err(|_| McpErrorCode::SimulationFailed)?;
+        if let Some(err) = sim.error {
+            tracing::warn!(error = %err, "Recording Mode simulation rejected proposal");
+            return Err(McpErrorCode::SimulationFailed);
+        }
+
+        let mut auths = Vec::new();
+        if let Some(results) = sim.results {
+            if let Some(first) = results.into_iter().next() {
+                for auth_b64 in first.auth {
+                    let entry =
+                        SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
+                            .map_err(|_| McpErrorCode::SimulationFailed)?;
+                    auths.push(entry);
+                }
+            }
+        }
+
+        let mut env =
+            parse_v1_envelope(&initial_b64).map_err(|_| McpErrorCode::SimulationFailed)?;
+        let mut ops = env.tx.operations.to_vec();
+        if let Some(op) = ops.first_mut() {
+            if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
+                ihf.auth = auths
+                    .try_into()
+                    .map_err(|_| McpErrorCode::SimulationFailed)?;
+            }
+        }
+        env.tx.operations = ops.try_into().map_err(|_| McpErrorCode::SimulationFailed)?;
+
+        if let Some(tx_data_b64) = sim.transaction_data {
+            let data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
+                .map_err(|_| McpErrorCode::SimulationFailed)?;
+            env.tx.ext = TransactionExt::V1(data);
+        }
+
+        if let Some(min_res_str) = sim.min_resource_fee {
+            if let Ok(min_res) = min_res_str.parse::<u64>() {
+                let total_fee = min_res.saturating_add(100);
+                env.tx.fee = u32::try_from(total_fee.min(u64::from(u32::MAX))).unwrap_or(u32::MAX);
+            }
+        }
+
+        let assembled = TransactionEnvelope::Tx(env)
+            .to_xdr_base64(Limits::none())
+            .map_err(|_| McpErrorCode::SimulationFailed)?;
+
+        Ok((assembled, sim.latest_ledger))
+    }
+
+    /// Validates external XDR, runs Enforcing Mode simulation, sponsors fee, signs Ed25519, submits & polls.
+    pub async fn sponsor_and_submit(
+        &self,
+        signed_client_xdr: &str,
+    ) -> Result<SponsoredTxReceipt, AppError> {
+        validate_sponsored_xdr(signed_client_xdr, &self.public_key_bytes)?;
+        self.submit_validated_xdr_internal(signed_client_xdr, true)
+            .await
+    }
+
+    /// Checks whether a deterministic `TurqAccount` already exists on-chain without touching rate limits.
+    pub async fn check_account_deployed_or_resolve(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    ) -> Result<(String, String, bool), AppError> {
+        let (factory_id, _) = self.ensure_contracts_bootstrapped().await?;
+        let c_address =
+            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
+        let deployed = self.rpc.is_contract_deployed(&c_address).await?;
+        Ok((c_address, factory_id, deployed))
+    }
+
+    /// Deploys a deterministic `TurqAccount` via `TurqFactory::deploy_account` and registers it in SQLite.
+    pub async fn deploy_turq_account(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    ) -> Result<DeployAccountOutcome, AppError> {
+        if ml_dsa_pk.iter().all(|&b| b == 0) {
+            return Err(AppError::invalid_input(
+                "ML-DSA-65 public key must not be all zeros",
+            ));
+        }
+
+        let pk_hex = hex::encode(ml_dsa_pk);
+        let (c_address, factory_id, already_deployed) =
+            self.check_account_deployed_or_resolve(ml_dsa_pk).await?;
+
+        if already_deployed {
+            self.db.upsert_wallet(&c_address, &pk_hex).await?;
+            return Ok(DeployAccountOutcome {
+                c_address,
+                deployed: true,
+                already_deployed: true,
+                tx_hash: None,
+                factory_contract_id: factory_id,
+            });
+        }
+
+        let pk_scval =
+            ScVal::Bytes(ScBytes(ml_dsa_pk.to_vec().try_into().map_err(|_| {
+                AppError::Internal("public key exceeds ScBytes limit".into())
+            })?));
+        let unsigned_b64 = build_invoke_contract_envelope_b64(
+            &self.relayer_g_address,
+            1,
+            &factory_id,
+            "deploy_account",
+            vec![pk_scval],
+            Vec::new(),
+            100,
+        )?;
+        let receipt = self
+            .submit_validated_xdr_internal(&unsigned_b64, false)
+            .await?;
+        self.db.upsert_wallet(&c_address, &pk_hex).await?;
+
+        Ok(DeployAccountOutcome {
+            c_address,
+            deployed: true,
+            already_deployed: false,
+            tx_hash: Some(receipt.tx_hash),
+            factory_contract_id: factory_id,
+        })
+    }
+
+    /// Funds a deployed `C...` Smart Account using Native XLM SAC `transfer` from the server's Friendbot-funded `G...` faucet.
+    pub async fn fund_smart_account_faucet(
+        &self,
+        c_address: &str,
+    ) -> Result<(SponsoredTxReceipt, StroopAmount), AppError> {
+        turq_types::validate_c_address(c_address)?;
+        let amount = self.config.faucet_drip_stroops;
+        let from_sc = ScVal::Address(strkey_to_sc_address(&self.relayer_g_address)?);
+        let to_sc = ScVal::Address(strkey_to_sc_address(c_address)?);
+        let amt_sc = i128_to_scval(amount.as_i128());
+
+        // Trusted server-only Native XLM SAC drip: Recording simulation will attach SourceAccount auth for relayer G...
+        let drip_b64 = build_invoke_contract_envelope_b64(
+            &self.relayer_g_address,
+            1,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![from_sc, to_sc, amt_sc],
+            Vec::new(),
+            100,
+        )?;
+        let receipt = self.submit_validated_xdr_internal(&drip_b64, false).await?;
+        Ok((receipt, amount))
+    }
+
+    async fn upload_wasm_bytes(&self, wasm: Vec<u8>) -> Result<(), AppError> {
+        let tx_b64 = build_upload_wasm_envelope_b64(&self.relayer_g_address, 1, wasm, 100)?;
+        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        Ok(())
+    }
+
+    async fn create_contract(
+        &self,
+        salt: [u8; 32],
+        wasm_hash: [u8; 32],
+    ) -> Result<String, AppError> {
+        let expected_id = self.derive_deployer_contract_id(salt)?;
+        if self.rpc.is_contract_deployed(&expected_id).await? {
+            return Ok(expected_id);
+        }
+        let tx_b64 = build_create_contract_envelope_b64(
+            &self.relayer_g_address,
+            1,
+            &self.relayer_g_address,
+            salt,
+            wasm_hash,
+            100,
+        )?;
+        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        Ok(expected_id)
+    }
+
+    async fn create_contract_v2(
+        &self,
+        salt: [u8; 32],
+        wasm_hash: [u8; 32],
+        constructor_args: Vec<ScVal>,
+    ) -> Result<String, AppError> {
+        let expected_id = self.derive_deployer_contract_id(salt)?;
+        if self.rpc.is_contract_deployed(&expected_id).await? {
+            return Ok(expected_id);
+        }
+        let tx_b64 = build_create_contract_v2_envelope_b64(
+            &self.relayer_g_address,
+            1,
+            &self.relayer_g_address,
+            salt,
+            wasm_hash,
+            constructor_args,
+            100,
+        )?;
+        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        Ok(expected_id)
+    }
+
+    fn derive_deployer_contract_id(&self, salt: [u8; 32]) -> Result<String, AppError> {
+        let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+            network_id: Hash(self.network_id),
+            contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+                address: strkey_to_sc_address(&self.relayer_g_address)?,
+                salt: Uint256(salt),
+            }),
+        });
+        let encoded = preimage
+            .to_xdr(Limits::none())
+            .map_err(|e| AppError::Internal(format!("encode contract preimage: {e}")))?;
+        let mut hasher = Sha256::new();
+        hasher.update(encoded);
+        let hash: [u8; 32] = hasher.finalize().into();
+        Ok(stellar_strkey::Contract(hash)
+            .to_string()
+            .as_str()
+            .to_owned())
+    }
+
+    async fn submit_validated_xdr_internal(
+        &self,
+        input_xdr_b64: &str,
+        enforce_existing_auth: bool,
+    ) -> Result<SponsoredTxReceipt, AppError> {
+        let _seq_guard = self.submit_mutex.lock().await;
+        let (current_seq, _) = self.ensure_funded_locked().await?;
+
+        let mut env = parse_v1_envelope(input_xdr_b64)?;
+        env.tx.source_account = crate::tx_builder::g_address_to_muxed(&self.relayer_g_address)?;
+        env.tx.seq_num = SequenceNumber(current_seq + 1);
+        env.signatures = Vec::new()
+            .try_into()
+            .map_err(|_| AppError::Internal("failed to reset signatures".into()))?;
+
+        let is_footprint_op = env.tx.operations.first().is_some_and(|op| {
+            matches!(
+                op.body,
+                OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_)
+            )
+        });
+        let auth_mode = if is_footprint_op {
+            None
+        } else if enforce_existing_auth {
+            Some("enforce")
+        } else {
+            Some("record")
+        };
+
+        let prep_b64 = TransactionEnvelope::Tx(env.clone())
+            .to_xdr_base64(Limits::none())
+            .map_err(|e| AppError::Internal(format!("encode tx for simulation: {e}")))?;
+        let sim = self
+            .rpc
+            .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+            .await?;
+
+        if let Some(err) = sim.error {
+            return Err(AppError::Unprocessable {
+                code: "SIMULATION_FAILED",
+                message: format!("Soroban Enforcing simulation failed: {err}"),
+            });
+        }
+
+        if !enforce_existing_auth {
+            if let Some(results) = sim.results {
+                if let Some(first) = results.into_iter().next() {
+                    let mut auths = Vec::with_capacity(first.auth.len());
+                    for auth_b64 in first.auth {
+                        let entry =
+                            SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
+                                .map_err(|e| {
+                                AppError::UpstreamRpc(format!("invalid auth XDR from RPC: {e}"))
+                            })?;
+                        auths.push(entry);
+                    }
+                    let mut ops = env.tx.operations.to_vec();
+                    if let Some(op) = ops.first_mut() {
+                        if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
+                            ihf.auth = auths.try_into().map_err(|_| {
+                                AppError::Internal("auth entries exceed XDR VecM".into())
+                            })?;
+                        }
+                    }
+                    env.tx.operations = ops
+                        .try_into()
+                        .map_err(|_| AppError::Internal("ops exceed XDR VecM".into()))?;
+                }
+            }
+        }
+
+        if let Some(tx_data_b64) = sim.transaction_data {
+            let tx_data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
+                .map_err(|e| {
+                    AppError::UpstreamRpc(format!("invalid SorobanTransactionData: {e}"))
+                })?;
+            env.tx.ext = TransactionExt::V1(tx_data);
+        }
+
+        let min_resource_fee: u64 = sim
+            .min_resource_fee
+            .as_deref()
+            .unwrap_or("0")
+            .parse()
+            .map_err(|_| AppError::UpstreamRpc("invalid minResourceFee from RPC".into()))?;
+
+        if min_resource_fee > self.config.max_resource_fee_stroops {
+            return Err(AppError::forbidden(
+                "RELAYER_FEE_CEILING_EXCEEDED",
+                format!(
+                    "transaction resource fee ({min_resource_fee} stroops) exceeds relayer ceiling ({})",
+                    self.config.max_resource_fee_stroops
+                ),
+            ));
+        }
+
+        let base_inclusion = u64::from(env.tx.fee.clamp(100, 100_000));
+        if base_inclusion > self.config.max_inclusion_fee_stroops {
+            return Err(AppError::forbidden(
+                "RELAYER_FEE_CEILING_EXCEEDED",
+                "inclusion fee exceeds relayer ceiling",
+            ));
+        }
+
+        // Apply 15% resource headroom clamped safely to configured ceiling + inclusion cap.
+        let padded_resource = min_resource_fee
+            .saturating_add(min_resource_fee / 7)
+            .min(self.config.max_resource_fee_stroops);
+        let total_fee_u64 = padded_resource.saturating_add(base_inclusion);
+        let total_fee = u32::try_from(total_fee_u64)
+            .map_err(|_| AppError::forbidden("RELAYER_FEE_CEILING_EXCEEDED", "fee exceeds u32"))?;
+        env.tx.fee = total_fee;
+
+        let mut tx_env = TransactionEnvelope::Tx(env);
+        let tx_hash_bytes = tx_env
+            .hash(self.network_id)
+            .map_err(|e| AppError::Internal(format!("compute tx hash: {e}")))?;
+        let signature = self.signing_key.sign(&tx_hash_bytes);
+
+        let hint = SignatureHint([
+            self.public_key_bytes[28],
+            self.public_key_bytes[29],
+            self.public_key_bytes[30],
+            self.public_key_bytes[31],
+        ]);
+        let decorated = DecoratedSignature {
+            hint,
+            signature: Signature(
+                signature
+                    .to_bytes()
+                    .to_vec()
+                    .try_into()
+                    .map_err(|_| AppError::Internal("ed25519 signature bytes".into()))?,
+            ),
+        };
+        if let TransactionEnvelope::Tx(ref mut v1) = tx_env {
+            v1.signatures = vec![decorated]
+                .try_into()
+                .map_err(|_| AppError::Internal("signatures VecM".into()))?;
+        }
+
+        let signed_b64 = tx_env
+            .to_xdr_base64(Limits::none())
+            .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))?;
+        let send_res = self.rpc.send_transaction(&signed_b64).await?;
+        let tx_hash_hex = send_res.hash.unwrap_or_else(|| hex::encode(tx_hash_bytes));
+
+        match send_res.status.as_str() {
+            "PENDING" | "DUPLICATE" => {
+                let polled = self
+                    .rpc
+                    .poll_transaction(&tx_hash_hex, Duration::from_secs(30))
+                    .await?;
+                if polled.status == "SUCCESS" {
+                    Ok(SponsoredTxReceipt {
+                        tx_hash: tx_hash_hex,
+                        ledger: polled.ledger.unwrap_or(sim.latest_ledger),
+                        fee_stroops: total_fee,
+                    })
+                } else {
+                    Err(AppError::Unprocessable {
+                        code: "TX_FAILED_ONCHAIN",
+                        message: format!(
+                            "transaction {tx_hash_hex} failed on-chain ({})",
+                            polled
+                                .result_xdr
+                                .unwrap_or_else(|| "no resultXdr".to_owned())
+                        ),
+                    })
+                }
+            }
+            "ERROR" => Err(AppError::Unprocessable {
+                code: "TX_REJECTED_BY_RPC",
+                message: format!(
+                    "Soroban RPC rejected transaction: {}",
+                    send_res
+                        .error_result_xdr
+                        .unwrap_or_else(|| "unknown error".to_owned())
+                ),
+            }),
+            other => Err(AppError::UpstreamRpc(format!(
+                "unexpected sendTransaction status '{other}'"
+            ))),
+        }
+    }
+}
+
+async fn load_or_create_relayer_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, AppError> {
+    if tokio::fs::try_exists(path).await.unwrap_or(false) {
+        let raw = Zeroizing::new(tokio::fs::read_to_string(path).await.map_err(|e| {
+            AppError::Internal(format!(
+                "failed to read relayer key {}: {e}",
+                path.display()
+            ))
+        })?);
+        let trimmed = raw.trim();
+        if let Ok(seed) = stellar_strkey::ed25519::PrivateKey::from_string(trimmed) {
+            return Ok(Zeroizing::new(seed.0));
+        }
+        let decoded =
+            Zeroizing::new(hex::decode(trimmed).map_err(|_| {
+                AppError::Internal("invalid relayer key format on disk".to_owned())
+            })?);
+        let arr: [u8; 32] = decoded
+            .as_slice()
+            .try_into()
+            .map_err(|_| AppError::Internal("relayer key must be 32 bytes".to_owned()))?;
+        return Ok(Zeroizing::new(arr));
+    }
+
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| {
+            AppError::Internal(format!("failed to create relayer key directory: {e}"))
+        })?;
+    }
+
+    let mut secret = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *secret)
+        .map_err(|e| AppError::Internal(format!("CSPRNG failed generating relayer key: {e}")))?;
+
+    let hex_encoded = Zeroizing::new(hex::encode(*secret));
+    tokio::fs::write(path, hex_encoded.as_bytes())
+        .await
+        .map_err(|e| {
+            AppError::Internal(format!(
+                "failed to persist relayer key {}: {e}",
+                path.display()
+            ))
+        })?;
+
+    Ok(secret)
+}

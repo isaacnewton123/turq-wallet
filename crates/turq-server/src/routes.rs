@@ -1,0 +1,843 @@
+//! Axum REST API, SSE approval stream, HTTP security headers, and `/mcp` router.
+
+use std::{
+    convert::Infallible,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
+
+use axum::{
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, Method},
+    response::sse::{Event, KeepAlive, Sse},
+    routing::{get, post},
+    Json, Router,
+};
+use futures::stream::Stream;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio_stream::{wrappers::BroadcastStream, StreamExt};
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    set_header::SetResponseHeaderLayer,
+    trace::TraceLayer,
+};
+use turq_crypto::ML_DSA_65_PK_LEN;
+use turq_types::{
+    validate_c_address, validate_g_address, validate_recipient_address, ApprovalKind,
+    ApprovalStatus, BalanceEntry, ClassicAuditReport, DappEntry, RiskFlag, StroopAmount,
+    TokenScope, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2,
+};
+use zeroize::Zeroizing;
+
+use crate::{
+    auth::verify_admin_request,
+    dapps::filter_dapps,
+    db::{str_to_approval_status, ApprovalRecord, NewScopedTokenParams, ScopedTokenSummary},
+    error::AppError,
+    mcp::build_mcp_http_service,
+    state::AppState,
+    xdr_guard::verify_approval_submission_xdr,
+};
+
+struct ClientIp(IpAddr);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let ip = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |ci| ci.0.ip());
+        Ok(Self(ip))
+    }
+}
+
+/// Builds the complete Axum router exposing all 16 REST/SSE endpoints plus `/mcp`.
+pub fn build_router(state: Arc<AppState>) -> Router {
+    let mcp_service = build_mcp_http_service(state.clone());
+
+    let cors = build_cors_layer(&state.config.wallet_web_url);
+
+    let api = Router::new()
+        .route("/api/v1/health", get(health_handler))
+        .route("/api/v1/accounts/deploy", post(deploy_account_handler))
+        .route(
+            "/api/v1/accounts/{c_address}/fund",
+            post(fund_account_handler),
+        )
+        .route("/api/v1/accounts/{c_address}", get(get_account_handler))
+        .route("/api/v1/tx/sponsor", post(sponsor_tx_handler))
+        .route("/api/v1/audit/{g_address}", get(audit_account_handler))
+        .route("/api/v1/dapps", get(list_dapps_handler))
+        .route("/api/v1/tokens", post(create_token_handler))
+        .route(
+            "/api/v1/tokens/{target}",
+            get(list_tokens_handler).delete(revoke_token_handler),
+        )
+        .route("/api/v1/approvals/{target}", get(list_approvals_handler))
+        .route(
+            "/api/v1/approvals/{target}/stream",
+            get(approval_stream_handler),
+        )
+        .route(
+            "/api/v1/approvals/item/{approval_id}",
+            get(get_approval_item_handler),
+        )
+        .route(
+            "/api/v1/approvals/{target}/submit",
+            post(submit_approval_handler),
+        )
+        .route(
+            "/api/v1/approvals/{target}/reject",
+            post(reject_approval_handler),
+        )
+        .route(
+            "/api/v1/wallets/{c_address}/freeze",
+            post(freeze_wallet_handler),
+        )
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        .with_state(state.clone());
+
+    Router::new()
+        .merge(api)
+        .route_service("/mcp", mcp_service)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("frame-ancestors 'none'"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+}
+
+fn build_cors_layer(wallet_web_url: &str) -> CorsLayer {
+    let mut origins: Vec<HeaderValue> = vec![
+        HeaderValue::from_static("http://localhost:3000"),
+        HeaderValue::from_static("http://127.0.0.1:3000"),
+    ];
+    if let Ok(val) = HeaderValue::from_str(wallet_web_url.trim_end_matches('/')) {
+        if !origins.contains(&val) {
+            origins.push(val);
+        }
+    }
+
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::HeaderName::from_static("x-turq-address"),
+            header::HeaderName::from_static("x-turq-timestamp"),
+            header::HeaderName::from_static("x-turq-nonce"),
+            header::HeaderName::from_static("x-turq-signature"),
+        ])
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    network: &'static str,
+    rpc_healthy: bool,
+    protocol_version: Option<u32>,
+    latest_ledger: Option<u32>,
+    relayer_address: String,
+    relayer_balance_stroops: Option<StroopAmount>,
+    factory_contract_id: Option<String>,
+    pulse_contract_id: Option<String>,
+}
+
+async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
+    let rpc_health = state.rpc.get_health().await.ok();
+    let latest = state.rpc.get_latest_ledger().await.ok();
+    let relayer_bal = state
+        .relayer
+        .relayer_status()
+        .await
+        .ok()
+        .flatten()
+        .map(|(_, bal)| bal);
+
+    let factory_contract_id = state.relayer.current_factory_id().await.ok().flatten();
+    let pulse_contract_id = state.relayer.current_pulse_id().await.ok().flatten();
+
+    Json(HealthResponse {
+        status: "ok",
+        network: STELLAR_TESTNET_CAIP2,
+        rpc_healthy: rpc_health
+            .as_ref()
+            .is_some_and(|h| h.status.eq_ignore_ascii_case("healthy")),
+        protocol_version: latest.as_ref().map(|l| l.protocol_version),
+        latest_ledger: latest
+            .map(|l| l.sequence)
+            .or_else(|| rpc_health.and_then(|h| h.latest_ledger)),
+        relayer_address: state.relayer.g_address().to_owned(),
+        relayer_balance_stroops: relayer_bal,
+        factory_contract_id,
+        pulse_contract_id,
+    })
+}
+
+#[derive(Deserialize)]
+struct DeployAccountRequest {
+    ml_dsa_public_key_hex: String,
+}
+
+#[derive(Serialize)]
+struct DeployAccountResponse {
+    c_address: String,
+    deployed: bool,
+    already_deployed: bool,
+    tx_hash: Option<String>,
+    factory_contract_id: String,
+}
+
+async fn deploy_account_handler(
+    State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<DeployAccountRequest>,
+) -> Result<Json<DeployAccountResponse>, AppError> {
+    let pk_arr = decode_ml_dsa_pk_hex(&req.ml_dsa_public_key_hex)?;
+    let (c_address, factory_id, already_deployed) = state
+        .relayer
+        .check_account_deployed_or_resolve(&pk_arr)
+        .await?;
+
+    if already_deployed {
+        let pk_hex = hex::encode(pk_arr);
+        state.db.upsert_wallet(&c_address, &pk_hex).await?;
+        return Ok(Json(DeployAccountResponse {
+            c_address,
+            deployed: true,
+            already_deployed: true,
+            tx_hash: None,
+            factory_contract_id: factory_id,
+        }));
+    }
+
+    // Only enforce rate limits when a fresh on-chain Testnet deployment fee will be paid.
+    state.rate_limiter.check_deploy(ip)?;
+    let outcome = state.relayer.deploy_turq_account(&pk_arr).await?;
+    Ok(Json(DeployAccountResponse {
+        c_address: outcome.c_address,
+        deployed: outcome.deployed,
+        already_deployed: outcome.already_deployed,
+        tx_hash: outcome.tx_hash,
+        factory_contract_id: outcome.factory_contract_id,
+    }))
+}
+
+#[derive(Serialize)]
+struct FundAccountResponse {
+    c_address: String,
+    asset_sac: &'static str,
+    amount_stroops: StroopAmount,
+    tx_hash: String,
+    ledger: u32,
+}
+
+async fn fund_account_handler(
+    State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    Path(c_address): Path<String>,
+) -> Result<Json<FundAccountResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    if !state.rpc.is_contract_deployed(&c_address).await? {
+        return Err(AppError::not_found(
+            "ACCOUNT_NOT_DEPLOYED",
+            "smart account must be deployed before requesting Testnet XLM faucet funding",
+        ));
+    }
+    state.rate_limiter.check_fund(ip, &c_address)?;
+    let (receipt, amount) = state.relayer.fund_smart_account_faucet(&c_address).await?;
+    Ok(Json(FundAccountResponse {
+        c_address,
+        asset_sac: NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: amount,
+        tx_hash: receipt.tx_hash,
+        ledger: receipt.ledger,
+    }))
+}
+
+#[derive(Serialize)]
+struct AccountInfoResponse {
+    c_address: String,
+    network: &'static str,
+    deployed: bool,
+    is_frozen: bool,
+    ml_dsa_public_key_hex: Option<String>,
+    max_per_tx_stroops: Option<StroopAmount>,
+    balances: Vec<BalanceEntry>,
+}
+
+async fn get_account_handler(
+    State(state): State<Arc<AppState>>,
+    Path(c_address): Path<String>,
+) -> Result<Json<AccountInfoResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    let wallet = state.db.get_wallet(&c_address).await?;
+    let overview = state.fetch_wallet_overview(&c_address).await?;
+    let max_per_tx_stroops = if overview.deployed {
+        state
+            .rpc
+            .read_turq_account_policy(state.relayer.g_address(), &c_address)
+            .await
+            .ok()
+            .and_then(|(_, cap)| cap)
+    } else {
+        None
+    };
+
+    Ok(Json(AccountInfoResponse {
+        c_address: overview.c_address,
+        network: STELLAR_TESTNET_CAIP2,
+        deployed: overview.deployed,
+        is_frozen: overview.is_frozen,
+        ml_dsa_public_key_hex: wallet.map(|w| w.ml_dsa_pk_hex),
+        max_per_tx_stroops,
+        balances: overview.balances,
+    }))
+}
+
+#[derive(Deserialize)]
+struct SponsorTxRequest {
+    signed_tx_xdr: String,
+}
+
+#[derive(Serialize)]
+struct SponsorTxResponse {
+    tx_hash: String,
+    status: &'static str,
+    ledger: u32,
+    fee_stroops: u32,
+    stellar_lab_url: String,
+}
+
+async fn sponsor_tx_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<SponsorTxRequest>,
+) -> Result<Json<SponsorTxResponse>, AppError> {
+    let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
+    let stellar_lab_url = format!(
+        "https://lab.stellar.org/transactions-dashboard?txHash={}&network=testnet",
+        receipt.tx_hash
+    );
+    Ok(Json(SponsorTxResponse {
+        tx_hash: receipt.tx_hash,
+        status: "SUCCESS",
+        ledger: receipt.ledger,
+        fee_stroops: receipt.fee_stroops,
+        stellar_lab_url,
+    }))
+}
+
+async fn audit_account_handler(
+    State(state): State<Arc<AppState>>,
+    Path(g_address): Path<String>,
+) -> Result<Json<ClassicAuditReport>, AppError> {
+    validate_g_address(&g_address)?;
+    let report = state.auditor.audit(&g_address).await?;
+    Ok(Json(report))
+}
+
+#[derive(Deserialize)]
+struct DappsQuery {
+    category: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DappsResponse {
+    dapps: Vec<DappEntry>,
+}
+
+async fn list_dapps_handler(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<DappsQuery>,
+) -> Result<Json<DappsResponse>, AppError> {
+    let pulse_id = state.relayer.current_pulse_id().await.ok().flatten();
+    let dapps = filter_dapps(pulse_id.as_deref(), query.category.as_deref())
+        .map_err(|code| AppError::from_mcp(code, "unsupported dApp category filter"))?;
+    Ok(Json(DappsResponse { dapps }))
+}
+
+#[derive(Deserialize)]
+struct CreateTokenRequest {
+    c_address: String,
+    label: String,
+    scopes: Vec<TokenScope>,
+    per_tx_limit_stroops: StroopAmount,
+    daily_limit_stroops: StroopAmount,
+    #[serde(default)]
+    allowed_recipients: Vec<String>,
+    #[serde(default)]
+    allowed_contracts: Vec<String>,
+    ttl_seconds: u64,
+}
+
+#[derive(Serialize)]
+struct CreateTokenResponse {
+    token: ScopedTokenSummary,
+    raw_token: String,
+}
+
+async fn create_token_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    raw_body: Bytes,
+) -> Result<Json<CreateTokenResponse>, AppError> {
+    let req: CreateTokenRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid create token JSON: {e}")))?;
+
+    validate_c_address(&req.c_address)?;
+    for r in &req.allowed_recipients {
+        validate_recipient_address(r)?;
+    }
+    for c in &req.allowed_contracts {
+        validate_c_address(c)?;
+    }
+
+    verify_admin_request(
+        &state.db,
+        &headers,
+        &method,
+        &uri,
+        &raw_body,
+        Some(&req.c_address),
+    )
+    .await?;
+
+    let (raw_token, token_hash_hex) = generate_scoped_bearer_token()?;
+    let summary = state
+        .db
+        .create_scoped_token(
+            NewScopedTokenParams {
+                c_address: req.c_address,
+                label: req.label,
+                scopes: req.scopes,
+                per_tx_limit_stroops: req.per_tx_limit_stroops,
+                daily_limit_stroops: req.daily_limit_stroops,
+                allowed_recipients: req.allowed_recipients,
+                allowed_contracts: req.allowed_contracts,
+                ttl_seconds: req.ttl_seconds,
+            },
+            &token_hash_hex,
+        )
+        .await?;
+
+    Ok(Json(CreateTokenResponse {
+        token: summary,
+        raw_token: (*raw_token).clone(),
+    }))
+}
+
+#[derive(Serialize)]
+struct ListTokensResponse {
+    tokens: Vec<ScopedTokenSummary>,
+}
+
+async fn list_tokens_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(c_address): Path<String>,
+) -> Result<Json<ListTokensResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    verify_admin_request(&state.db, &headers, &method, &uri, &[], Some(&c_address)).await?;
+    let tokens = state.db.list_tokens_for_wallet(&c_address).await?;
+    Ok(Json(ListTokensResponse { tokens }))
+}
+
+#[derive(Serialize)]
+struct RevokeTokenResponse {
+    token_id: String,
+    revoked: bool,
+    cancelled_approvals: usize,
+}
+
+async fn revoke_token_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(token_id): Path<String>,
+) -> Result<Json<RevokeTokenResponse>, AppError> {
+    let owner_c_address =
+        verify_admin_request(&state.db, &headers, &method, &uri, &[], None).await?;
+    let cancelled = state.db.revoke_token(&owner_c_address, &token_id).await?;
+    let count = cancelled.len();
+    for rec in cancelled {
+        state.emit_approval_event(&rec, rec.updated_at.clone());
+    }
+    Ok(Json(RevokeTokenResponse {
+        token_id,
+        revoked: true,
+        cancelled_approvals: count,
+    }))
+}
+
+#[derive(Deserialize)]
+struct ApprovalsQuery {
+    status: Option<String>,
+    limit: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct ListApprovalsResponse {
+    approvals: Vec<ApprovalRecord>,
+}
+
+async fn list_approvals_handler(
+    State(state): State<Arc<AppState>>,
+    Path(c_address): Path<String>,
+    Query(query): Query<ApprovalsQuery>,
+) -> Result<Json<ListApprovalsResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    let status_filter = match query.status.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => Some(str_to_approval_status(raw.trim())?),
+        _ => None,
+    };
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let approvals = state
+        .db
+        .list_approvals_for_wallet(&c_address, status_filter, limit)
+        .await?;
+    Ok(Json(ListApprovalsResponse { approvals }))
+}
+
+async fn approval_stream_handler(
+    State(state): State<Arc<AppState>>,
+    Path(c_address): Path<String>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
+    validate_c_address(&c_address)?;
+    let rx = state.sse_tx.subscribe();
+
+    let initial = tokio_stream::once(Ok(Event::default()
+        .event("connected")
+        .data(serde_json::json!({ "c_address": c_address }).to_string())));
+
+    let updates = BroadcastStream::new(rx).filter_map(move |item| match item {
+        Ok(ev) if ev.c_address == c_address => {
+            let data = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".to_owned());
+            Some(Ok(Event::default().event("approval").data(data)))
+        }
+        _ => None,
+    });
+
+    let stream = initial.chain(updates);
+    Ok(Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    ))
+}
+
+#[derive(Serialize)]
+struct ApprovalItemResponse {
+    approval_id: String,
+    c_address: String,
+    token_id: String,
+    kind: ApprovalKind,
+    status: ApprovalStatus,
+    asset_or_contract: String,
+    method: String,
+    recipient: Option<String>,
+    amount_stroops: StroopAmount,
+    args_json: serde_json::Value,
+    unsigned_xdr: String,
+    ml_dsa_pk_hex: String,
+    network_passphrase: String,
+    risk_flags: Vec<RiskFlag>,
+    summary: String,
+    tx_hash: Option<String>,
+    error_message: Option<String>,
+    expires_at: String,
+    created_at: String,
+    updated_at: String,
+}
+
+async fn get_approval_item_handler(
+    State(state): State<Arc<AppState>>,
+    Path(approval_id): Path<String>,
+) -> Result<Json<ApprovalItemResponse>, AppError> {
+    let rec = state
+        .db
+        .get_approval(&approval_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    let wallet = state
+        .db
+        .get_wallet(&rec.c_address)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "bound wallet not found"))?;
+
+    Ok(Json(ApprovalItemResponse {
+        approval_id: rec.approval_id,
+        c_address: rec.c_address,
+        token_id: rec.token_id,
+        kind: rec.kind,
+        status: rec.status,
+        asset_or_contract: rec.asset_or_contract,
+        method: rec.method,
+        recipient: rec.recipient,
+        amount_stroops: rec.amount_stroops,
+        args_json: rec.args_json,
+        unsigned_xdr: rec.unsigned_xdr,
+        ml_dsa_pk_hex: wallet.ml_dsa_pk_hex,
+        network_passphrase: state.config.network_passphrase.clone(),
+        risk_flags: rec.risk_flags,
+        summary: rec.summary,
+        tx_hash: rec.tx_hash,
+        error_message: rec.error_message,
+        expires_at: rec.expires_at,
+        created_at: rec.created_at,
+        updated_at: rec.updated_at,
+    }))
+}
+
+#[derive(Deserialize)]
+struct SubmitApprovalRequest {
+    signed_tx_xdr: String,
+}
+
+#[derive(Serialize)]
+struct SubmitApprovalResponse {
+    approval: ApprovalRecord,
+    stellar_lab_url: String,
+}
+
+async fn submit_approval_handler(
+    State(state): State<Arc<AppState>>,
+    Path(approval_id): Path<String>,
+    Json(req): Json<SubmitApprovalRequest>,
+) -> Result<Json<SubmitApprovalResponse>, AppError> {
+    let rec = state
+        .db
+        .get_approval(&approval_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    if rec.status != ApprovalStatus::PendingApproval {
+        return Err(AppError::conflict(
+            "APPROVAL_NOT_PENDING",
+            format!("approval request is in terminal status {:?}", rec.status),
+        ));
+    }
+
+    let wallet = state
+        .db
+        .get_wallet(&rec.c_address)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
+    if wallet.is_frozen {
+        return Err(AppError::forbidden(
+            "WALLET_FROZEN",
+            "cannot submit approval while Emergency Freeze is active",
+        ));
+    }
+    if state.db.is_token_revoked(&rec.token_id).await? {
+        return Err(AppError::forbidden(
+            "TOKEN_REVOKED",
+            "cannot submit approval created by a revoked agent token",
+        ));
+    }
+
+    let pk_arr = decode_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
+    verify_approval_submission_xdr(
+        &rec.unsigned_xdr,
+        &req.signed_tx_xdr,
+        &rec.c_address,
+        &pk_arr,
+        &state.config.network_passphrase,
+        &state.relayer.public_key_bytes(),
+    )?;
+
+    match state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await {
+        Ok(receipt) => {
+            let stellar_lab_url = format!(
+                "https://lab.stellar.org/transactions-dashboard?txHash={}&network=testnet",
+                receipt.tx_hash
+            );
+            let updated = state
+                .db
+                .transition_approval(
+                    &approval_id,
+                    ApprovalStatus::ApprovedSettled,
+                    Some(receipt.tx_hash),
+                    None,
+                    "owner",
+                )
+                .await?;
+            state.emit_approval_event(&updated, updated.updated_at.clone());
+            Ok(Json(SubmitApprovalResponse {
+                approval: updated,
+                stellar_lab_url,
+            }))
+        }
+        Err(err) => {
+            // Only mark FAILED_ONCHAIN for on-chain/simulation rejections after a valid ML-DSA signature.
+            if matches!(err, AppError::Unprocessable { .. }) {
+                if let Ok(updated) = state
+                    .db
+                    .transition_approval(
+                        &approval_id,
+                        ApprovalStatus::FailedOnchain,
+                        None,
+                        Some(err.to_string()),
+                        "owner",
+                    )
+                    .await
+                {
+                    state.emit_approval_event(&updated, updated.updated_at.clone());
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct RejectApprovalRequest {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn reject_approval_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(approval_id): Path<String>,
+    raw_body: Bytes,
+) -> Result<Json<ApprovalRecord>, AppError> {
+    let req: RejectApprovalRequest = if raw_body.is_empty() {
+        RejectApprovalRequest::default()
+    } else {
+        serde_json::from_slice(&raw_body)
+            .map_err(|e| AppError::invalid_input(format!("invalid reject JSON: {e}")))?
+    };
+
+    let existing = state
+        .db
+        .get_approval(&approval_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    verify_admin_request(
+        &state.db,
+        &headers,
+        &method,
+        &uri,
+        &raw_body,
+        Some(&existing.c_address),
+    )
+    .await?;
+
+    let reason = req
+        .reason
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "rejected by wallet owner".to_owned());
+
+    let updated = state
+        .db
+        .transition_approval(
+            &approval_id,
+            ApprovalStatus::Rejected,
+            None,
+            Some(reason),
+            "owner",
+        )
+        .await?;
+    state.emit_approval_event(&updated, updated.updated_at.clone());
+    Ok(Json(updated))
+}
+
+#[derive(Deserialize)]
+struct FreezeWalletRequest {
+    is_frozen: bool,
+    #[serde(default)]
+    tx_hash: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FreezeWalletResponse {
+    c_address: String,
+    is_frozen: bool,
+    cancelled_approvals: usize,
+}
+
+async fn freeze_wallet_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(c_address): Path<String>,
+    raw_body: Bytes,
+) -> Result<Json<FreezeWalletResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    let req: FreezeWalletRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid freeze wallet JSON: {e}")))?;
+
+    verify_admin_request(
+        &state.db,
+        &headers,
+        &method,
+        &uri,
+        &raw_body,
+        Some(&c_address),
+    )
+    .await?;
+
+    let cancelled = state
+        .db
+        .set_wallet_frozen(&c_address, req.is_frozen, req.tx_hash.as_deref())
+        .await?;
+    let count = cancelled.len();
+    for rec in cancelled {
+        state.emit_approval_event(&rec, rec.updated_at.clone());
+    }
+
+    Ok(Json(FreezeWalletResponse {
+        c_address,
+        is_frozen: req.is_frozen,
+        cancelled_approvals: count,
+    }))
+}
+
+fn decode_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let bytes = hex::decode(hex_str.trim())
+        .map_err(|_| AppError::invalid_input("ml_dsa_public_key_hex must be valid hex"))?;
+    bytes.try_into().map_err(|_| {
+        AppError::invalid_input("ml_dsa_public_key_hex must decode to exactly 1,952 bytes")
+    })
+}
+
+fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppError> {
+    let mut secret = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *secret)
+        .map_err(|e| AppError::Internal(format!("CSPRNG failed generating scoped token: {e}")))?;
+    let secret_hex = Zeroizing::new(hex::encode(*secret));
+    let raw_token = Zeroizing::new(format!("turq_tok_{}", secret_hex.as_str()));
+    let mut hasher = Sha256::new();
+    hasher.update(raw_token.as_bytes());
+    let hash_hex = hex::encode(hasher.finalize());
+    Ok((raw_token, hash_hex))
+}

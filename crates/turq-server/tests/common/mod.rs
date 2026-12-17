@@ -1,0 +1,1108 @@
+//! Shared offline Mock Stellar Testnet (Soroban RPC v30 + Horizon + Friendbot)
+//! and helper utilities for `turq-server` security, E2E, and stress tests.
+
+#![allow(dead_code)]
+
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    extract::{Path as AxumPath, Query, State as AxumState},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use ed25519_dalek::{Signature as EdSignature, Verifier, VerifyingKey};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use stellar_xdr::{
+    AccountEntry, AccountEntryExt, AccountId, ContractDataDurability, ContractDataEntry,
+    ContractExecutable, ContractId, ExtensionPoint, Hash, HostFunction, LedgerEntryData, LedgerKey,
+    Limits, OperationBody, PublicKey, ReadXdr, ScAddress, ScVal, SequenceNumber,
+    SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanCredentials,
+    SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256, WriteXdr,
+};
+use tempfile::TempDir;
+use tokio::sync::Mutex;
+use turq_crypto::{
+    derive_smart_account_address, sign_admin_proof, TurqKeypair, ML_DSA_65_PK_LEN,
+    ML_DSA_65_SIG_LEN,
+};
+use turq_server::{
+    build_router,
+    config::ServerConfig,
+    xdr_guard::{compute_soroban_auth_payload, sha256_bytes},
+    AppState,
+};
+use turq_types::{NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE};
+
+#[derive(Debug, Clone)]
+pub struct MockClassicAccount {
+    pub seq_num: i64,
+    pub xlm_balance_stroops: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MockSmartAccount {
+    pub owner_pk: [u8; ML_DSA_65_PK_LEN],
+    pub is_frozen: bool,
+    pub max_per_tx: Option<i128>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SettledMockTx {
+    pub hash: String,
+    pub ledger: u32,
+    pub source_g: String,
+    pub seq_num: i64,
+}
+
+pub struct MockLedgerState {
+    pub network_passphrase: String,
+    pub network_id: [u8; 32],
+    pub ledger_seq: u32,
+    pub simulated_min_resource_fee: u64,
+    pub force_fail_enforce_msg: Option<String>,
+    pub next_nonce: i64,
+    pub classic_accounts: HashMap<String, MockClassicAccount>,
+    pub uploaded_wasms: HashSet<[u8; 32]>,
+    pub deployed_contracts: HashSet<String>,
+    pub factory_contract_id: Option<String>,
+    pub pulse_contract_id: Option<String>,
+    pub smart_accounts: HashMap<String, MockSmartAccount>,
+    pub sac_balances: HashMap<(String, String), i128>,
+    pub sac_admins: HashMap<String, String>,
+    pub attestations: HashMap<(String, String), String>,
+    pub settled_txs: HashMap<String, SettledMockTx>,
+    pub horizon_accounts: HashMap<String, Value>,
+    pub horizon_txs: HashMap<String, Vec<Value>>,
+}
+
+impl Default for MockLedgerState {
+    fn default() -> Self {
+        let mut deployed = HashSet::new();
+        deployed.insert(NATIVE_XLM_SAC_TESTNET.to_owned());
+        Self {
+            network_passphrase: STELLAR_TESTNET_PASSPHRASE.to_owned(),
+            network_id: sha256_bytes(STELLAR_TESTNET_PASSPHRASE.as_bytes()),
+            ledger_seq: 50_000,
+            simulated_min_resource_fee: 450_000,
+            force_fail_enforce_msg: None,
+            next_nonce: 100,
+            classic_accounts: HashMap::new(),
+            uploaded_wasms: HashSet::new(),
+            deployed_contracts: deployed,
+            factory_contract_id: None,
+            pulse_contract_id: None,
+            smart_accounts: HashMap::new(),
+            sac_balances: HashMap::new(),
+            sac_admins: HashMap::new(),
+            attestations: HashMap::new(),
+            settled_txs: HashMap::new(),
+            horizon_accounts: HashMap::new(),
+            horizon_txs: HashMap::new(),
+        }
+    }
+}
+
+/// Thread-safe handle to manipulate and assert Mock Stellar Testnet ledger state.
+#[derive(Clone)]
+pub struct MockStellarControl {
+    pub ledger: Arc<Mutex<MockLedgerState>>,
+    pub base_url: String,
+}
+
+impl MockStellarControl {
+    pub async fn set_min_resource_fee(&self, fee: u64) {
+        self.ledger.lock().await.simulated_min_resource_fee = fee;
+    }
+
+    pub async fn set_force_fail_enforce(&self, msg: Option<String>) {
+        self.ledger.lock().await.force_fail_enforce_msg = msg;
+    }
+
+    pub async fn set_sac_balance(&self, sac: &str, holder: &str, stroops: i128) {
+        self.ledger
+            .lock()
+            .await
+            .sac_balances
+            .insert((sac.to_owned(), holder.to_owned()), stroops);
+    }
+
+    pub async fn get_sac_balance(&self, sac: &str, holder: &str) -> i128 {
+        self.ledger
+            .lock()
+            .await
+            .sac_balances
+            .get(&(sac.to_owned(), holder.to_owned()))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub async fn set_sac_admin(&self, sac: &str, issuer_g: &str) {
+        let mut guard = self.ledger.lock().await;
+        guard.deployed_contracts.insert(sac.to_owned());
+        guard.sac_admins.insert(sac.to_owned(), issuer_g.to_owned());
+    }
+
+    pub async fn insert_horizon_account(
+        &self,
+        g_address: &str,
+        account_json: Value,
+        txs: Vec<Value>,
+    ) {
+        let mut guard = self.ledger.lock().await;
+        guard
+            .horizon_accounts
+            .insert(g_address.to_owned(), account_json);
+        guard.horizon_txs.insert(g_address.to_owned(), txs);
+    }
+
+    pub async fn set_smart_account_frozen(&self, c_address: &str, frozen: bool) {
+        if let Some(acct) = self.ledger.lock().await.smart_accounts.get_mut(c_address) {
+            acct.is_frozen = frozen;
+        }
+    }
+
+    pub async fn settled_transactions(&self) -> Vec<SettledMockTx> {
+        self.ledger
+            .lock()
+            .await
+            .settled_txs
+            .values()
+            .cloned()
+            .collect()
+    }
+}
+
+pub struct TestHarness {
+    pub base_url: String,
+    pub state: Arc<AppState>,
+    pub stellar: MockStellarControl,
+    pub http: reqwest::Client,
+    pub _tmp_dir: TempDir,
+}
+
+pub async fn spawn_test_server(configure: impl FnOnce(&mut ServerConfig)) -> TestHarness {
+    let stellar = spawn_mock_stellar().await;
+    let tmp = tempfile::tempdir().expect("tempdir");
+
+    let mut cfg = ServerConfig {
+        db_path: tmp
+            .path()
+            .join("turq-test.db")
+            .to_string_lossy()
+            .into_owned(),
+        relayer_key_path: tmp.path().join("relayer.key"),
+        stellar_rpc_url: format!("{}/rpc", stellar.base_url),
+        stellar_horizon_url: stellar.base_url.clone(),
+        friendbot_url: Some(format!("{}/friendbot", stellar.base_url)),
+        wallet_web_url: "http://localhost:3000".to_owned(),
+        wasm_artifacts_dir: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/wasm32v1-none/release"),
+        ..ServerConfig::default()
+    };
+    configure(&mut cfg);
+
+    let state = AppState::initialize(cfg).await.expect("AppState init");
+    let app = build_router(state.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind server port");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    TestHarness {
+        base_url: format!("http://127.0.0.1:{}", addr.port()),
+        state,
+        stellar,
+        http: reqwest::Client::new(),
+        _tmp_dir: tmp,
+    }
+}
+
+pub async fn spawn_mock_stellar() -> MockStellarControl {
+    let ledger = Arc::new(Mutex::new(MockLedgerState::default()));
+    let app = Router::new()
+        .route("/rpc", post(mock_rpc_handler))
+        .route("/friendbot", get(mock_friendbot_handler))
+        .route("/accounts/{g_address}", get(mock_horizon_account))
+        .route("/accounts/{g_address}/transactions", get(mock_horizon_txs))
+        .with_state(ledger.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock stellar");
+    let addr = listener.local_addr().expect("mock local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    MockStellarControl {
+        ledger,
+        base_url: format!("http://127.0.0.1:{}", addr.port()),
+    }
+}
+
+pub fn generate_test_keypair() -> TurqKeypair {
+    let mnemonic = turq_crypto::SecretMnemonic::generate_24_words().expect("mnemonic");
+    TurqKeypair::from_mnemonic(&mnemonic).expect("keypair")
+}
+
+pub fn dummy_g_address(seed: u8) -> String {
+    stellar_strkey::ed25519::PublicKey([seed; 32])
+        .to_string()
+        .as_str()
+        .to_owned()
+}
+
+pub fn dummy_c_address(seed: u8) -> String {
+    stellar_strkey::Contract([seed; 32])
+        .to_string()
+        .as_str()
+        .to_owned()
+}
+
+pub fn sign_admin_headers(
+    keypair: &TurqKeypair,
+    c_address: &str,
+    method: &str,
+    path_and_query: &str,
+    body: &[u8],
+) -> Vec<(&'static str, String)> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    sign_admin_headers_with_params(
+        keypair,
+        c_address,
+        now,
+        &nonce,
+        method,
+        path_and_query,
+        body,
+    )
+}
+
+pub fn sign_admin_headers_with_params(
+    keypair: &TurqKeypair,
+    c_address: &str,
+    timestamp: u64,
+    nonce: &str,
+    method: &str,
+    path_and_query: &str,
+    body: &[u8],
+) -> Vec<(&'static str, String)> {
+    let sig = sign_admin_proof(
+        keypair,
+        c_address,
+        timestamp,
+        method,
+        path_and_query,
+        body,
+        nonce,
+    )
+    .expect("sign_admin_proof");
+    vec![
+        ("x-turq-address", c_address.to_owned()),
+        ("x-turq-timestamp", timestamp.to_string()),
+        ("x-turq-nonce", nonce.to_owned()),
+        ("x-turq-signature", hex::encode(sig)),
+    ]
+}
+
+#[derive(Deserialize)]
+struct RpcReq {
+    id: Value,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Deserialize)]
+struct FriendbotQuery {
+    addr: String,
+}
+
+async fn mock_friendbot_handler(
+    AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
+    Query(q): Query<FriendbotQuery>,
+) -> impl IntoResponse {
+    let mut state = ledger.lock().await;
+    state
+        .classic_accounts
+        .entry(q.addr.clone())
+        .or_insert(MockClassicAccount {
+            seq_num: 1_000,
+            xlm_balance_stroops: 100_000_000_000, // 10,000 XLM
+        });
+    state.sac_balances.insert(
+        (NATIVE_XLM_SAC_TESTNET.to_owned(), q.addr.clone()),
+        100_000_000_000,
+    );
+    Json(json!({ "successful": true, "account": q.addr }))
+}
+
+async fn mock_horizon_account(
+    AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
+    AxumPath(g_address): AxumPath<String>,
+) -> impl IntoResponse {
+    let state = ledger.lock().await;
+    if let Some(acct) = state.horizon_accounts.get(&g_address) {
+        return (StatusCode::OK, Json(acct.clone())).into_response();
+    }
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({ "type": "https://stellar.org/horizon-errors/not_found", "status": 404 })),
+    )
+        .into_response()
+}
+
+async fn mock_horizon_txs(
+    AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
+    AxumPath(g_address): AxumPath<String>,
+) -> impl IntoResponse {
+    let state = ledger.lock().await;
+    let records = state
+        .horizon_txs
+        .get(&g_address)
+        .cloned()
+        .unwrap_or_default();
+    Json(json!({
+        "_embedded": {
+            "records": records
+        }
+    }))
+}
+
+async fn mock_rpc_handler(
+    AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
+    Json(req): Json<RpcReq>,
+) -> impl IntoResponse {
+    let res = match req.method.as_str() {
+        "getHealth" => {
+            let s = ledger.lock().await;
+            Ok(json!({ "status": "healthy", "latestLedger": s.ledger_seq }))
+        }
+        "getLatestLedger" => {
+            let s = ledger.lock().await;
+            Ok(json!({
+                "id": "mock_ledger_hash",
+                "protocolVersion": 30,
+                "sequence": s.ledger_seq
+            }))
+        }
+        "getLedgerEntries" => handle_get_ledger_entries(&ledger, &req.params).await,
+        "simulateTransaction" => handle_simulate_tx(&ledger, &req.params).await,
+        "sendTransaction" => handle_send_tx(&ledger, &req.params).await,
+        "getTransaction" => handle_get_tx(&ledger, &req.params).await,
+        other => Err((-32601_i64, format!("unknown RPC method {other}"))),
+    };
+
+    match res {
+        Ok(result) => Json(json!({ "jsonrpc": "2.0", "id": req.id, "result": result })),
+        Err((code, message)) => Json(
+            json!({ "jsonrpc": "2.0", "id": req.id, "error": { "code": code, "message": message } }),
+        ),
+    }
+}
+
+async fn handle_get_ledger_entries(
+    ledger: &Arc<Mutex<MockLedgerState>>,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let keys = params
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or((-32602, "missing keys".to_owned()))?;
+    let state = ledger.lock().await;
+    let mut entries = Vec::new();
+
+    for key_val in keys {
+        let Some(key_b64) = key_val.as_str() else {
+            continue;
+        };
+        let key = LedgerKey::from_xdr_base64(key_b64, Limits::none())
+            .map_err(|e| (-32602, format!("bad LedgerKey XDR: {e}")))?;
+
+        match key {
+            LedgerKey::Account(acct_key) => {
+                let g_addr = account_id_to_g(&acct_key.account_id);
+                if let Some(acct) = state.classic_accounts.get(&g_addr) {
+                    let entry = LedgerEntryData::Account(AccountEntry {
+                        account_id: acct_key.account_id,
+                        balance: acct.xlm_balance_stroops,
+                        seq_num: SequenceNumber(acct.seq_num),
+                        num_sub_entries: 0,
+                        inflation_dest: None,
+                        flags: 0,
+                        home_domain: String32::default(),
+                        thresholds: Thresholds([1, 0, 0, 0]),
+                        signers: Default::default(),
+                        ext: AccountEntryExt::V0,
+                    });
+                    let xdr = entry
+                        .to_xdr_base64(Limits::none())
+                        .map_err(|e| (-32603, e.to_string()))?;
+                    entries.push(json!({
+                        "key": key_b64,
+                        "xdr": xdr,
+                        "lastModifiedLedgerSeq": state.ledger_seq
+                    }));
+                }
+            }
+            LedgerKey::ContractData(cd_key) => {
+                if let Some(cid) = sc_address_to_str(&cd_key.contract) {
+                    if state.deployed_contracts.contains(&cid) {
+                        let entry = LedgerEntryData::ContractData(ContractDataEntry {
+                            ext: ExtensionPoint::V0,
+                            contract: cd_key.contract,
+                            key: ScVal::LedgerKeyContractInstance,
+                            durability: ContractDataDurability::Persistent,
+                            val: ScVal::ContractInstance(stellar_xdr::ScContractInstance {
+                                executable: ContractExecutable::Wasm(Hash([7u8; 32])),
+                                storage: None,
+                            }),
+                        });
+                        let xdr = entry
+                            .to_xdr_base64(Limits::none())
+                            .map_err(|e| (-32603, e.to_string()))?;
+                        entries.push(json!({
+                            "key": key_b64,
+                            "xdr": xdr,
+                            "lastModifiedLedgerSeq": state.ledger_seq
+                        }));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(json!({
+        "entries": entries,
+        "latestLedger": state.ledger_seq
+    }))
+}
+
+async fn handle_simulate_tx(
+    ledger: &Arc<Mutex<MockLedgerState>>,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let tx_b64 = params
+        .get("transaction")
+        .and_then(Value::as_str)
+        .ok_or((-32602, "missing transaction".to_owned()))?;
+    let auth_mode = params.get("authMode").and_then(Value::as_str);
+    let use_upgraded = params
+        .get("useUpgradedAuth")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
+        .map_err(|e| (-32602, format!("invalid TransactionEnvelope: {e}")))?;
+    let TransactionEnvelope::Tx(v1) = env else {
+        return Err((-32602, "only v1 envelope supported".to_owned()));
+    };
+    let op = v1
+        .tx
+        .operations
+        .first()
+        .ok_or((-32602, "missing operation".to_owned()))?;
+
+    let mut state = ledger.lock().await;
+    let min_fee = state.simulated_min_resource_fee;
+    let tx_data = SorobanTransactionData::default()
+        .to_xdr_base64(Limits::none())
+        .map_err(|e| (-32603, e.to_string()))?;
+
+    match &op.body {
+        OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_) => {
+            if auth_mode.is_some() {
+                return Err((
+                    -32602,
+                    "authMode must not be set on footprint ops".to_owned(),
+                ));
+            }
+            Ok(json!({
+                "latestLedger": state.ledger_seq,
+                "minResourceFee": min_fee.to_string(),
+                "transactionData": tx_data,
+            }))
+        }
+        OperationBody::InvokeHostFunction(ihf) => {
+            if matches!(auth_mode, Some("enforce")) {
+                if let Some(ref forced_err) = state.force_fail_enforce_msg {
+                    return Ok(json!({
+                        "latestLedger": state.ledger_seq,
+                        "error": forced_err
+                    }));
+                }
+            }
+
+            let source_g = muxed_to_g(&v1.tx.source_account);
+            match execute_or_sim_host_fn(
+                &mut state,
+                &ihf.host_function,
+                &ihf.auth,
+                &source_g,
+                auth_mode,
+                use_upgraded,
+                false,
+            ) {
+                Ok((ret_scval, auth_entries)) => {
+                    let ret_b64 = ret_scval
+                        .to_xdr_base64(Limits::none())
+                        .map_err(|e| (-32603, e.to_string()))?;
+                    let auth_b64s: Vec<String> = auth_entries
+                        .iter()
+                        .map(|a| a.to_xdr_base64(Limits::none()).unwrap_or_default())
+                        .collect();
+                    Ok(json!({
+                        "latestLedger": state.ledger_seq,
+                        "minResourceFee": min_fee.to_string(),
+                        "transactionData": tx_data,
+                        "results": [{
+                            "xdr": ret_b64,
+                            "auth": auth_b64s
+                        }]
+                    }))
+                }
+                Err(err_msg) => Ok(json!({
+                    "latestLedger": state.ledger_seq,
+                    "error": err_msg
+                })),
+            }
+        }
+        _ => Err((-32602, "unsupported op in mock Soroban RPC".to_owned())),
+    }
+}
+
+async fn handle_send_tx(
+    ledger: &Arc<Mutex<MockLedgerState>>,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let tx_b64 = params
+        .get("transaction")
+        .and_then(Value::as_str)
+        .ok_or((-32602, "missing transaction".to_owned()))?;
+    let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
+        .map_err(|e| (-32602, format!("invalid TransactionEnvelope: {e}")))?;
+
+    let mut state = ledger.lock().await;
+    let tx_hash_bytes = env
+        .hash(state.network_id)
+        .map_err(|e| (-32603, e.to_string()))?;
+    let tx_hash_hex = hex::encode(tx_hash_bytes);
+
+    let TransactionEnvelope::Tx(v1) = env else {
+        return Ok(json!({ "status": "ERROR", "errorResultXdr": "tx_not_supported" }));
+    };
+
+    let source_g = muxed_to_g(&v1.tx.source_account);
+    let Some(acct) = state.classic_accounts.get(&source_g).cloned() else {
+        return Ok(json!({ "status": "ERROR", "errorResultXdr": "tx_no_account" }));
+    };
+
+    // Strict sequence enforcement matching real Stellar Core!
+    if v1.tx.seq_num.0 != acct.seq_num + 1 {
+        return Ok(json!({
+            "status": "ERROR",
+            "errorResultXdr": format!("tx_bad_seq: expected {}, got {}", acct.seq_num + 1, v1.tx.seq_num.0)
+        }));
+    }
+
+    // Verify outer Ed25519 signature.
+    let pk = stellar_strkey::ed25519::PublicKey::from_string(&source_g)
+        .map_err(|_| (-32602, "invalid source G".to_owned()))?;
+    let verifying_key =
+        VerifyingKey::from_bytes(&pk.0).map_err(|_| (-32602, "bad vk".to_owned()))?;
+    let sig_valid = v1.signatures.iter().any(|dec| {
+        if let Ok(arr) = <[u8; 64]>::try_from(dec.signature.as_slice()) {
+            let sig = EdSignature::from_bytes(&arr);
+            verifying_key.verify(&tx_hash_bytes, &sig).is_ok()
+        } else {
+            false
+        }
+    });
+    if !sig_valid {
+        return Ok(json!({ "status": "ERROR", "errorResultXdr": "tx_bad_auth" }));
+    }
+
+    // Apply operation & enforce ML-DSA auth.
+    let op = v1
+        .tx
+        .operations
+        .first()
+        .ok_or((-32602, "empty ops".to_owned()))?;
+    if let OperationBody::InvokeHostFunction(ihf) = &op.body {
+        let mode = if ihf.auth.is_empty() {
+            Some("record")
+        } else {
+            Some("enforce")
+        };
+        if let Err(err_msg) = execute_or_sim_host_fn(
+            &mut state,
+            &ihf.host_function,
+            &ihf.auth,
+            &source_g,
+            mode,
+            true,
+            true,
+        ) {
+            return Ok(json!({ "status": "ERROR", "errorResultXdr": err_msg }));
+        }
+    }
+
+    if let Some(a) = state.classic_accounts.get_mut(&source_g) {
+        a.seq_num += 1;
+    }
+    state.ledger_seq += 1;
+    let settled_ledger = state.ledger_seq;
+    state.settled_txs.insert(
+        tx_hash_hex.clone(),
+        SettledMockTx {
+            hash: tx_hash_hex.clone(),
+            ledger: settled_ledger,
+            source_g,
+            seq_num: v1.tx.seq_num.0,
+        },
+    );
+
+    Ok(json!({
+        "status": "PENDING",
+        "hash": tx_hash_hex,
+        "latestLedger": settled_ledger
+    }))
+}
+
+async fn handle_get_tx(
+    ledger: &Arc<Mutex<MockLedgerState>>,
+    params: &Value,
+) -> Result<Value, (i64, String)> {
+    let hash = params
+        .get("hash")
+        .and_then(Value::as_str)
+        .ok_or((-32602, "missing hash".to_owned()))?;
+    let state = ledger.lock().await;
+    if let Some(tx) = state.settled_txs.get(hash) {
+        Ok(json!({
+            "status": "SUCCESS",
+            "ledger": tx.ledger,
+            "txHash": tx.hash,
+            "resultXdr": ""
+        }))
+    } else {
+        Ok(json!({ "status": "NOT_FOUND" }))
+    }
+}
+
+fn execute_or_sim_host_fn(
+    state: &mut MockLedgerState,
+    host_fn: &HostFunction,
+    auth: &[SorobanAuthorizationEntry],
+    source_g: &str,
+    auth_mode: Option<&str>,
+    use_upgraded: bool,
+    commit: bool,
+) -> Result<(ScVal, Vec<SorobanAuthorizationEntry>), String> {
+    match host_fn {
+        HostFunction::UploadContractWasm(code) => {
+            let hash = sha256_bytes(code.as_slice());
+            if commit {
+                state.uploaded_wasms.insert(hash);
+            }
+            Ok((
+                ScVal::Bytes(stellar_xdr::ScBytes(
+                    hash.to_vec().try_into().map_err(|_| "bytes".to_owned())?,
+                )),
+                Vec::new(),
+            ))
+        }
+        HostFunction::CreateContract(args) => {
+            let cid = compute_create_contract_id(state.network_id, &args.contract_id_preimage)?;
+            if commit {
+                state.deployed_contracts.insert(cid.clone());
+                if state.factory_contract_id.is_some() && state.pulse_contract_id.is_none() {
+                    state.pulse_contract_id = Some(cid.clone());
+                }
+            }
+            Ok((ScVal::Address(str_to_sc_addr(&cid)?), Vec::new()))
+        }
+        HostFunction::CreateContractV2(args) => {
+            let cid = compute_create_contract_id(state.network_id, &args.contract_id_preimage)?;
+            if commit {
+                state.deployed_contracts.insert(cid.clone());
+                if state.factory_contract_id.is_none() {
+                    state.factory_contract_id = Some(cid.clone());
+                }
+            }
+            Ok((ScVal::Address(str_to_sc_addr(&cid)?), Vec::new()))
+        }
+        HostFunction::InvokeContract(invoke) => {
+            let target = sc_address_to_str(&invoke.contract_address)
+                .ok_or_else(|| "bad contract address".to_owned())?;
+            let method = String::from_utf8_lossy(invoke.function_name.0.as_slice()).to_string();
+
+            if Some(target.as_str()) == state.factory_contract_id.as_deref()
+                && method == "deploy_account"
+            {
+                let Some(ScVal::Bytes(pk_bytes)) = invoke.args.first() else {
+                    return Err("deploy_account expects BytesN<1952>".to_owned());
+                };
+                let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| "public key length != 1952".to_owned())?;
+                let c_addr =
+                    derive_smart_account_address(&target, &state.network_passphrase, &pk_arr)
+                        .map_err(|e| e.to_string())?;
+                if commit {
+                    state.deployed_contracts.insert(c_addr.clone());
+                    state
+                        .smart_accounts
+                        .entry(c_addr.clone())
+                        .or_insert(MockSmartAccount {
+                            owner_pk: pk_arr,
+                            is_frozen: false,
+                            max_per_tx: None,
+                        });
+                }
+                return Ok((ScVal::Address(str_to_sc_addr(&c_addr)?), Vec::new()));
+            }
+
+            if let Some(acct) = state.smart_accounts.get(&target).cloned() {
+                match method.as_str() {
+                    "is_frozen" => return Ok((ScVal::Bool(acct.is_frozen), Vec::new())),
+                    "get_max_per_tx" => {
+                        return Ok((acct.max_per_tx.map_or(ScVal::Void, i128_sc), Vec::new()));
+                    }
+                    _ => return Err(format!("unsupported smart account call {method}")),
+                }
+            }
+
+            if method == "admin" {
+                if let Some(issuer_g) = state.sac_admins.get(&target) {
+                    return Ok((ScVal::Address(str_to_sc_addr(issuer_g)?), Vec::new()));
+                }
+                return Err("no admin for SAC".to_owned());
+            }
+
+            if method == "balance" {
+                let Some(ScVal::Address(holder)) = invoke.args.first() else {
+                    return Err("balance expects Address".to_owned());
+                };
+                let holder_str = sc_address_to_str(holder).ok_or_else(|| "bad addr".to_owned())?;
+                let bal = state
+                    .sac_balances
+                    .get(&(target, holder_str))
+                    .copied()
+                    .unwrap_or(0);
+                return Ok((i128_sc(bal), Vec::new()));
+            }
+
+            if method == "transfer" {
+                let (Some(ScVal::Address(from_addr)), Some(ScVal::Address(to_addr)), Some(amt_val)) =
+                    (invoke.args.first(), invoke.args.get(1), invoke.args.get(2))
+                else {
+                    return Err("transfer expects (from, to, amount)".to_owned());
+                };
+                let from_str = sc_address_to_str(from_addr).ok_or_else(|| "bad from".to_owned())?;
+                let to_str = sc_address_to_str(to_addr).ok_or_else(|| "bad to".to_owned())?;
+                let amount = sc_to_i128(amt_val).ok_or_else(|| "bad amount".to_owned())?;
+                if amount <= 0 {
+                    return Err("transfer amount must be positive".to_owned());
+                }
+
+                let recorded = handle_authorizer(
+                    state,
+                    &from_str,
+                    source_g,
+                    invoke,
+                    auth,
+                    auth_mode,
+                    use_upgraded,
+                    Some(amount),
+                )?;
+
+                let cur_from = state
+                    .sac_balances
+                    .get(&(target.clone(), from_str.clone()))
+                    .copied()
+                    .unwrap_or(0);
+                if cur_from < amount {
+                    return Err(format!(
+                        "insufficient SAC balance: have {cur_from}, need {amount}"
+                    ));
+                }
+
+                if commit {
+                    state
+                        .sac_balances
+                        .insert((target.clone(), from_str), cur_from - amount);
+                    let cur_to = state
+                        .sac_balances
+                        .get(&(target.clone(), to_str.clone()))
+                        .copied()
+                        .unwrap_or(0);
+                    state.sac_balances.insert((target, to_str), cur_to + amount);
+                }
+
+                return Ok((ScVal::Void, recorded));
+            }
+
+            if Some(target.as_str()) == state.pulse_contract_id.as_deref() && method == "attest" {
+                let Some(ScVal::Address(author_addr)) = invoke.args.first() else {
+                    return Err("attest expects author Address".to_owned());
+                };
+                let author_str =
+                    sc_address_to_str(author_addr).ok_or_else(|| "bad author".to_owned())?;
+                let recorded = handle_authorizer(
+                    state,
+                    &author_str,
+                    source_g,
+                    invoke,
+                    auth,
+                    auth_mode,
+                    use_upgraded,
+                    None,
+                )?;
+                if commit {
+                    state
+                        .attestations
+                        .insert((target, author_str), "attested".to_owned());
+                }
+                return Ok((ScVal::Void, recorded));
+            }
+
+            // Generic contract simulation for unknown test contracts (e.g. UNVERIFIED_CONTRACT risk test).
+            let mut recorded = Vec::new();
+            if matches!(auth_mode, Some("record")) || auth.is_empty() {
+                if let Some(ScVal::Address(first_addr)) = invoke.args.first() {
+                    if let Some(addr_str) = sc_address_to_str(first_addr) {
+                        if state.smart_accounts.contains_key(&addr_str) {
+                            recorded = handle_authorizer(
+                                state,
+                                &addr_str,
+                                source_g,
+                                invoke,
+                                auth,
+                                auth_mode,
+                                use_upgraded,
+                                None,
+                            )?;
+                        }
+                    }
+                }
+            }
+            Ok((ScVal::Void, recorded))
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_authorizer(
+    state: &mut MockLedgerState,
+    authorizer: &str,
+    source_g: &str,
+    invoke: &stellar_xdr::InvokeContractArgs,
+    auth: &[SorobanAuthorizationEntry],
+    auth_mode: Option<&str>,
+    use_upgraded: bool,
+    transfer_amount: Option<i128>,
+) -> Result<Vec<SorobanAuthorizationEntry>, String> {
+    if authorizer == source_g {
+        let entry = SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::SourceAccount,
+            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(invoke.clone()),
+                sub_invocations: Default::default(),
+            },
+        };
+        return Ok(vec![entry]);
+    }
+
+    if matches!(auth_mode, Some("record")) || auth.is_empty() {
+        state.next_nonce += 1;
+        let addr_creds = stellar_xdr::SorobanAddressCredentials {
+            address: str_to_sc_addr(authorizer)?,
+            nonce: state.next_nonce,
+            signature_expiration_ledger: state.ledger_seq + 200,
+            signature: ScVal::Void,
+        };
+        let credentials = if use_upgraded {
+            SorobanCredentials::AddressV2(addr_creds)
+        } else {
+            SorobanCredentials::Address(addr_creds)
+        };
+        let entry = SorobanAuthorizationEntry {
+            credentials,
+            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(invoke.clone()),
+                sub_invocations: Default::default(),
+            },
+        };
+        return Ok(vec![entry]);
+    }
+
+    // Enforcing mode: verify ML-DSA-65 signature over Soroban auth payload for deployed TurqAccount.
+    let acct = state
+        .smart_accounts
+        .get(authorizer)
+        .ok_or_else(|| format!("missing account {authorizer}"))?;
+    if acct.is_frozen {
+        return Err("AccountFrozen (#1)".to_owned());
+    }
+    if let (Some(cap), Some(amt)) = (acct.max_per_tx, transfer_amount) {
+        if amt > cap {
+            return Err("ExceedsMaxPerTx (#3)".to_owned());
+        }
+    }
+
+    let authorizer_sc = str_to_sc_addr(authorizer)?;
+    for entry in auth {
+        let sig_val = match &entry.credentials {
+            SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c)
+                if c.address == authorizer_sc =>
+            {
+                &c.signature
+            }
+            _ => continue,
+        };
+        let ScVal::Bytes(sig_bytes) = sig_val else {
+            return Err("invalid ML-DSA signature ScVal".to_owned());
+        };
+        let sig_arr: [u8; ML_DSA_65_SIG_LEN] = sig_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| "signature length != 3309".to_owned())?;
+        let payload = compute_soroban_auth_payload(entry, state.network_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "missing auth payload".to_owned())?;
+        turq_crypto::verify_soroban_auth_payload(&acct.owner_pk, &payload, &sig_arr)
+            .map_err(|_| "CAP-0087 ML-DSA-65 __check_auth verification failed".to_owned())?;
+        return Ok(auth.to_vec());
+    }
+
+    Err(format!("missing authorization entry for {authorizer}"))
+}
+
+fn compute_create_contract_id(
+    network_id: [u8; 32],
+    preimage_inner: &stellar_xdr::ContractIdPreimage,
+) -> Result<String, String> {
+    let preimage = stellar_xdr::HashIdPreimage::ContractId(stellar_xdr::HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: preimage_inner.clone(),
+    });
+    let encoded = preimage.to_xdr(Limits::none()).map_err(|e| e.to_string())?;
+    let hash = sha256_bytes(&encoded);
+    Ok(stellar_strkey::Contract(hash)
+        .to_string()
+        .as_str()
+        .to_owned())
+}
+
+fn str_to_sc_addr(addr: &str) -> Result<ScAddress, String> {
+    if let Ok(pk) = stellar_strkey::ed25519::PublicKey::from_string(addr) {
+        return Ok(ScAddress::Account(AccountId(
+            PublicKey::PublicKeyTypeEd25519(Uint256(pk.0)),
+        )));
+    }
+    if let Ok(c) = stellar_strkey::Contract::from_string(addr) {
+        return Ok(ScAddress::Contract(ContractId(Hash(c.0))));
+    }
+    Err(format!("bad StrKey {addr}"))
+}
+
+fn sc_address_to_str(addr: &ScAddress) -> Option<String> {
+    match addr {
+        ScAddress::Account(id) => Some(account_id_to_g(id)),
+        ScAddress::Contract(ContractId(Hash(bytes))) => Some(
+            stellar_strkey::Contract(*bytes)
+                .to_string()
+                .as_str()
+                .to_owned(),
+        ),
+        _ => None,
+    }
+}
+
+fn account_id_to_g(id: &AccountId) -> String {
+    match &id.0 {
+        PublicKey::PublicKeyTypeEd25519(Uint256(bytes)) => {
+            stellar_strkey::ed25519::PublicKey(*bytes)
+                .to_string()
+                .as_str()
+                .to_owned()
+        }
+    }
+}
+
+fn muxed_to_g(m: &stellar_xdr::MuxedAccount) -> String {
+    match m {
+        stellar_xdr::MuxedAccount::Ed25519(Uint256(b)) => stellar_strkey::ed25519::PublicKey(*b)
+            .to_string()
+            .as_str()
+            .to_owned(),
+        stellar_xdr::MuxedAccount::MuxedEd25519(inner) => {
+            stellar_strkey::ed25519::PublicKey(inner.ed25519.0)
+                .to_string()
+                .as_str()
+                .to_owned()
+        }
+    }
+}
+
+#[allow(clippy::cast_sign_loss)]
+fn i128_sc(v: i128) -> ScVal {
+    ScVal::I128(stellar_xdr::Int128Parts {
+        hi: (v >> 64) as i64,
+        lo: v as u64,
+    })
+}
+
+fn sc_to_i128(v: &ScVal) -> Option<i128> {
+    match v {
+        ScVal::I128(p) => Some((i128::from(p.hi) << 64) | i128::from(p.lo)),
+        _ => None,
+    }
+}
+
+pub fn apply_headers(
+    mut req: reqwest::RequestBuilder,
+    headers: Vec<(&'static str, String)>,
+) -> reqwest::RequestBuilder {
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    req
+}
+
+pub fn parse_headers_map(headers: &[(String, String)]) -> HeaderMap {
+    let mut map = HeaderMap::new();
+    for (k, v) in headers {
+        if let (Ok(name), Ok(val)) = (
+            http::HeaderName::from_bytes(k.as_bytes()),
+            http::HeaderValue::from_str(v),
+        ) {
+            map.insert(name, val);
+        }
+    }
+    map
+}

@@ -3,7 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::policy::{ApprovalKind, ApprovalStatus, RiskFlag, TokenScope};
+use crate::dapps::DappEntry;
+use crate::policy::{ApprovalKind, ApprovalStatus, McpErrorCode, RiskFlag, TokenScope};
 use crate::stroops::StroopAmount;
 
 /// Token balance item returned by `turq_get_wallet_overview`.
@@ -74,6 +75,13 @@ pub struct ListDappsInput {
     /// Optional category filter (`"all"`, `"defi"`, `"payments"`, `"oracles"`, `"rwa"`, `"agentic"`).
     #[serde(default)]
     pub category: Option<String>,
+}
+
+/// Output schema for `turq_list_dapps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ListDappsOutput {
+    /// Curated Stellar ecosystem and live Testnet Soroban dApps.
+    pub dapps: Vec<DappEntry>,
 }
 
 /// Input schema for `turq_propose_transfer`.
@@ -182,4 +190,23 @@ pub struct RecentActivityEntry {
     pub tx_hash: Option<String>,
     /// RFC-3339 creation timestamp.
     pub created_at: String,
+}
+
+/// Output schema for `turq_list_recent_activity`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ListRecentActivityOutput {
+    /// Ordered recent wallet proposals, approvals, rejections, and settled actions.
+    pub items: Vec<RecentActivityEntry>,
+}
+
+/// Structured error payload returned by Turq MCP tools (`isError: true`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct McpErrorPayload {
+    /// Canonical Turq MCP error code.
+    pub error_code: McpErrorCode,
+    /// Actionable human- and agent-readable diagnostic message.
+    pub message: String,
+    /// Optional structured diagnostic details.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
 }
