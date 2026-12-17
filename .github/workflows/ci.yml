@@ -66,10 +66,10 @@ jobs:
           done
 
       - name: Clippy (workspace native targets)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Clippy (turq-crypto browser WASM target)
-        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
 
       - name: Run workspace unit, KAT, Soroban, and property tests
         run: cargo test --workspace --locked
