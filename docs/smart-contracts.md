@@ -70,11 +70,11 @@ Error discriminants are part of the public ABI and must never be renumbered acro
 | :--- | :--- | :--- |
 | `1` | `AccountFrozen` | Account is frozen and `auth_contexts` attempts any call other than `self.set_frozen(false)` or `self.rotate_signer(...)`. |
 | `2` | `InvalidAmount` | A `transfer` / `approve` context carries a negative or malformed `i128` amount. |
-| `3` | `ExceedsMaxPerTx` | A SEP-41 `transfer` context exceeds the configured on-chain `MaxPerTx` guard. |
+| `3` | `ExceedsMaxPerTx` | A SEP-41 `transfer` or `approve` context exceeds the configured on-chain `MaxPerTx` guard. |
 | `4` | `InvalidContextShape` | Missing or invalid argument structure in `auth_contexts` during policy check. |
 | `5` | `InvalidPublicKey` | Attempted `rotate_signer` with empty or zeroed key bytes. |
 
-*(Note: When `env.crypto().ml_dsa_65_verify(...)` rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)*
+*(Note: When `env.crypto().ml_dsa_65_verify(...)`—the `soroban-sdk` 30 wrapper around the `CAP-0087` `verify_sig_ml_dsa_65` host function—rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)*
 
 ### 3.3 `__check_auth` Verification & Policy Enforcement
 
@@ -90,6 +90,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
 2. **Load State:** Read `OwnerPk` (`BytesN<1952>`), `Frozen` (`bool`), and `MaxPerTx` (`Option<i128>`).
 3. **Post-Quantum Signature Verification (First):**
    ```rust
+   // Invokes the Protocol 30 CAP-0087 host function `verify_sig_ml_dsa_65`
    let context = Bytes::from_slice(&env, CONTEXT_ONCHAIN_AUTH);
    env.crypto().ml_dsa_65_verify(
        &owner_pk,
@@ -101,7 +102,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
    Verifying `signature_payload` directly binds the ML-DSA-65 signature to the exact `network_id`, `nonce`, `signature_expiration_ledger`, and invocation call tree.
 4. **On-Chain Policy Inspection (`auth_contexts`):**
    - If `Frozen == true`, inspect every `Context` in `auth_contexts`. Reject (`Err(AccountError::AccountFrozen)`) unless every context is a `Context::Contract` targeting `env.current_contract_address()` with `fn_name` equal to `"set_frozen"` or `"rotate_signer"`.
-   - If `MaxPerTx == Some(cap)`, inspect any `Context::Contract` whose `fn_name == symbol_short!("transfer")` and verify that the `amount` argument (`args.get(2)` as `i128`) satisfies `0 <= amount <= cap`.
+   - If `MaxPerTx == Some(cap)`, inspect any `Context::Contract` whose `fn_name` is `symbol_short!("transfer")` or `symbol_short!("approve")` and verify that the `amount` argument (`args.get(2)` as `i128` in both SEP-41 `transfer(from, to, amount)` and `approve(from, spender, amount, expiration_ledger)`) satisfies `0 <= amount <= cap`, preventing an oversized allowance from bypassing `MaxPerTx` via `transfer_from`.
 5. **Return `Ok(())`.**
 
 ### 3.4 Self-Authorized Management Methods
@@ -109,7 +110,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
 Every management method calls `env.current_contract_address().require_auth()`, routing authorization back through `__check_auth` so only the ML-DSA-65 owner can invoke them:
 
 - `set_frozen(env: Env, frozen: bool)` — Sets `DataKey::Frozen` and emits `FreezeToggled { account, frozen }`.
-- `set_max_per_tx(env: Env, max_stroops: Option<i128>) -> Result<(), AccountError>` — Updates on-chain per-tx transfer cap (`max_stroops >= 0`) and emits `PolicyUpdated`.
+- `set_max_per_tx(env: Env, max_stroops: Option<i128>) -> Result<(), AccountError>` — Updates on-chain per-tx SEP-41 `transfer` and `approve` cap (`max_stroops >= 0`) and emits `PolicyUpdated`.
 - `rotate_signer(env: Env, new_public_key: BytesN<1952>) -> Result<(), AccountError>` — Replaces `DataKey::OwnerPk` in place without changing the `C...` address, and emits `SignerRotated`.
 - `upgrade(env: Env, new_wasm_hash: BytesN<32>)` — Calls `env.deployer().update_current_contract(ContractExecutable::Wasm(new_wasm_hash))`.
 - `get_owner(env: Env) -> BytesN<1952>` / `is_frozen(env: Env) -> bool` / `get_max_per_tx(env: Env) -> Option<i128>` — Read-only view helpers.

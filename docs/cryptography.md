@@ -18,7 +18,7 @@ Stellar **Protocol 30 ("Bell")** enacted **[CAP-0087](https://github.com/stellar
 | **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default Turq Smart Account signer** |
 | `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported future upgrade path via `rotate_signer` |
 
-**ML-DSA-65** strikes the optimal balance between NIST Category 3 quantum security margin, Soroban transaction footprint (~5.3 KB per signed authorization), and on-chain verification cost (~2.74M CPU instructions inside `verify_sig_ml_dsa_65`).
+**ML-DSA-65** strikes the optimal balance between NIST Category 3 quantum security margin, Soroban transaction footprint (~5.3 KB per signed authorization), and on-chain verification cost (~2.74M CPU instructions inside the `CAP-0087` `verify_sig_ml_dsa_65` host function, invoked in Rust via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify`).
 
 ---
 
@@ -63,7 +63,7 @@ Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address
 
 ## 3. Canonical Signing Payloads & FIPS 204 Context Separation
 
-NIST FIPS 204 Pure ML-DSA accepts a domain-separation **context string** `ctx` (`0..=255` bytes). As documented in Stellar's CAP-0087 specification, the host function `verify_sig_ml_dsa_65(public_key, message, signature, context)` enforces an exact byte-for-byte match between signer `ctx` and verifier `ctx`.
+NIST FIPS 204 Pure ML-DSA accepts a domain-separation **context string** `ctx` (`0..=255` bytes). As documented in Stellar's CAP-0087 specification, the VM host function `verify_sig_ml_dsa_65` (exposed in `soroban-sdk` 30 as `env.crypto().ml_dsa_65_verify(public_key, message, signature, context)`) enforces an exact byte-for-byte match between signer `ctx` and verifier `ctx`.
 
 Turq defines **two strictly disjoint contexts** so no signature can ever cross protocols:
 
@@ -94,8 +94,29 @@ msg_digest = SHA-256(
 )
 ```
 
-- **Use Cases:** User-initiated message signing in Turq Wallet, `Turq Connect` external dApp authentication challenges, and short-lived (`<= 60s` replay window) browser-to-`turq-server` administrative proofs for issuing/revoking agent tokens or toggling Emergency Freeze.
+- **Use Cases:** User-initiated message signing in Turq Wallet, `Turq Connect` external dApp authentication challenges, and browser-to-`turq-server` administrative proofs.
 - **Verification:** Verifiable offline by any client using `turq-crypto` or `@noble/post-quantum` (`ml_dsa65.verify(pk, msg_digest, sig, { context: utf8("turq:message:v1") })`).
+
+#### Browser-to-Server Administrative Proofs (Replay-Protected)
+
+Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
+
+```text
+admin_payload =
+    UPPERCASE(http_method)            -- e.g. "POST", "GET", "DELETE"
+    || "\n"
+    || canonical_path_and_query       -- e.g. "/api/v1/tokens"
+    || "\n"
+    || hex_lower(SHA-256(raw_body))   -- 64-char hex (SHA-256("") for empty body)
+    || "\n"
+    || nonce                          -- 128-bit random single-use nonce (UUIDv4 / 32-hex)
+```
+
+Requests carry `X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, and `X-Turq-Signature` headers. `turq-server`:
+1. Enforces `|server_now - timestamp| <= 60` seconds,
+2. Recomputes `SHA-256(raw_body)` and reconstructs `admin_payload` from the live HTTP method, path/query, body hash, and `X-Turq-Nonce`,
+3. Atomically inserts `(c_address, nonce, expires_at)` into SQLite `admin_nonces`, rejecting any duplicate `(c_address, nonce)` within the 60s window (`401 Unauthorized` / `ADMIN_PROOF_REPLAYED`), and
+4. Verifies the 3,309-byte ML-DSA-65 signature against the wallet's registered `ml_dsa_pk_hex`.
 
 ---
 

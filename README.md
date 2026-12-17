@@ -36,7 +36,7 @@ Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 see
 ## Core Capabilities
 
 - **Deterministic 24-Word BIP-39 → ML-DSA-65 Smart Accounts:** Generates 256-bit entropy client-side in Rust/WASM, derives an `ML-DSA-65` keypair via HKDF-SHA256 (`m/turq/65'/148'/0'`), and deploys a deterministic `C...` Soroban account via `TurqFactory`. Restoring the same 24 words on any machine resolves the exact same `C...` address.
-- **Native On-Chain Post-Quantum Authorization:** Every transfer, Soroban contract call, signer rotation, and freeze state change is authorized on-chain inside `TurqAccount::__check_auth` via `env.crypto().ml_dsa_65_verify`.
+- **Native On-Chain Post-Quantum Authorization:** Every transfer, Soroban contract call, signer rotation, and freeze state change is authorized on-chain inside `TurqAccount::__check_auth` via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify` wrapper (backed by the Protocol 30 `CAP-0087` `verify_sig_ml_dsa_65` host function).
 - **Off-Chain Message Signing:** Signs arbitrary messages and dApp challenges inside browser WASM under an isolated FIPS 204 domain-separation context (`turq:message:v1`) that cannot replay against Soroban transaction authorizations (`turq:soroban-auth:v1`).
 - **Explore / dApps & `Turq Connect`:** Includes a curated Stellar ecosystem dApp directory, a live Testnet reference dApp (**Turq Pulse**, an on-chain savings vault and attestation registry), a generic Soroban Contract Invoker, and an extensionless deep-link / `postMessage` signing connector for external dApps.
 - **Classic `G...` Quantum Exposure Audit & Migration:** Inspects any classic `G...` address against Horizon and Soroban RPC to report Ed25519 key exposure, multisig topology, issuer compliance flags, and blocking liabilities, then guides SAC migration into the user's Turq `C...` Smart Account.
@@ -130,7 +130,7 @@ See [docs/cryptography.md](./docs/cryptography.md) for full parameter sizes, HKD
 
 ## Quickstart
 
-Turq is designed for zero-friction local execution with **no paid or external API keys required**. On first startup, `turq-server` automatically generates a local Testnet fee-payer keypair (persisted locally for development) and funds it via Stellar Friendbot.
+Turq is designed for zero-friction local execution with **no paid or external API keys required**. On first startup, `turq-server` automatically generates a local Testnet classic `G...` fee-payer/faucet keypair (persisted locally for development) and funds it via Stellar Friendbot. Because Stellar Friendbot only funds classic `G...` accounts and not Soroban `C...` contracts, `turq-server` exposes a rate-limited `POST /api/v1/accounts/{c_address}/fund` endpoint that transfers Testnet XLM to your `C...` Smart Account via the Native XLM SAC.
 
 ### Prerequisites
 
@@ -160,7 +160,7 @@ wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib
 
 ```bash
 # Starts HTTP API + SSE queue + MCP (/mcp) on http://127.0.0.1:4000
-# Auto-provisions local SQLite (data/turq.db) and Friendbot-funded Testnet fee-payer
+# Auto-provisions local SQLite (data/turq.db) and Friendbot-funded G... Testnet fee-payer/faucet
 cargo run -p turq-server
 ```
 
@@ -172,7 +172,7 @@ pnpm install
 pnpm dev
 ```
 
-Open **`http://localhost:3000`** to create or restore a 24-word quantum wallet, fund via Friendbot, send ML-DSA-65 transfers, explore Soroban dApps, audit classic `G...` accounts, or pair an AI agent.
+Open **`http://localhost:3000`** to create or restore a 24-word quantum wallet, fund your `C...` Smart Account via Turq's Testnet XLM Faucet (Native XLM SAC drip), send ML-DSA-65 transfers, explore Soroban dApps, audit classic `G...` accounts, or pair an AI agent.
 
 ### 4. Verify the AI Agent MCP Flow (No External Client Required)
 
@@ -192,7 +192,7 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 | :--- | :--- | :--- |
 | **Network Passphrase** | `Test SDF Network ; September 2015` | CAIP-2: `stellar:testnet` |
 | **Soroban RPC** | `https://soroban-testnet.stellar.org` | Protocol 30 ("Bell") |
-| **Horizon & Friendbot** | `https://horizon-testnet.stellar.org` · `https://friendbot.stellar.org` | Classic queries & Testnet funding |
+| **Horizon & Friendbot** | `https://horizon-testnet.stellar.org` · `https://friendbot.stellar.org` | Classic `G...` queries & server faucet funding (`C...` funded via Native XLM SAC drip) |
 | **Native XLM SAC (Testnet)** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | Canonical SEP-41 XLM interface |
 | **Circle USDC Issuer (Testnet)** | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` | Classic USDC issuer |
 | **Circle USDC SAC (Testnet)** | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | Canonical SEP-41 USDC contract |

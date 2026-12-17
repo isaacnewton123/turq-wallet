@@ -29,15 +29,19 @@
 ### 2.2 Cryptographic & Soroban Protocol Hardening
 - **Disjoint FIPS 204 Contexts:** `b"turq:soroban-auth:v1"` (on-chain `__check_auth`) vs. `b"turq:message:v1"` (off-chain messages & admin proofs) strictly prevent cross-protocol signature replay.
 - **Preimage & Expiry Binding:** Every Soroban authorization binds `network_id`, host-enforced `nonce`, `signature_expiration_ledger` (60 ledgers), and the exact `SorobanAuthorizedInvocation` tree.
-- **Authenticated Policy Mutations:** Issuing/revoking MCP tokens, rejecting approvals, and toggling off-chain Emergency Freeze on `turq-server` require a fresh browser-signed `ML-DSA-65` administrative proof (`timestamp` delta `<= 60s`).
+- **Authenticated Policy Mutations:** Issuing/listing/revoking MCP tokens, rejecting approvals, and toggling off-chain Emergency Freeze on `turq-server` require a fresh browser-signed `ML-DSA-65` administrative proof (`turq:message:v1`) binding `HTTP method + path + body SHA-256 + unique nonce`, with single-use replay rejection inside the `60s` validity window.
 - **On-Chain Policy Backstop:** `TurqAccount::__check_auth` enforces `Frozen` and optional `MaxPerTx` directly on-ledger, independent of `turq-server`.
 
-### 2.3 Fee-Payer Relayer Hardening
-Before signing and broadcasting any transaction via `/api/v1/tx/sponsor`:
+### 2.3 Fee-Payer Relayer, Deploy & Faucet Hardening
+Before signing and broadcasting any transaction via `POST /api/v1/tx/sponsor`:
 1. Parse `TransactionEnvelope` XDR strictly; reject multi-operation transactions or non-Soroban operations.
 2. Verify that neither `op.source` nor any `SorobanAuthorizationEntry.credentials` references the relayer's `G...` fee-payer address (preventing relayer fund drain).
 3. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.
 4. Enforce configurable max fee ceiling and per-IP/per-wallet rate limits.
+
+To protect the Testnet fee-payer/faucet `G...` account from storage-rent and balance exhaustion:
+- **`POST /api/v1/accounts/deploy`:** Runs an idempotent counterfactual existence check before sponsoring (~0.36 XLM rent per new 1,952-byte key deployment) and enforces per-IP sliding-window rate limiting plus a global hourly deployment cap (`429 Too Many Requests` when exceeded).
+- **`POST /api/v1/accounts/{c_address}/fund`:** Verifies `c_address` is a valid deployed `TurqAccount` and enforces per-IP and per-`c_address` cooldown rate limits before executing the Native XLM SAC transfer.
 
 ### 2.4 Connector & Web Security
 - `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` prevent clickjacking of `/approve/[id]` and `/sign`.
@@ -57,8 +61,8 @@ Before signing and broadcasting any transaction via `/api/v1/tx/sponsor`:
 - **Unit Tests (`soroban-sdk` `testutils`):**
   - `TurqFactory`: deterministic `get_account_address == deploy_account`, idempotent re-deploy returns same `C...` address, emits `AccountDeployed`.
   - `TurqAccount`: exercise `env.try_invoke_contract_check_auth` with real `ml_dsa` signatures; assert `Ok(())` for valid signature, `Error(Crypto, InvalidInput)` for 1-bit flipped signature, wrong key, wrong payload, or mismatched context.
-  - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` blocks oversized SEP-41 `transfer` (`ExceedsMaxPerTx = #3`).
-  - `TurqPulse`: verify `deposit`, `withdraw`, and `attest` fail without `TurqAccount` auth and succeed when authorized by `TurqAccount` via `ml_dsa_65_verify`.
+  - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` blocks oversized SEP-41 `transfer` and `approve` invocations (`ExceedsMaxPerTx = #3`).
+  - `TurqPulse`: verify `deposit`, `withdraw`, and `attest` fail without `TurqAccount` auth and succeed when authorized by `TurqAccount` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`).
 - **Resource Budget & Fuzzing:**
   - Assert Enforcing Mode CPU instructions, memory, and tx size remain well under Protocol 30 limits (`400M` CPU, `~129 KB` tx size).
   - `cargo-fuzz` targets over `__check_auth` signature/context inputs and `TurqPulse` arithmetic bounds.
@@ -67,10 +71,11 @@ Before signing and broadcasting any transaction via `/api/v1/tx/sponsor`:
 - **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (including pending requests to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
 - **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
 - **Relayer XDR Security Tests:** Reject malformed XDR, multi-op envelopes, and payloads attempting to inject the fee-payer's `G...` address into `SorobanAuthorizationEntry`.
-- **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions.
+- **Admin Proof Replay & Binding Tests:** Reject reused nonces (`ADMIN_PROOF_REPLAYED`), mutated HTTP method/path/body hashes, and expired timestamps (`> 60s`).
+- **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions, plus `429 Too Many Requests` enforcement on `/api/v1/accounts/deploy` and `/api/v1/accounts/{c_address}/fund`.
 
 ### Layer 4: End-to-End Browser & Live Testnet Verification
-- **Playwright E2E (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Friendbot funding, ML-DSA transfer confirmation, `TurqPulse` dApp execution, classic `G...` quantum audit rendering, and Agent Approval Queue approval/rejection/freeze.
+- **Playwright E2E (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, `TurqPulse` dApp execution, classic `G...` quantum audit rendering, and Agent Approval Queue approval/rejection/freeze.
 - **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable Stellar Lab transaction hashes.
 
 ---

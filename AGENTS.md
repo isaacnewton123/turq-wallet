@@ -133,22 +133,27 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 6. **Integer Stroop Accounting:** Represent all balances, spending caps, and rolling 24h totals as `i128` stroops (never IEEE-754 floats).
 7. **Deterministic Contract Hygiene:** Keep `#![no_std]` contracts within the 128 KB WASM limit, use a single `#[contracttype] enum DataKey`, avoid unbounded loops in `__check_auth`, and extend persistent/instance TTLs explicitly on state writes.
 
-### Standard Verification Commands
+### Pre-Commit Verification Gate
+
+Contributors MUST run and pass all checks below with zero warnings or failures before creating any commit:
 
 ```bash
 # 1. Build Soroban contracts (requires stellar-cli 30.0.0+ and wasm32v1-none)
 stellar contract build
 
-# 2. Run all Rust unit, crypto, contract, and integration tests
+# 2. Run all Rust unit, crypto KAT, Soroban contract, SQLite, and concurrency/stress tests
 cargo test --workspace
 
 # 3. Build and test browser WASM crypto crate
 wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
 wasm-pack test --headless --chrome crates/turq-crypto
 
-# 4. Static analysis and frontend verification
+# 4. Formatting and strict static analysis (zero warnings)
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cd apps/web && pnpm lint && pnpm typecheck && pnpm build
+
+# 5. Frontend lint, typecheck, tests, and production build
+cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).

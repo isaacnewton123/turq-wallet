@@ -20,7 +20,7 @@ Turq (*Turing + Quantum*) combines the clarity of an everyday consumer wallet (P
 | `--accent-cyan` | `#22E6FF` | Focus rings, live SSE pulse dot, active focus highlights |
 | `--text-primary` | `#EEF5F7` | Primary headings and balances |
 | `--text-muted` | `#8CA0AE` | Secondary metadata, labels, inactive tabs |
-| `--status-caution` | `#F5A524` | Risk flags (`NEW_RECIPIENT`, `AUTH_CLAWBACK_ENABLED`, `DORMANT_STRKEY_PUBLIC`) |
+| `--status-caution` | `#F5A524` | Risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `AUTH_CLAWBACK_ENABLED`, `DORMANT_STRKEY_PUBLIC`) |
 | `--status-danger` | `#F45B69` | `EXPOSED_ACTIVE_ED25519`, `WALLET_FROZEN`, Emergency Freeze action |
 
 ### Typography & Numeric Discipline
@@ -58,7 +58,7 @@ Turq (*Turing + Quantum*) combines the clarity of an everyday consumer wallet (P
 
 - **Top Utility Bar:** Active `C...` Smart Account copy pill, network badge (`Stellar Testnet · Protocol 30`), pending approval badge, and persistent **Emergency Freeze** button.
 - **Left Navigation Rail (Desktop) / Bottom Tab Bar (Mobile):**
-  1. **Portfolio** — Balances, Friendbot one-click Testnet funding, recent ML-DSA activity with Stellar Lab links.
+  1. **Portfolio** — Balances, one-click Testnet XLM Faucet funding (Native XLM SAC drip via `POST /api/v1/accounts/{c_address}/fund`), recent ML-DSA activity with Stellar Lab links.
   2. **Send & Sign** — Sponsored XLM/USDC transfers + Off-Chain Message Signing (`turq:message:v1`).
   3. **Explore dApps** — Curated Stellar dApps directory, live **Turq Pulse** interactive console, and generic Soroban Contract Invoker.
   4. **Quantum Audit** — Classic `G...` exposure scanner + guided SAC migration wizard.
@@ -101,13 +101,13 @@ Every on-chain signature presents one consistent, transparent confirmation modal
 +---------------------------------------------------------------+
 |  Source:    Turq Smart Account (C... -> ML-DSA-65)            |
 |  Origin:    AI Agent "Claude Desktop" (tok_01J...)            |
-|  Action:    TurqPulse.deposit(XLM, 10.0000000)                |
-|  Risk Flags: [!] NEW_CONTRACT_INTERACTION                     |
+|  Action:    CustomContract.deposit(XLM, 10.0000000)           |
+|  Risk Flags: [!] UNVERIFIED_CONTRACT                          |
 |                                                               |
 |  Simulation Preview (Protocol 30 Recording -> Enforcing):      |
 |  • Balance Delta: -10.0000000 XLM                             |
 |  • Fee Sponsor:   Turq Testnet Relayer (0 XLM from user)      |
-|  • Verification:  ml_dsa_65_verify (3,309 B sig, ~2.74M CPU)  |
+|  • Verification:  CAP-0087 ml_dsa_65 (3,309 B sig, ~2.74M CPU)|
 |                                                               |
 |  [ Reject ]                     [ Approve & Sign (ML-DSA) ]   |
 +---------------------------------------------------------------+
@@ -135,4 +135,4 @@ Every on-chain signature presents one consistent, transparent confirmation modal
 
 - **Keyboard & Focus Management:** Full `Tab` order, visible `2px` `#22E6FF` focus outlines, `Esc` dismissal and focus trapping on all modals/drawers, and `aria-live="polite"` regions for transaction status and SSE approval arrival.
 - **Button & Form Integrity:** Explicit `disabled` + loading state during WASM signing and Enforcing simulation to prevent double-submission; every form input carries an explicit `<label>` and inline validation message.
-- **Actionable Errors:** Surface exact, non-opaque remediation guidance (e.g., `"Account needs Testnet XLM before depositing — click Fund via Friendbot"`, `"Signature expired after 60 ledgers — click Retry Simulation"`, `"Wallet is frozen — unfreeze in Settings before signing"`).
+- **Actionable Errors:** Surface exact, non-opaque remediation guidance (e.g., `"Account needs Testnet XLM before depositing — click Fund Testnet XLM"`, `"Signature expired after 60 ledgers — click Retry Simulation"`, `"Wallet is frozen — unfreeze in Settings before signing"`).

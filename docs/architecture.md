@@ -10,7 +10,7 @@
 
 1. **Client-Side Key Custody:** All 24-word BIP-39 mnemonic generation, HKDF-SHA256 derivation, NIST FIPS 204 **ML-DSA-65** signing, and local IndexedDB vault encryption execute exclusively inside the user's browser via `crates/turq-crypto` compiled to WebAssembly (`wasm32-unknown-unknown`).
 2. **Zero-Custody Relayer & MCP Gateway:** `crates/turq-server` coordinates Testnet fee sponsorship, classic `G...` quantum exposure auditing, policy enforcement, and the **Turq MCP** server (`rmcp`). It never handles mnemonics, raw seeds, or ML-DSA secret keys, and its Testnet Ed25519 fee-payer holds zero authorization over any `TurqAccount`.
-3. **Protocol 30 On-Chain Post-Quantum Enforcement:** Every state-changing transaction targeting a user's `C...` Smart Account is verified on Stellar Testnet inside `TurqAccount::__check_auth` using the native `CAP-0087` `verify_sig_ml_dsa_65` host function.
+3. **Protocol 30 On-Chain Post-Quantum Enforcement:** Every state-changing transaction targeting a user's `C...` Smart Account is verified on Stellar Testnet inside `TurqAccount::__check_auth` via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify` wrapper (invoking the `CAP-0087` `verify_sig_ml_dsa_65` VM host function).
 
 ---
 
@@ -36,7 +36,7 @@ flowchart TB
         McpSvc["rmcp Streamable HTTP (/mcp) & Stdio"]
         PolicyEngine["Policy & Risk Engine"]
         SQLite[("SQLite (data/turq.db)")]
-        Relayer["Ed25519 Fee-Payer Relayer"]
+        Relayer["Ed25519 Fee-Payer Relayer & SAC Faucet"]
         Auditor["Classic G... Quantum Auditor"]
 
         RestAPI <--> PolicyEngine
@@ -63,8 +63,8 @@ flowchart TB
     WebUI <-->|"REST / SSE"| RestAPI
     ExtDapp -.->|"postMessage / URL Deep Link"| WebUI
     Agent <-->|"Bearer turq_tok_..."| McpSvc
-    Relayer <-->|"Simulate + Submit"| RPC
-    Relayer -->|"Auto-Fund Fee-Payer"| Friendbot
+    Relayer <-->|"Simulate + Submit + XLM SAC Drip"| RPC
+    Relayer -->|"Auto-Fund Classic G... Faucet"| Friendbot
     Auditor <-->|"Account, Tx & Asset Lookups"| Horizon
     Auditor <-->|"Ledger Entries & SAC State"| RPC
 ```
@@ -75,7 +75,7 @@ flowchart TB
 
 | Path | Kind | Primary Dependencies | Responsibilities |
 | :--- | :--- | :--- | :--- |
-| `contracts/turq-account` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Implements `CustomAccountInterface::__check_auth` with `ml_dsa_65_verify`, on-chain freeze lock, per-tx spend cap, signer rotation, and gated WASM upgrades. |
+| `contracts/turq-account` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Implements `CustomAccountInterface::__check_auth` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`), on-chain freeze lock, per-tx spend cap, signer rotation, and gated WASM upgrades. |
 | `contracts/turq-factory` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Deterministic account deployer computing `salt = SHA-256("turq:account:v1" \|\| pk)` so every 24-word phrase maps to a unique `C...` address. |
 | `contracts/turq-pulse` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Reference Testnet dApp combining a SEP-41 XLM savings vault (`deposit` / `withdraw`) and post-quantum attestation registry (`attest`). |
 | `crates/turq-crypto` | Rust Library + `cdylib` WASM | `bip39`, `hkdf`, `sha2`, `ml-dsa`, `argon2`, `aes-gcm`, `zeroize`, `wasm-bindgen` | Deterministic key derivation, FIPS 204 signing/verification, domain-bound message hashing, and encrypted browser vault serialization. |
@@ -113,6 +113,8 @@ sequenceDiagram
     Browser->>Browser: Encrypt mnemonic in IndexedDB (Argon2id + AES-256-GCM)
 ```
 
+*(Note: Stellar Friendbot only funds classic `G...` addresses, not Soroban `C...` contracts. Once deployed, the user can fund their `C...` Smart Account via `POST /api/v1/accounts/{c_address}/fund`, which transfers Testnet XLM through the Native XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` from the server's Friendbot-funded `G...` faucet/relayer account.)*
+
 ### 4.2 Sponsored ML-DSA-65 Transfer or dApp Call
 
 ```mermaid
@@ -134,7 +136,7 @@ sequenceDiagram
     Browser->>Server: POST /api/v1/tx/sponsor { unsigned_tx_xdr_with_signed_auth }
     Server->>Server: Validate single InvokeHostFunction & zero fee-payer auth spoofing
     Server->>RPC: Rebuild with relayer G... source, re-simulate Enforcing Mode, sign Ed25519 & send
-    RPC->>Acct: Host calls __check_auth -> verify_sig_ml_dsa_65
+    RPC->>Acct: Host calls __check_auth -> env.crypto().ml_dsa_65_verify (verify_sig_ml_dsa_65)
     Acct-->>RPC: Ok(()) -> Execute target transfer or dApp call
     Server-->>Browser: { tx_hash, status: "SUCCESS", ledger }
 ```
@@ -204,23 +206,34 @@ CREATE TABLE IF NOT EXISTS activity_log (
     created_at      TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS admin_nonces (
+    c_address   TEXT NOT NULL REFERENCES wallets(c_address),
+    nonce       TEXT NOT NULL,                 -- 128-bit random single-use nonce (UUIDv4 / 32-hex)
+    expires_at  INTEGER NOT NULL,              -- Unix epoch seconds (timestamp + 60s)
+    PRIMARY KEY (c_address, nonce)
+);
+
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
     ON approval_requests (c_address, status, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_tokens_wallet_active
     ON scoped_tokens (c_address, revoked_at);
+
+CREATE INDEX IF NOT EXISTS idx_admin_nonces_expires
+    ON admin_nonces (expires_at);
 ```
 
 ---
 
 ## 6. Backend REST & SSE API Surface (`turq-server`)
 
-All browser-privileged mutations (`POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`) require a short-lived **ML-DSA-65 administrative proof** signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Signature`) so unauthenticated localhost processes cannot tamper with policies or approve/reject queued requests.
+All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`) require a short-lived, single-use **ML-DSA-65 administrative proof** signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography — Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/v1/health` | Public | Returns server readiness, Soroban RPC protocol version, and Testnet relayer `G...` balance status. |
-| `POST /api/v1/accounts/deploy` | Public (idempotent) | Computes/deploys deterministic `TurqAccount` via `TurqFactory` for a given `ml_dsa_pk_hex`. |
+| `POST /api/v1/accounts/deploy` | Public (idempotent, per-IP rate-limited) | Short-circuits already-deployed deterministic accounts via RPC read; otherwise deploys `TurqAccount` via `TurqFactory` under per-IP and global hourly rate limits to prevent fee-payer rent drain. |
+| `POST /api/v1/accounts/{c_address}/fund` | Public (per-IP & per-wallet rate-limited) | Transfers Testnet XLM (e.g., 100 XLM) to a deployed `TurqAccount` `C...` address via Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) from the Friendbot-funded server faucet `G...` account. |
 | `GET /api/v1/accounts/{c_address}` | Public | Queries on-chain deployment status, XLM/SAC balances, `TurqAccount` policy config, and freeze status. |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates, Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, and submits to Soroban RPC. |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` quantum exposure and asset compliance audit (see [Quantum Audit & Migration](./quantum-audit-and-migration.md)). |
