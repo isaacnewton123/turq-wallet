@@ -1,0 +1,18 @@
+[package]
+name = "turq-pulse"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+soroban-sdk.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+soroban-sdk = { workspace = true, features = ["testutils"] }
+stellar-strkey.workspace = true
+turq-crypto = { path = "../../crates/turq-crypto" }

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-soroban-wasm:
+    name: Rust, Soroban & Browser WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32v1-none
+          components: rustfmt,clippy
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Install stellar-cli v30.1.0
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/stellar"
+          stellar --version
+
+      - name: Setup Chrome and Chromedriver
+        uses: browser-actions/setup-chrome@v1
+        with:
+          install-chromedriver: true
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Build Soroban contracts and verify 128 KB limit
+        run: |
+          stellar contract build
+          for wasm in \
+            target/wasm32v1-none/release/turq_account.wasm \
+            target/wasm32v1-none/release/turq_factory.wasm \
+            target/wasm32v1-none/release/turq_pulse.wasm; do
+            test -f "$wasm"
+            size=$(wc -c < "$wasm")
+            echo "$wasm: $size bytes"
+            if [ "$size" -ge 131072 ]; then
+              echo "ERROR: $wasm exceeds 128 KB limit ($size >= 131072)" >&2
+              exit 1
+            fi
+          done
+
+      - name: Clippy (workspace native targets)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy (turq-crypto browser WASM target)
+        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Run workspace unit, KAT, Soroban, and property tests
+        run: cargo test --workspace --locked
+
+      - name: Build turq-crypto web WASM package
+        run: wasm-pack build crates/turq-crypto --target web --out-dir ../../target/wasm-pkg
+
+      - name: Run turq-crypto tests in headless Chrome
+        run: wasm-pack test --headless --chrome crates/turq-crypto

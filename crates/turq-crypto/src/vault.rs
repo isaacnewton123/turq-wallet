@@ -1,0 +1,204 @@
+//! Argon2id + AES-256-GCM encrypted browser vault for 24-word mnemonics.
+
+use aes_gcm::{
+    aead::{Aead, KeyInit, Payload},
+    Aes256Gcm, Nonce,
+};
+use argon2::{Algorithm, Argon2, Params, Version};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use serde::{Deserialize, Serialize};
+use stellar_strkey::Contract;
+use zeroize::Zeroizing;
+
+use crate::error::CryptoError;
+use crate::keys::TurqKeypair;
+use crate::mnemonic::SecretMnemonic;
+
+/// Current encrypted vault schema version.
+pub const VAULT_VERSION: u32 = 1;
+
+const SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 12;
+const KEK_LEN: usize = 32;
+const MIN_ARGON2_M_COST_KIB: u32 = 8_192;
+
+/// Argon2id parameters for deriving the 256-bit vault KEK.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultParams {
+    /// Memory size in KiB (default `65_536` = 64 MiB).
+    pub m_cost_kib: u32,
+    /// Iteration count (default `3`).
+    pub t_cost: u32,
+    /// Parallelism degree (default `1`).
+    pub p_cost: u32,
+}
+
+impl Default for VaultParams {
+    fn default() -> Self {
+        Self {
+            m_cost_kib: 65_536,
+            t_cost: 3,
+            p_cost: 1,
+        }
+    }
+}
+
+impl VaultParams {
+    fn validate(self) -> Result<(), CryptoError> {
+        if self.m_cost_kib < MIN_ARGON2_M_COST_KIB || self.t_cost == 0 || self.p_cost == 0 {
+            return Err(CryptoError::VaultCryptoFailed);
+        }
+        Ok(())
+    }
+
+    fn derive_kek(
+        self,
+        passphrase: &str,
+        salt: &[u8],
+    ) -> Result<Zeroizing<[u8; KEK_LEN]>, CryptoError> {
+        self.validate()?;
+        if passphrase.is_empty() {
+            return Err(CryptoError::EmptyPassphrase);
+        }
+        let argon_params = Params::new(self.m_cost_kib, self.t_cost, self.p_cost, Some(KEK_LEN))
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+        let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
+        let mut kek = Zeroizing::new([0u8; KEK_LEN]);
+        argon
+            .hash_password_into(passphrase.as_bytes(), salt, &mut *kek)
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+        Ok(kek)
+    }
+}
+
+/// Serialized encrypted mnemonic vault stored in browser IndexedDB.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedVault {
+    /// Schema version (`1`).
+    pub version: u32,
+    /// Deterministic `C...` Smart Account address bound in AEAD AAD.
+    pub c_address: String,
+    /// 1,952-byte ML-DSA-65 public key hex bound in AEAD AAD.
+    pub ml_dsa_pk_hex: String,
+    /// Argon2id parameters.
+    pub params: VaultParams,
+    /// Base64-encoded 16-byte Argon2id salt.
+    pub salt_b64: String,
+    /// Base64-encoded 12-byte AES-256-GCM nonce.
+    pub nonce_b64: String,
+    /// Base64-encoded AES-256-GCM ciphertext + 16-byte authentication tag.
+    pub ciphertext_b64: String,
+}
+
+fn build_aad(version: u32, c_address: &str, ml_dsa_pk_hex: &str, params: VaultParams) -> Vec<u8> {
+    format!(
+        "turq-vault:v{version}|{}|{}|{}:{}:{}",
+        c_address, ml_dsa_pk_hex, params.m_cost_kib, params.t_cost, params.p_cost
+    )
+    .into_bytes()
+}
+
+impl EncryptedVault {
+    /// Encrypts a validated 24-word mnemonic using Argon2id + AES-256-GCM.
+    pub fn encrypt_mnemonic(
+        mnemonic: &SecretMnemonic,
+        passphrase: &str,
+        c_address: &str,
+        params: VaultParams,
+    ) -> Result<Self, CryptoError> {
+        Contract::from_string(c_address).map_err(|_| CryptoError::InvalidAddress)?;
+        let keypair = TurqKeypair::from_mnemonic(mnemonic)?;
+        let ml_dsa_pk_hex = keypair.public_key_hex();
+
+        let mut salt = [0u8; SALT_LEN];
+        getrandom::fill(&mut salt).map_err(|_| CryptoError::EntropyFailure)?;
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce_bytes).map_err(|_| CryptoError::EntropyFailure)?;
+
+        let kek = params.derive_kek(passphrase, &salt)?;
+        let cipher =
+            Aes256Gcm::new_from_slice(&*kek).map_err(|_| CryptoError::VaultCryptoFailed)?;
+        let aad = build_aad(VAULT_VERSION, c_address, &ml_dsa_pk_hex, params);
+        let nonce = Nonce::from(nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: mnemonic.phrase().as_bytes(),
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+
+        Ok(Self {
+            version: VAULT_VERSION,
+            c_address: c_address.to_owned(),
+            ml_dsa_pk_hex,
+            params,
+            salt_b64: BASE64.encode(salt),
+            nonce_b64: BASE64.encode(nonce_bytes),
+            ciphertext_b64: BASE64.encode(ciphertext),
+        })
+    }
+
+    /// Decrypts the mnemonic and verifies it re-derives the bound `ml_dsa_pk_hex`.
+    pub fn decrypt_mnemonic(&self, passphrase: &str) -> Result<SecretMnemonic, CryptoError> {
+        if self.version != VAULT_VERSION {
+            return Err(CryptoError::VaultIntegrityMismatch);
+        }
+        Contract::from_string(&self.c_address).map_err(|_| CryptoError::InvalidAddress)?;
+
+        let salt = BASE64
+            .decode(&self.salt_b64)
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+        if salt.len() != SALT_LEN {
+            return Err(CryptoError::VaultCryptoFailed);
+        }
+        let nonce_bytes = BASE64
+            .decode(&self.nonce_b64)
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+        if nonce_bytes.len() != NONCE_LEN {
+            return Err(CryptoError::VaultCryptoFailed);
+        }
+        let ciphertext = BASE64
+            .decode(&self.ciphertext_b64)
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+
+        let kek = self.params.derive_kek(passphrase, &salt)?;
+        let nonce_arr: [u8; NONCE_LEN] = nonce_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| CryptoError::VaultCryptoFailed)?;
+        let cipher =
+            Aes256Gcm::new_from_slice(&*kek).map_err(|_| CryptoError::VaultCryptoFailed)?;
+        let aad = build_aad(
+            self.version,
+            &self.c_address,
+            &self.ml_dsa_pk_hex,
+            self.params,
+        );
+        let nonce = Nonce::from(nonce_arr);
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(
+                    &nonce,
+                    Payload {
+                        msg: &ciphertext,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| CryptoError::VaultCryptoFailed)?,
+        );
+
+        let phrase = Zeroizing::new(
+            String::from_utf8(plaintext.to_vec())
+                .map_err(|_| CryptoError::VaultIntegrityMismatch)?,
+        );
+        let mnemonic = SecretMnemonic::parse_24_words(&phrase)?;
+        let keypair = TurqKeypair::from_mnemonic(&mnemonic)?;
+        if keypair.public_key_hex() != self.ml_dsa_pk_hex {
+            return Err(CryptoError::VaultIntegrityMismatch);
+        }
+        Ok(mnemonic)
+    }
+}
