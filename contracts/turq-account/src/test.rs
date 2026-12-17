@@ -405,6 +405,101 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
         .is_ok());
 }
 
+#[test]
+fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let kp = kp_from_seed_byte(0x88);
+    let addr = env.register(TurqAccount, (pk_bytes(&env, &kp),));
+    let client = TurqAccountClient::new(&env, &addr);
+    client.set_max_per_tx(&Some(100_000_000_i128));
+
+    let payload_arr = [0xAB_u8; 32];
+    let payload = BytesN::from_array(&env, &payload_arr);
+    let sig = sign_payload(&env, &kp, &payload_arr);
+    let token_a = Address::generate(&env);
+    let token_b = Address::generate(&env);
+    let recipient_a = Address::generate(&env);
+    let recipient_b = Address::generate(&env);
+
+    // Sum equals cap (60M + 40M = 100M) -> allowed.
+    let ok_batch = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 60_000_000),
+        token_transfer_ctx(&env, &token_b, &addr, &recipient_b, 40_000_000),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &ok_batch,
+        )
+        .is_ok());
+
+    // Split bypass across two transfers (60M + 40M + 1 > 100M) -> rejected.
+    let split_transfer_batch = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 60_000_000),
+        token_transfer_ctx(&env, &token_b, &addr, &recipient_b, 40_000_001),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &split_transfer_batch,
+        )
+        .is_err());
+
+    // Mixed transfer + approve bypass across distinct tokens (50M + 50M + 1 > 100M) -> rejected.
+    let mixed_batch = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 50_000_000),
+        token_approve_ctx(&env, &token_b, &addr, &recipient_b, 50_000_001, 1_000),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &mixed_batch,
+        )
+        .is_err());
+
+    // Negative follow-up amount cannot offset earlier transfer (100M + (-50M)) -> rejected.
+    let neg_offset_batch = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 100_000_000),
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_b, -50_000_000),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &neg_offset_batch,
+        )
+        .is_err());
+
+    // checked_add overflow guard rejects i128::MAX + 1 cleanly.
+    client.set_max_per_tx(&Some(i128::MAX));
+    let overflow_batch = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &recipient_a, i128::MAX),
+        token_approve_ctx(&env, &token_b, &addr, &recipient_b, 1, 1_000),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.into_val(&env),
+            &overflow_batch,
+        )
+        .is_err());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
 

@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
+use zeroize::Zeroize;
 
 use crate::address::{derive_account_salt, derive_smart_account_address};
 use crate::error::CryptoError;
@@ -81,7 +82,7 @@ pub fn wasm_import_wallet(
     let vault_json =
         serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-    let result = CreatedWalletResult {
+    let mut result = CreatedWalletResult {
         mnemonic_phrase: mnemonic.phrase().to_owned(),
         public_key_hex: keypair.public_key_hex(),
         public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
@@ -89,7 +90,9 @@ pub fn wasm_import_wallet(
         c_address,
         vault_json,
     };
-    serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
+    let serialized = serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()));
+    result.mnemonic_phrase.zeroize();
+    serialized
 }
 
 /// Decrypts the encrypted vault and returns the public identity metadata without exposing the mnemonic.

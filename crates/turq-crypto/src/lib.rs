@@ -34,4 +34,7 @@ pub use signing::{
     verify_soroban_auth_payload, ADMIN_PROOF_DOMAIN, ADMIN_PROOF_MAX_SKEW_SECS,
     CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH,
 };
-pub use vault::{EncryptedVault, VaultParams, VAULT_VERSION};
+pub use vault::{
+    EncryptedVault, VaultParams, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST, MAX_ARGON2_T_COST,
+    MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST, MIN_ARGON2_T_COST, VAULT_VERSION,
+};

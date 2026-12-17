@@ -2566,7 +2566,6 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hkdf",
- "js-sys",
  "ml-dsa",
  "proptest",
  "serde",

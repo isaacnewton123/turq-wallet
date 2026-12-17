@@ -228,6 +228,7 @@ impl CustomAccountInterface for TurqAccount {
         if let Some(cap) = env.storage().instance().get::<_, i128>(&DataKey::MaxPerTx) {
             let transfer_sym = symbol_short!("transfer");
             let approve_sym = symbol_short!("approve");
+            let mut cumulative_amount: i128 = 0;
             for ctx in auth_contexts.iter() {
                 if let Context::Contract(c) = ctx {
                     if c.fn_name == transfer_sym || c.fn_name == approve_sym {
@@ -237,7 +238,10 @@ impl CustomAccountInterface for TurqAccount {
                         if amount < 0 {
                             return Err(AccountError::InvalidAmount);
                         }
-                        if amount > cap {
+                        cumulative_amount = cumulative_amount
+                            .checked_add(amount)
+                            .ok_or(AccountError::ExceedsMaxPerTx)?;
+                        if cumulative_amount > cap {
                             return Err(AccountError::ExceedsMaxPerTx);
                         }
                     }

@@ -126,7 +126,7 @@ Requests carry `X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, and `X-Turq
 
 When the user creates or imports a wallet and sets a local unlock passphrase:
 1. A fresh `16-byte` random salt and `12-byte` AES-GCM nonce are sampled from `crypto.getRandomValues`.
-2. **Argon2id** (`m = 65536 KiB`, `t = 3`, `p = 1`, output `32 bytes`) derives the vault encryption key `KEK`.
+2. **Argon2id** (`m = 65536 KiB`, `t = 3`, `p = 1`, output `32 bytes`) derives the vault encryption key `KEK` (validated on encrypt/decrypt within `8 MiB..=256 MiB`, `t = 1..=16`, `p = 1..=4` to prevent browser WASM OOM/freeze DoS from tampered vault metadata).
 3. **AES-256-GCM** encrypts the 24-word mnemonic (and cached `ml_dsa_pk_hex` / `c_address` metadata as AAD) into IndexedDB.
 4. `KEK`, plaintext mnemonic bytes, `S_bip39`, `ξ`, and the 4,032-byte `SigningKey` are wrapped in `zeroize::Zeroizing` / `ZeroizeOnDrop` structs so WASM linear memory is scrubbed immediately after key generation or signing.
 

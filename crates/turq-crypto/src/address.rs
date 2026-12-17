@@ -40,8 +40,8 @@ pub fn derive_smart_account_address(
     net_hasher.update(network_passphrase.as_bytes());
     let network_id: [u8; 32] = net_hasher.finalize().into();
 
-    // XDR serialization of HashIdPreimage(EnvelopeTypeContractId):
-    // - EnvelopeType (4 bytes BE): 6
+    // XDR serialization of HashIdPreimage::ContractId:
+    // - EnvelopeType (4 bytes BE): 8 (ENVELOPE_TYPE_CONTRACT_ID)
     // - networkID (32 bytes)
     // - ContractIdPreimageType (4 bytes BE): 0 (CONTRACT_ID_PREIMAGE_FROM_ADDRESS)
     // - SCAddressType (4 bytes BE): 1 (SC_ADDRESS_TYPE_CONTRACT)

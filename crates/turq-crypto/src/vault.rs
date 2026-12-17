@@ -20,7 +20,19 @@ pub const VAULT_VERSION: u32 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const KEK_LEN: usize = 32;
-const MIN_ARGON2_M_COST_KIB: u32 = 8_192;
+
+/// Minimum allowed Argon2id memory cost (`8 MiB`).
+pub const MIN_ARGON2_M_COST_KIB: u32 = 8_192;
+/// Maximum allowed Argon2id memory cost (`256 MiB`) to prevent browser WASM OOM DoS.
+pub const MAX_ARGON2_M_COST_KIB: u32 = 262_144;
+/// Minimum allowed Argon2id iteration count.
+pub const MIN_ARGON2_T_COST: u32 = 1;
+/// Maximum allowed Argon2id iteration count to prevent browser UI/Worker freeze DoS.
+pub const MAX_ARGON2_T_COST: u32 = 16;
+/// Minimum allowed Argon2id parallelism degree.
+pub const MIN_ARGON2_P_COST: u32 = 1;
+/// Maximum allowed Argon2id parallelism degree.
+pub const MAX_ARGON2_P_COST: u32 = 4;
 
 /// Argon2id parameters for deriving the 256-bit vault KEK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +56,12 @@ impl Default for VaultParams {
 }
 
 impl VaultParams {
-    fn validate(self) -> Result<(), CryptoError> {
-        if self.m_cost_kib < MIN_ARGON2_M_COST_KIB || self.t_cost == 0 || self.p_cost == 0 {
+    /// Validates that Argon2id parameters stay within safe lower and upper resource bounds.
+    pub fn validate(self) -> Result<(), CryptoError> {
+        if !(MIN_ARGON2_M_COST_KIB..=MAX_ARGON2_M_COST_KIB).contains(&self.m_cost_kib)
+            || !(MIN_ARGON2_T_COST..=MAX_ARGON2_T_COST).contains(&self.t_cost)
+            || !(MIN_ARGON2_P_COST..=MAX_ARGON2_P_COST).contains(&self.p_cost)
+        {
             return Err(CryptoError::VaultCryptoFailed);
         }
         Ok(())
@@ -146,6 +162,7 @@ impl EncryptedVault {
         if self.version != VAULT_VERSION {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
+        self.params.validate()?;
         Contract::from_string(&self.c_address).map_err(|_| CryptoError::InvalidAddress)?;
 
         let salt = BASE64
@@ -190,11 +207,9 @@ impl EncryptedVault {
                 .map_err(|_| CryptoError::VaultCryptoFailed)?,
         );
 
-        let phrase = Zeroizing::new(
-            String::from_utf8(plaintext.to_vec())
-                .map_err(|_| CryptoError::VaultIntegrityMismatch)?,
-        );
-        let mnemonic = SecretMnemonic::parse_24_words(&phrase)?;
+        let phrase =
+            core::str::from_utf8(&plaintext).map_err(|_| CryptoError::VaultIntegrityMismatch)?;
+        let mnemonic = SecretMnemonic::parse_24_words(phrase)?;
         let keypair = TurqKeypair::from_mnemonic(&mnemonic)?;
         if keypair.public_key_hex() != self.ml_dsa_pk_hex {
             return Err(CryptoError::VaultIntegrityMismatch);

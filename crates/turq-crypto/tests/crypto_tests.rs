@@ -6,7 +6,9 @@ use turq_crypto::{
     derive_smart_account_address, hash_scoped_token, sign_admin_proof, verify_admin_proof,
     verify_offchain_message, verify_scoped_token_hash, verify_soroban_auth_payload, CryptoError,
     EncryptedVault, MlDsaSeed, SecretMnemonic, TurqKeypair, VaultParams, ADMIN_PROOF_DOMAIN,
-    CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN,
+    CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST,
+    MAX_ARGON2_T_COST, MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST, MIN_ARGON2_T_COST,
+    ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN,
 };
 
 // Standard BIP-39 24-word test vector ("abandon" x23 + "art")
@@ -298,4 +300,153 @@ fn fips_204_rfc9881_mldsa65_known_answer_vector() {
     assert_eq!(sig1.len(), ML_DSA_65_SIG_LEN);
     assert_eq!(sig1, sig2);
     assert!(verify_soroban_auth_payload(kp.public_key_bytes(), &payload, &sig1).is_ok());
+}
+
+#[test]
+fn vault_params_enforce_lower_and_upper_argon2id_bounds() {
+    assert!(VaultParams::default().validate().is_ok());
+    assert!(VaultParams {
+        m_cost_kib: MAX_ARGON2_M_COST_KIB,
+        t_cost: MAX_ARGON2_T_COST,
+        p_cost: MAX_ARGON2_P_COST,
+    }
+    .validate()
+    .is_ok());
+
+    let m = SecretMnemonic::parse_24_words(TEST_MNEMONIC_24).unwrap();
+    let kp = TurqKeypair::from_mnemonic(&m).unwrap();
+    let c_addr = derive_smart_account_address(
+        TEST_FACTORY_C,
+        TEST_NETWORK_PASSPHRASE,
+        kp.public_key_bytes(),
+    )
+    .unwrap();
+
+    // Baseline valid vault using lower-bound fast test params
+    let mut vault = EncryptedVault::encrypt_mnemonic(
+        &m,
+        "quantum-safe-passphrase",
+        &c_addr,
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MIN_ARGON2_T_COST,
+            p_cost: MIN_ARGON2_P_COST,
+        },
+    )
+    .unwrap();
+
+    for invalid in [
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB - 1,
+            t_cost: 1,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: MAX_ARGON2_M_COST_KIB + 1,
+            t_cost: 1,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: u32::MAX,
+            t_cost: 1,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MIN_ARGON2_T_COST - 1,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MAX_ARGON2_T_COST + 1,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: u32::MAX,
+            p_cost: 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: 1,
+            p_cost: MIN_ARGON2_P_COST - 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: 1,
+            p_cost: MAX_ARGON2_P_COST + 1,
+        },
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: 1,
+            p_cost: u32::MAX,
+        },
+    ] {
+        assert_eq!(
+            EncryptedVault::encrypt_mnemonic(&m, "quantum-safe-passphrase", &c_addr, invalid)
+                .unwrap_err(),
+            CryptoError::VaultCryptoFailed
+        );
+        vault.params = invalid;
+        assert_eq!(
+            vault
+                .decrypt_mnemonic("quantum-safe-passphrase")
+                .unwrap_err(),
+            CryptoError::VaultCryptoFailed
+        );
+    }
+}
+
+#[test]
+fn vault_params_enforce_lower_and_upper_argon2id_bounds() {
+    assert!(VaultParams::default().validate().is_ok());
+    assert!(VaultParams {
+        m_cost_kib: MAX_ARGON2_M_COST_KIB,
+        t_cost: MAX_ARGON2_T_COST,
+        p_cost: MAX_ARGON2_P_COST,
+    }
+    .validate()
+    .is_ok());
+
+    let m = SecretMnemonic::parse_24_words(TEST_MNEMONIC_24).unwrap();
+    let kp = TurqKeypair::from_mnemonic(&m).unwrap();
+    let c_addr =
+        derive_smart_account_address(TEST_FACTORY_C, TEST_NETWORK_PASSPHRASE, kp.public_key_bytes())
+            .unwrap();
+
+    // Baseline valid vault using lower-bound fast test params
+    let mut vault = EncryptedVault::encrypt_mnemonic(
+        &m,
+        "quantum-safe-passphrase",
+        &c_addr,
+        VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MIN_ARGON2_T_COST,
+            p_cost: MIN_ARGON2_P_COST,
+        },
+    )
+    .unwrap();
+
+    for invalid in [
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB - 1, t_cost: 1, p_cost: 1 },
+        VaultParams { m_cost_kib: MAX_ARGON2_M_COST_KIB + 1, t_cost: 1, p_cost: 1 },
+        VaultParams { m_cost_kib: u32::MAX, t_cost: 1, p_cost: 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: MIN_ARGON2_T_COST - 1, p_cost: 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: MAX_ARGON2_T_COST + 1, p_cost: 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: u32::MAX, p_cost: 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: 1, p_cost: MIN_ARGON2_P_COST - 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: 1, p_cost: MAX_ARGON2_P_COST + 1 },
+        VaultParams { m_cost_kib: MIN_ARGON2_M_COST_KIB, t_cost: 1, p_cost: u32::MAX },
+    ] {
+        assert_eq!(
+            EncryptedVault::encrypt_mnemonic(&m, "quantum-safe-passphrase", &c_addr, invalid)
+                .unwrap_err(),
+            CryptoError::VaultCryptoFailed
+        );
+        vault.params = invalid;
+        assert_eq!(
+            vault.decrypt_mnemonic("quantum-safe-passphrase").unwrap_err(),
+            CryptoError::VaultCryptoFailed
+        );
+    }
 }

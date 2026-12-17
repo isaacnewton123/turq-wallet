@@ -53,4 +53,9 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
         .decrypt_mnemonic("browser-pass")
         .expect("decrypt vault");
     assert_eq!(decrypted.phrase(), m.phrase());
+
+    // Tampered Argon2id upper bound must fail fast without allocating GiBs in WASM.
+    let mut poisoned = serde_json::to_string(&vault).expect("serialize vault");
+    poisoned = poisoned.replace("\"m_cost_kib\":8192", "\"m_cost_kib\":4294967295");
+    assert!(turq_crypto::wasm::wasm_unlock_vault(&poisoned, "browser-pass").is_err());
 }

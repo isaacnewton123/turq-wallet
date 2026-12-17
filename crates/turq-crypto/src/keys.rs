@@ -29,10 +29,12 @@ pub const ML_DSA_65_SIG_LEN: usize = 3309;
 pub struct MlDsaSeed(Zeroizing<[u8; ML_DSA_65_SEED_LEN]>);
 
 impl MlDsaSeed {
-    /// Wraps an explicit 32-byte seed.
+    /// Wraps an explicit 32-byte seed and wipes the caller's stack copy.
     #[must_use]
-    pub fn from_bytes(bytes: [u8; ML_DSA_65_SEED_LEN]) -> Self {
-        Self(Zeroizing::new(bytes))
+    pub fn from_bytes(mut bytes: [u8; ML_DSA_65_SEED_LEN]) -> Self {
+        let wrapped = Zeroizing::new(bytes);
+        bytes.zeroize();
+        Self(wrapped)
     }
 
     /// Deterministically derives `MlDsaSeed` from a validated 24-word BIP-39 mnemonic.
@@ -87,8 +89,8 @@ impl TurqKeypair {
     }
 
     pub(crate) fn expand_signing_key(seed: &MlDsaSeed) -> SigningKey<MlDsa65> {
-        let seed_arr: Seed = (*seed.as_bytes()).into();
-        SigningKey::<MlDsa65>::from_seed(&seed_arr)
+        let seed_ref: &Seed = seed.as_bytes().into();
+        SigningKey::<MlDsa65>::from_seed(seed_ref)
     }
 
     pub(crate) fn seed(&self) -> &MlDsaSeed {

@@ -40,8 +40,10 @@ jobs:
           stellar --version
 
       - name: Setup Chrome and Chromedriver
-        uses: browser-actions/setup-chrome@v1
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
         with:
+          chrome-version: stable
           install-chromedriver: true
 
       - name: Check formatting
@@ -76,4 +78,17 @@ jobs:
         run: wasm-pack build crates/turq-crypto --target web --out-dir ../../target/wasm-pkg
 
       - name: Run turq-crypto tests in headless Chrome
-        run: wasm-pack test --headless --chrome crates/turq-crypto
+        run: |
+          CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
+          CHROMEDRIVER_PATH="${{ steps.setup-chrome.outputs.chromedriver-path }}"
+          "$CHROME_PATH" --version
+          "$CHROMEDRIVER_PATH" --version
+          WEBDRIVER_JSON="$RUNNER_TEMP/webdriver.json"
+          jq -n --arg bin "$CHROME_PATH" '{
+            "goog:chromeOptions": {
+              "binary": $bin,
+              "args": ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
+            }
+          }' > "$WEBDRIVER_JSON"
+          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$WEBDRIVER_JSON" \
+            wasm-pack test --headless --chrome --chromedriver "$CHROMEDRIVER_PATH" crates/turq-crypto

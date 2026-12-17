@@ -102,7 +102,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
    Verifying `signature_payload` directly binds the ML-DSA-65 signature to the exact `network_id`, `nonce`, `signature_expiration_ledger`, and invocation call tree.
 4. **On-Chain Policy Inspection (`auth_contexts`):**
    - If `Frozen == true`, inspect every `Context` in `auth_contexts`. Reject (`Err(AccountError::AccountFrozen)`) unless every context is a `Context::Contract` targeting `env.current_contract_address()` with `fn_name` equal to `"set_frozen"` or `"rotate_signer"`.
-   - If `MaxPerTx == Some(cap)`, inspect any `Context::Contract` whose `fn_name` is `symbol_short!("transfer")` or `symbol_short!("approve")` and verify that the `amount` argument (`args.get(2)` as `i128` in both SEP-41 `transfer(from, to, amount)` and `approve(from, spender, amount, expiration_ledger)`) satisfies `0 <= amount <= cap`, preventing an oversized allowance from bypassing `MaxPerTx` via `transfer_from`.
+   - If `MaxPerTx == Some(cap)`, inspect every `Context::Contract` whose `fn_name` is `symbol_short!("transfer")` or `symbol_short!("approve")`, validate that each `amount` (`args.get(2)` as `i128` in SEP-41 `transfer` and `approve`) satisfies `amount >= 0`, and accumulate `cumulative_amount` via `checked_add`, rejecting if overflow or `cumulative_amount > cap` (`AccountError::ExceedsMaxPerTx`) so multi-transfer/approve batches cannot split around the ceiling.
 5. **Return `Ok(())`.**
 
 ### 3.4 Self-Authorized Management Methods
