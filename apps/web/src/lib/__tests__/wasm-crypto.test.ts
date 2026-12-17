@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  initSync,
+  wasm_compute_offchain_digest,
+  wasm_create_wallet,
+  wasm_derive_public_identity,
+  wasm_export_mnemonic,
+  wasm_generate_mnemonic,
+  wasm_import_wallet,
+  wasm_sign_admin_proof,
+  wasm_sign_offchain_message,
+  wasm_sign_soroban_auth,
+  wasm_unlock_vault,
+  wasm_verify_offchain_message,
+} from "@/lib/wasm/turq_crypto";
+
+const SAMPLE_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const TESTNET = "Test SDF Network ; September 2015";
+
+function initTestWasm() {
+  const wasmBytes = readFileSync(resolve(process.cwd(), "src/lib/wasm/turq_crypto_bg.wasm"));
+  initSync({ module: wasmBytes });
+}
+
+describe("turq-crypto browser WASM module", () => {
+  it("generates 24-word mnemonic, encrypts vault, restores deterministically, and signs ML-DSA-65", () => {
+    initTestWasm();
+
+    const phrase = wasm_generate_mnemonic();
+    expect(phrase.split(/\s+/)).toHaveLength(24);
+
+    const preview = JSON.parse(wasm_derive_public_identity(phrase, SAMPLE_FACTORY, TESTNET));
+    expect(preview.public_key_hex).toHaveLength(1952 * 2);
+    expect(preview.c_address.startsWith("C")).toBe(true);
+
+    const created = JSON.parse(wasm_create_wallet("strong-pass", SAMPLE_FACTORY, TESTNET));
+    expect(created.mnemonic_phrase.split(/\s+/)).toHaveLength(24);
+
+    const restored = JSON.parse(
+      wasm_import_wallet(created.mnemonic_phrase, "other-pass", SAMPLE_FACTORY, TESTNET),
+    );
+    expect(restored.c_address).toBe(created.c_address);
+    expect(restored.public_key_hex).toBe(created.public_key_hex);
+
+    const unlocked = JSON.parse(wasm_unlock_vault(created.vault_json, "strong-pass"));
+    expect(unlocked.c_address).toBe(created.c_address);
+    expect(() => wasm_unlock_vault(created.vault_json, "wrong-pass")).toThrow();
+
+    expect(wasm_export_mnemonic(created.vault_json, "strong-pass")).toBe(
+      created.mnemonic_phrase,
+    );
+
+    const payloadHex = "5a".repeat(32);
+    const sorobanSig = wasm_sign_soroban_auth(created.vault_json, "strong-pass", payloadHex);
+    expect(sorobanSig).toHaveLength(3309 * 2);
+
+    const ts = 1_790_000_000n;
+    const msgSig = wasm_sign_offchain_message(
+      created.vault_json,
+      "strong-pass",
+      "turq.local",
+      ts,
+      "hello post-quantum stellar",
+    );
+    expect(msgSig).toHaveLength(3309 * 2);
+    expect(
+      wasm_verify_offchain_message(
+        created.public_key_hex,
+        "turq.local",
+        created.c_address,
+        ts,
+        "hello post-quantum stellar",
+        msgSig,
+      ),
+    ).toBe(true);
+    expect(
+      wasm_verify_offchain_message(
+        created.public_key_hex,
+        "turq.local",
+        created.c_address,
+        ts,
+        "tampered",
+        msgSig,
+      ),
+    ).toBe(false);
+
+    const digestHex = wasm_compute_offchain_digest(
+      "turq.local",
+      created.c_address,
+      ts,
+      "hello post-quantum stellar",
+    );
+    expect(digestHex).toHaveLength(64);
+
+    const adminSig = wasm_sign_admin_proof(
+      created.vault_json,
+      "strong-pass",
+      ts,
+      "POST",
+      "/api/v1/tokens",
+      "{}",
+      "nonce_12345678",
+    );
+    expect(adminSig).toHaveLength(3309 * 2);
+  });
+});

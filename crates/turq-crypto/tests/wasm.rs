@@ -58,4 +58,29 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     let mut poisoned = serde_json::to_string(&vault).expect("serialize vault");
     poisoned = poisoned.replace("\"m_cost_kib\":8192", "\"m_cost_kib\":4294967295");
     assert!(turq_crypto::wasm::wasm_unlock_vault(&poisoned, "browser-pass").is_err());
+
+    // Additive browser onboarding & off-chain digest helpers.
+    let generated_phrase =
+        turq_crypto::wasm::wasm_generate_mnemonic().expect("wasm_generate_mnemonic");
+    assert_eq!(generated_phrase.split_whitespace().count(), 24);
+    let preview_json =
+        turq_crypto::wasm::wasm_derive_public_identity(&generated_phrase, factory, net)
+            .expect("wasm_derive_public_identity");
+    let preview: serde_json::Value = serde_json::from_str(&preview_json).expect("preview json");
+    assert_eq!(
+        preview["public_key_hex"].as_str().map(str::len),
+        Some(1952 * 2)
+    );
+    assert!(preview["c_address"]
+        .as_str()
+        .is_some_and(|s| s.starts_with('C')));
+
+    let digest_hex = turq_crypto::wasm::wasm_compute_offchain_digest(
+        "turq.local",
+        &c_addr,
+        1_790_000_000,
+        "hello wasm",
+    )
+    .expect("wasm_compute_offchain_digest");
+    assert_eq!(digest_hex.len(), 64);
 }

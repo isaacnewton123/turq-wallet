@@ -8,7 +8,7 @@ use crate::address::{derive_account_salt, derive_smart_account_address};
 use crate::error::CryptoError;
 use crate::keys::{TurqKeypair, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 use crate::mnemonic::SecretMnemonic;
-use crate::signing::{sign_admin_proof, verify_offchain_message};
+use crate::signing::{compute_offchain_message_digest, sign_admin_proof, verify_offchain_message};
 use crate::vault::{EncryptedVault, VaultParams};
 
 #[derive(Serialize)]
@@ -42,6 +42,37 @@ fn decode_fixed<const N: usize>(hex_str: &str, label: &'static str) -> Result<[u
 #[wasm_bindgen]
 pub fn turq_crypto_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
+}
+
+/// Generates a fresh 24-word BIP-39 mnemonic phrase in browser WASM.
+#[wasm_bindgen]
+pub fn wasm_generate_mnemonic() -> Result<String, JsValue> {
+    let mnemonic = SecretMnemonic::generate_24_words().map_err(to_js_error)?;
+    Ok(mnemonic.phrase().to_owned())
+}
+
+/// Derives the deterministic ML-DSA-65 public identity and `C...` Smart Account address from 24 words.
+#[wasm_bindgen]
+pub fn wasm_derive_public_identity(
+    mnemonic_phrase: &str,
+    factory_c_address: &str,
+    network_passphrase: &str,
+) -> Result<String, JsValue> {
+    let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
+    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    let c_address = derive_smart_account_address(
+        factory_c_address,
+        network_passphrase,
+        keypair.public_key_bytes(),
+    )
+    .map_err(to_js_error)?;
+    let out = PublicIdentityResult {
+        public_key_hex: keypair.public_key_hex(),
+        public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
+        deploy_salt_hex: hex::encode(derive_account_salt(keypair.public_key_bytes())),
+        c_address,
+    };
+    serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Generates a fresh 24-word BIP-39 wallet, derives ML-DSA-65 + `C...`, and encrypts the vault.
@@ -193,6 +224,24 @@ pub fn wasm_sign_admin_proof(
     )
     .map_err(to_js_error)?;
     Ok(hex::encode(sig))
+}
+
+/// Computes the canonical 32-byte off-chain message digest (`Turq Signed Message`) as hex.
+#[wasm_bindgen]
+pub fn wasm_compute_offchain_digest(
+    domain: &str,
+    c_address: &str,
+    timestamp_unix_secs: u64,
+    message_utf8: &str,
+) -> Result<String, JsValue> {
+    let digest = compute_offchain_message_digest(
+        domain,
+        c_address,
+        timestamp_unix_secs,
+        message_utf8.as_bytes(),
+    )
+    .map_err(to_js_error)?;
+    Ok(hex::encode(digest))
 }
 
 /// Verifies an off-chain message signature in the browser.

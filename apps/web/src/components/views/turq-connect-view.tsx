@@ -1,0 +1,454 @@
+"use client";
+
+import { hash as stellarSha256 } from "@stellar/stellar-sdk";
+import { AlertOctagon, CheckCircle2, KeyRound, Link2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { formatActionableError } from "@/lib/api-client";
+import { cryptoWorker } from "@/lib/crypto/worker-client";
+import { getStellarRpcUrl } from "@/lib/runtime-config";
+import { createRpcServer, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+import {
+  buildCallbackResultUrl,
+  decodeConnectRequestParam,
+  validateCallbackUrl,
+  type TurqConnectMethod,
+  type TurqConnectRequestPayload,
+} from "@/lib/turq-connect";
+import { useWallet } from "@/context/wallet-context";
+
+interface PostMessagePendingRequest {
+  rpcId: string | number | null;
+  origin: string;
+  source: WindowProxy;
+  payload: TurqConnectRequestPayload;
+}
+
+export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sign" }) {
+  const searchParams = useSearchParams();
+  const { status, identity, unlock } = useWallet();
+
+  const requestParam = searchParams.get("request");
+  const callbackParam = searchParams.get("callback");
+
+  const [unlockPassphrase, setUnlockPassphrase] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+
+  const [postMsgReq, setPostMsgReq] = useState<PostMessagePendingRequest | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [signedOutput, setSignedOutput] = useState<unknown>(null);
+  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+  const [rejected, setRejected] = useState(false);
+
+  const urlParsed = useMemo<{
+    payload: TurqConnectRequestPayload | null;
+    parseError: string | null;
+  }>(() => {
+    if (!requestParam) {
+      if (defaultMode === "connect") {
+        return {
+          payload: {
+            method: "turq:connect",
+            appName: "External Stellar dApp",
+            summary: "Share read-only Smart Account C… address and ML-DSA-65 public key.",
+          },
+          parseError: null,
+        };
+      }
+      return { payload: null, parseError: null };
+    }
+    try {
+      return { payload: decodeConnectRequestParam(requestParam), parseError: null };
+    } catch (err) {
+      return { payload: null, parseError: formatActionableError(err) };
+    }
+  }, [defaultMode, requestParam]);
+
+  const callbackValidation = useMemo<{
+    safeUrl: string | null;
+    blockedError: string | null;
+  }>(() => {
+    if (!callbackParam) return { safeUrl: null, blockedError: null };
+    try {
+      return { safeUrl: validateCallbackUrl(callbackParam), blockedError: null };
+    } catch (err) {
+      return { safeUrl: null, blockedError: formatActionableError(err) };
+    }
+  }, [callbackParam]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!event.source || typeof event.data !== "object" || event.data === null) return;
+      const data = event.data as {
+        jsonrpc?: string;
+        id?: string | number | null;
+        method?: string;
+        params?: Partial<TurqConnectRequestPayload>;
+      };
+      if (data.jsonrpc !== "2.0" || typeof data.method !== "string") return;
+      const supported: TurqConnectMethod[] = [
+        "turq:connect",
+        "turq:sign_auth_entry",
+        "turq:sign_transaction",
+        "turq:sign_message",
+      ];
+      if (!supported.includes(data.method as TurqConnectMethod)) return;
+
+      setPostMsgReq({
+        rpcId: data.id ?? null,
+        origin: event.origin,
+        source: event.source as WindowProxy,
+        payload: {
+          method: data.method as TurqConnectMethod,
+          origin: event.origin,
+          appName: data.params?.appName,
+          message: data.params?.message,
+          unsignedXdr: data.params?.unsignedXdr,
+          preimageXdr: data.params?.preimageXdr,
+          networkPassphrase: data.params?.networkPassphrase,
+          summary: data.params?.summary,
+        },
+      });
+      setSignedOutput(null);
+      setActionError(null);
+      setRejected(false);
+    };
+
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const activeRequest = postMsgReq?.payload ?? urlParsed.payload;
+  const requestingOrigin =
+    postMsgReq?.origin ??
+    callbackValidation.safeUrl ??
+    activeRequest?.origin ??
+    activeRequest?.appName ??
+    "Direct URL Deep-Link Session";
+
+  const handleUnlockInline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlockBusy || !unlockPassphrase) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    try {
+      await unlock(unlockPassphrase);
+      setUnlockPassphrase("");
+    } catch (err) {
+      setUnlockError(formatActionableError(err));
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
+  const handleReject = () => {
+    setRejected(true);
+    if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
+      postMsgReq.source.postMessage(
+        {
+          jsonrpc: "2.0",
+          id: postMsgReq.rpcId,
+          error: { code: 4001, message: "User rejected request in Turq Connect" },
+        },
+        postMsgReq.origin,
+      );
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!identity || !activeRequest || callbackValidation.blockedError || busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      let result: unknown;
+      switch (activeRequest.method) {
+        case "turq:connect": {
+          result = {
+            cAddress: identity.c_address,
+            publicKeyHex: identity.public_key_hex,
+            network: "stellar:testnet",
+          };
+          break;
+        }
+        case "turq:sign_message": {
+          const msg = activeRequest.message ?? "";
+          let domain = activeRequest.appName ?? "turq.local";
+          if (postMsgReq?.origin) {
+            domain = postMsgReq.origin;
+          } else if (callbackValidation.safeUrl) {
+            domain = new URL(callbackValidation.safeUrl).origin;
+          }
+          result = await cryptoWorker.signOffchainMessage(domain, msg);
+          break;
+        }
+        case "turq:sign_auth_entry": {
+          const preimageB64 = activeRequest.preimageXdr ?? "";
+          if (!preimageB64) {
+            throw new Error("Missing preimageXdr in turq:sign_auth_entry request");
+          }
+          const raw = Uint8Array.from(atob(preimageB64), (c) => c.charCodeAt(0));
+          const digest = stellarSha256(Buffer.from(raw));
+          const payloadHex = Array.from(digest, (b: number) =>
+            b.toString(16).padStart(2, "0"),
+          ).join("");
+          const sigHex = await cryptoWorker.signSorobanAuth(payloadHex);
+          result = {
+            cAddress: identity.c_address,
+            payloadHex,
+            signatureHex: sigHex,
+          };
+          break;
+        }
+        case "turq:sign_transaction": {
+          const unsignedXdr = activeRequest.unsignedXdr ?? "";
+          if (!unsignedXdr) {
+            throw new Error("Missing unsignedXdr in turq:sign_transaction request");
+          }
+          const rpcUrl = getStellarRpcUrl();
+          let expLedger = 60_000;
+          try {
+            const latest = await createRpcServer(rpcUrl).getLatestLedger();
+            expLedger = latest.sequence + 60;
+          } catch {
+            // Use fallback expiration if RPC query unavailable
+          }
+          const enforced = await signAndEnforceEnvelope({
+            rpcUrl,
+            assembledXdrB64: unsignedXdr,
+            walletCAddress: identity.c_address,
+            networkPassphrase: activeRequest.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
+            expirationLedger: expLedger,
+            signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
+          });
+          result = {
+            cAddress: identity.c_address,
+            signedXdr: enforced.enforcingTxXdr,
+            minResourceFeeStroops: enforced.minResourceFeeStroops,
+          };
+          break;
+        }
+      }
+
+      setSignedOutput(result);
+      if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
+        postMsgReq.source.postMessage(
+          {
+            jsonrpc: "2.0",
+            id: postMsgReq.rpcId,
+            result,
+          },
+          postMsgReq.origin,
+        );
+      } else if (callbackValidation.safeUrl) {
+        setRedirectUrl(buildCallbackResultUrl(callbackValidation.safeUrl, result));
+      }
+    } catch (err) {
+      setActionError(formatActionableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (status === "loading") {
+    return (
+      <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
+        Initializing Turq Connect worker…
+      </div>
+    );
+  }
+
+  if (status === "no_vault") {
+    return (
+      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+        <h1 className="text-lg font-bold text-ink">No Post-Quantum Vault Found</h1>
+        <p className="text-sm text-muted">
+          Create or restore a 24-word Turq Smart Account before connecting or signing for external dApps.
+        </p>
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-lg bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+        >
+          Open Turq Wallet Setup
+        </Link>
+      </div>
+    );
+  }
+
+  if (status === "locked") {
+    return (
+      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-5 w-5 text-turq" aria-hidden="true" />
+          <h1 className="text-lg font-bold text-ink">Unlock Vault for Turq Connect</h1>
+        </div>
+        <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-3">
+          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-medium text-ink">
+            Vault Passphrase
+          </label>
+          <input
+            id="connect-unlock-passphrase"
+            type="password"
+            value={unlockPassphrase}
+            onChange={(e) => setUnlockPassphrase(e.target.value)}
+            required
+            className="w-full rounded-lg border border-hairline bg-obsidian px-3 py-2 text-sm text-ink"
+          />
+          {unlockError && (
+            <p role="alert" className="text-xs text-danger">
+              {unlockError}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={unlockBusy}
+            className="rounded-lg bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+          >
+            {unlockBusy ? "Unlocking…" : "Unlock Vault"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-turq/30 bg-turq/10 text-turq">
+            <Link2 className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold text-ink">Extensionless Turq Connect Request</h1>
+            <p className="text-xs text-muted">
+              Zero browser extensions required · Post-Quantum ML-DSA-65 approval
+            </p>
+          </div>
+        </div>
+
+        {callbackValidation.blockedError && (
+          <div
+            data-testid="blocked-callback-alert"
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-danger bg-danger/15 p-4 text-xs text-danger"
+          >
+            <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-bold">Blocked Unsafe Callback URL</p>
+              <p className="mt-1">{callbackValidation.blockedError}</p>
+            </div>
+          </div>
+        )}
+
+        {urlParsed.parseError && (
+          <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-4 text-xs text-danger">
+            {urlParsed.parseError}
+          </div>
+        )}
+
+        {activeRequest ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted">Requesting Origin</span>
+                <span data-testid="connect-origin" className="font-mono font-semibold text-turq">
+                  {requestingOrigin}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted">RPC Method</span>
+                <span className="font-mono text-ink">{activeRequest.method}</span>
+              </div>
+              {activeRequest.summary && (
+                <p className="border-t border-hairline pt-2 text-sm text-ink">
+                  {activeRequest.summary}
+                </p>
+              )}
+              {activeRequest.message && (
+                <div className="border-t border-hairline pt-2">
+                  <span className="text-muted">Message to Sign (turq:message:v1)</span>
+                  <pre className="mt-1 whitespace-pre-wrap rounded bg-slate-panel p-2.5 font-mono text-xs text-ink">
+                    {activeRequest.message}
+                  </pre>
+                </div>
+              )}
+              {activeRequest.unsignedXdr && (
+                <div className="border-t border-hairline pt-2">
+                  <span className="text-muted">Transaction XDR (turq:soroban-auth:v1)</span>
+                  <pre className="mt-1 max-h-24 overflow-auto break-all rounded bg-slate-panel p-2 font-mono text-[10px] text-muted">
+                    {activeRequest.unsignedXdr}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            {actionError && (
+              <div role="alert" className="rounded-lg border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
+                {actionError}
+              </div>
+            )}
+
+            {rejected && (
+              <div role="status" className="rounded-lg border border-caution/40 bg-caution/10 p-3 text-xs text-caution">
+                Request rejected. No signature was produced.
+              </div>
+            )}
+
+            {Boolean(signedOutput) && (
+              <div
+                data-testid="turq-connect-result"
+                className="space-y-3 rounded-xl border border-turq/40 bg-turq/10 p-4 text-xs"
+              >
+                <div className="flex items-center gap-2 font-semibold text-turq">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Approved & Signed with ML-DSA-65
+                </div>
+                <pre className="max-h-40 overflow-auto rounded bg-obsidian p-2.5 font-mono text-[11px] text-ink">
+                  {JSON.stringify(signedOutput, null, 2)}
+                </pre>
+                {redirectUrl && (
+                  <a
+                    href={redirectUrl}
+                    className="inline-flex items-center rounded-lg bg-turq px-3.5 py-2 font-semibold text-obsidian"
+                  >
+                    Return Signed Payload to dApp
+                  </a>
+                )}
+              </div>
+            )}
+
+            {!signedOutput && !rejected && (
+              <div className="flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  disabled={busy}
+                  className="rounded-lg border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-muted hover:text-ink"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  data-testid="turq-connect-approve-btn"
+                  onClick={() => void handleApprove()}
+                  disabled={busy || Boolean(callbackValidation.blockedError)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-turq px-5 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  {busy ? "Signing ML-DSA-65…" : "Approve & Sign (ML-DSA-65)"}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-muted">
+            Waiting for a <code className="font-mono text-turq">window.postMessage</code> JSON-RPC 2.0 request or open this page with a <code className="font-mono">?request=&lt;base64url&gt;</code> payload.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

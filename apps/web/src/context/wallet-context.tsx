@@ -1,0 +1,476 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { xdr } from "@stellar/stellar-sdk";
+import { formatActionableError, turqApi } from "@/lib/api-client";
+import { appendLocalActivity, readLocalActivity } from "@/lib/crypto/vault-db";
+import { cryptoWorker } from "@/lib/crypto/worker-client";
+import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
+import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
+import { getStellarRpcUrl } from "@/lib/runtime-config";
+import {
+  STELLAR_TESTNET_PASSPHRASE,
+  formatStroopsToUnits7,
+} from "@/lib/stroops";
+import type {
+  AccountInfoResponse,
+  ApprovalRecord,
+  DeployAccountResponse,
+  HealthResponse,
+  LocalActivityItem,
+  PublicWalletIdentity,
+  RiskFlag,
+  SponsorTxResponse,
+} from "@/lib/types";
+
+export type ApprovalModalTarget =
+  | {
+      mode: "user";
+      originLabel: string;
+      contractId: string;
+      method: string;
+      args: xdr.ScVal[];
+      summary: string;
+      balanceDeltaLabel: string;
+      riskFlags?: RiskFlag[];
+      activityKind?: LocalActivityItem["kind"];
+      activityAmountStroops?: string;
+      resolve: (res: SponsorTxResponse | null) => void;
+    }
+  | {
+      mode: "agent";
+      approval: ApprovalRecord;
+      resolve: (res: ApprovalRecord | null) => void;
+    };
+
+export interface UserApprovalInput {
+  originLabel: string;
+  contractId: string;
+  method: string;
+  args: xdr.ScVal[];
+  summary: string;
+  balanceDeltaLabel: string;
+  riskFlags?: RiskFlag[];
+  activityKind?: LocalActivityItem["kind"];
+  activityAmountStroops?: string;
+}
+
+export interface BannerNotice {
+  kind: "success" | "error" | "info";
+  text: string;
+}
+
+interface WalletContextValue {
+  status: VaultWorkerStatus | "loading";
+  identity: PublicWalletIdentity | null;
+  autoLockMinutes: number;
+  wasmVersion: string;
+  health: HealthResponse | null;
+  factoryContractId: string | null;
+  pulseContractId: string | null;
+  relayerGAddress: string | null;
+  accountInfo: AccountInfoResponse | null;
+  approvals: ApprovalRecord[];
+  pendingCount: number;
+  localActivity: LocalActivityItem[];
+  bannerNotice: BannerNotice | null;
+  modalTarget: ApprovalModalTarget | null;
+  freezeModalOpen: boolean;
+  clearNotice: () => void;
+  announceNotice: (kind: BannerNotice["kind"], text: string) => void;
+  refreshHealth: () => Promise<HealthResponse | null>;
+  refreshWalletState: () => Promise<void>;
+  unlock: (passphrase: string) => Promise<void>;
+  lock: () => Promise<void>;
+  wipeVault: () => Promise<void>;
+  setAutoLockMinutes: (minutes: number) => Promise<void>;
+  createOrRestoreAndDeploy: (params: {
+    mnemonicPhrase: string;
+    passphrase: string;
+  }) => Promise<DeployAccountResponse>;
+  fundFromFaucet: () => Promise<void>;
+  requestTxApproval: (input: UserApprovalInput) => Promise<SponsorTxResponse | null>;
+  openAgentApprovalModal: (approval: ApprovalRecord) => Promise<ApprovalRecord | null>;
+  closeApprovalModal: () => void;
+  completeUserApproval: (receipt: SponsorTxResponse) => Promise<void>;
+  completeAgentApproval: (updated: ApprovalRecord) => Promise<void>;
+  openFreezeModal: () => void;
+  closeFreezeModal: () => void;
+}
+
+const WalletContext = createContext<WalletContextValue | null>(null);
+
+export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const [status, setStatus] = useState<VaultWorkerStatus | "loading">("loading");
+  const [identity, setIdentity] = useState<PublicWalletIdentity | null>(null);
+  const [autoLockMinutes, setAutoLockMinutesState] = useState<number>(15);
+  const [wasmVersion, setWasmVersion] = useState<string>("0.1.0");
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [accountInfo, setAccountInfo] = useState<AccountInfoResponse | null>(null);
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
+  const [localActivity, setLocalActivity] = useState<LocalActivityItem[]>([]);
+  const [bannerNotice, setBannerNotice] = useState<BannerNotice | null>(null);
+  const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
+  const [freezeModalOpen, setFreezeModalOpen] = useState(false);
+
+  const modalRef = useRef<ApprovalModalTarget | null>(null);
+
+  useEffect(() => {
+    modalRef.current = modalTarget;
+  }, [modalTarget]);
+
+  const announceNotice = useCallback((kind: BannerNotice["kind"], text: string) => {
+    setBannerNotice({ kind, text });
+  }, []);
+
+  const clearNotice = useCallback(() => {
+    setBannerNotice(null);
+  }, []);
+
+  const refreshHealth = useCallback(async (): Promise<HealthResponse | null> => {
+    try {
+      const h = await turqApi.getHealth();
+      setHealth(h);
+      return h;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const refreshWalletData = useCallback(async (cAddress: string) => {
+    const [acctRes, appRes, localRes] = await Promise.allSettled([
+      turqApi.getAccount(cAddress),
+      turqApi.listApprovals(cAddress),
+      readLocalActivity(cAddress),
+    ]);
+    if (acctRes.status === "fulfilled") {
+      setAccountInfo(acctRes.value);
+    }
+    if (appRes.status === "fulfilled") {
+      setApprovals(appRes.value);
+    }
+    if (localRes.status === "fulfilled") {
+      setLocalActivity(localRes.value);
+    }
+  }, []);
+
+  const refreshWalletState = useCallback(async () => {
+    const h = await refreshHealth();
+    if (identity?.c_address) {
+      await refreshWalletData(identity.c_address);
+    } else if (!h) {
+      announceNotice("error", "Unable to reach turq-server — check that backend is running on port 4000.");
+    }
+  }, [announceNotice, identity, refreshHealth, refreshWalletData]);
+
+  useEffect(() => {
+    let active = true;
+    const unsubAutoLock = cryptoWorker.onAutoLock((snap) => {
+      if (!active) return;
+      setStatus(snap.status);
+      setIdentity(snap.identity);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+      setBannerNotice({ kind: "info", text: "Session locked after inactivity." });
+    });
+
+    void (async () => {
+      const [, snapRes] = await Promise.allSettled([refreshHealth(), cryptoWorker.getStatus()]);
+      if (!active) return;
+      if (snapRes.status === "fulfilled") {
+        setStatus(snapRes.value.status);
+        setIdentity(snapRes.value.identity);
+        setAutoLockMinutesState(snapRes.value.autoLockMinutes);
+        setWasmVersion(snapRes.value.wasmVersion);
+        if (snapRes.value.status === "unlocked" && snapRes.value.identity?.c_address) {
+          await refreshWalletData(snapRes.value.identity.c_address);
+        }
+      } else {
+        setStatus("no_vault");
+      }
+    })();
+
+    return () => {
+      active = false;
+      unsubAutoLock();
+    };
+  }, [refreshHealth, refreshWalletData]);
+
+  const activeCAddress = identity?.c_address ?? null;
+
+  useEffect(() => {
+    if (status !== "unlocked" || !activeCAddress) return;
+    let active = true;
+    void Promise.allSettled([
+      turqApi.getAccount(activeCAddress),
+      turqApi.listApprovals(activeCAddress),
+      readLocalActivity(activeCAddress),
+    ]).then(([acctRes, appRes, localRes]) => {
+      if (!active) return;
+      if (acctRes.status === "fulfilled") setAccountInfo(acctRes.value);
+      if (appRes.status === "fulfilled") setApprovals(appRes.value);
+      if (localRes.status === "fulfilled") setLocalActivity(localRes.value);
+    });
+    const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
+      void refreshWalletData(activeCAddress);
+      if (ev.status === "PENDING_APPROVAL") {
+        setBannerNotice({
+          kind: "info",
+          text: `New AI Agent request (${ev.approval_id}): ${ev.summary}`,
+        });
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activeCAddress, refreshWalletData, status]);
+
+  const factoryContractId = useMemo(() => {
+    if (health?.factory_contract_id) return health.factory_contract_id;
+    if (health?.relayer_address) {
+      try {
+        return deriveBootstrapFactoryId(health.relayer_address, STELLAR_TESTNET_PASSPHRASE);
+      } catch {
+        return identity?.factory_contract_id ?? null;
+      }
+    }
+    return identity?.factory_contract_id ?? null;
+  }, [health, identity?.factory_contract_id]);
+
+  const pulseContractId = health?.pulse_contract_id ?? null;
+  const relayerGAddress = health?.relayer_address ?? null;
+
+  const unlock = useCallback(
+    async (passphrase: string) => {
+      const snap = await cryptoWorker.unlockVault(passphrase);
+      setStatus(snap.status);
+      setIdentity(snap.identity);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+      setWasmVersion(snap.wasmVersion);
+      if (snap.identity?.c_address) {
+        await refreshWalletData(snap.identity.c_address);
+      }
+    },
+    [refreshWalletData],
+  );
+
+  const lock = useCallback(async () => {
+    const snap = await cryptoWorker.lockVault();
+    setStatus(snap.status);
+    setIdentity(snap.identity);
+  }, []);
+
+  const wipeVault = useCallback(async () => {
+    const snap = await cryptoWorker.wipeVault();
+    setStatus(snap.status);
+    setIdentity(snap.identity);
+    setAccountInfo(null);
+    setApprovals([]);
+    setLocalActivity([]);
+    setBannerNotice({ kind: "info", text: "Local browser vault wiped." });
+  }, []);
+
+  const setAutoLockMinutes = useCallback(async (minutes: number) => {
+    const snap = await cryptoWorker.setAutoLockMinutes(minutes);
+    setAutoLockMinutesState(snap.autoLockMinutes);
+  }, []);
+
+  const createOrRestoreAndDeploy = useCallback(
+    async (params: { mnemonicPhrase: string; passphrase: string }) => {
+      let currentHealth = health;
+      if (!currentHealth) {
+        currentHealth = await refreshHealth();
+      }
+      if (!currentHealth) {
+        throw new Error("Backend server unreachable — cannot resolve TurqFactory contract");
+      }
+      const resolvedFactory =
+        currentHealth.factory_contract_id ??
+        deriveBootstrapFactoryId(currentHealth.relayer_address, STELLAR_TESTNET_PASSPHRASE);
+
+      const snap = await cryptoWorker.createOrImportVault({
+        mnemonicPhrase: params.mnemonicPhrase,
+        passphrase: params.passphrase,
+        factoryCAddress: resolvedFactory,
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      });
+      if (!snap.identity) {
+        throw new Error("Failed deriving wallet identity");
+      }
+
+      const deployed = await turqApi.deployAccount(snap.identity.public_key_hex);
+      const updatedIdentity: PublicWalletIdentity = {
+        ...snap.identity,
+        c_address: deployed.c_address,
+        factory_contract_id: deployed.factory_contract_id,
+      };
+      setStatus(snap.status);
+      setIdentity(updatedIdentity);
+      setWasmVersion(snap.wasmVersion);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+
+      await Promise.all([refreshHealth(), refreshWalletData(deployed.c_address)]);
+      announceNotice(
+        "success",
+        deployed.already_deployed
+          ? `Restored Smart Account ${deployed.c_address}`
+          : `Deployed Post-Quantum Smart Account ${deployed.c_address}`,
+      );
+      return deployed;
+    },
+    [announceNotice, health, refreshHealth, refreshWalletData],
+  );
+
+  const fundFromFaucet = useCallback(async () => {
+    if (!identity?.c_address) return;
+    const res = await turqApi.fundAccount(identity.c_address);
+    await appendLocalActivity(identity.c_address, {
+      id: `faucet_${res.tx_hash}`,
+      summary: `Testnet Faucet Drip (+${formatStroopsToUnits7(res.amount_stroops)} XLM)`,
+      tx_hash: res.tx_hash,
+      status: "APPROVED_SETTLED",
+      amount_stroops: res.amount_stroops,
+      kind: "faucet",
+      created_at: new Date().toISOString(),
+    });
+    await refreshWalletData(identity.c_address);
+    announceNotice(
+      "success",
+      `Funded ${formatStroopsToUnits7(res.amount_stroops)} Testnet XLM (${res.tx_hash.slice(0, 10)}…)`,
+    );
+  }, [announceNotice, identity, refreshWalletData]);
+
+  const requestTxApproval = useCallback((input: UserApprovalInput) => {
+    return new Promise<SponsorTxResponse | null>((resolve) => {
+      setModalTarget({
+        mode: "user",
+        ...input,
+        resolve,
+      });
+    });
+  }, []);
+
+  const openAgentApprovalModal = useCallback((approval: ApprovalRecord) => {
+    return new Promise<ApprovalRecord | null>((resolve) => {
+      setModalTarget({
+        mode: "agent",
+        approval,
+        resolve,
+      });
+    });
+  }, []);
+
+  const closeApprovalModal = useCallback(() => {
+    const cur = modalRef.current;
+    if (cur) {
+      cur.resolve(null);
+      setModalTarget(null);
+    }
+  }, []);
+
+  const completeUserApproval = useCallback(
+    async (receipt: SponsorTxResponse) => {
+      const cur = modalRef.current;
+      if (!cur || cur.mode !== "user") return;
+      if (identity?.c_address) {
+        await appendLocalActivity(identity.c_address, {
+          id: `tx_${receipt.tx_hash}`,
+          summary: cur.summary,
+          tx_hash: receipt.tx_hash,
+          status: "APPROVED_SETTLED",
+          amount_stroops: cur.activityAmountStroops ?? "0",
+          kind: cur.activityKind ?? "transfer",
+          created_at: new Date().toISOString(),
+        });
+        await refreshWalletData(identity.c_address);
+      }
+      cur.resolve(receipt);
+      setModalTarget(null);
+    },
+    [identity, refreshWalletData],
+  );
+
+  const completeAgentApproval = useCallback(
+    async (updated: ApprovalRecord) => {
+      const cur = modalRef.current;
+      if (identity?.c_address) {
+        await refreshWalletData(identity.c_address);
+      }
+      if (cur && cur.mode === "agent") {
+        cur.resolve(updated);
+      }
+      setModalTarget(null);
+    },
+    [identity, refreshWalletData],
+  );
+
+  const openFreezeModal = useCallback(() => setFreezeModalOpen(true), []);
+  const closeFreezeModal = useCallback(() => setFreezeModalOpen(false), []);
+
+  const pendingCount = useMemo(
+    () => approvals.filter((a) => a.status === "PENDING_APPROVAL").length,
+    [approvals],
+  );
+
+  const value: WalletContextValue = {
+    status,
+    identity,
+    autoLockMinutes,
+    wasmVersion,
+    health,
+    factoryContractId,
+    pulseContractId,
+    relayerGAddress,
+    accountInfo,
+    approvals,
+    pendingCount,
+    localActivity,
+    bannerNotice,
+    modalTarget,
+    freezeModalOpen,
+    clearNotice,
+    announceNotice,
+    refreshHealth,
+    refreshWalletState,
+    unlock,
+    lock,
+    wipeVault,
+    setAutoLockMinutes,
+    createOrRestoreAndDeploy,
+    fundFromFaucet,
+    requestTxApproval,
+    openAgentApprovalModal,
+    closeApprovalModal,
+    completeUserApproval,
+    completeAgentApproval,
+    openFreezeModal,
+    closeFreezeModal,
+  };
+
+  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+}
+
+export function useWallet(): WalletContextValue {
+  const ctx = useContext(WalletContext);
+  if (!ctx) {
+    throw new Error("useWallet must be used inside <WalletProvider>");
+  }
+  return ctx;
+}
+
+export function getApprovalDefaults(relayerG: string | null) {
+  return {
+    rpcUrl: getStellarRpcUrl(),
+    relayerG: relayerG ?? "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+  };
+}
+
+export { formatActionableError };

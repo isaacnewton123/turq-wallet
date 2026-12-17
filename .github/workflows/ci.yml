@@ -80,7 +80,10 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build turq-crypto web WASM package
-        run: wasm-pack build crates/turq-crypto --target web --out-dir ../../target/wasm-pkg
+        run: wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+
+      - name: Build turq-server binary for E2E verification
+        run: cargo build -p turq-server --locked
 
       - name: Run turq-crypto tests in headless Chrome
         run: |
@@ -97,3 +100,69 @@ jobs:
           }' > "$WEBDRIVER_JSON"
           WASM_BINDGEN_TEST_WEBDRIVER_JSON="$WEBDRIVER_JSON" \
             wasm-pack test --headless --chrome --chromedriver "$CHROMEDRIVER_PATH" crates/turq-crypto
+
+      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            apps/web/src/lib/wasm/
+            target/debug/turq-server
+
+  web-wallet:
+    name: Web Wallet & Full-Stack Playwright E2E
+    needs: rust-soroban-wasm
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Rust, Soroban & WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: ${{ github.workspace }}
+
+      - name: Restore turq-server executable bit
+        run: chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Lint web wallet
+        run: pnpm lint
+
+      - name: Typecheck web wallet
+        run: pnpm typecheck
+
+      - name: Run web unit & WASM tests
+        run: pnpm test:unit
+
+      - name: Build production Next.js app
+        run: pnpm build
+
+      - name: Run full-stack Playwright E2E suite
+        env:
+          PLAYWRIGHT_USE_PROD_BUILD: "1"
+        run: pnpm test:e2e
