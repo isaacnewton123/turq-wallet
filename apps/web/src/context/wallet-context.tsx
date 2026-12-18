@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import { xdr } from "@stellar/stellar-sdk";
 import { ToastViewport } from "@/components/toast-viewport";
-import { formatActionableError, turqApi } from "@/lib/api-client";
+import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { appendLocalActivity, readLocalActivity } from "@/lib/crypto/vault-db";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
@@ -113,6 +113,7 @@ interface WalletContextValue {
   openReceiveModal: () => void;
   closeReceiveModal: () => void;
   fundFromFaucet: () => Promise<void>;
+  deployCurrentAccount: () => Promise<DeployAccountResponse>;
   requestTxApproval: (input: UserApprovalInput) => Promise<SponsorTxResponse | null>;
   openAgentApprovalModal: (approval: ApprovalRecord) => Promise<ApprovalRecord | null>;
   closeApprovalModal: () => void;
@@ -374,11 +375,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       }
 
       const deployed = await turqApi.deployAccount(snap.identity.public_key_hex);
-      const updatedIdentity: PublicWalletIdentity = {
+      let updatedIdentity: PublicWalletIdentity = {
         ...snap.identity,
         c_address: deployed.c_address,
         factory_contract_id: deployed.factory_contract_id,
       };
+      if (
+        deployed.c_address !== snap.identity.c_address ||
+        deployed.factory_contract_id !== resolvedFactory
+      ) {
+        const rebound = await cryptoWorker.rebindFactory(
+          deployed.factory_contract_id,
+          STELLAR_TESTNET_PASSPHRASE,
+        );
+        if (rebound.identity) {
+          updatedIdentity = rebound.identity;
+        }
+      }
       setOnboardingCompletePending(Boolean(params.holdReadyStep));
       setStatus(snap.status);
       setIdentity(updatedIdentity);
@@ -421,10 +434,66 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const openReceiveModal = useCallback(() => setReceiveModalOpen(true), []);
   const closeReceiveModal = useCallback(() => setReceiveModalOpen(false), []);
 
+  const deployCurrentAccount = useCallback(async () => {
+    if (!identity?.public_key_hex) {
+      throw new Error("Unlock your wallet before deploying your Smart Account.");
+    }
+    const deployed = await turqApi.deployAccount(identity.public_key_hex);
+    let updatedIdentity: PublicWalletIdentity = {
+      ...identity,
+      c_address: deployed.c_address,
+      factory_contract_id: deployed.factory_contract_id,
+    };
+    if (
+      deployed.c_address !== identity.c_address ||
+      deployed.factory_contract_id !== identity.factory_contract_id
+    ) {
+      const rebound = await cryptoWorker.rebindFactory(
+        deployed.factory_contract_id,
+        STELLAR_TESTNET_PASSPHRASE,
+      );
+      if (rebound.identity) {
+        updatedIdentity = rebound.identity;
+      }
+    }
+    setIdentity(updatedIdentity);
+    await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+    return deployed;
+  }, [identity, refreshHealth, refreshWalletData]);
+
   const fundFromFaucet = useCallback(async () => {
     if (!identity?.c_address) return;
-    const res = await turqApi.fundAccount(identity.c_address);
-    await appendLocalActivity(identity.c_address, {
+    let targetAddress = identity.c_address;
+    const factoryMismatch = Boolean(
+      identity.factory_contract_id &&
+        factoryContractId &&
+        identity.factory_contract_id !== factoryContractId,
+    );
+    const undeployedOrUnregistered =
+      factoryMismatch ||
+      !accountInfo ||
+      !accountInfo.deployed ||
+      !accountInfo.ml_dsa_public_key_hex;
+
+    if (undeployedOrUnregistered) {
+      const deployed = await deployCurrentAccount();
+      targetAddress = deployed.c_address;
+    }
+
+    let res;
+    try {
+      res = await turqApi.fundAccount(targetAddress);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "ACCOUNT_NOT_DEPLOYED") {
+        const deployed = await deployCurrentAccount();
+        targetAddress = deployed.c_address;
+        res = await turqApi.fundAccount(targetAddress);
+      } else {
+        throw err;
+      }
+    }
+
+    await appendLocalActivity(targetAddress, {
       id: `faucet_${res.tx_hash}`,
       summary: `Received ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM`,
       tx_hash: res.tx_hash,
@@ -433,7 +502,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       kind: "faucet",
       created_at: new Date().toISOString(),
     });
-    await refreshWalletData(identity.c_address);
+    await refreshWalletData(targetAddress);
     announceNotice(
       "success",
       `Added ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM to your wallet.`,
@@ -445,7 +514,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         },
       },
     );
-  }, [announceNotice, identity, refreshWalletData]);
+  }, [
+    accountInfo,
+    announceNotice,
+    deployCurrentAccount,
+    factoryContractId,
+    identity,
+    refreshWalletData,
+  ]);
 
   const requestTxApproval = useCallback((input: UserApprovalInput) => {
     return new Promise<SponsorTxResponse | null>((resolve) => {
@@ -554,6 +630,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     openReceiveModal,
     closeReceiveModal,
     fundFromFaucet,
+    deployCurrentAccount,
     requestTxApproval,
     openAgentApprovalModal,
     closeApprovalModal,

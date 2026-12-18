@@ -127,60 +127,128 @@ impl Relayer {
         self.db.get_meta("pulse_contract_id").await
     }
 
-    /// Resolves (and auto-bootstraps from compiled WASM if needed) `(factory_id, pulse_id)`.
+    /// Resolves (and auto-bootstraps from compiled WASM if needed) `(factory_id, pulse_id)`,
+    /// verifying on-chain existence so stale `server_meta` entries recover after ledger resets.
     pub async fn ensure_contracts_bootstrapped(
         &self,
     ) -> Result<(String, Option<String>), AppError> {
-        if let Some(factory_id) = self.current_factory_id().await? {
-            let pulse_id = self.current_pulse_id().await?;
-            return Ok((factory_id, pulse_id));
+        let pulse_wasm_path = self.config.wasm_artifacts_dir.join("turq_pulse.wasm");
+
+        if let Some(pinned_factory) = &self.config.factory_contract_id {
+            if !self.rpc.is_contract_deployed(pinned_factory).await? {
+                return Err(AppError::UpstreamRpc(format!(
+                    "configured TURQ_FACTORY_CONTRACT_ID ({pinned_factory}) is not deployed on the target Stellar RPC"
+                )));
+            }
+            if let Some(pinned_pulse) = &self.config.pulse_contract_id {
+                return Ok((pinned_factory.clone(), Some(pinned_pulse.clone())));
+            }
+            if let Some(cached_pulse) = self.db.get_meta("pulse_contract_id").await? {
+                if self.rpc.is_contract_deployed(&cached_pulse).await? {
+                    return Ok((pinned_factory.clone(), Some(cached_pulse)));
+                }
+            } else if !pulse_wasm_path.exists() {
+                return Ok((pinned_factory.clone(), None));
+            }
+        } else {
+            let factory_ready = match self.db.get_meta("factory_contract_id").await? {
+                Some(fid) if self.rpc.is_contract_deployed(&fid).await? => Some(fid),
+                _ => None,
+            };
+            if let Some(fid) = factory_ready {
+                if let Some(pinned_pulse) = &self.config.pulse_contract_id {
+                    return Ok((fid, Some(pinned_pulse.clone())));
+                }
+                match self.db.get_meta("pulse_contract_id").await? {
+                    Some(pid) if self.rpc.is_contract_deployed(&pid).await? => {
+                        return Ok((fid, Some(pid)));
+                    }
+                    None if !pulse_wasm_path.exists() => return Ok((fid, None)),
+                    _ => {}
+                }
+            }
         }
 
         let _guard = self.contract_bootstrap_mutex.lock().await;
-        if let Some(factory_id) = self.current_factory_id().await? {
-            let pulse_id = self.current_pulse_id().await?;
-            return Ok((factory_id, pulse_id));
-        }
 
-        let acct_wasm_path = self.config.wasm_artifacts_dir.join("turq_account.wasm");
-        let factory_wasm_path = self.config.wasm_artifacts_dir.join("turq_factory.wasm");
-        if !acct_wasm_path.exists() || !factory_wasm_path.exists() {
-            return Err(AppError::Internal(
-                "TURQ_FACTORY_CONTRACT_ID is unset and compiled WASM artifacts were not found"
-                    .to_owned(),
-            ));
-        }
-
-        let acct_wasm = tokio::fs::read(&acct_wasm_path).await.map_err(|e| {
-            AppError::Internal(format!("failed to read {}: {e}", acct_wasm_path.display()))
-        })?;
-        let acct_hash = sha256_wasm(&acct_wasm);
-        self.upload_wasm_bytes(acct_wasm).await?;
-
-        let factory_wasm = tokio::fs::read(&factory_wasm_path).await.map_err(|e| {
-            AppError::Internal(format!(
-                "failed to read {}: {e}",
-                factory_wasm_path.display()
-            ))
-        })?;
-        let factory_hash = sha256_wasm(&factory_wasm);
-        self.upload_wasm_bytes(factory_wasm).await?;
-
-        let factory_salt = sha256_bytes(b"turq:bootstrap:factory:v1");
-        let acct_hash_scval =
-            ScVal::Bytes(ScBytes(acct_hash.to_vec().try_into().map_err(|_| {
-                AppError::Internal("invalid wasm hash length".into())
-            })?));
-        let factory_id = self
-            .create_contract_v2(factory_salt, factory_hash, vec![acct_hash_scval])
-            .await?;
-        self.db.set_meta("factory_contract_id", &factory_id).await?;
-
-        let pulse_id = if let Some(existing_pulse) = self.current_pulse_id().await? {
-            Some(existing_pulse)
+        let factory_id = if let Some(pinned_factory) = &self.config.factory_contract_id {
+            if !self.rpc.is_contract_deployed(pinned_factory).await? {
+                return Err(AppError::UpstreamRpc(format!(
+                    "configured TURQ_FACTORY_CONTRACT_ID ({pinned_factory}) is not deployed on the target Stellar RPC"
+                )));
+            }
+            pinned_factory.clone()
         } else {
-            let pulse_wasm_path = self.config.wasm_artifacts_dir.join("turq_pulse.wasm");
-            if pulse_wasm_path.exists() {
+            let cached_factory = match self.db.get_meta("factory_contract_id").await? {
+                Some(fid) if self.rpc.is_contract_deployed(&fid).await? => Some(fid),
+                Some(stale) => {
+                    tracing::warn!(
+                        factory = %stale,
+                        "cached TurqFactory contract is missing on Stellar RPC; re-bootstrapping"
+                    );
+                    None
+                }
+                None => None,
+            };
+
+            if let Some(fid) = cached_factory {
+                fid
+            } else {
+                let acct_wasm_path = self.config.wasm_artifacts_dir.join("turq_account.wasm");
+                let factory_wasm_path = self.config.wasm_artifacts_dir.join("turq_factory.wasm");
+                if !acct_wasm_path.exists() || !factory_wasm_path.exists() {
+                    return Err(AppError::Internal(
+                        "TURQ_FACTORY_CONTRACT_ID is unset and compiled WASM artifacts were not found"
+                            .to_owned(),
+                    ));
+                }
+
+                let acct_wasm = tokio::fs::read(&acct_wasm_path).await.map_err(|e| {
+                    AppError::Internal(format!("failed to read {}: {e}", acct_wasm_path.display()))
+                })?;
+                let acct_hash = sha256_wasm(&acct_wasm);
+                self.upload_wasm_bytes(acct_wasm).await?;
+
+                let factory_wasm = tokio::fs::read(&factory_wasm_path).await.map_err(|e| {
+                    AppError::Internal(format!(
+                        "failed to read {}: {e}",
+                        factory_wasm_path.display()
+                    ))
+                })?;
+                let factory_hash = sha256_wasm(&factory_wasm);
+                self.upload_wasm_bytes(factory_wasm).await?;
+
+                let factory_salt = sha256_bytes(b"turq:bootstrap:factory:v1");
+                let acct_hash_scval =
+                    ScVal::Bytes(ScBytes(acct_hash.to_vec().try_into().map_err(|_| {
+                        AppError::Internal("invalid wasm hash length".into())
+                    })?));
+                let fid = self
+                    .create_contract_v2(factory_salt, factory_hash, vec![acct_hash_scval])
+                    .await?;
+                self.db.set_meta("factory_contract_id", &fid).await?;
+                fid
+            }
+        };
+
+        let pulse_id = if let Some(pinned_pulse) = &self.config.pulse_contract_id {
+            Some(pinned_pulse.clone())
+        } else {
+            let cached_pulse = match self.db.get_meta("pulse_contract_id").await? {
+                Some(pid) if self.rpc.is_contract_deployed(&pid).await? => Some(pid),
+                Some(stale) => {
+                    tracing::warn!(
+                        pulse = %stale,
+                        "cached TurqPulse contract is missing on Stellar RPC; re-bootstrapping"
+                    );
+                    None
+                }
+                None => None,
+            };
+
+            if let Some(pid) = cached_pulse {
+                Some(pid)
+            } else if pulse_wasm_path.exists() {
                 let pulse_wasm = tokio::fs::read(&pulse_wasm_path).await.map_err(|e| {
                     AppError::Internal(format!("failed to read {}: {e}", pulse_wasm_path.display()))
                 })?;
@@ -364,6 +432,12 @@ impl Relayer {
         let receipt = self
             .submit_validated_xdr_internal(&unsigned_b64, false)
             .await?;
+        if !self.rpc.is_contract_deployed(&c_address).await? {
+            return Err(AppError::UpstreamRpc(format!(
+                "deploy_account settled ({}) but smart account {c_address} is still absent on ledger",
+                receipt.tx_hash
+            )));
+        }
         self.db.upsert_wallet(&c_address, &pk_hex).await?;
 
         Ok(DeployAccountOutcome {

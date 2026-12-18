@@ -49,7 +49,7 @@ export function formatActionableError(err: unknown): string {
       case "RATE_LIMITED":
         return `${err.message}. Wait for the cooldown timer before retrying.`;
       case "ACCOUNT_NOT_DEPLOYED":
-        return "Smart Account is not deployed yet — deploy it from Onboarding or Portfolio first.";
+        return "Smart Account is not deployed yet — click Deploy Smart Account on Portfolio to activate it.";
       case "WALLET_FROZEN":
         return "Wallet is frozen — unfreeze in Settings or the top-bar Freeze control before signing.";
       case "TOKEN_REVOKED":

@@ -179,6 +179,46 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
       return buildStatusSnapshot();
     }
 
+    case "REBIND_FACTORY": {
+      const session = requireUnlocked();
+      const mnemonicPhrase = wasm_export_mnemonic(
+        session.record.vaultJson,
+        session.passphrase,
+      );
+      const createdJson = wasm_import_wallet(
+        mnemonicPhrase,
+        session.passphrase,
+        msg.factoryCAddress,
+        msg.networkPassphrase,
+      );
+      const parsed = JSON.parse(createdJson) as {
+        public_key_hex: string;
+        public_key_sha256_hex: string;
+        deploy_salt_hex: string;
+        c_address: string;
+        vault_json: string;
+      };
+      const record = await writeStoredVault({
+        vaultJson: parsed.vault_json,
+        cAddress: parsed.c_address,
+        publicKeyHex: parsed.public_key_hex,
+        publicKeySha256Hex: parsed.public_key_sha256_hex,
+        deploySaltHex: parsed.deploy_salt_hex,
+        factoryContractId: msg.factoryCAddress,
+        createdAt: session.record.createdAt,
+      });
+      const identity: PublicWalletIdentity = {
+        c_address: record.cAddress,
+        public_key_hex: record.publicKeyHex,
+        public_key_sha256_hex: record.publicKeySha256Hex,
+        deploy_salt_hex: record.deploySaltHex,
+        factory_contract_id: record.factoryContractId,
+      };
+      unlockedSession = { record, passphrase: session.passphrase, identity };
+      resetAutoLockTimer();
+      return buildStatusSnapshot();
+    }
+
     case "UNLOCK_VAULT": {
       const stored = await readStoredVault();
       if (!stored) {

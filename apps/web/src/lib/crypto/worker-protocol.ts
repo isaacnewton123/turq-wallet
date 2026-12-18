@@ -43,6 +43,11 @@ export type WorkerMethod =
       factoryCAddress: string;
       networkPassphrase: string;
     }
+  | {
+      type: "REBIND_FACTORY";
+      factoryCAddress: string;
+      networkPassphrase: string;
+    }
   | { type: "UNLOCK_VAULT"; passphrase: string }
   | { type: "LOCK_VAULT" }
   | { type: "WIPE_VAULT" }

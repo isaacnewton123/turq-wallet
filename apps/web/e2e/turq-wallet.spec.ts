@@ -748,4 +748,37 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
 
     await page.setViewportSize({ width: 1280, height: 720 });
   });
+
+  test("7. recovers from stale mock ledger via Portfolio Deploy Smart Account banner and self-healing Get Testnet XLM", async ({
+    page,
+  }) => {
+    await createAndFundFreshWallet(page);
+
+    // 1. Wipe mock Stellar ledger (simulates restarting mock:stellar while turq.db still holds stale factory_contract_id).
+    mockStellar.resetLedgerForTesting();
+    await page.getByRole("button", { name: "Refresh balances" }).click();
+
+    await expect(page.getByTestId("portfolio-deploy-banner")).toBeVisible();
+    await expect(page.getByTestId("portfolio-deploy-btn")).toBeVisible();
+
+    // 2. Deploy manually via Portfolio banner -> auto-rebootstraps factory & re-deploys Smart Account cleanly.
+    await page.getByTestId("portfolio-deploy-btn").click();
+    await expect(page.getByTestId("portfolio-deploy-banner")).toBeHidden();
+    await expect(
+      page.getByTestId("toast-success").filter({ hasText: "Smart Account deployed on Stellar Testnet." }),
+    ).toBeVisible();
+
+    // 3. Wipe mock ledger a second time and verify Get Testnet XLM auto-deploys + funds 100 XLM seamlessly.
+    mockStellar.resetLedgerForTesting();
+    await page.getByRole("button", { name: "Refresh balances" }).click();
+    await expect(page.getByTestId("portfolio-deploy-banner")).toBeVisible();
+
+    // Wait >1s for the E2E server faucet cooldown between drips, then click Get Testnet XLM directly.
+    await page.waitForTimeout(1_100);
+    await page.getByRole("button", { name: "Get Testnet XLM" }).click();
+    await expect(page.getByTestId("portfolio-deploy-banner")).toBeHidden();
+    await expect(
+      page.getByTestId("balance-value-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
+    ).toHaveText("100.00");
+  });
 });

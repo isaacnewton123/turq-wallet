@@ -107,6 +107,10 @@ class CryptoWorkerClient {
     return this.call({ type: "CREATE_OR_IMPORT_VAULT", ...params });
   }
 
+  rebindFactory(factoryCAddress: string, networkPassphrase: string): Promise<VaultStatusSnapshot> {
+    return this.call({ type: "REBIND_FACTORY", factoryCAddress, networkPassphrase });
+  }
+
   unlockVault(passphrase: string): Promise<VaultStatusSnapshot> {
     return this.call({ type: "UNLOCK_VAULT", passphrase });
   }

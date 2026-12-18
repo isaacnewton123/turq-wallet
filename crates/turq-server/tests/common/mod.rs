@@ -759,9 +759,14 @@ fn execute_or_sim_host_fn(
                 .ok_or_else(|| "bad contract address".to_owned())?;
             let method = String::from_utf8_lossy(invoke.function_name.0.as_slice()).to_string();
 
-            if Some(target.as_str()) == state.factory_contract_id.as_deref()
-                && method == "deploy_account"
-            {
+            if method == "deploy_account" {
+                if Some(target.as_str()) != state.factory_contract_id.as_deref()
+                    || !state.deployed_contracts.contains(&target)
+                {
+                    return Err(format!(
+                        "HostError: Error(Storage, MissingValue): factory contract {target} is not deployed"
+                    ));
+                }
                 let Some(ScVal::Bytes(pk_bytes)) = invoke.args.first() else {
                     return Err("deploy_account expects BytesN<1952>".to_owned());
                 };

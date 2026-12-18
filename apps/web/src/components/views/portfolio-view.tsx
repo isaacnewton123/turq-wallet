@@ -71,11 +71,13 @@ function formatActivityDate(iso: string): string {
 export function PortfolioView() {
   const {
     identity,
+    factoryContractId,
     accountInfo,
     approvals,
     pendingCount,
     localActivity,
     fundFromFaucet,
+    deployCurrentAccount,
     refreshWalletState,
     openReceiveModal,
     openFreezeModal,
@@ -83,6 +85,7 @@ export function PortfolioView() {
   } = useWallet();
 
   const [faucetBusy, setFaucetBusy] = useState(false);
+  const [deployBusy, setDeployBusy] = useState(false);
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [assetTab, setAssetTab] = useState<AssetTab>("coins");
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
@@ -176,6 +179,33 @@ export function PortfolioView() {
 
   const isFrozen = accountInfo?.is_frozen ?? false;
   const maxPerTx = accountInfo?.max_per_tx_stroops;
+  const factoryMismatch = Boolean(
+    identity.factory_contract_id &&
+      factoryContractId &&
+      identity.factory_contract_id !== factoryContractId,
+  );
+  const needsDeploy = Boolean(
+    factoryMismatch ||
+      (accountInfo && (!accountInfo.deployed || !accountInfo.ml_dsa_public_key_hex)),
+  );
+
+  const handleDeploy = async () => {
+    if (deployBusy) return;
+    setDeployBusy(true);
+    try {
+      const deployed = await deployCurrentAccount();
+      announceNotice(
+        "success",
+        deployed.already_deployed
+          ? "Smart Account verified and synced with Testnet."
+          : "Smart Account deployed on Stellar Testnet.",
+      );
+    } catch (err) {
+      announceNotice("error", formatActionableError(err));
+    } finally {
+      setDeployBusy(false);
+    }
+  };
 
   const handleFund = async () => {
     if (faucetBusy) return;
@@ -201,6 +231,32 @@ export function PortfolioView() {
 
   return (
     <div className="w-full min-w-0 space-y-6">
+      {needsDeploy && (
+        <div
+          data-testid="portfolio-deploy-banner"
+          className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-5 shadow-[var(--card-shadow)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-semibold text-ink">
+              Smart Account activation required
+            </p>
+            <p className="text-xs leading-relaxed text-muted">
+              Your Smart Account isn&apos;t active on the current Testnet ledger yet. Activation is free and sponsored by Turq.
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="portfolio-deploy-btn"
+            onClick={() => void handleDeploy()}
+            disabled={deployBusy || faucetBusy}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+          >
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            <span>{deployBusy ? "Deploying…" : "Deploy Smart Account"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Hero Balance Stage */}
       <section
         data-tour="hero-balance"

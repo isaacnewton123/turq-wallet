@@ -310,7 +310,10 @@ export async function startMockStellarTestnet(options = {}) {
         const method = invoke.functionName.toString();
         const args = invoke.args;
 
-        if (state.factoryContractId && target === state.factoryContractId && method === "deploy_account") {
+        if (method === "deploy_account") {
+          if (!state.factoryContractId || target !== state.factoryContractId || !state.deployedContracts.has(target)) {
+            throw new Error(`HostError: Error(Storage, MissingValue): factory contract ${target} is not deployed`);
+          }
           const pkVal = args[0];
           if (!pkVal || pkVal.type !== "scvBytes") {
             throw new Error("deploy_account expects BytesN<1952>");
@@ -333,8 +336,11 @@ export async function startMockStellarTestnet(options = {}) {
           return { ret: Address.fromString(cAddr).toScVal(), auth: [] };
         }
 
-        if (state.smartAccounts.has(target)) {
+        if (["is_frozen", "get_max_per_tx", "set_frozen", "set_max_per_tx", "rotate_signer"].includes(method)) {
           const acct = state.smartAccounts.get(target);
+          if (!acct) {
+            throw new Error(`HostError: Error(Storage, MissingValue): smart account ${target} is not deployed`);
+          }
           if (method === "is_frozen") {
             return { ret: xdr.ScVal.scvBool(acct.isFrozen), auth: [] };
           }
@@ -750,6 +756,18 @@ export async function startMockStellarTestnet(options = {}) {
     friendbotUrl: `${baseUrl}/friendbot`,
     exposedClassicG: EXPOSED_CLASSIC_G,
     corpIssuerG: CORP_ISSUER_G,
+    resetLedgerForTesting: () => {
+      state.classicAccounts.clear();
+      state.uploadedWasms.clear();
+      state.deployedContracts = new Set([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET, corpSac]);
+      state.factoryContractId = null;
+      state.pulseContractId = null;
+      state.smartAccounts.clear();
+      state.sacBalances.clear();
+      state.pulseBalances.clear();
+      state.pulseAttestations.clear();
+      state.settledTxs.clear();
+    },
     close: () =>
       new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
