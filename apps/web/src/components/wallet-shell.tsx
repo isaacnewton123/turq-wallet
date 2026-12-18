@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck, X } from "lucide-react";
+import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AccountMenu } from "@/components/account-menu";
@@ -31,8 +31,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     accountInfo,
     pendingCount,
     onboardingCompletePending,
-    bannerNotice,
-    clearNotice,
     openFreezeModal,
   } = useWallet();
 
@@ -188,32 +186,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
             >
               Review
             </Link>
-          </div>
-        )}
-
-        {bannerNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`flex min-w-0 items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-xs ${
-              bannerNotice.kind === "error"
-                ? "border-danger/30 bg-danger-container text-on-danger-container"
-                : bannerNotice.kind === "success"
-                  ? "border-primary/25 bg-secondary-container text-on-secondary-container"
-                  : "border-caution/30 bg-card text-caution"
-            }`}
-          >
-            <span className="min-w-0 flex-1 font-medium break-words [overflow-wrap:anywhere]">
-              {bannerNotice.text}
-            </span>
-            <button
-              type="button"
-              onClick={clearNotice}
-              aria-label="Dismiss notification"
-              className="shrink-0 rounded-full p-1 transition-colors hover:bg-well"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
           </div>
         )}
 

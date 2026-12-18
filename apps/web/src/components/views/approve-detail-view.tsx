@@ -29,7 +29,6 @@ export function ApproveDetailView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!approvalId) return;
@@ -58,7 +57,6 @@ export function ApproveDetailView() {
   const handleApproveAndSign = async () => {
     if (!item || busy) return;
     setBusy(true);
-    setActionError(null);
 
     try {
       const rpcUrl = getStellarRpcUrl();
@@ -82,9 +80,21 @@ export function ApproveDetailView() {
       const res = await turqApi.submitApproval(item.approval_id, enforced.enforcingTxXdr);
       setItem((prev) => (prev ? { ...prev, ...res.approval } : null));
       await refreshWalletState();
-      announceNotice("success", "Request approved and completed on Stellar Testnet.");
+      announceNotice(
+        "success",
+        "Request approved and completed on Stellar Testnet.",
+        res.approval.tx_hash
+          ? {
+              action: {
+                label: "View receipt",
+                href: stellarLabTxUrl(res.approval.tx_hash),
+                external: true,
+              },
+            }
+          : undefined,
+      );
     } catch (err) {
-      setActionError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setBusy(false);
     }
@@ -93,7 +103,6 @@ export function ApproveDetailView() {
   const handleReject = async () => {
     if (!item || busy) return;
     setBusy(true);
-    setActionError(null);
     try {
       const updated = await turqApi.rejectApproval(
         item.approval_id,
@@ -104,7 +113,7 @@ export function ApproveDetailView() {
       await refreshWalletState();
       announceNotice("info", "Request declined.");
     } catch (err) {
-      setActionError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setBusy(false);
     }
@@ -253,15 +262,6 @@ export function ApproveDetailView() {
             >
               View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
-          </div>
-        )}
-
-        {actionError && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-          >
-            {actionError}
           </div>
         )}
 

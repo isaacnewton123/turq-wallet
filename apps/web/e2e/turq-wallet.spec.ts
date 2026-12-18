@@ -248,6 +248,17 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
   }) => {
     const { cAddress, phrase } = await createAndFundFreshWallet(page, { startTour: true });
 
+    // Floating faucet success toast appears top-right (position: fixed) with receipt link and dismisses cleanly
+    const viewportPos = await page
+      .getByTestId("toast-viewport")
+      .evaluate((el) => getComputedStyle(el).position);
+    expect(viewportPos).toBe("fixed");
+    const faucetToast = page.getByTestId("toast-success").filter({ hasText: "Added 100.00 Testnet XLM" });
+    await expect(faucetToast).toBeVisible();
+    await expect(faucetToast.getByRole("link", { name: "View receipt" })).toBeVisible();
+    await faucetToast.getByTestId("toast-dismiss-btn").click();
+    await expect(faucetToast).toBeHidden();
+
     // Interactive walkthrough tour appears and steps cleanly
     const tourCard = page.getByTestId("wallet-tour-card");
     await expect(tourCard).toBeVisible();
@@ -387,6 +398,13 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await page.getByTestId("approval-confirm-btn").click();
     await expect(page.getByRole("dialog")).toBeHidden();
 
+    const transferToast = page
+      .getByTestId("toast-success")
+      .filter({ hasText: "Transaction completed on Stellar Testnet." });
+    await expect(transferToast).toBeVisible();
+    await expect(transferToast.getByRole("link", { name: "View receipt" })).toBeVisible();
+    await expect(page.getByText("Transfer sent!")).toHaveCount(0);
+
     await navigateSpa(page, "/");
     await expect(
       page.getByTestId("balance-value-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
@@ -458,6 +476,15 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await createAndFundFreshWallet(page);
 
     await navigateSpa(page, "/audit");
+    await page.getByLabel("Classic Stellar address (G…)").fill("not-a-g-address");
+    await page.getByRole("button", { name: "Check account" }).click();
+    const auditErrorToast = page
+      .getByTestId("toast-error")
+      .filter({ hasText: "Enter a classic Stellar address starting with G." });
+    await expect(auditErrorToast).toBeVisible();
+    await auditErrorToast.getByTestId("toast-dismiss-btn").click();
+    await expect(auditErrorToast).toBeHidden();
+
     await page.getByLabel("Classic Stellar address (G…)").fill(mockStellar.exposedClassicG);
     await page.getByRole("button", { name: "Check account" }).click();
 

@@ -14,7 +14,6 @@ import {
   isValidCAddress,
   isValidRecipientAddress,
   parseUnits7ToStroops,
-  stellarLabTxUrl,
 } from "@/lib/stroops";
 import type { BalanceEntry, RiskFlag } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
@@ -29,7 +28,14 @@ const AMOUNT_PRESETS = [
 export function SendSignView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { identity, accountInfo, approvals, localActivity, requestTxApproval } = useWallet();
+  const {
+    identity,
+    accountInfo,
+    approvals,
+    localActivity,
+    requestTxApproval,
+    announceNotice,
+  } = useWallet();
 
   const initialAsset = searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
@@ -39,8 +45,6 @@ export function SendSignView() {
   const [recipient, setRecipient] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [memoNote, setMemoNote] = useState("");
-  const [transferError, setTransferError] = useState<string | null>(null);
-  const [lastTxHash, setLastTxHash] = useState<string | null>(null);
 
   const tokenOptions = useMemo<BalanceEntry[]>(() => {
     const existing = accountInfo?.balances ?? [];
@@ -140,8 +144,6 @@ export function SendSignView() {
 
   const handleSelectKnownToken = (sac: string) => {
     setSelectedChoice(sac);
-    setTransferError(null);
-    setLastTxHash(null);
   };
 
   const handleSelectCustomToken = (prefillSac?: string) => {
@@ -149,15 +151,11 @@ export function SendSignView() {
       setCustomAssetSac(prefillSac);
     }
     setSelectedChoice("custom");
-    setTransferError(null);
-    setLastTxHash(null);
   };
 
   const handleBackToTokens = () => {
     setSelectedChoice(null);
     setDidClearInitialAsset(true);
-    setTransferError(null);
-    setLastTxHash(null);
     if (initialAsset) {
       router.replace("/send", { scroll: false });
     }
@@ -175,16 +173,14 @@ export function SendSignView() {
 
   const handleTransferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setTransferError(null);
-    setLastTxHash(null);
 
     if (!isValidCAddress(selectedSac)) {
-      setTransferError("Enter a valid token contract address starting with C.");
+      announceNotice("error", "Enter a valid token contract address starting with C.");
       return;
     }
     const cleanRecipient = recipient.trim();
     if (!isValidRecipientAddress(cleanRecipient)) {
-      setTransferError("Enter a valid Stellar wallet address starting with G or C.");
+      announceNotice("error", "Enter a valid Stellar wallet address starting with G or C.");
       return;
     }
 
@@ -192,7 +188,7 @@ export function SendSignView() {
     try {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
-      setTransferError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
       return;
     }
 
@@ -223,7 +219,6 @@ export function SendSignView() {
     });
 
     if (receipt) {
-      setLastTxHash(receipt.tx_hash);
       setAmountInput("");
     }
   };
@@ -473,32 +468,6 @@ export function SendSignView() {
                 className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
               />
             </div>
-
-            {transferError && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-              >
-                {transferError}
-              </div>
-            )}
-
-            {lastTxHash && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
-              >
-                <span className="font-semibold">Transfer sent!</span>
-                <a
-                  href={stellarLabTxUrl(lastTxHash)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold underline"
-                >
-                  View receipt
-                </a>
-              </div>
-            )}
 
             <button
               type="submit"

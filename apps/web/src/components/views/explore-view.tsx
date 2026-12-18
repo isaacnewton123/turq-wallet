@@ -95,21 +95,17 @@ export function ExploreView() {
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
-  const [dappsError, setDappsError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
   // Turq Pulse console state
   const [pulseVaultBalance, setPulseVaultBalance] = useState<string>("0");
   const [pulseAttestation, setPulseAttestation] = useState<Record<string, unknown> | null>(null);
   const [pulseReadBusy, setPulseReadBusy] = useState(false);
-  const [pulseReadError, setPulseReadError] = useState<string | null>(null);
 
   const [depositAmount, setDepositAmount] = useState("10");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [attestTextOrHex, setAttestTextOrHex] = useState("Turq Post-Quantum Verification");
   const [attestNote, setAttestNote] = useState("Verified on Stellar Testnet");
-  const [pulseActionError, setPulseActionError] = useState<string | null>(null);
 
   const resolvedPulseId = useMemo(() => {
     if (pulseContractId) return pulseContractId;
@@ -129,7 +125,6 @@ export function ExploreView() {
   const [inspectedFns, setInspectedFns] = useState<ContractSpecFunction[]>([]);
   const [inspectBusy, setInspectBusy] = useState(false);
   const [readOutput, setReadOutput] = useState<string | null>(null);
-  const [invokerError, setInvokerError] = useState<string | null>(null);
   const [openArgTypeIdx, setOpenArgTypeIdx] = useState<number | null>(null);
 
   useEffect(() => {
@@ -139,11 +134,10 @@ export function ExploreView() {
       .then((entries) => {
         if (active) {
           setDapps(entries);
-          setDappsError(null);
         }
       })
       .catch((err) => {
-        if (active) setDappsError(formatActionableError(err));
+        if (active) announceNotice("error", formatActionableError(err));
       })
       .finally(() => {
         if (active) setDappsLoading(false);
@@ -151,12 +145,11 @@ export function ExploreView() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [announceNotice]);
 
   const refreshPulseState = useCallback(async () => {
     if (!resolvedPulseId || !identity?.c_address) return;
     setPulseReadBusy(true);
-    setPulseReadError(null);
     const { rpcUrl, relayerG } = getApprovalDefaults(relayerGAddress);
     try {
       const [balRes, attRes] = await Promise.all([
@@ -185,11 +178,11 @@ export function ExploreView() {
         attRes && typeof attRes === "object" ? (attRes as Record<string, unknown>) : null,
       );
     } catch (err) {
-      setPulseReadError(formatActionableError(err));
+      announceNotice("error", `Could not refresh vault status: ${formatActionableError(err)}`);
     } finally {
       setPulseReadBusy(false);
     }
-  }, [identity, relayerGAddress, resolvedPulseId]);
+  }, [announceNotice, identity, relayerGAddress, resolvedPulseId]);
 
   useEffect(() => {
     const cAddr = identity?.c_address;
@@ -223,15 +216,16 @@ export function ExploreView() {
         setPulseAttestation(
           attRes && typeof attRes === "object" ? (attRes as Record<string, unknown>) : null,
         );
-        setPulseReadError(null);
       })
       .catch((err) => {
-        if (active) setPulseReadError(formatActionableError(err));
+        if (active) {
+          announceNotice("error", `Could not refresh vault status: ${formatActionableError(err)}`);
+        }
       });
     return () => {
       active = false;
     };
-  }, [identity, relayerGAddress, resolvedPulseId]);
+  }, [announceNotice, identity, relayerGAddress, resolvedPulseId]);
 
   const filteredDapps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -285,18 +279,16 @@ export function ExploreView() {
       }),
     );
     setReadOutput(null);
-    setInvokerError(null);
   };
 
   const handlePulseDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvedPulseId) return;
-    setPulseActionError(null);
     let stroops: bigint;
     try {
       stroops = parseUnits7ToStroops(depositAmount);
     } catch (err) {
-      setPulseActionError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
       return;
     }
 
@@ -322,12 +314,11 @@ export function ExploreView() {
   const handlePulseWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvedPulseId) return;
-    setPulseActionError(null);
     let stroops: bigint;
     try {
       stroops = parseUnits7ToStroops(withdrawAmount);
     } catch (err) {
-      setPulseActionError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
       return;
     }
 
@@ -354,11 +345,10 @@ export function ExploreView() {
   const handlePulseAttest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvedPulseId) return;
-    setPulseActionError(null);
 
     const noteClean = attestNote.trim();
     if (new TextEncoder().encode(noteClean).length > 128) {
-      setPulseActionError("Keep your note under 128 bytes.");
+      announceNotice("error", "Keep your note under 128 bytes.");
       return;
     }
 
@@ -387,10 +377,9 @@ export function ExploreView() {
   };
 
   const handleInspectSpec = async () => {
-    setInvokerError(null);
     const cid = invokerContractId.trim();
     if (!isValidCAddress(cid)) {
-      setInvokerError("Enter a valid C… contract address to inspect.");
+      announceNotice("error", "Enter a valid C… contract address to inspect.");
       return;
     }
     setInspectBusy(true);
@@ -414,7 +403,7 @@ export function ExploreView() {
         );
       }
     } catch (err) {
-      setInvokerError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setInspectBusy(false);
     }
@@ -424,11 +413,10 @@ export function ExploreView() {
     invokerArgs.map((arg) => encodeTypedScVal(arg.type, arg.value));
 
   const handleInvokerRead = async () => {
-    setInvokerError(null);
     setReadOutput(null);
     const cid = invokerContractId.trim();
     if (!isValidCAddress(cid)) {
-      setInvokerError("Enter a valid C… contract address.");
+      announceNotice("error", "Enter a valid C… contract address.");
       return;
     }
     try {
@@ -443,23 +431,22 @@ export function ExploreView() {
       });
       setReadOutput(JSON.stringify(val, null, 2));
     } catch (err) {
-      setInvokerError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     }
   };
 
   const handleInvokerWrite = async () => {
-    setInvokerError(null);
     const cid = invokerContractId.trim();
     const fn = invokerMethod.trim();
     if (!isValidCAddress(cid) || !fn) {
-      setInvokerError("Provide both a valid C… contract ID and method name.");
+      announceNotice("error", "Provide both a valid C… contract ID and method name.");
       return;
     }
     let encodedArgs;
     try {
       encodedArgs = encodeCurrentArgs();
     } catch (err) {
-      setInvokerError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
       return;
     }
 
@@ -524,13 +511,12 @@ export function ExploreView() {
                 : `https://${raw.replace(/\s+/g, "")}`;
               const parsed = new URL(candidate);
               if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-                setSearchNotice("Only http:// or https:// app URLs can be opened.");
+                announceNotice("error", "Only http:// or https:// app URLs can be opened.");
                 return;
               }
-              setSearchNotice(null);
               window.open(parsed.toString(), "_blank", "noopener,noreferrer");
             } catch {
-              setSearchNotice("Enter a valid domain or URL (for example, app.aqua.network).");
+              announceNotice("error", "Enter a valid domain or URL (for example, app.aqua.network).");
             }
           }}
           className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center"
@@ -549,7 +535,6 @@ export function ExploreView() {
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setSearchNotice(null);
               }}
               placeholder="Search apps by name or paste a dApp URL (e.g. app.aqua.network)…"
               className="w-full rounded-full border border-hairline bg-well py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-muted/60"
@@ -564,11 +549,6 @@ export function ExploreView() {
             Open site
           </button>
         </form>
-        {searchNotice && (
-          <p role="alert" className="mt-2 px-2 text-xs text-danger">
-            {searchNotice}
-          </p>
-        )}
       </section>
 
       {/* Featured Interactive App: Turq Pulse */}
@@ -626,17 +606,6 @@ export function ExploreView() {
             )}
           </div>
         </div>
-
-        {pulseReadError && (
-          <p role="alert" className="text-xs text-caution">
-            Could not refresh vault status: {pulseReadError}
-          </p>
-        )}
-        {pulseActionError && (
-          <p role="alert" className="text-xs text-danger">
-            {pulseActionError}
-          </p>
-        )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <form
@@ -756,17 +725,12 @@ export function ExploreView() {
           <span className="text-xs text-muted">{filteredDapps.length} apps</span>
         </div>
 
-        {dappsError && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
-          >
-            {dappsError}
-          </div>
-        )}
-
         {dappsLoading ? (
           <div className="surface-sheet p-6 text-xs text-muted">Loading Stellar apps…</div>
+        ) : filteredDapps.length === 0 ? (
+          <div className="surface-sheet p-6 text-center text-xs text-muted">
+            No apps available right now.
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {filteredDapps.map((entry) => (
@@ -1034,15 +998,6 @@ export function ExploreView() {
                 </div>
               ))}
             </div>
-
-            {invokerError && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-              >
-                {invokerError}
-              </div>
-            )}
 
             {readOutput !== null && (
               <div className="min-w-0 rounded-2xl bg-well p-4 text-xs">

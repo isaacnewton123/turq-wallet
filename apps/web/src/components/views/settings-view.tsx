@@ -52,16 +52,13 @@ export function SettingsView() {
   // Recovery phrase reveal
   const [revealPassphrase, setRevealPassphrase] = useState("");
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
-  const [revealError, setRevealError] = useState<string | null>(null);
 
   // Per-transaction cap
   const [maxPerTxInput, setMaxPerTxInput] = useState("250");
-  const [policyError, setPolicyError] = useState<string | null>(null);
 
   // Key rotation (advanced)
   const [rotatePkHex, setRotatePkHex] = useState("");
   const [rotateAck, setRotateAck] = useState(false);
-  const [rotateError, setRotateError] = useState<string | null>(null);
 
   // Reset wallet confirmation
   const [confirmWipe, setConfirmWipe] = useState(false);
@@ -79,18 +76,16 @@ export function SettingsView() {
 
   const handleExportMnemonic = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRevealError(null);
     try {
       const phrase = await cryptoWorker.exportMnemonic(revealPassphrase);
       setRevealedMnemonic(phrase);
       setRevealPassphrase("");
     } catch (err) {
-      setRevealError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     }
   };
 
   const handleSetMaxPerTx = async (clear: boolean) => {
-    setPolicyError(null);
     let scArg;
     let summary: string;
     if (clear) {
@@ -102,7 +97,7 @@ export function SettingsView() {
         scArg = encodeTypedScVal("option_i128", stroops.toString());
         summary = `Set per-transaction spending limit to ${formatFriendlyAmount(stroops)} XLM`;
       } catch (err) {
-        setPolicyError(formatActionableError(err));
+        announceNotice("error", formatActionableError(err));
         return;
       }
     }
@@ -121,14 +116,13 @@ export function SettingsView() {
 
   const handleRotateSigner = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRotateError(null);
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
     if (!/^[0-9a-fA-F]{3904}$/.test(cleanHex)) {
-      setRotateError("Replacement public key must be 3,904 hex characters (1,952 bytes).");
+      announceNotice("error", "Replacement public key must be 3,904 hex characters (1,952 bytes).");
       return;
     }
     if (!rotateAck) {
-      setRotateError("Confirm that you hold the recovery phrase for the replacement key.");
+      announceNotice("error", "Confirm that you hold the recovery phrase for the replacement key.");
       return;
     }
 
@@ -323,11 +317,6 @@ export function SettingsView() {
             Remove limit
           </button>
         </div>
-        {policyError && (
-          <p role="alert" className="text-xs text-danger">
-            {policyError}
-          </p>
-        )}
       </section>
 
       {/* Recovery Phrase Backup */}
@@ -373,11 +362,6 @@ export function SettingsView() {
               Show recovery phrase
             </button>
           </form>
-        )}
-        {revealError && (
-          <p role="alert" className="text-xs text-danger">
-            {revealError}
-          </p>
         )}
       </section>
 
@@ -482,11 +466,6 @@ export function SettingsView() {
               />
               I hold the recovery phrase for this replacement key.
             </label>
-            {rotateError && (
-              <p role="alert" className="text-xs text-danger">
-                {rotateError}
-              </p>
-            )}
             <button
               type="submit"
               className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution transition-colors duration-150 hover:bg-container-high"

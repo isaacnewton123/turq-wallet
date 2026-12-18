@@ -17,8 +17,10 @@ import {
   formatStroopsToUnits7,
   friendlyAssetMeta,
   friendlyRiskMeta,
+  stellarLabTxUrl,
   truncateStrKey,
 } from "@/lib/stroops";
+import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import type { PublicWalletIdentity, RiskFlag } from "@/lib/types";
 import {
   type ApprovalModalTarget,
@@ -77,7 +79,7 @@ interface ApprovalModalDialogProps {
   completeAgentApproval: (
     res: Parameters<ReturnType<typeof useWallet>["completeAgentApproval"]>[0],
   ) => Promise<void>;
-  announceNotice: (kind: "success" | "error" | "info", text: string) => void;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }
 
 function ApprovalModalDialog({
@@ -94,7 +96,6 @@ function ApprovalModalDialog({
   const [simError, setSimError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RecordingPreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const submitLockRef = useRef(false);
 
   useEffect(() => {
@@ -156,7 +157,6 @@ function ApprovalModalDialog({
     if (submitLockRef.current || submitting) return;
     submitLockRef.current = true;
     setSubmitting(true);
-    setSubmitError(null);
 
     try {
       const rpcUrl = getStellarRpcUrl();
@@ -182,7 +182,13 @@ function ApprovalModalDialog({
         });
 
         const receipt = await turqApi.sponsorTx(enforced.enforcingTxXdr);
-        announceNotice("success", "Transaction completed on Stellar Testnet.");
+        announceNotice("success", "Transaction completed on Stellar Testnet.", {
+          action: {
+            label: "View receipt",
+            href: stellarLabTxUrl(receipt.tx_hash),
+            external: true,
+          },
+        });
         await completeUserApproval(receipt);
       } else {
         let expirationLedger = 60_000;
@@ -206,11 +212,23 @@ function ApprovalModalDialog({
           modalTarget.approval.approval_id,
           enforced.enforcingTxXdr,
         );
-        announceNotice("success", "AI assistant request approved and settled.");
+        announceNotice(
+          "success",
+          "AI assistant request approved and settled.",
+          res.approval.tx_hash
+            ? {
+                action: {
+                  label: "View receipt",
+                  href: stellarLabTxUrl(res.approval.tx_hash),
+                  external: true,
+                },
+              }
+            : undefined,
+        );
         await completeAgentApproval(res.approval);
       }
     } catch (err) {
-      setSubmitError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);
@@ -221,7 +239,6 @@ function ApprovalModalDialog({
     if (modalTarget.mode === "user" || submitLockRef.current || submitting) return;
     submitLockRef.current = true;
     setSubmitting(true);
-    setSubmitError(null);
 
     try {
       const updated = await turqApi.rejectApproval(
@@ -232,7 +249,7 @@ function ApprovalModalDialog({
       announceNotice("info", "Request declined.");
       await completeAgentApproval(updated);
     } catch (err) {
-      setSubmitError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);
@@ -355,15 +372,6 @@ function ApprovalModalDialog({
               </div>
             </div>
           </TechDetails>
-
-          {submitError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-            >
-              {submitError}
-            </div>
-          )}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-hairline pt-4">

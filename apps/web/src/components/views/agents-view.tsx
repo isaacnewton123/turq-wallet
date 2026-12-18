@@ -83,7 +83,6 @@ export function AgentsView() {
   const [allowedContractsText, setAllowedContractsText] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
@@ -91,23 +90,21 @@ export function AgentsView() {
   // Connected assistants list state
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
   const [tokensLoading, setTokensLoading] = useState(false);
-  const [tokensError, setTokensError] = useState<string | null>(null);
 
   const loadTokens = useCallback(async () => {
     if (!identity?.c_address) return;
     setTokensLoading(true);
-    setTokensError(null);
     try {
       const list = await turqApi.listTokens(identity.c_address, (m, p, b) =>
         cryptoWorker.signAdminProof(m, p, b),
       );
       setTokens(list);
     } catch (err) {
-      setTokensError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setTokensLoading(false);
     }
-  }, [identity]);
+  }, [announceNotice, identity]);
 
   useEffect(() => {
     const cAddr = identity?.c_address;
@@ -118,16 +115,15 @@ export function AgentsView() {
       .then((list) => {
         if (active) {
           setTokens(list);
-          setTokensError(null);
         }
       })
       .catch((err) => {
-        if (active) setTokensError(formatActionableError(err));
+        if (active) announceNotice("error", formatActionableError(err));
       });
     return () => {
       active = false;
     };
-  }, [identity]);
+  }, [announceNotice, identity]);
 
   if (!identity) return null;
 
@@ -151,6 +147,11 @@ export function AgentsView() {
       await navigator.clipboard.writeText(text);
       setCopiedKey(tag);
       setTimeout(() => setCopiedKey(null), 1800);
+      announceNotice(
+        "success",
+        tag === "raw_token" ? "Connection key copied." : "Configuration snippet copied.",
+        { durationMs: 2400 },
+      );
     } catch {
       // Ignore clipboard failure
     }
@@ -159,10 +160,9 @@ export function AgentsView() {
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (createBusy) return;
-    setCreateError(null);
 
     if (scopes.length === 0) {
-      setCreateError("Select at least one permission for this assistant.");
+      announceNotice("error", "Select at least one permission for this assistant.");
       return;
     }
 
@@ -172,11 +172,11 @@ export function AgentsView() {
       perTxStroops = parseUnits7ToStroops(perTxXlm);
       dailyStroops = parseUnits7ToStroops(dailyXlm);
     } catch (err) {
-      setCreateError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
       return;
     }
     if (perTxStroops > dailyStroops) {
-      setCreateError("Max per request cannot be higher than the daily limit.");
+      announceNotice("error", "Max per request cannot be higher than the daily limit.");
       return;
     }
 
@@ -186,7 +186,7 @@ export function AgentsView() {
       .filter(Boolean);
     for (const r of recipients) {
       if (!isValidRecipientAddress(r)) {
-        setCreateError(`"${r}" is not a valid G… or C… Stellar address.`);
+        announceNotice("error", `"${r}" is not a valid G… or C… Stellar address.`);
         return;
       }
     }
@@ -197,7 +197,7 @@ export function AgentsView() {
       .filter(Boolean);
     for (const c of contracts) {
       if (!isValidCAddress(c)) {
-        setCreateError(`"${c}" is not a valid C… app contract address.`);
+        announceNotice("error", `"${c}" is not a valid C… app contract address.`);
         return;
       }
     }
@@ -221,7 +221,7 @@ export function AgentsView() {
       announceNotice("success", `Connected "${created.token.label}".`);
       await loadTokens();
     } catch (err) {
-      setCreateError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setCreateBusy(false);
     }
@@ -532,12 +532,6 @@ export function AgentsView() {
             </button>
           </div>
 
-          {tokensError && (
-            <p role="alert" className="text-xs text-danger">
-              {tokensError}
-            </p>
-          )}
-
           {tokens.length === 0 ? (
             <div className="space-y-3 rounded-2xl bg-well p-5 text-center">
               <p className="text-xs text-muted">No AI assistants connected yet.</p>
@@ -751,15 +745,6 @@ export function AgentsView() {
                 </div>
               </div>
             </TechDetails>
-
-            {createError && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-              >
-                {createError}
-              </div>
-            )}
 
             <button
               type="submit"

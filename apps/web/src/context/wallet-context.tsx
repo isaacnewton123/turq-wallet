@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import { xdr } from "@stellar/stellar-sdk";
+import { ToastViewport } from "@/components/toast-viewport";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { appendLocalActivity, readLocalActivity } from "@/lib/crypto/vault-db";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -19,7 +20,15 @@ import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
+  stellarLabTxUrl,
 } from "@/lib/stroops";
+import {
+  enqueueToast,
+  removeToast,
+  type AnnounceNoticeOptions,
+  type ToastKind,
+  type ToastMessage,
+} from "@/lib/toast-queue";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
@@ -63,10 +72,7 @@ export interface UserApprovalInput {
   activityAmountStroops?: string;
 }
 
-export interface BannerNotice {
-  kind: "success" | "error" | "info";
-  text: string;
-}
+export type { AnnounceNoticeOptions, ToastKind, ToastMessage };
 
 interface WalletContextValue {
   status: VaultWorkerStatus | "loading";
@@ -81,14 +87,15 @@ interface WalletContextValue {
   approvals: ApprovalRecord[];
   pendingCount: number;
   localActivity: LocalActivityItem[];
-  bannerNotice: BannerNotice | null;
+  toasts: ToastMessage[];
   modalTarget: ApprovalModalTarget | null;
   freezeModalOpen: boolean;
   receiveModalOpen: boolean;
   onboardingCompletePending: boolean;
   tourOpen: boolean;
-  clearNotice: () => void;
-  announceNotice: (kind: BannerNotice["kind"], text: string) => void;
+  dismissToast: (id: string) => void;
+  clearToasts: () => void;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   refreshHealth: () => Promise<HealthResponse | null>;
   refreshWalletState: () => Promise<void>;
   unlock: (passphrase: string) => Promise<void>;
@@ -146,7 +153,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [accountInfo, setAccountInfo] = useState<AccountInfoResponse | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [localActivity, setLocalActivity] = useState<LocalActivityItem[]>([]);
-  const [bannerNotice, setBannerNotice] = useState<BannerNotice | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
   const [freezeModalOpen, setFreezeModalOpen] = useState(false);
   const [receiveModalOpen, setReceiveModalOpen] = useState(false);
@@ -154,17 +161,36 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [tourOpen, setTourOpen] = useState(false);
 
   const modalRef = useRef<ApprovalModalTarget | null>(null);
+  const toastSeqRef = useRef(0);
 
   useEffect(() => {
     modalRef.current = modalTarget;
   }, [modalTarget]);
 
-  const announceNotice = useCallback((kind: BannerNotice["kind"], text: string) => {
-    setBannerNotice({ kind, text });
+  const announceNotice = useCallback(
+    (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => {
+      const now = Date.now();
+      const id = `toast_${++toastSeqRef.current}_${now}`;
+      setToasts((prev) =>
+        enqueueToast(prev, {
+          id,
+          kind,
+          text,
+          action: options?.action,
+          durationMs: options?.durationMs,
+          createdAt: now,
+        }),
+      );
+    },
+    [],
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => removeToast(prev, id));
   }, []);
 
-  const clearNotice = useCallback(() => {
-    setBannerNotice(null);
+  const clearToasts = useCallback(() => {
+    setToasts([]);
   }, []);
 
   const refreshHealth = useCallback(async (): Promise<HealthResponse | null> => {
@@ -210,7 +236,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setStatus(snap.status);
       setIdentity(snap.identity);
       setAutoLockMinutesState(snap.autoLockMinutes);
-      setBannerNotice({ kind: "info", text: "Session locked after inactivity." });
+      announceNotice("info", "Session locked after inactivity.");
     });
 
     void (async () => {
@@ -233,7 +259,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubAutoLock();
     };
-  }, [refreshHealth, refreshWalletData]);
+  }, [announceNotice, refreshHealth, refreshWalletData]);
 
   const activeCAddress = identity?.c_address ?? null;
 
@@ -253,9 +279,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
       void refreshWalletData(activeCAddress);
       if (ev.status === "PENDING_APPROVAL") {
-        setBannerNotice({
-          kind: "info",
-          text: `New AI assistant request waiting: ${ev.summary}`,
+        announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
+          action: { label: "Review", href: "/agents" },
         });
       }
     });
@@ -263,7 +288,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [activeCAddress, refreshWalletData, status]);
+  }, [activeCAddress, announceNotice, refreshWalletData, status]);
 
   const factoryContractId = useMemo(() => {
     if (health?.factory_contract_id) return health.factory_contract_id;
@@ -313,13 +338,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setOnboardingCompletePending(false);
     setTourOpen(false);
     setReceiveModalOpen(false);
-    setBannerNotice({ kind: "info", text: "Wallet removed from this browser." });
-  }, []);
+    announceNotice("info", "Wallet removed from this browser.");
+  }, [announceNotice]);
 
-  const setAutoLockMinutes = useCallback(async (minutes: number) => {
-    const snap = await cryptoWorker.setAutoLockMinutes(minutes);
-    setAutoLockMinutesState(snap.autoLockMinutes);
-  }, []);
+  const setAutoLockMinutes = useCallback(
+    async (minutes: number) => {
+      const snap = await cryptoWorker.setAutoLockMinutes(minutes);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+      announceNotice("info", `Auto-lock set to ${minutes} minutes.`, { durationMs: 3000 });
+    },
+    [announceNotice],
+  );
 
   const createOrRestoreAndDeploy = useCallback(
     async (params: { mnemonicPhrase: string; passphrase: string; holdReadyStep?: boolean }) => {
@@ -408,6 +437,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     announceNotice(
       "success",
       `Added ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM to your wallet.`,
+      {
+        action: {
+          label: "View receipt",
+          href: stellarLabTxUrl(res.tx_hash),
+          external: true,
+        },
+      },
     );
   }, [announceNotice, identity, refreshWalletData]);
 
@@ -496,13 +532,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     approvals,
     pendingCount,
     localActivity,
-    bannerNotice,
+    toasts,
     modalTarget,
     freezeModalOpen,
     receiveModalOpen,
     onboardingCompletePending,
     tourOpen,
-    clearNotice,
+    dismissToast,
+    clearToasts,
     announceNotice,
     refreshHealth,
     refreshWalletState,
@@ -526,7 +563,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     closeFreezeModal,
   };
 
-  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+  return (
+    <WalletContext.Provider value={value}>
+      {children}
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+    </WalletContext.Provider>
+  );
 }
 
 export function useWallet(): WalletContextValue {

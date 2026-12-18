@@ -29,7 +29,7 @@ interface PostMessagePendingRequest {
 
 export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sign" }) {
   const searchParams = useSearchParams();
-  const { status, identity, unlock } = useWallet();
+  const { status, identity, unlock, announceNotice } = useWallet();
 
   const requestParam = searchParams.get("request");
   const callbackParam = searchParams.get("callback");
@@ -40,7 +40,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   const [postMsgReq, setPostMsgReq] = useState<PostMessagePendingRequest | null>(null);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [signedOutput, setSignedOutput] = useState<unknown>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [rejected, setRejected] = useState(false);
@@ -115,7 +114,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         },
       });
       setSignedOutput(null);
-      setActionError(null);
       setRejected(false);
     };
 
@@ -163,7 +161,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   const handleApprove = async () => {
     if (!identity || !activeRequest || callbackValidation.blockedError || busy) return;
     setBusy(true);
-    setActionError(null);
     try {
       let result: unknown;
       switch (activeRequest.method) {
@@ -235,6 +232,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       }
 
       setSignedOutput(result);
+      announceNotice("success", "Request approved and signed.");
       if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
         postMsgReq.source.postMessage(
           {
@@ -248,7 +246,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         setRedirectUrl(buildCallbackResultUrl(callbackValidation.safeUrl, result));
       }
     } catch (err) {
-      setActionError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setBusy(false);
     }
@@ -392,15 +390,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               )}
             </div>
           </TechDetails>
-
-          {actionError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-            >
-              {actionError}
-            </div>
-          )}
 
           {rejected && (
             <div

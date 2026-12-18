@@ -7,6 +7,7 @@ import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import { encodeTypedScVal, runRecordingSimulation, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import type { PublicWalletIdentity } from "@/lib/types";
 import { getApprovalDefaults, useWallet } from "@/context/wallet-context";
 
@@ -44,7 +45,7 @@ interface FreezeModalDialogProps {
   relayerGAddress: string | null;
   closeFreezeModal: () => void;
   refreshWalletState: () => Promise<void>;
-  announceNotice: (kind: "success" | "error" | "info", text: string) => void;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }
 
 function FreezeModalDialog({
@@ -58,7 +59,6 @@ function FreezeModalDialog({
   const targetFreezeState = !isFrozen;
   const [syncOnChain, setSyncOnChain] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -96,7 +96,6 @@ function FreezeModalDialog({
   const handleConfirm = async () => {
     if (busy) return;
     setBusy(true);
-    setErrorMsg(null);
 
     try {
       let txHash: string | undefined;
@@ -132,7 +131,7 @@ function FreezeModalDialog({
 
       closeFreezeModal();
     } catch (err) {
-      setErrorMsg(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setBusy(false);
     }
@@ -201,15 +200,6 @@ function FreezeModalDialog({
           />
           <span>Also enforce this pause directly on the Stellar network (recommended).</span>
         </label>
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="mt-4 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-          >
-            {errorMsg}
-          </div>
-        )}
 
         <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-hairline pt-4">
           <button

@@ -69,12 +69,11 @@ function stroopsToEditableUnits(stroops: string): string {
 
 export function AuditView() {
   const searchParams = useSearchParams();
-  const { identity, relayerGAddress, refreshWalletState } = useWallet();
+  const { identity, relayerGAddress, refreshWalletState, announceNotice } = useWallet();
 
   const initialQueryG = searchParams.get("g") ?? "";
   const [gAddressInput, setGAddressInput] = useState(initialQueryG);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [report, setReport] = useState<ClassicAuditReport | null>(null);
 
   const [selectedAssetSac, setSelectedAssetSac] = useState<string>(NATIVE_XLM_SAC_TESTNET);
@@ -82,25 +81,27 @@ export function AuditView() {
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
 
-  const runAudit = useCallback(async (targetG: string) => {
-    const clean = targetG.trim();
-    if (!isValidGAddress(clean)) {
-      setErrorMsg("Enter a classic Stellar address starting with G.");
-      return;
-    }
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await turqApi.auditClassicAccount(clean);
-      setReport(res);
-      setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-      setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
-    } catch (err) {
-      setErrorMsg(formatActionableError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const runAudit = useCallback(
+    async (targetG: string) => {
+      const clean = targetG.trim();
+      if (!isValidGAddress(clean)) {
+        announceNotice("error", "Enter a classic Stellar address starting with G.");
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await turqApi.auditClassicAccount(clean);
+        setReport(res);
+        setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
+        setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
+      } catch (err) {
+        announceNotice("error", formatActionableError(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [announceNotice],
+  );
 
   useEffect(() => {
     if (!initialQueryG || !isValidGAddress(initialQueryG)) return;
@@ -112,16 +113,15 @@ export function AuditView() {
           setReport(res);
           setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
           setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
-          setErrorMsg(null);
         }
       })
       .catch((err) => {
-        if (active) setErrorMsg(formatActionableError(err));
+        if (active) announceNotice("error", formatActionableError(err));
       });
     return () => {
       active = false;
     };
-  }, [initialQueryG]);
+  }, [announceNotice, initialQueryG]);
 
   const selectedMaxStroops = useMemo(() => {
     if (!report) return "0";
@@ -157,9 +157,11 @@ export function AuditView() {
       if (which === "xdr") {
         setCopiedXdr(true);
         setTimeout(() => setCopiedXdr(false), 1800);
+        announceNotice("success", "Transaction payload copied.", { durationMs: 2400 });
       } else {
         setCopiedCli(true);
         setTimeout(() => setCopiedCli(false), 1800);
+        announceNotice("success", "CLI command copied.", { durationMs: 2400 });
       }
     } catch {
       // Ignore clipboard failure
@@ -234,15 +236,6 @@ export function AuditView() {
             USDC Issuer ({truncateStrKey(USDC_ISSUER_TESTNET, 4, 4)})
           </button>
         </div>
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-          >
-            {errorMsg}
-          </div>
-        )}
       </section>
 
       {report && (

@@ -9,27 +9,24 @@ import type { SignedOffchainMessageResult } from "@/lib/crypto/worker-protocol";
 import { useWallet } from "@/context/wallet-context";
 
 export function MessageSignTool() {
-  const { identity } = useWallet();
+  const { identity, announceNotice } = useWallet();
 
   const [msgDomain, setMsgDomain] = useState("turq.local");
   const [msgText, setMsgText] = useState("");
   const [signedBundle, setSignedBundle] = useState<SignedOffchainMessageResult | null>(null);
   const [copiedSig, setCopiedSig] = useState(false);
   const [signBusy, setSignBusy] = useState(false);
-  const [signError, setSignError] = useState<string | null>(null);
 
   const [verifyDomain, setVerifyDomain] = useState("turq.local");
   const [verifyMessage, setVerifyMessage] = useState("");
   const [verifySigHex, setVerifySigHex] = useState("");
   const [verifyResult, setVerifyResult] = useState<boolean | null>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   if (!identity) return null;
 
   const handleSignOffchain = async (e: React.FormEvent) => {
     e.preventDefault();
     if (signBusy) return;
-    setSignError(null);
     setSignBusy(true);
     try {
       const domainClean = msgDomain.trim() || "turq.local";
@@ -40,14 +37,13 @@ export function MessageSignTool() {
       setVerifySigHex(res.signatureHex);
       setVerifyResult(null);
     } catch (err) {
-      setSignError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     } finally {
       setSignBusy(false);
     }
   };
 
   const handleVerifyOffchain = async () => {
-    setVerifyError(null);
     setVerifyResult(null);
     try {
       const timestamp = signedBundle?.timestamp ?? Math.floor(Date.now() / 1000);
@@ -61,7 +57,7 @@ export function MessageSignTool() {
       });
       setVerifyResult(valid);
     } catch (err) {
-      setVerifyError(formatActionableError(err));
+      announceNotice("error", formatActionableError(err));
     }
   };
 
@@ -71,6 +67,7 @@ export function MessageSignTool() {
       await navigator.clipboard.writeText(JSON.stringify(signedBundle, null, 2));
       setCopiedSig(true);
       setTimeout(() => setCopiedSig(false), 1800);
+      announceNotice("success", "Signature proof copied.", { durationMs: 2400 });
     } catch {
       // Ignore clipboard failures
     }
@@ -106,15 +103,6 @@ export function MessageSignTool() {
             className="mt-1.5 w-full rounded-2xl border border-hairline bg-card p-3.5 text-xs text-ink placeholder:text-muted/60"
           />
         </div>
-
-        {signError && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-          >
-            {signError}
-          </div>
-        )}
 
         <button
           type="submit"
@@ -204,12 +192,6 @@ export function MessageSignTool() {
             className="mt-1.5 w-full rounded-2xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink"
           />
         </TechDetails>
-
-        {verifyError && (
-          <p role="alert" className="text-xs text-danger">
-            {verifyError}
-          </p>
-        )}
 
         {verifyResult !== null && (
           <div

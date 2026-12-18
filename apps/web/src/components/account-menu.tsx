@@ -22,7 +22,7 @@ import { useWallet } from "@/context/wallet-context";
 export function AccountMenu() {
   const pathname = usePathname();
   const router = useRouter();
-  const { identity, accountInfo, openReceiveModal, openFreezeModal, startTour, lock } =
+  const { identity, accountInfo, openReceiveModal, openFreezeModal, startTour, lock, announceNotice } =
     useWallet();
   const { theme, toggleTheme } = useTurqTheme();
 
@@ -61,6 +61,7 @@ export function AccountMenu() {
       await navigator.clipboard.writeText(identity.c_address);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+      announceNotice("success", "Wallet address copied.", { durationMs: 2400 });
     } catch {
       // Clipboard blocked in restricted contexts
     }

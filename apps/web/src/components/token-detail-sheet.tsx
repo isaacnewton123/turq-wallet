@@ -41,7 +41,7 @@ function TokenDetailDialog({
   token: BalanceEntry;
   onClose: () => void;
 }) {
-  const { approvals, localActivity, openReceiveModal } = useWallet();
+  const { approvals, localActivity, openReceiveModal, announceNotice } = useWallet();
   const [copiedContract, setCopiedContract] = useState(false);
 
   useEffect(() => {
@@ -92,6 +92,7 @@ function TokenDetailDialog({
       await navigator.clipboard.writeText(token.sac_address);
       setCopiedContract(true);
       setTimeout(() => setCopiedContract(false), 1800);
+      announceNotice("success", "Token contract address copied.", { durationMs: 2400 });
     } catch {
       // Ignore clipboard failures
     }

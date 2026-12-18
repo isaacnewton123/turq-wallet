@@ -3,6 +3,7 @@
 import { Check, Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { truncateStrKey } from "@/lib/stroops";
+import { useWallet } from "@/context/wallet-context";
 
 interface AddressPillProps {
   address: string;
@@ -11,6 +12,7 @@ interface AddressPillProps {
 }
 
 export function AddressPill({ address, labelPrefix = "Address", className = "" }: AddressPillProps) {
+  const { announceNotice } = useWallet();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -18,6 +20,7 @@ export function AddressPill({ address, labelPrefix = "Address", className = "" }
       await navigator.clipboard.writeText(address);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+      announceNotice("success", `${labelPrefix} copied.`, { durationMs: 2400 });
     } catch {
       // Clipboard blocked in non-secure fallback contexts
     }

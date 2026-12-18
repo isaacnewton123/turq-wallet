@@ -4,10 +4,11 @@ import { Check, Copy, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { TechDetails } from "@/components/tech-details";
 import { generateQrSvg } from "@/lib/qr";
+import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import { useWallet } from "@/context/wallet-context";
 
 export function ReceiveModal() {
-  const { identity, receiveModalOpen, closeReceiveModal } = useWallet();
+  const { identity, receiveModalOpen, closeReceiveModal, announceNotice } = useWallet();
 
   if (!receiveModalOpen || !identity) return null;
 
@@ -16,6 +17,7 @@ export function ReceiveModal() {
       key={identity.c_address}
       cAddress={identity.c_address}
       onClose={closeReceiveModal}
+      announceNotice={announceNotice}
     />
   );
 }
@@ -23,9 +25,11 @@ export function ReceiveModal() {
 function ReceiveModalDialog({
   cAddress,
   onClose,
+  announceNotice,
 }: {
   cAddress: string;
   onClose: () => void;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
   const [qrSvg, setQrSvg] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -53,6 +57,7 @@ function ReceiveModalDialog({
       await navigator.clipboard.writeText(cAddress);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+      announceNotice("success", "Wallet address copied.", { durationMs: 2400 });
     } catch {
       // Ignore clipboard failures
     }

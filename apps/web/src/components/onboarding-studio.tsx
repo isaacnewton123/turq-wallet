@@ -21,6 +21,7 @@ export function OnboardingStudio() {
     refreshHealth,
     createOrRestoreAndDeploy,
     finishOnboarding,
+    announceNotice,
   } = useWallet();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -124,6 +125,7 @@ export function OnboardingStudio() {
       await navigator.clipboard.writeText(generatedMnemonic);
       setCopiedPhrase(true);
       setTimeout(() => setCopiedPhrase(false), 1800);
+      announceNotice("success", "Recovery phrase copied.", { durationMs: 2400 });
     } catch {
       // Ignore clipboard failures
     }
