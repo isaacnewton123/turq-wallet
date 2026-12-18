@@ -139,7 +139,7 @@ export function ApproveDetailView() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted shadow-[var(--card-shadow)]">
+      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
         Loading request details…
       </div>
     );

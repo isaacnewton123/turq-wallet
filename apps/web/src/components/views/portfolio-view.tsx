@@ -234,7 +234,7 @@ export function PortfolioView() {
       {needsDeploy && (
         <div
           data-testid="portfolio-deploy-banner"
-          className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-5 shadow-[var(--card-shadow)] sm:flex-row sm:items-center sm:justify-between"
+          className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-5 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-semibold text-ink">
@@ -380,7 +380,7 @@ export function PortfolioView() {
                   onClick={() => setAssetTab("coins")}
                   className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-colors duration-150 ${
                     assetTab === "coins"
-                      ? "bg-tab-active text-ink shadow-2xs"
+                      ? "bg-tab-active text-ink"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -393,7 +393,7 @@ export function PortfolioView() {
                   onClick={() => setAssetTab("savings")}
                   className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-colors duration-150 ${
                     assetTab === "savings"
-                      ? "bg-tab-active text-ink shadow-2xs"
+                      ? "bg-tab-active text-ink"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -412,7 +412,7 @@ export function PortfolioView() {
                       type="button"
                       data-testid={`balance-card-${entry.sac_address}`}
                       onClick={() => setSelectedTokenSac(entry.sac_address)}
-                      className="flex w-full items-center justify-between gap-3 rounded-2xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-well/70"
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-well"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3.5">
                         <div

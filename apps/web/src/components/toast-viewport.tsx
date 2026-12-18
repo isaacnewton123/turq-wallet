@@ -43,9 +43,9 @@ function ToastCard({
 
   const borderStyle =
     toast.kind === "error"
-      ? "border-danger/35"
+      ? "border-danger/45"
       : toast.kind === "success"
-        ? "border-primary/25"
+        ? "border-primary/40"
         : "border-hairline";
 
   const iconWrapStyle =
@@ -73,7 +73,7 @@ function ToastCard({
       onMouseLeave={handleResume}
       onFocus={handlePause}
       onBlur={handleResume}
-      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-3 overflow-hidden rounded-2xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur-md ${borderStyle}`}
+      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-3 overflow-hidden rounded-2xl border bg-card px-4 py-3 ${borderStyle}`}
     >
       <span
         aria-hidden="true"

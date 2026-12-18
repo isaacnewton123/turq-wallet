@@ -103,7 +103,7 @@ export function AgentPairView() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted shadow-[var(--card-shadow)]">
+      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
         Loading assistant connection request…
       </div>
     );
@@ -389,7 +389,7 @@ export function AgentPairView() {
                         onClick={() => setTtlSeconds(opt.seconds)}
                         className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-150 ${
                           active
-                            ? "bg-tab-active text-ink shadow-2xs"
+                            ? "bg-tab-active text-ink"
                             : "border border-hairline bg-card text-muted hover:text-ink"
                         }`}
                       >

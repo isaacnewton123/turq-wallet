@@ -1,66 +1,62 @@
 @import "tailwindcss";
 
 :root {
-  --surface: #f6f8fa;
+  --surface: #f5f7fa;
   --surface-card: #ffffff;
-  --surface-well: #eef2f5;
-  --surface-container: #e9eef2;
-  --surface-high: #e1e8ee;
-  --surface-highest: #d5dfe7;
+  --surface-well: #edf1f6;
+  --surface-container: #e6ecf3;
+  --surface-high: #dce4ee;
+  --surface-highest: #ced8e5;
   --surface-lowest: #ffffff;
   --surface-tab-active: #ffffff;
-  --select-bg: #eef2f5;
+  --select-bg: #edf1f6;
   --on-surface: #0f1720;
-  --on-surface-variant: #5b6b79;
-  --outline: #8796a5;
-  --outline-variant: rgba(15, 23, 32, 0.08);
-  --primary: #0d9488;
+  --on-surface-variant: #526273;
+  --outline: #8394a6;
+  --outline-variant: rgba(15, 23, 32, 0.10);
+  --primary: #0284c7;
   --on-primary: #ffffff;
-  --primary-container: #0f766e;
-  --on-primary-container: #ecfdf5;
-  --secondary-container: #e6f7f5;
-  --on-secondary-container: #0f766e;
-  --accent: #0d9488;
+  --primary-container: #0369a1;
+  --on-primary-container: #f0f9ff;
+  --secondary-container: #e0f2fe;
+  --on-secondary-container: #0369a1;
+  --accent: #0ea5e9;
   --success: #059669;
   --warning: #b45309;
   --error: #e11d48;
   --on-error: #ffffff;
   --error-container: #ffe4e6;
   --on-error-container: #9f1239;
-  --card-shadow: 0 1px 2px rgba(15, 23, 32, 0.03), 0 10px 28px -12px rgba(15, 23, 32, 0.06);
-  --ambient-glow: rgba(13, 148, 136, 0.06);
   color-scheme: light;
 }
 
 html.dark {
-  --surface: #0b0f12;
-  --surface-card: #12181d;
-  --surface-well: #182026;
-  --surface-container: #161e24;
-  --surface-high: #1f2932;
-  --surface-highest: #283540;
-  --surface-lowest: #070a0c;
-  --surface-tab-active: #222d37;
-  --select-bg: #182026;
-  --on-surface: #f2f6f8;
-  --on-surface-variant: #8e9da8;
+  --surface: #0b0f14;
+  --surface-card: #11161d;
+  --surface-well: #171e27;
+  --surface-container: #1a222d;
+  --surface-high: #212b38;
+  --surface-highest: #2a3646;
+  --surface-lowest: #070a0e;
+  --surface-tab-active: #232e3d;
+  --select-bg: #171e27;
+  --on-surface: #f1f5f9;
+  --on-surface-variant: #94a3b8;
   --outline: #64748b;
-  --outline-variant: rgba(255, 255, 255, 0.08);
-  --primary: #2dd4bf;
-  --on-primary: #042420;
-  --primary-container: #0f766e;
-  --on-primary-container: #ccfbf1;
-  --secondary-container: rgba(45, 212, 191, 0.13);
-  --on-secondary-container: #5eead4;
-  --accent: #14b8a6;
+  --outline-variant: rgba(255, 255, 255, 0.10);
+  --primary: #38bdf8;
+  --on-primary: #061826;
+  --primary-container: #0284c7;
+  --on-primary-container: #e0f2fe;
+  --secondary-container: rgba(56, 189, 248, 0.14);
+  --on-secondary-container: #7dd3fc;
+  --accent: #38bdf8;
   --success: #34d399;
   --warning: #fbbf24;
   --error: #fb7185;
   --on-error: #4c0519;
   --error-container: rgba(244, 63, 94, 0.14);
   --on-error-container: #fda4af;
-  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 32px -16px rgba(0, 0, 0, 0.45);
-  --ambient-glow: rgba(45, 212, 191, 0.09);
   color-scheme: dark;
 }
 
@@ -96,7 +92,6 @@ html.dark {
   --color-slate-panel: var(--surface-card);
   --color-elevated: var(--surface-well);
   --color-turq: var(--primary);
-  --color-cyan-glow: var(--accent);
 
   --font-display: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
@@ -115,22 +110,12 @@ body {
   color: var(--on-surface);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
-  -webkit-tap-highlight-color: rgba(45, 212, 191, 0.14);
-}
-
-.ambient-canvas {
-  background-image: radial-gradient(
-    ellipse 70% 360px at 50% -120px,
-    var(--ambient-glow),
-    transparent
-  );
-  background-repeat: no-repeat;
+  -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
 }
 
 .surface-sheet {
   background-color: var(--surface-card);
   border: 1px solid var(--outline-variant);
-  box-shadow: var(--card-shadow);
   border-radius: 1.5rem;
 }
 
@@ -143,6 +128,37 @@ button,
 a,
 [role="button"] {
   touch-action: manipulation;
+}
+
+@layer base {
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  [role="tab"][aria-disabled="true"],
+  [role="menuitem"][aria-disabled="true"],
+  [role="radio"][aria-disabled="true"],
+  [role="option"][aria-disabled="true"],
+  select:disabled,
+  input:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
 }
 
 :focus-visible {

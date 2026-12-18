@@ -37,7 +37,7 @@ export function ReviewCard({
 }: ReviewCardProps) {
   return (
     <article
-      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card p-6 shadow-[var(--card-shadow)] sm:p-7`}
+      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card p-6 sm:p-7`}
     >
       {onClose && (
         <button
@@ -266,7 +266,7 @@ export function ReviewInlineGateCard({
 
   if (status === "loading") {
     return (
-      <div className="mx-auto w-full max-w-[440px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted shadow-[var(--card-shadow)]">
+      <div className="mx-auto w-full max-w-[440px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
         {loadingText}
       </div>
     );

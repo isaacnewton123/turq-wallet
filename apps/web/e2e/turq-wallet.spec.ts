@@ -274,6 +274,29 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await tourCard.getByRole("button", { name: "Skip" }).click();
     await expect(tourCard).toBeHidden();
 
+    // Verify flat Dark & Light surface styling (no ambient glow/blur), vibrant light-blue primary accent, and pointer cursors
+    const darkSurfaceMetrics = await page.evaluate(() => {
+      const header = document.querySelector("header");
+      const rootDiv = header?.parentElement;
+      const sendLink = document.querySelector('a[data-tour="action-send"]');
+      const faucetBtn = document.querySelector('button[data-tour="action-faucet"]');
+      const tokenRow = document.querySelector('[data-testid^="balance-card-"]');
+      return {
+        primaryVar: getComputedStyle(document.documentElement).getPropertyValue("--primary").trim().toLowerCase(),
+        rootBgImage: rootDiv ? getComputedStyle(rootDiv).backgroundImage : "",
+        headerBackdrop: header ? getComputedStyle(header).backdropFilter : "",
+        sendCursor: sendLink ? getComputedStyle(sendLink).cursor : "",
+        faucetCursor: faucetBtn ? getComputedStyle(faucetBtn).cursor : "",
+        tokenRowCursor: tokenRow ? getComputedStyle(tokenRow).cursor : "",
+      };
+    });
+    expect(darkSurfaceMetrics.primaryVar).toBe("#38bdf8");
+    expect(darkSurfaceMetrics.rootBgImage).toBe("none");
+    expect(darkSurfaceMetrics.headerBackdrop).toBe("none");
+    expect(darkSurfaceMetrics.sendCursor).toBe("pointer");
+    expect(darkSurfaceMetrics.faucetCursor).toBe("pointer");
+    expect(darkSurfaceMetrics.tokenRowCursor).toBe("pointer");
+
     // Token Detail Sheet opens from Home coin row -> shows balance, contract address, and quick actions
     await page.getByTestId(`balance-card-${NATIVE_XLM_SAC_TESTNET}`).click();
     const tokenSheet = page.getByTestId("token-detail-sheet");
@@ -294,6 +317,10 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await openAccountMenu(page);
     await page.getByTestId("menu-theme-toggle").click();
     await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    const lightPrimary = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--primary").trim().toLowerCase(),
+    );
+    expect(lightPrimary).toBe("#0284c7");
     await expect(page.getByTestId("brand-logo-img")).toHaveAttribute(
       "src",
       /light-mode-logo\.png/,
@@ -474,6 +501,10 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await unlockIfLocked(page);
     await expect(page.getByTestId("blocked-callback-alert")).toBeVisible();
     await expect(page.getByTestId("turq-connect-approve-btn")).toBeDisabled();
+    const disabledCursor = await page
+      .getByTestId("turq-connect-approve-btn")
+      .evaluate((el) => getComputedStyle(el).cursor);
+    expect(disabledCursor).toBe("not-allowed");
   });
 
   test("4. runs classic G... Quantum Audit with exposure tier, clawback flag, and guided migration XDR", async ({

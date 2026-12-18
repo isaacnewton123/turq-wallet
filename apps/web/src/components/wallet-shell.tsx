@@ -51,8 +51,8 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
   if (isStandaloneReviewRoute) {
     return (
-      <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
-        <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
+      <div className="flex min-h-screen flex-col bg-surface text-ink">
+        <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
           <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="shrink-0">
               <BrandLogo size={28} subtitle={standaloneSubtitle} />
@@ -80,7 +80,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
   if (status === "loading") {
     return (
       <>
-        <div className="ambient-canvas flex min-h-screen items-center justify-center bg-surface text-ink">
+        <div className="flex min-h-screen items-center justify-center bg-surface text-ink">
           <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
         </div>
         <div hidden aria-hidden="true">
@@ -115,9 +115,9 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
   const isFrozen = accountInfo?.is_frozen ?? false;
 
   return (
-    <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
+    <div className="flex min-h-screen flex-col bg-surface text-ink">
       {/* Sticky Minimal Header */}
-      <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/" className="shrink-0">
             <BrandLogo size={28} />
@@ -125,7 +125,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
           <nav
             aria-label="Primary wallet navigation"
-            className="hidden items-center gap-0.5 rounded-full border border-hairline bg-well/90 p-1 lg:flex"
+            className="hidden items-center gap-0.5 rounded-full border border-hairline bg-well p-1 lg:flex"
           >
             {NAV_ITEMS.map((item) => {
               const active =
@@ -138,7 +138,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out ${
                     active
-                      ? "bg-tab-active font-semibold text-ink shadow-2xs"
+                      ? "bg-tab-active font-semibold text-ink"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -184,7 +184,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         )}
 
         {pendingCount > 0 && (
-          <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs shadow-xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 text-caution">
               <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
@@ -207,7 +207,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
       {/* Mobile & Tablet Fixed Bottom Dock (matches desktop 5 routes) */}
       <nav
         aria-label="Mobile wallet navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-2">
           {NAV_ITEMS.map((item) => {

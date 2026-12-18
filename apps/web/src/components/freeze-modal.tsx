@@ -143,7 +143,7 @@ function FreezeModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overscroll-contain"
       role="presentation"
     >
       <div

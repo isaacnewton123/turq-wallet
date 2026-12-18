@@ -208,7 +208,7 @@ export function OnboardingStudio() {
   };
 
   return (
-    <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
+    <div className="flex min-h-screen flex-col bg-surface text-ink">
       <header className="mx-auto flex h-16 w-full min-w-0 max-w-[1040px] items-center justify-between gap-2 px-4 sm:px-6">
         <BrandLogo size={26} />
         <div className="flex shrink-0 items-center gap-2.5">

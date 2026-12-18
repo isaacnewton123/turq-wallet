@@ -279,7 +279,7 @@ export function SendSignView() {
                     type="button"
                     data-testid={`select-token-${entry.sac_address}`}
                     onClick={() => handleSelectKnownToken(entry.sac_address)}
-                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-2 py-3 text-left transition-colors duration-150 hover:bg-well/80"
+                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-2 py-3 text-left transition-colors duration-150 hover:bg-well"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container">
@@ -305,7 +305,7 @@ export function SendSignView() {
               type="button"
               data-testid="select-token-search-custom"
               onClick={() => handleSelectCustomToken(trimmedSearch)}
-              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-secondary-container/40 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-secondary-container/60"
+              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3.5 text-left transition-colors duration-150 hover:border-primary"
             >
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-primary">Use custom token contract</p>
@@ -327,7 +327,7 @@ export function SendSignView() {
               type="button"
               data-testid="select-token-custom"
               onClick={() => handleSelectCustomToken()}
-              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors duration-150 hover:bg-well/80"
+              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors duration-150 hover:bg-well"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-well text-primary">

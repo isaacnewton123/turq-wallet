@@ -228,7 +228,7 @@ export function SettingsView() {
                     onClick={() => void setAutoLockMinutes(opt.minutes)}
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 ${
                       active
-                        ? "bg-tab-active text-ink shadow-2xs"
+                        ? "bg-tab-active text-ink"
                         : "text-muted hover:text-ink"
                     }`}
                   >

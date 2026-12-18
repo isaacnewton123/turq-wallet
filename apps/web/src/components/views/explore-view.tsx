@@ -489,7 +489,7 @@ export function ExploreView() {
                 aria-selected={active}
                 onClick={() => setCategory(chip.id)}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 ${
-                  active ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+                  active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
                 }`}
               >
                 {chip.label}

@@ -65,7 +65,7 @@ function ReceiveModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overscroll-contain"
       role="presentation"
     >
       <div
@@ -97,7 +97,7 @@ function ReceiveModalDialog({
         </div>
 
         <div className="mt-6 flex flex-col items-center space-y-5">
-          <div className="flex h-52 w-52 items-center justify-center rounded-3xl border border-hairline bg-white p-3.5 shadow-xs">
+          <div className="flex h-52 w-52 items-center justify-center rounded-3xl border border-hairline bg-white p-3.5">
             {qrSvg ? (
               <div
                 data-testid="receive-qr-svg"

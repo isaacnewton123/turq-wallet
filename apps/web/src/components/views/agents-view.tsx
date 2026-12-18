@@ -347,7 +347,7 @@ export function AgentsView() {
           data-testid="agents-tab-requests"
           onClick={() => switchTab("requests")}
           className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-            activeTab === "requests" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+            activeTab === "requests" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
           }`}
         >
           <span>Requests</span>
@@ -365,7 +365,7 @@ export function AgentsView() {
           data-testid="agents-tab-connected"
           onClick={() => switchTab("connected")}
           className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-            activeTab === "connected" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+            activeTab === "connected" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
           }`}
         >
           <span>Connected</span>
@@ -381,7 +381,7 @@ export function AgentsView() {
           data-testid="agents-tab-connect"
           onClick={() => switchTab("new")}
           className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-            activeTab === "new" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+            activeTab === "new" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
           }`}
         >
           Connect New
@@ -771,7 +771,7 @@ export function AgentsView() {
                           onClick={() => setTtlSeconds(opt.seconds)}
                           className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                             active
-                              ? "bg-tab-active text-ink shadow-2xs"
+                              ? "bg-tab-active text-ink"
                               : "text-muted hover:text-ink"
                           }`}
                         >
@@ -876,7 +876,7 @@ export function AgentsView() {
                             onClick={() => setSnippetTab(id)}
                             className={`rounded-full px-3 py-1 font-semibold ${
                               snippetTab === id
-                                ? "bg-tab-active text-ink shadow-2xs"
+                                ? "bg-tab-active text-ink"
                                 : "text-muted hover:text-ink"
                             }`}
                           >
