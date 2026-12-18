@@ -2,9 +2,12 @@
 title: "Live Stellar Testnet Contracts"
 description: "Deployed Protocol 30 Contract IDs, SHA-256 WASM hashes, and verified on-chain CAP-0087 ML-DSA-65 proof transactions."
 keywords: ["stellar testnet", "contract id", "wasm hash", "protocol 30", "cap-0087", "stellar lab"]
+icon: "landmark"
 ---
 
-All Turq smart contracts are compiled with `stellar-cli 30.1.0` (`soroban-sdk = "30.0.0"`) for `wasm32v1-none` and deployed live on **Stellar Testnet (Protocol 30 "Bell")**.
+<Badge color="success" icon="circle-check" size="base">Protocol 30 ("Bell")</Badge> <Badge color="sky" icon="cpu" size="base">stellar-cli 30.1.0</Badge> <Badge color="gray" icon="box" size="base">soroban-sdk 30.0.0</Badge>
+
+All Turq smart contracts are compiled for `wasm32v1-none` and deployed live on **Stellar Testnet (Protocol 30 "Bell")** with real CAP-0087 `verify_sig_ml_dsa_65` authorization proofs.
 
 ## Network & Ecosystem Constants
 
@@ -21,6 +24,15 @@ All Turq smart contracts are compiled with `stellar-cli 30.1.0` (`soroban-sdk = 
 ---
 
 ## Deployed Turq Contracts & Verified WASMs
+
+<Columns cols={2}>
+  <Card title="TurqFactory Contract" icon="factory" href="https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5">
+    `CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5` (`4,145 B`) — Deploys deterministic `C...` accounts from `SHA-256("turq:account:v1" || pk)`.
+  </Card>
+  <Card title="TurqPulse Reference dApp" icon="activity" href="https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT">
+    `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` (`6,512 B`) — On-chain SEP-41 savings vault and post-quantum attestation registry.
+  </Card>
+</Columns>
 
 | Artifact | Size | Address / SHA-256 WASM Hash | Explorer |
 | :--- | :--- | :--- | :--- |

@@ -1,0 +1,1168 @@
+openapi: 3.1.0
+info:
+  title: Turq Wallet Relayer, Auditor & Pairing API
+  version: "1.0.0"
+  summary: Non-custodial post-quantum Stellar Protocol 30 API exposed by turq-server.
+  description: |
+    HTTP REST and Server-Sent Events (SSE) API exposed by `turq-server` for deterministic
+    `TurqAccount` deployment, Native XLM SAC faucet funding, fee-sponsored transaction
+    submission, classic `G...` quantum exposure audits, browser-based AI agent pairing,
+    scoped token management, and real-time ML-DSA-65 approval workflows.
+
+    **Zero Key Custody:** `turq-server` never accepts, receives, or stores 24-word mnemonics,
+    HKDF seeds, or ML-DSA-65 private keys.
+  license:
+    name: MIT OR Apache-2.0
+servers:
+  - url: https://api.turqwallet.xyz
+    description: Stellar Testnet Production Relayer
+  - url: http://127.0.0.1:4000
+    description: Local Development Server
+tags:
+  - name: Health
+    description: Server readiness, Protocol 30 status, and curated Testnet dApps.
+  - name: Accounts
+    description: Deterministic TurqAccount deployment, SAC drip faucet, and on-chain balance reads.
+  - name: Transactions
+    description: Sponsored Enforcing-mode XDR submission and classic Ed25519 exposure audits.
+  - name: Agent Pairing
+    description: One-line prompt browser consent session lifecycle (`pair_...`).
+  - name: Scoped Tokens
+    description: Admin-authenticated scoped agent bearer token (`turq_tok_...`) management.
+  - name: Approvals
+    description: Approval queue inspection, ML-DSA-65 transaction execution, rejection, and Emergency Freeze.
+components:
+  securitySchemes:
+    TurqAddress:
+      type: apiKey
+      in: header
+      name: X-Turq-Address
+      description: Owner `C...` Smart Account StrKey issuing the administrative proof.
+    TurqTimestamp:
+      type: apiKey
+      in: header
+      name: X-Turq-Timestamp
+      description: Unix epoch timestamp in seconds (must stay within ±60 seconds of server time).
+    TurqNonce:
+      type: apiKey
+      in: header
+      name: X-Turq-Nonce
+      description: Single-use 8-to-128 printable ASCII nonce rejected if replayed within the 60s window.
+    TurqSignature:
+      type: apiKey
+      in: header
+      name: X-Turq-Signature
+      description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`).
+  schemas:
+    StroopAmount:
+      type: string
+      pattern: "^-?[0-9]+$"
+      description: Base-10 integer amount denominated in stroops (`1 XLM = 10,000,000 stroops`).
+      example: "1000000000"
+    TokenScope:
+      type: string
+      enum:
+        - read:balances
+        - read:policy
+        - read:audit
+        - read:dapps
+        - read:activity
+        - propose:transfer
+        - propose:contract_call
+    ApprovalKind:
+      type: string
+      enum:
+        - transfer
+        - contract_call
+    ApprovalStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - APPROVED_SETTLED
+        - REJECTED
+        - EXPIRED
+        - FAILED_ONCHAIN
+        - CANCELLED_BY_FREEZE
+    RiskFlag:
+      type: string
+      enum:
+        - NEW_RECIPIENT
+        - UNVERIFIED_CONTRACT
+        - LARGE_AMOUNT
+        - HIGH_DAILY_UTILIZATION
+        - REGULATED_ASSET_FLAG
+    PairingStatus:
+      type: string
+      enum:
+        - PENDING
+        - APPROVED
+        - CLAIMED
+        - REJECTED
+        - EXPIRED
+    BalanceEntry:
+      type: object
+      required: [asset, sac_address, amount_stroops, display]
+      properties:
+        asset:
+          type: string
+          example: XLM
+        sac_address:
+          type: string
+          example: CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+        amount_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        display:
+          type: string
+          example: "100.0000000"
+    HealthResponse:
+      type: object
+      required: [status, network, rpc_healthy, relayer_address]
+      properties:
+        status:
+          type: string
+          example: ok
+        network:
+          type: string
+          example: stellar:testnet
+        rpc_healthy:
+          type: boolean
+        protocol_version:
+          type: integer
+          nullable: true
+          example: 30
+        latest_ledger:
+          type: integer
+          nullable: true
+          example: 6312715
+        relayer_address:
+          type: string
+        relayer_balance_stroops:
+          allOf:
+            - $ref: "#/components/schemas/StroopAmount"
+          nullable: true
+        factory_contract_id:
+          type: string
+          nullable: true
+          example: CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5
+        pulse_contract_id:
+          type: string
+          nullable: true
+          example: CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT
+    DeployAccountRequest:
+      type: object
+      required: [ml_dsa_public_key_hex]
+      properties:
+        ml_dsa_public_key_hex:
+          type: string
+          description: Hex-encoded 1,952-byte FIPS 204 ML-DSA-65 public key (3,904 hex chars).
+    DeployAccountResponse:
+      type: object
+      required: [c_address, deployed, already_deployed, factory_contract_id]
+      properties:
+        c_address:
+          type: string
+          example: CASMTE763QWYTWDXRU6V5LV6GVMXTQCEYEWSJY5CCNDTPIB3XRKKQOFP
+        deployed:
+          type: boolean
+        already_deployed:
+          type: boolean
+        tx_hash:
+          type: string
+          nullable: true
+        factory_contract_id:
+          type: string
+          example: CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5
+    FundAccountResponse:
+      type: object
+      required: [c_address, asset_sac, amount_stroops, tx_hash, ledger]
+      properties:
+        c_address:
+          type: string
+        asset_sac:
+          type: string
+          example: CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+        amount_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        tx_hash:
+          type: string
+        ledger:
+          type: integer
+    AccountInfoResponse:
+      type: object
+      required: [c_address, network, deployed, is_frozen, balances]
+      properties:
+        c_address:
+          type: string
+        network:
+          type: string
+          example: stellar:testnet
+        deployed:
+          type: boolean
+        is_frozen:
+          type: boolean
+        ml_dsa_public_key_hex:
+          type: string
+          nullable: true
+        max_per_tx_stroops:
+          allOf:
+            - $ref: "#/components/schemas/StroopAmount"
+          nullable: true
+        balances:
+          type: array
+          items:
+            $ref: "#/components/schemas/BalanceEntry"
+    SponsorTxRequest:
+      type: object
+      required: [signed_tx_xdr]
+      properties:
+        signed_tx_xdr:
+          type: string
+          description: Base64 Soroban TransactionEnvelope XDR signed by the owner's ML-DSA-65 key.
+    SponsorTxResponse:
+      type: object
+      required: [tx_hash, status, ledger, fee_stroops, stellar_lab_url]
+      properties:
+        tx_hash:
+          type: string
+        status:
+          type: string
+          example: SUCCESS
+        ledger:
+          type: integer
+        fee_stroops:
+          type: integer
+        stellar_lab_url:
+          type: string
+    ClassicAuditReport:
+      type: object
+      required:
+        - g_address
+        - network
+        - exposure_tier
+        - quantum_vulnerable
+        - master_key_weight
+        - thresholds
+        - ed25519_signers_count
+        - outbound_tx_count_sampled
+        - xlm_balance_stroops
+        - xlm_reserve_stroops
+        - xlm_migratable_stroops
+        - assets
+        - recommended_action
+      properties:
+        g_address:
+          type: string
+        network:
+          type: string
+          example: stellar:testnet
+        exposure_tier:
+          type: string
+          enum:
+            - EXPOSED_ACTIVE_ED25519
+            - EXPOSED_MULTISIG_ED25519
+            - DORMANT_STRKEY_PUBLIC
+            - LOCKED_ISSUER_OR_CONTRACT_MANAGED
+            - UNFUNDED
+        quantum_vulnerable:
+          type: boolean
+        master_key_weight:
+          type: integer
+        thresholds:
+          type: object
+          required: [low, med, high]
+          properties:
+            low:
+              type: integer
+            med:
+              type: integer
+            high:
+              type: integer
+        ed25519_signers_count:
+          type: integer
+        outbound_tx_count_sampled:
+          type: integer
+        xlm_balance_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        xlm_reserve_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        xlm_migratable_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        assets:
+          type: array
+          items:
+            type: object
+            required: [code, issuer, sac_address, sac_deployed, balance_stroops, migratable_stroops, flags, trustline_authorized, blocking_reasons]
+            properties:
+              code:
+                type: string
+              issuer:
+                type: string
+              sac_address:
+                type: string
+              sac_deployed:
+                type: boolean
+              balance_stroops:
+                $ref: "#/components/schemas/StroopAmount"
+              migratable_stroops:
+                $ref: "#/components/schemas/StroopAmount"
+              flags:
+                type: object
+                properties:
+                  auth_required:
+                    type: boolean
+                  auth_revocable:
+                    type: boolean
+                  auth_clawback_enabled:
+                    type: boolean
+                  auth_immutable:
+                    type: boolean
+              trustline_authorized:
+                type: boolean
+              blocking_reasons:
+                type: array
+                items:
+                  type: string
+        recommended_action:
+          type: string
+    DappsResponse:
+      type: object
+      required: [dapps]
+      properties:
+        dapps:
+          type: array
+          items:
+            type: object
+            required: [id, name, category, tagline, network, live_on_testnet, verified, explorer_url, methods]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              category:
+                type: string
+              tagline:
+                type: string
+              network:
+                type: string
+              contract_id:
+                type: string
+                nullable: true
+              live_on_testnet:
+                type: boolean
+              verified:
+                type: boolean
+              explorer_url:
+                type: string
+              methods:
+                type: array
+                items:
+                  type: object
+    ScopedTokenSummary:
+      type: object
+      required:
+        - token_id
+        - c_address
+        - label
+        - scopes
+        - per_tx_limit_stroops
+        - daily_limit_stroops
+        - daily_spent_or_pending_stroops
+        - allowed_recipients
+        - allowed_contracts
+        - expires_at
+        - created_at
+      properties:
+        token_id:
+          type: string
+          example: tok_01HV...
+        c_address:
+          type: string
+        label:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenScope"
+        per_tx_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        daily_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        daily_spent_or_pending_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        allowed_recipients:
+          type: array
+          items:
+            type: string
+        allowed_contracts:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+        revoked_at:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+    CreateTokenRequest:
+      type: object
+      required: [c_address, label, scopes, per_tx_limit_stroops, daily_limit_stroops, ttl_seconds]
+      properties:
+        c_address:
+          type: string
+        label:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenScope"
+        per_tx_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        daily_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        allowed_recipients:
+          type: array
+          items:
+            type: string
+        allowed_contracts:
+          type: array
+          items:
+            type: string
+        ttl_seconds:
+          type: integer
+          example: 86400
+    CreateTokenResponse:
+      type: object
+      required: [token, raw_token]
+      properties:
+        token:
+          $ref: "#/components/schemas/ScopedTokenSummary"
+        raw_token:
+          type: string
+          description: Plaintext bearer secret (`turq_tok_...`) returned once; SQLite stores only `SHA-256(raw_token)`.
+    ApprovalRecord:
+      type: object
+      required:
+        - approval_id
+        - c_address
+        - token_id
+        - kind
+        - status
+        - asset_or_contract
+        - method
+        - amount_stroops
+        - args_json
+        - unsigned_xdr
+        - risk_flags
+        - summary
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        approval_id:
+          type: string
+          example: apr_...
+        c_address:
+          type: string
+        token_id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ApprovalKind"
+        status:
+          $ref: "#/components/schemas/ApprovalStatus"
+        asset_or_contract:
+          type: string
+        method:
+          type: string
+        recipient:
+          type: string
+          nullable: true
+        amount_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        args_json:
+          type: object
+        unsigned_xdr:
+          type: string
+        risk_flags:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskFlag"
+        summary:
+          type: string
+        tx_hash:
+          type: string
+          nullable: true
+        error_message:
+          type: string
+          nullable: true
+        expires_at:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+    StartPairingRequest:
+      type: object
+      required: [client_name]
+      properties:
+        client_name:
+          type: string
+          maxLength: 80
+          example: Claude Code
+        client_type:
+          type: string
+          nullable: true
+          example: claude-code
+        requested_scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenScope"
+        requested_per_tx_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        requested_daily_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        requested_ttl_seconds:
+          type: integer
+    StartPairingResponse:
+      type: object
+      required: [pairing_id, user_code, poll_secret, verification_url, poll_interval_secs, expires_at]
+      properties:
+        pairing_id:
+          type: string
+          example: pair_...
+        user_code:
+          type: string
+          example: TRQ-4K7N
+        poll_secret:
+          type: string
+        verification_url:
+          type: string
+        poll_interval_secs:
+          type: integer
+          example: 2
+        expires_at:
+          type: string
+    PairingSessionPublic:
+      type: object
+      required:
+        - pairing_id
+        - user_code
+        - client_name
+        - requested_scopes
+        - requested_per_tx_limit_stroops
+        - requested_daily_limit_stroops
+        - requested_ttl_seconds
+        - status
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        pairing_id:
+          type: string
+        user_code:
+          type: string
+        client_name:
+          type: string
+        client_type:
+          type: string
+          nullable: true
+        requested_scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenScope"
+        requested_per_tx_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        requested_daily_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        requested_ttl_seconds:
+          type: integer
+        status:
+          $ref: "#/components/schemas/PairingStatus"
+        c_address:
+          type: string
+          nullable: true
+        token_id:
+          type: string
+          nullable: true
+        rejection_reason:
+          type: string
+          nullable: true
+        expires_at:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+    ApprovePairingRequest:
+      type: object
+      required: [c_address, scopes, per_tx_limit_stroops, daily_limit_stroops, ttl_seconds]
+      properties:
+        c_address:
+          type: string
+        label:
+          type: string
+          nullable: true
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenScope"
+        per_tx_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        daily_limit_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        allowed_recipients:
+          type: array
+          items:
+            type: string
+        allowed_contracts:
+          type: array
+          items:
+            type: string
+        ttl_seconds:
+          type: integer
+    PollPairingRequest:
+      type: object
+      required: [poll_secret]
+      properties:
+        poll_secret:
+          type: string
+    PollPairingResponse:
+      type: object
+      required: [status, expires_at]
+      properties:
+        status:
+          $ref: "#/components/schemas/PairingStatus"
+        raw_token:
+          type: string
+          nullable: true
+          description: Returned strictly once on transition to `CLAIMED`, then scrubbed from memory.
+        token:
+          $ref: "#/components/schemas/ScopedTokenSummary"
+        c_address:
+          type: string
+          nullable: true
+        mcp_url:
+          type: string
+          nullable: true
+          example: https://api.turqwallet.xyz/mcp
+        rejection_reason:
+          type: string
+          nullable: true
+        expires_at:
+          type: string
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      tags: [Health]
+      summary: Server & Protocol 30 Health
+      description: Returns Soroban RPC readiness, active Protocol 30 ledger sequence, Testnet relayer balance, and active `TurqFactory` / `TurqPulse` contract IDs.
+      responses:
+        "200":
+          description: Health report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/v1/dapps:
+    get:
+      operationId: listDapps
+      tags: [Health]
+      summary: List Curated Stellar dApps
+      description: Lists curated Testnet Soroban and ecosystem applications including live `TurqPulse` methods.
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, defi, payments, oracles, rwa, agentic]
+      responses:
+        "200":
+          description: Curated dApp catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DappsResponse"
+  /api/v1/accounts/deploy:
+    post:
+      operationId: deployAccount
+      tags: [Accounts]
+      summary: Deploy Deterministic Smart Account
+      description: Resolves an existing `C...` Smart Account or sponsors a `TurqFactory::deploy_account` invocation on Stellar Testnet (rate-limited per IP when creating new ledger contracts).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeployAccountRequest"
+      responses:
+        "200":
+          description: Deployment result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployAccountResponse"
+  /api/v1/accounts/{c_address}/fund:
+    post:
+      operationId: fundAccount
+      tags: [Accounts]
+      summary: Request Testnet XLM SAC Faucet
+      description: Transfers `100 XLM` (`1,000,000,000` stroops) to a deployed `C...` Smart Account via the Native XLM SAC (per-IP and per-wallet cooldown enforced).
+      parameters:
+        - name: c_address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Faucet transfer settled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FundAccountResponse"
+  /api/v1/accounts/{c_address}:
+    get:
+      operationId: getAccount
+      tags: [Accounts]
+      summary: Get Smart Account Overview
+      description: Queries live deployment state, freeze lock, on-chain `MaxPerTx`, and XLM/USDC SAC balances.
+      parameters:
+        - name: c_address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Account summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountInfoResponse"
+  /api/v1/tx/sponsor:
+    post:
+      operationId: sponsorTx
+      tags: [Transactions]
+      summary: Sponsor & Submit Signed Soroban XDR
+      description: Validates `InvokeHostFunction` XDR bounds, confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorTxRequest"
+      responses:
+        "200":
+          description: Transaction confirmed on Testnet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorTxResponse"
+  /api/v1/audit/{g_address}:
+    get:
+      operationId: auditAccount
+      tags: [Transactions]
+      summary: Audit Classic G... Account
+      description: Audits any classic Ed25519 `G...` address on Horizon and Soroban RPC for exposure tiers, base reserves, and issuer compliance flags.
+      parameters:
+        - name: g_address
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Quantum audit report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassicAuditReport"
+  /api/v1/pairing/start:
+    post:
+      operationId: startPairing
+      tags: [Agent Pairing]
+      summary: Start Browser Pairing Session
+      description: Starts a short-lived browser pairing request (`pair_...`, `TRQ-XXXX`, `poll_secret`) without requiring manual bearer token creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartPairingRequest"
+      responses:
+        "200":
+          description: Pairing session initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartPairingResponse"
+  /api/v1/pairing/{pairing_id}:
+    get:
+      operationId: getPairing
+      tags: [Agent Pairing]
+      summary: Get Pairing Session Details
+      description: Returns public pairing request metadata for `/pair/[pairingId]` review (`poll_secret` is never returned).
+      parameters:
+        - name: pairing_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pairing details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingSessionPublic"
+  /api/v1/pairing/{pairing_id}/approve:
+    post:
+      operationId: approvePairing
+      tags: [Agent Pairing]
+      summary: Approve Pairing Session
+      description: Issues a scoped `turq_tok_...` token bound to the owner's chosen policy limits after verifying ML-DSA-65 admin proof headers.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: pairing_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovePairingRequest"
+      responses:
+        "200":
+          description: Pairing approved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pairing, token]
+                properties:
+                  pairing:
+                    $ref: "#/components/schemas/PairingSessionPublic"
+                  token:
+                    $ref: "#/components/schemas/ScopedTokenSummary"
+  /api/v1/pairing/{pairing_id}/reject:
+    post:
+      operationId: rejectPairing
+      tags: [Agent Pairing]
+      summary: Reject Pairing Session
+      description: Rejects an active pairing session using an owner ML-DSA-65 admin proof.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: pairing_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Pairing rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingSessionPublic"
+  /api/v1/pairing/{pairing_id}/poll:
+    post:
+      operationId: pollPairing
+      tags: [Agent Pairing]
+      summary: Poll & Claim Scoped Token Once
+      description: Polled by the AI client with `poll_secret`. Returns `raw_token` once upon `APPROVED`, scrubs it from server memory, and marks the session `CLAIMED`.
+      parameters:
+        - name: pairing_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PollPairingRequest"
+      responses:
+        "200":
+          description: Pairing poll status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PollPairingResponse"
+  /api/v1/tokens:
+    post:
+      operationId: createToken
+      tags: [Scoped Tokens]
+      summary: Create Scoped Agent Token
+      description: Manually issues a scoped `turq_tok_...` bearer token authenticated by replay-protected ML-DSA-65 admin headers.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTokenRequest"
+      responses:
+        "200":
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateTokenResponse"
+  /api/v1/tokens/{target}:
+    get:
+      operationId: listTokens
+      tags: [Scoped Tokens]
+      summary: List Wallet Agent Tokens
+      description: Lists active and revoked scoped tokens for `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Smart Account `C...` address
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Token list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScopedTokenSummary"
+    delete:
+      operationId: revokeToken
+      tags: [Scoped Tokens]
+      summary: Revoke Scoped Agent Token
+      description: Immediately revokes `target` (`tok_...`) and cancels all unsigned approvals tied to that token.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Public token ID (`tok_...`)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Token revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token_id, revoked, cancelled_approvals]
+                properties:
+                  token_id:
+                    type: string
+                  revoked:
+                    type: boolean
+                  cancelled_approvals:
+                    type: integer
+  /api/v1/approvals/{target}:
+    get:
+      operationId: listApprovals
+      tags: [Approvals]
+      summary: List Approval Queue Requests
+      description: Lists pending and historical approval items for Smart Account `target` (`c_address`).
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Smart Account `C...` address
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ApprovalStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Approval list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvals]
+                properties:
+                  approvals:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApprovalRecord"
+  /api/v1/approvals/item/{approval_id}:
+    get:
+      operationId: getApprovalItem
+      tags: [Approvals]
+      summary: Get Single Approval Item
+      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`.
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Approval detail payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+  /api/v1/approvals/{target}/submit:
+    post:
+      operationId: submitApproval
+      tags: [Approvals]
+      summary: Submit Signed Approval Transaction
+      description: Claims an approval item (`target` = `apr_...`), verifies policy & ML-DSA-65 auth payload, Enforcing-simulates, and broadcasts on Stellar Testnet.
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Approval queue ID (`apr_...`)
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorTxRequest"
+      responses:
+        "200":
+          description: Approval settled on-chain
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, stellar_lab_url]
+                properties:
+                  approval:
+                    $ref: "#/components/schemas/ApprovalRecord"
+                  stellar_lab_url:
+                    type: string
+  /api/v1/approvals/{target}/reject:
+    post:
+      operationId: rejectApproval
+      tags: [Approvals]
+      summary: Reject Queued Approval
+      description: Marks approval `target` (`apr_...`) as `REJECTED` after verifying owner ML-DSA-65 admin proof headers.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Approval queue ID (`apr_...`)
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Updated approval record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+  /api/v1/wallets/{c_address}/freeze:
+    post:
+      operationId: freezeWallet
+      tags: [Approvals]
+      summary: Toggle Emergency Freeze
+      description: Activates or lifts off-chain Emergency Freeze lock (`is_frozen`) and cancels all unsigned agent requests when frozen.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
+      parameters:
+        - name: c_address
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_frozen]
+              properties:
+                is_frozen:
+                  type: boolean
+                tx_hash:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Freeze state updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [c_address, is_frozen, cancelled_approvals]
+                properties:
+                  c_address:
+                    type: string
+                  is_frozen:
+                    type: boolean
+                  cancelled_approvals:
+                    type: integer

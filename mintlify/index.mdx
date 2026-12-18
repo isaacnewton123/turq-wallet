@@ -2,21 +2,42 @@
 title: "Turq Wallet Documentation"
 description: "Non-custodial post-quantum Stellar Smart Account wallet (CAP-0087 ML-DSA-65) and scoped AI agent MCP server."
 keywords: ["turq", "stellar", "protocol 30", "cap-0087", "ml-dsa-65", "post-quantum wallet", "mcp"]
+icon: "shield"
 ---
+
+<Badge color="sky" icon="shield-check" size="base">Stellar Protocol 30 (CAP-0087)</Badge> <Badge color="success" icon="circle-check" size="base">Live on Testnet</Badge> <Badge color="gray" icon="lock" size="base">Zero Server Custody</Badge>
 
 **Turq** (*Turing + Quantum*) is an open-source, non-custodial post-quantum Web Wallet and scoped Model Context Protocol (**Turq MCP**) gateway built for **Stellar Protocol 30 ("Bell")**.
 
-Turq pairs client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **Classic `G...` Quantum Exposure Auditor**, extensionless **`Turq Connect`** dApp signing, and policy-bounded AI agent access that never touches a private key or mnemonic.
+Turq combines client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **Classic `G...` Quantum Exposure Auditor**, extensionless **`Turq Connect`** dApp signing, and policy-bounded AI agent pairing that never touches a private key or mnemonic.
+
+## One-Line AI Agent Setup
+
+Paste this single prompt into **Claude Code**, **Claude Desktop**, **Cursor**, **Windsurf**, **Codex**, or **OpenCode** to connect your assistant automatically with human-in-the-loop ML-DSA-65 approval:
+
+<Prompt
+  description="Connect any MCP-compatible AI assistant to Turq Wallet with scoped Testnet limits and zero manual token copy-pasting."
+  actions={["copy", "cursor"]}
+>
+Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
+</Prompt>
 
 ## Live Production Endpoints
 
-| Surface | URL | Purpose |
-| :--- | :--- | :--- |
-| **Web Wallet** | [https://app.turqwallet.xyz](https://app.turqwallet.xyz) | Non-custodial browser wallet powered by client-side `turq-crypto` WASM |
-| **Relayer & API** | [https://api.turqwallet.xyz](https://api.turqwallet.xyz) | Testnet fee sponsorship, SAC drip faucet, quantum auditor, and SSE approval queue |
-| **Turq MCP** | `https://api.turqwallet.xyz/mcp` | Streamable HTTP Model Context Protocol server for AI assistants |
-| **Agent Auto-Setup** | `https://app.turqwallet.xyz/agent-setup/prompt.md` | Machine-readable one-line setup playbook for MCP clients |
-| **Documentation** | [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz) | Protocol specs, architecture, live Testnet proofs, and reference docs |
+<Columns cols={2}>
+  <Card title="Turq Web Wallet" icon="wallet" href="https://app.turqwallet.xyz">
+    Non-custodial browser wallet powered by client-side `turq-crypto` WebAssembly and Web Worker isolation.
+  </Card>
+  <Card title="Relayer & REST API" icon="server" href="https://api.turqwallet.xyz/api/v1/health">
+    Testnet fee sponsorship, Native XLM SAC faucet, classic auditor, pairing sessions, and real-time SSE approvals.
+  </Card>
+  <Card title="Turq MCP Gateway" icon="bot" href="/agent-mcp-setup">
+    Streamable HTTP MCP server at `https://api.turqwallet.xyz/mcp` with rolling 24-hour budgets and kill switches.
+  </Card>
+  <Card title="Interactive REST Playground" icon="terminal" href="/api-reference/endpoints/health/get-health">
+    Try Turq endpoints directly from the docs with schema inspection and multi-language snippets.
+  </Card>
+</Columns>
 
 ## Core Pillars
 
@@ -27,19 +48,19 @@ Turq pairs client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebA
   <Card title="Deterministic Protocol 30 Accounts" icon="cpu" href="/smart-accounts-and-recovery">
     Deploys deterministic `C...` Smart Accounts via `TurqFactory` and enforces `verify_sig_ml_dsa_65` inside `TurqAccount::__check_auth`. Restoring the same 24 words recovers the exact address.
   </Card>
-  <Card title="One-Line Scoped AI Agent Setup" icon="bot" href="/agent-mcp-setup">
-    Connect Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, or OpenCode using one prompt and approve spending caps via ML-DSA-65 browser consent.
+  <Card title="Unified Wallet Review & AI Approvals" icon="scan-check" href="/wallet-review-and-approvals">
+    Every transfer, contract call, dApp challenge, and AI proposal passes through centered ML-DSA-65 approval cards with deterministic risk flags and SSE updates.
   </Card>
   <Card title="Classic G... Audit & Migration" icon="arrow-right-left" href="/quantum-audit-and-migration">
     Analyze any classic Ed25519 Stellar account for quantum exposure, signer thresholds, and regulated asset flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`) before migrating to post-quantum custody.
   </Card>
 </Columns>
 
-## Cryptographic Transparency (Stage 1 of Stellar Quantum Preparedness)
+## Cryptographic Transparency (Stage 1)
 
 | Layer | Identifier | Signature Algorithm | Quantum Resistance | Role & Trust Boundary |
 | :--- | :--- | :--- | :--- | :--- |
-| **Smart Account Custody & Auth** | `C...` Contract Address | **ML-DSA-65** (NIST FIPS 204, Category 3) | **Post-Quantum** (`CAP-0087`) | Authorizes all asset transfers, Soroban dApp calls, freezes, and signer rotations inside `TurqAccount::__check_auth`. |
+| **Smart Account Custody & Auth** | `C...` Contract Address | <Tooltip tip="NIST FIPS 204 Category 3 (1,952 B PK, 3,309 B signature)">ML-DSA-65</Tooltip> | **Post-Quantum** (`CAP-0087`) | Authorizes all asset transfers, Soroban dApp calls, freezes, and signer rotations inside `TurqAccount::__check_auth`. |
 | **Off-Chain Challenges & Admin Proofs** | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:message:v1`) | **Post-Quantum** | Proves wallet ownership and authorizes token/freeze management without touching on-chain state. |
 | **Outer Fee Sponsorship** | `G...` Relayer Account | **Ed25519** (Stellar Classic) | **Classical** (Stage 1 relayer) | Supplies sequence numbers and XLM fees only. Holds zero signer authority over any user `TurqAccount`. |
 

@@ -1,0 +1,58 @@
+---
+title: "Changelog"
+description: "Release history and verified Stellar Protocol 30 deployment milestones for Turq Wallet."
+keywords: ["changelog", "releases", "protocol 30", "cap-0087", "mintlify"]
+icon: "history"
+---
+
+<Update
+  label="2026-12-18"
+  description="v1.0.0 — Protocol 30 Launch"
+  tags={["Protocol 30", "ML-DSA-65", "MCP", "Testnet"]}
+  rss={{
+    title: "v1.0.0 — Live Stellar Protocol 30 & Production Launch",
+    description: "Deployed TurqFactory, TurqAccount WASM, TurqPulse, one-line agent setup, and native Mintlify docs.",
+    date: "2026-12-18"
+  }}
+>
+  Deployed Turq Wallet live across dedicated production surfaces and Stellar Testnet Protocol 30 ("Bell"):
+
+  - **Live Protocol 30 Contracts:** Deployed `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`), `TurqAccount` WASM (`df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367`), and `TurqPulse` (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
+  - **Verified ML-DSA-65 On-Chain Proofs:** Executed deterministic deployment, Native XLM SAC faucet funding, `2.5 XLM` transfer (`044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb`), and `TurqPulse::attest` (`d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c`).
+  - **One-Line AI Agent Setup:** Launched `/agent-setup/prompt.md` and browser pairing (`/pair/[id]`) with single-use bearer claim and replay-protected ML-DSA-65 admin signatures.
+  - **Interactive Docs & API Reference:** Published native Mintlify documentation with OpenAPI 3.1 playground and Contextual AI actions.
+</Update>
+
+<Update
+  label="2026-12-17"
+  description="v0.9.0 — Consumer Wallet & Unified Review"
+  tags={["Web Wallet", "WASM", "UX"]}
+  rss={{
+    title: "v0.9.0 — Consumer Wallet & Unified Review",
+    description: "Unified Wallet Review & Approve AI Request cards, searchable two-step sends, and flat light-blue styling.",
+    date: "2026-12-17"
+  }}
+>
+  Completed the consumer-first redesign of `apps/web` backed by the isolated `turq-crypto` Web Worker:
+
+  - Unified every transaction, dApp connect, message signature, and AI approval flow into centered **Wallet Review** and **Approve AI Request** cards.
+  - Added searchable two-step token sending, clickable Token Detail drawers, step-by-step guided onboarding, and interactive wallet walkthrough tour.
+  - Applied flat light-blue Dark/Light surface styling and self-healing Smart Account deploy/faucet recovery.
+</Update>
+
+<Update
+  label="2026-12-16"
+  description="v0.5.0 — Backend Relayer & MCP Gateway"
+  tags={["Rust", "Axum", "rmcp", "SQLite"]}
+  rss={{
+    title: "v0.5.0 — Backend Relayer & MCP Gateway",
+    description: "Hardened Soroban relayer, 8 scoped Turq MCP tools, SSE approvals, and classic G... quantum auditor.",
+    date: "2026-12-16"
+  }}
+>
+  Implemented `crates/turq-server` and `crates/turq-agent-demo`:
+
+  - Built hardened Soroban fee sponsorship (`xdr_guard`) preventing relayer auth spoofing and capping resource/inclusion fees.
+  - Implemented all 8 `TurqMcpServer` tools over Streamable HTTP (`/mcp`) and Stdio (`--mcp-stdio`) with `i128` stroop budgets and SSE approval streaming.
+  - Added classic `G...` quantum exposure auditing for Ed25519 keys, thresholds, reserves, and issuer flags.
+</Update>

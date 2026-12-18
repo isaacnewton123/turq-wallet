@@ -1,25 +1,32 @@
 ---
 title: "REST & SSE API Reference"
-description: "HTTP API endpoints exposed by turq-server at https://api.turqwallet.xyz."
-keywords: ["api reference", "rest api", "sse", "admin proof", "faucet", "relayer"]
+description: "HTTP REST and Server-Sent Events endpoints exposed by turq-server at https://api.turqwallet.xyz."
+keywords: ["api reference", "rest api", "sse", "admin proof", "faucet", "relayer", "openapi"]
+icon: "code"
 ---
 
-Base URL: `https://api.turqwallet.xyz` (local development: `http://127.0.0.1:4000`).
+<Badge color="sky" icon="globe" size="base">Production: https://api.turqwallet.xyz</Badge> <Badge color="gray" icon="laptop" size="base">Local: http://127.0.0.1:4000</Badge>
+
+Explore Turq Wallet's REST/SSE endpoints interactively using the **Interactive REST Playground** in the sidebar, or download the full [OpenAPI 3.1.0 Specification](/openapi.yaml).
+
+<Card title="Launch Interactive API Playground" icon="play" href="/api-reference/endpoints/health/get-health">
+  Test live Stellar Testnet read endpoints such as `/api/v1/health`, `/api/v1/accounts/{c_address}`, and `/api/v1/audit/{g_address}` directly in your browser.
+</Card>
 
 ## Administrative Proof Headers
 
-Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use replay-protected ML-DSA-65 proof headers signed in the browser under `turq:message:v1` (`domain = "turq-admin:v1"`):
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`):
 
-| Header | Description |
+| Header | Format & Constraints |
 | :--- | :--- |
 | `X-Turq-Address` | Owner `C...` Smart Account StrKey |
-| `X-Turq-Timestamp` | Unix seconds (±60s server window) |
-| `X-Turq-Nonce` | 128-bit single-use nonce (rejected if replayed within window) |
-| `X-Turq-Signature` | 3,309-byte ML-DSA-65 signature over `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` |
+| `X-Turq-Timestamp` | Unix epoch seconds (`±60s` server skew window) |
+| `X-Turq-Nonce` | 8–128 printable ASCII chars (`admin_nonces` table rejects replay within the 60s window) |
+| `X-Turq-Signature` | 3,309-byte ML-DSA-65 signature (base64 or hex) over `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` |
 
 ---
 
-## Endpoints
+## Endpoint Summary
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
@@ -30,18 +37,18 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR, runs Enforcing simulation, sponsors fee, submits to RPC |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata |
-| `POST /api/v1/tokens` | Admin Proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
-| `GET /api/v1/tokens/{target}` | Admin Proof | Lists active and revoked scoped tokens with rolling 24h spend |
-| `DELETE /api/v1/tokens/{target}` | Admin Proof | Immediately revokes a `tok_...` scoped agent token |
-| `GET /api/v1/approvals/{target}` | Public / Owner | Lists pending and settled agent approval requests for a Smart Account |
-| `GET /api/v1/approvals/{target}/stream` | Public (SSE) | Real-time Server-Sent Events stream of approval queue lifecycle changes |
-| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches proposal summary, risk flags, and unsigned XDR for review |
-| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA Auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution |
-| `POST /api/v1/approvals/{target}/reject` | Admin Proof | Marks a pending request `REJECTED` |
-| `POST /api/v1/wallets/{c_address}/freeze` | Admin Proof | Activates or lifts off-chain Emergency Freeze lock and cancels pending requests |
 | `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
 | `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |
 | `POST /api/v1/pairing/{pairing_id}/approve` | Admin Proof | Approves pairing with chosen spending limits and scopes |
 | `POST /api/v1/pairing/{pairing_id}/reject` | Admin Proof | Declines a pairing request |
 | `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Claims single-use `raw_token` once upon `APPROVED` status |
-| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for Turq MCP |
+| `POST /api/v1/tokens` | Admin Proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
+| `GET /api/v1/tokens/{target}` | Admin Proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
+| `DELETE /api/v1/tokens/{target}` | Admin Proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
+| `GET /api/v1/approvals/{target}` | Public / Owner | Lists pending and settled agent approval requests (`target` = `c_address`) |
+| `GET /api/v1/approvals/{target}/stream` | Public (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
+| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
+| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA Auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
+| `POST /api/v1/approvals/{target}/reject` | Admin Proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
+| `POST /api/v1/wallets/{c_address}/freeze` | Admin Proof | Activates or lifts off-chain Emergency Freeze lock and cancels pending requests |
+| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for **Turq MCP** |

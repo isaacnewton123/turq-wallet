@@ -2,6 +2,7 @@
 title: "Classic Quantum Audit & Migration"
 description: "Audit legacy G... Stellar accounts for Ed25519 exposure, asset compliance flags, and migrate safely to post-quantum C... custody."
 keywords: ["quantum audit", "migration", "classic account", "ed25519", "clawback", "sac"]
+icon: "arrow-right-left"
 ---
 
 Legacy Stellar accounts (`G...`) encode a raw 32-byte **Ed25519** public key directly in their StrKey address and expose it on-ledger whenever a signer entry or transaction exists. Turq's **Upgrade** workflow inspects any `G...` address on Stellar Horizon and Soroban RPC and prepares a safe migration plan.

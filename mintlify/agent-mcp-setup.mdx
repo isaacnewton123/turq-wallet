@@ -1,18 +1,24 @@
 ---
 title: "One-Line AI Agent & MCP Setup"
 description: "Connect Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or OpenCode using one prompt and ML-DSA-65 browser consent."
-keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex"]
+keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex", "turq-mcp"]
+icon: "bot"
 ---
 
-Turq connects AI assistants without asking for raw recovery phrases, JSON token copy-pasting, or autonomous broadcast permissions.
+<Badge color="sky" icon="sparkles" size="base">Streamable HTTP + Stdio</Badge> <Badge color="success" icon="shield-check" size="base">Browser ML-DSA-65 Consent</Badge>
+
+Turq connects AI assistants without asking for raw recovery phrases, manual JSON config editing, or autonomous transaction broadcast permissions.
 
 ## Recommended: One-Line Automated Setup
 
 Paste this prompt directly into your AI coding or chat assistant:
 
-```text
+<Prompt
+  description="One-line prompt for Claude Code, Claude Desktop, Cursor, Windsurf, Codex, and OpenCode."
+  actions={["copy", "cursor"]}
+>
 Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
-```
+</Prompt>
 
 ### How Browser Pairing Works
 
@@ -37,18 +43,18 @@ sequenceDiagram
 ```
 
 <Check>
-  When the AI assistant polls `/api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned **once** (`APPROVED`), immediately scrubbed from RAM, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
+  When the AI assistant calls `POST /api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned **strictly once** on `APPROVED`, immediately scrubbed from RAM, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
 </Check>
 
 ---
 
-## Supported MCP Clients
+## Manual Client Configuration (Fallback)
 
 <Tabs>
-  <Tab title="Streamable HTTP (Recommended)">
-    Use `https://api.turqwallet.xyz/mcp` with `Authorization: Bearer turq_tok_...`:
+  <Tab title="Streamable HTTP">
+    Point any remote-capable MCP client at `https://api.turqwallet.xyz/mcp` using a scoped bearer token from **Assistants → Connect New**:
 
-    ```json
+    ```json mcpServers.json
     {
       "mcpServers": {
         "turq-wallet": {
@@ -62,13 +68,15 @@ sequenceDiagram
     ```
   </Tab>
   <Tab title="Claude Code CLI">
-    ```bash
+    ```bash Add Streamable HTTP Server
     claude mcp add --transport http turq-wallet https://api.turqwallet.xyz/mcp \
       --header "Authorization: Bearer turq_tok_REPLACE_WITH_SCOPED_TOKEN"
     ```
   </Tab>
-  <Tab title="Local Stdio (Development)">
-    ```json
+  <Tab title="Local Stdio">
+    For local desktop runners spawning `turq-server` over standard input/output:
+
+    ```json mcpServers.json
     {
       "mcpServers": {
         "turq-wallet": {
@@ -90,7 +98,17 @@ sequenceDiagram
 
 ## Policy Guardrails & Kill Switches
 
-- **Per-Transaction Cap (`per_tx_limit_stroops`):** Rejects any proposed transfer exceeding the per-request ceiling.
-- **Rolling 24h Cap (`daily_limit_stroops`):** Accounts for both `APPROVED_SETTLED` and active `PENDING_APPROVAL` requests to prevent concurrent burst exhaustion.
-- **Recipient & Contract Allowlists:** Optionally restrict proposals to pre-approved `G...`/`C...` addresses or curated Soroban contract IDs.
-- **Instant Revocation & Emergency Freeze:** Revoking a token in **Assistants** blocks future calls (`TOKEN_REVOKED`); activating **Emergency Freeze** blocks all MCP proposals (`WALLET_FROZEN`) and cancels every pending approval (`CANCELLED_BY_FREEZE`).
+<AccordionGroup>
+  <Accordion title="Per-Transaction Cap (per_tx_limit_stroops)">
+    Rejects any proposed transfer or contract call whose value exceeds the per-request stroop limit (`POLICY_LIMIT_EXCEEDED`).
+  </Accordion>
+  <Accordion title="Rolling 24h Budget (daily_limit_stroops)">
+    Sums both `APPROVED_SETTLED` transfers and active `PENDING_APPROVAL` requests inside the trailing 24 hours so concurrent proposals cannot exhaust the ceiling in parallel.
+  </Accordion>
+  <Accordion title="Recipient & Contract Allowlists">
+    Optional `allowed_recipients` and `allowed_contracts` enforce strict allowlist validation (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`). Empty allowlists permit broader proposals with automated risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`).
+  </Accordion>
+  <Accordion title="Instant Revocation & Emergency Freeze">
+    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`. Triggering **Emergency Freeze** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
+  </Accordion>
+</AccordionGroup>

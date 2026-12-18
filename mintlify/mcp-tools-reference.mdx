@@ -1,23 +1,194 @@
 ---
 title: "MCP Tools Reference"
-description: "Complete reference of Turq MCP's 8 policy-enforced Stellar tools, scopes, stroop units, and error codes."
+description: "Complete reference of Turq MCP's 8 policy-enforced Stellar tools, input parameters, response schemas, and error codes."
 keywords: ["mcp tools", "turq_get_wallet_overview", "turq_propose_transfer", "turq_propose_contract_call", "stroops"]
+icon: "wrench"
 ---
 
-**Turq MCP** exposes 8 structured tools over **Streamable HTTP** (`https://api.turqwallet.xyz/mcp`) and **Stdio** (`turq-server --mcp-stdio`). All monetary amounts use integer **stroops** (`1 XLM = 10,000,000 stroops`) serialized as base-10 integer strings to avoid IEEE-754 floating-point loss.
+<Badge color="sky" icon="server" size="base">Streamable HTTP: https://api.turqwallet.xyz/mcp</Badge> <Badge color="teal" icon="terminal" size="base">Stdio: turq-server --mcp-stdio</Badge>
+
+**Turq MCP** exposes 8 structured tools over **Streamable HTTP** (`https://api.turqwallet.xyz/mcp`) and **Stdio** (`turq-server --mcp-stdio`). All monetary values use integer **stroops** (`1 XLM = 10,000,000` stroops) serialized as base-10 integer strings to eliminate floating-point loss.
 
 ## Tool Catalog
 
 | Tool | Mode | Required Scope | Summary |
 | :--- | :--- | :--- | :--- |
 | `turq_get_wallet_overview` | Read-only | `read:balances` | Bound `C...` Smart Account, deployment state, `is_frozen`, and XLM/USDC SAC balances |
-| `turq_get_policy_status` | Read-only | `read:policy` | Granted scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, token expiry |
+| `turq_get_policy_status` | Read-only | `read:policy` | Granted scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, and token expiry |
 | `turq_audit_classic_account` | Read-only | `read:audit` | Ed25519 exposure tier, thresholds, asset flags (`clawback`, `auth_required`), and migration readiness |
 | `turq_list_dapps` | Read-only | `read:dapps` | Curated Stellar Testnet dApps including live `TurqPulse` methods |
 | `turq_propose_transfer` | Queues Approval | `propose:transfer` | Validates policy, simulates SEP-41 `transfer`, attaches risk flags, returns `approval_url` |
 | `turq_propose_contract_call` | Queues Approval | `propose:contract_call` | Validates allowlist & budget, simulates Soroban invocation, queues for ML-DSA-65 approval |
 | `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions and settled `tx_hash` + `stellar_lab_url` |
 | `turq_list_recent_activity` | Read-only | `read:activity` | Lists recent proposals, approvals, rejections, and Testnet settlements |
+
+---
+
+## Tool Schemas
+
+### `turq_get_wallet_overview`
+
+<Badge color="info">read:balances</Badge>
+
+Returns the bound post-quantum `C...` Smart Account address, deployment state, freeze lock, and live SAC balances. Takes no input parameters.
+
+<ResponseField name="c_address" type="string" required>
+  Deterministic `C...` Smart Account address bound to the bearer token.
+</ResponseField>
+<ResponseField name="network" type="string" required>
+  CAIP-2 network identifier (`stellar:testnet`).
+</ResponseField>
+<ResponseField name="deployed" type="boolean" required>
+  Whether the `TurqAccount` contract is live on Soroban Testnet.
+</ResponseField>
+<ResponseField name="is_frozen" type="boolean" required>
+  Whether Emergency Freeze is active for this Smart Account.
+</ResponseField>
+<ResponseField name="balances" type="BalanceEntry[]" required>
+  Live asset balances held by the Smart Account.
+  <Expandable title="BalanceEntry fields">
+    <ResponseField name="asset" type="string" required>Asset symbol (`XLM`, `USDC`).</ResponseField>
+    <ResponseField name="sac_address" type="string" required>Stellar Asset Contract `C...` address.</ResponseField>
+    <ResponseField name="amount_stroops" type="string" required>Base-10 integer amount in stroops (`10^-7` units).</ResponseField>
+    <ResponseField name="display" type="string" required>7-decimal human-readable balance string.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### `turq_get_policy_status`
+
+<Badge color="info">read:policy</Badge>
+
+Returns token scopes, per-transaction ceiling, rolling 24h usage/remaining stroops, allowlists, and token expiry. Takes no input parameters.
+
+<ResponseField name="token_id" type="string" required>Public token ID (`tok_...`).</ResponseField>
+<ResponseField name="label" type="string" required>Human-readable assistant label.</ResponseField>
+<ResponseField name="scopes" type="string[]" required>Granted scopes (`read:*`, `propose:*`).</ResponseField>
+<ResponseField name="per_tx_limit_stroops" type="string" required>Maximum single-proposal stroop limit.</ResponseField>
+<ResponseField name="daily_limit_stroops" type="string" required>Rolling 24h stroop ceiling.</ResponseField>
+<ResponseField name="daily_spent_or_pending_stroops" type="string" required>Total settled plus active pending stroops in the last 24 hours.</ResponseField>
+<ResponseField name="daily_remaining_stroops" type="string" required>Remaining 24h stroop budget.</ResponseField>
+<ResponseField name="allowed_recipients" type="string[]" required>Strict `G...`/`C...` destination allowlist (empty = unrestricted with risk flags).</ResponseField>
+<ResponseField name="allowed_contracts" type="string[]" required>Strict `C...` contract allowlist (empty = unrestricted with risk flags).</ResponseField>
+<ResponseField name="is_frozen" type="boolean" required>Whether Emergency Freeze is active.</ResponseField>
+<ResponseField name="expires_at" type="string" required>RFC-3339 token expiration timestamp.</ResponseField>
+
+---
+
+### `turq_audit_classic_account`
+
+<Badge color="info">read:audit</Badge>
+
+Audits any classic `G...` Stellar account on Horizon and Soroban RPC for Ed25519 key exposure, signer thresholds, XLM reserves, and asset issuer flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_IMMUTABLE`).
+
+<ParamField body="g_address" type="string" required>
+  Classic 56-character Stellar `G...` StrKey address to inspect.
+</ParamField>
+
+---
+
+### `turq_list_dapps`
+
+<Badge color="info">read:dapps</Badge>
+
+Lists curated Stellar ecosystem and live Testnet Soroban applications with executable method schemas (including live `TurqPulse` contract ID `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
+
+<ParamField body="category" type="string">
+  Optional category filter: `all`, `defi`, `payments`, `oracles`, `rwa`, or `agentic`.
+</ParamField>
+
+---
+
+### `turq_propose_transfer`
+
+<Badge color="warning">propose:transfer</Badge>
+
+Validates token policy caps, runs **Recording Mode** simulation on Soroban RPC for SEP-41 `transfer`, attaches deterministic `risk_flags`, queues a `PENDING_APPROVAL` item, and returns an `approval_url`. Never broadcasts autonomously.
+
+<ParamField body="recipient" type="string" required>
+  Destination `G...` classic account or `C...` contract address.
+</ParamField>
+<ParamField body="asset_sac" type="string" required>
+  Stellar Asset Contract (`C...`) ID—for example Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`).
+</ParamField>
+<ParamField body="amount_stroops" type="string" required>
+  Transfer amount as a base-10 integer string in stroops (`1 XLM = "10000000"`).
+</ParamField>
+<ParamField body="memo" type="string">
+  Optional human-readable reason displayed inside **Approve AI Request**.
+</ParamField>
+
+<CodeGroup>
+```json Request
+{
+  "recipient": "G...",
+  "asset_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "amount_stroops": "25000000",
+  "memo": "Testnet verification payment (2.5 XLM)"
+}
+```
+```json Response
+{
+  "approval_id": "apr_01JY...",
+  "status": "PENDING_APPROVAL",
+  "approval_url": "https://app.turqwallet.xyz/approve/apr_01JY...",
+  "risk_flags": ["NEW_RECIPIENT"],
+  "expires_at": "2026-12-18T11:30:00Z",
+  "summary": "Transfer 2.5000000 XLM to G..."
+}
+```
+</CodeGroup>
+
+---
+
+### `turq_propose_contract_call`
+
+<Badge color="warning">propose:contract_call</Badge>
+
+Validates contract allowlists and estimated spend, simulates any Soroban contract invocation in Recording Mode, and queues it for human ML-DSA-65 approval.
+
+<ParamField body="contract_id" type="string" required>
+  Target Soroban `C...` contract address.
+</ParamField>
+<ParamField body="method" type="string" required>
+  Exported Soroban contract function name (e.g., `attest`, `deposit`, `withdraw`).
+</ParamField>
+<ParamField body="args" type="object[]">
+  Ordered typed arguments (`{"type": "address" | "i128" | "u128" | "i64" | "u64" | "i32" | "u32" | "bool" | "symbol" | "string" | "bytesN32" | "bytes" | "vec", "value": ...}`).
+</ParamField>
+<ParamField body="estimated_value_stroops" type="string" default="0">
+  Estimated value at risk in stroops counted against policy caps.
+</ParamField>
+<ParamField body="reason" type="string">
+  Human-readable explanation shown in the wallet approval prompt.
+</ParamField>
+
+---
+
+### `turq_get_approval_status`
+
+<Badge color="info">read:activity</Badge>
+
+Polls an `approval_id` until terminal status (`APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`, `FAILED_ONCHAIN`).
+
+<ParamField body="approval_id" type="string" required>
+  Approval request identifier (`apr_...`) returned by a propose tool.
+</ParamField>
+
+---
+
+### `turq_list_recent_activity`
+
+<Badge color="info">read:activity</Badge>
+
+Returns recent queued proposals, owner approvals, rejections, and settled Testnet transaction hashes for the bound wallet.
+
+<ParamField body="limit" type="number" default="20">
+  Maximum items to return (`1..=100`).
+</ParamField>
+
+---
 
 ## Recommended Agent Execution Loop
 
@@ -29,10 +200,10 @@ keywords: ["mcp tools", "turq_get_wallet_overview", "turq_propose_transfer", "tu
     Call `turq_audit_classic_account` before interacting with or migrating funds from any classic `G...` address, and surface any `AUTH_CLAWBACK_ENABLED` or `AUTH_REQUIRED` issuer flags.
   </Step>
   <Step title="Queue Proposal & Share approval_url">
-    Call `turq_propose_transfer` or `turq_propose_contract_call`. Never claim settlement yet—show the user the destination/contract, human-readable asset units, any `risk_flags`, and the clickable `approval_url`.
+    Call `turq_propose_transfer` or `turq_propose_contract_call`. Never claim settlement yet—present the destination/contract, human-readable units, any `risk_flags`, and the clickable `approval_url`.
   </Step>
   <Step title="Poll Until Terminal State">
-    Poll `turq_get_approval_status` every 2–3 seconds until terminal status (`APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`, or `FAILED_ONCHAIN`). Share `tx_hash` and Stellar Lab / StellarExpert URLs only on `APPROVED_SETTLED`.
+    Poll `turq_get_approval_status` every 2–3 seconds until terminal status. Share `tx_hash` and Stellar Lab / StellarExpert links strictly when `status == "APPROVED_SETTLED"`.
   </Step>
 </Steps>
 
@@ -41,9 +212,12 @@ keywords: ["mcp tools", "turq_get_wallet_overview", "turq_propose_transfer", "tu
 | Error Code | Meaning |
 | :--- | :--- |
 | `UNAUTHORIZED` | Missing or unrecognized `Authorization: Bearer turq_tok_...` token |
-| `TOKEN_REVOKED` / `TOKEN_EXPIRED` | Scoped agent token was revoked or exceeded its expiration time |
+| `TOKEN_REVOKED` / `TOKEN_EXPIRED` | Scoped agent token was revoked or exceeded its expiration timestamp |
 | `WALLET_FROZEN` | Emergency Freeze is active; all proposals are blocked |
 | `INSUFFICIENT_SCOPE` | Token lacks the permission scope required by the invoked tool |
 | `POLICY_LIMIT_EXCEEDED` | Amount exceeds `per_tx_limit_stroops` or remaining `daily_limit_stroops` |
-| `RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED` | Destination or target contract is absent from token allowlists |
-| `SIMULATION_FAILED` | Stellar Soroban RPC simulation rejected the transaction |
+| `RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED` | Destination or target contract is absent from non-empty allowlists |
+| `SIMULATION_FAILED` | Stellar Soroban RPC Recording Mode simulation rejected the transaction |
+| `NOT_FOUND` | Requested `approval_id` does not exist for this wallet |
+| `ADMIN_PROOF_REPLAYED` | Single-use administrative proof nonce was already used |
+| `INVALID_INPUT` | Request payload or StrKey format failed validation |

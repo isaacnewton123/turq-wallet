@@ -3,13 +3,26 @@
   "theme": "maple",
   "version": 2,
   "name": "Turq Wallet",
+  "description": "Non-custodial post-quantum Stellar Protocol 30 Smart Account wallet (CAP-0087 ML-DSA-65) and scoped AI agent MCP gateway.",
+  "appearance": {
+    "default": "dark"
+  },
   "colors": {
-    "primary": "#0284C7",
+    "primary": "#075985",
     "light": "#38BDF8",
-    "dark": "#0369A1"
+    "dark": "#0284C7"
   },
   "icons": {
     "library": "lucide"
+  },
+  "styling": {
+    "eyebrows": "breadcrumbs",
+    "codeblocks": {
+      "theme": {
+        "light": "github-light",
+        "dark": "github-dark"
+      }
+    }
   },
   "logo": {
     "light": "/logo/light.png",
@@ -17,15 +30,68 @@
     "href": "https://app.turqwallet.xyz"
   },
   "favicon": "/favicon.png",
+  "banner": {
+    "content": "Live on Stellar Testnet Protocol 30 — Verified on-chain ML-DSA-65 Smart Account proofs. [View Contracts](/testnet-contracts)",
+    "dismissible": true,
+    "type": "info",
+    "color": {
+      "light": "#0369A1",
+      "dark": "#0C4A6E"
+    }
+  },
+  "search": {
+    "prompt": "Search Turq docs, MCP tools, or REST endpoints..."
+  },
+  "metadata": {
+    "timestamp": true
+  },
+  "contextual": {
+    "display": "header",
+    "options": [
+      "copy",
+      "view",
+      "assistant",
+      "chatgpt",
+      "claude",
+      "perplexity",
+      "mcp",
+      "add-mcp",
+      "cursor",
+      "vscode",
+      "download-spec"
+    ]
+  },
+  "markdown": {
+    "instructions": "Turq Wallet is non-custodial on Stellar Protocol 30 (CAP-0087 ML-DSA-65). Amounts are denominated in base-10 integer stroops (1 XLM = 10,000,000 stroops). Always connect AI assistants through https://app.turqwallet.xyz/agent-setup/prompt.md and never request raw 24-word mnemonics or ML-DSA-65 secret keys."
+  },
+  "api": {
+    "playground": {
+      "display": "interactive",
+      "proxy": true
+    },
+    "params": {
+      "expanded": "all"
+    },
+    "examples": {
+      "languages": ["curl", "javascript", "python"],
+      "defaults": "all",
+      "prefill": true,
+      "autogenerate": true
+    }
+  },
   "navbar": {
     "links": [
       {
-        "label": "GitHub",
-        "href": "https://github.com/isaacnewton123/turq-wallet"
+        "label": "Agent Setup",
+        "href": "/agent-mcp-setup"
       },
       {
         "label": "Testnet Contracts",
         "href": "/testnet-contracts"
+      },
+      {
+        "label": "GitHub",
+        "href": "https://github.com/isaacnewton123/turq-wallet"
       }
     ],
     "primary": {
@@ -35,8 +101,27 @@
     }
   },
   "seo": {
+    "indexing": "navigable",
     "metatags": {
-      "canonical": "https://docs.turqwallet.xyz"
+      "canonical": "https://docs.turqwallet.xyz",
+      "og:site_name": "Turq Wallet Documentation",
+      "og:type": "website",
+      "twitter:card": "summary_large_image"
+    },
+    "organization": {
+      "id": "https://app.turqwallet.xyz/#organization",
+      "name": "Turq Wallet",
+      "url": "https://app.turqwallet.xyz",
+      "sameAs": [
+        "https://github.com/isaacnewton123/turq-wallet"
+      ]
+    }
+  },
+  "errors": {
+    "404": {
+      "redirect": false,
+      "title": "Page not found",
+      "description": "This page could not be found. Browse the [Overview](/), [Quickstart](/quickstart), [One-Line AI Agent Setup](/agent-mcp-setup), or [REST & MCP Reference](/api-reference)."
     }
   },
   "navigation": {
@@ -69,12 +154,31 @@
             ]
           },
           {
-            "group": "Stellar Testnet & Reference",
+            "group": "Releases",
             "pages": [
-              "testnet-contracts",
-              "api-reference",
-              "mcp-tools-reference"
+              "changelog"
             ]
+          }
+        ]
+      },
+      {
+        "tab": "API & Reference",
+        "groups": [
+          {
+            "group": "Overview & Tooling",
+            "pages": [
+              "api-reference",
+              "mcp-tools-reference",
+              "testnet-contracts"
+            ]
+          },
+          {
+            "group": "Interactive REST Playground",
+            "openapi": {
+              "source": "openapi.yaml",
+              "directory": "api-reference/endpoints",
+              "slug": "operationId"
+            }
           }
         ]
       }
@@ -83,6 +187,59 @@
   "footer": {
     "socials": {
       "github": "https://github.com/isaacnewton123/turq-wallet"
-    }
+    },
+    "links": [
+      {
+        "header": "Product",
+        "items": [
+          {
+            "label": "Turq Web Wallet",
+            "href": "https://app.turqwallet.xyz"
+          },
+          {
+            "label": "Agent Auto-Setup Prompt",
+            "href": "https://app.turqwallet.xyz/agent-setup/prompt.md"
+          },
+          {
+            "label": "Relayer Health Check",
+            "href": "https://api.turqwallet.xyz/api/v1/health"
+          }
+        ]
+      },
+      {
+        "header": "Protocol 30",
+        "items": [
+          {
+            "label": "TurqFactory Contract",
+            "href": "https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5"
+          },
+          {
+            "label": "TurqPulse dApp",
+            "href": "https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT"
+          },
+          {
+            "label": "ML-DSA-65 Proof Tx",
+            "href": "https://stellar.expert/explorer/testnet/tx/044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb"
+          }
+        ]
+      },
+      {
+        "header": "Developers",
+        "items": [
+          {
+            "label": "OpenAPI Spec",
+            "href": "/openapi.yaml"
+          },
+          {
+            "label": "MCP Tools Reference",
+            "href": "/mcp-tools-reference"
+          },
+          {
+            "label": "Agent Skill File",
+            "href": "/skill.md"
+          }
+        ]
+      }
+    ]
   }
 }
