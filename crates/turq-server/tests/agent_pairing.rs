@@ -314,3 +314,97 @@ async fn pairing_reject_and_rate_limit_enforced() {
         .expect("start 3");
     assert_eq!(start3.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.public_api_url = Some("https://api.turqwallet.xyz".to_owned());
+        cfg.trust_proxy_headers = true;
+        cfg.pairing_ip_hourly_limit = 1;
+    })
+    .await;
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+
+    let deploy_resp: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("deploy json");
+    let c_address = deploy_resp["c_address"].as_str().expect("c_address");
+
+    // Distinct CF-Connecting-IP values receive separate per-IP buckets when trust_proxy_headers = true.
+    let start1: Value = harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.10")
+        .json(&json!({ "client_name": "Claude Code" }))
+        .send()
+        .await
+        .expect("start 1")
+        .json()
+        .await
+        .expect("start 1 json");
+    let pid1 = start1["pairing_id"].as_str().expect("pid1");
+    let secret1 = start1["poll_secret"].as_str().expect("secret1");
+
+    let start1_second = harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.10")
+        .json(&json!({ "client_name": "Claude Code" }))
+        .send()
+        .await
+        .expect("start 1 repeat");
+    assert_eq!(start1_second.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let start2 = harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.11")
+        .json(&json!({ "client_name": "Cursor" }))
+        .send()
+        .await
+        .expect("start 2");
+    assert_eq!(start2.status(), StatusCode::OK);
+
+    let approve_path = format!("/api/v1/pairing/{pid1}/approve");
+    let approve_body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "scopes": ["read:balances"],
+        "per_tx_limit_stroops": "100000000",
+        "daily_limit_stroops": "500000000",
+        "ttl_seconds": 3600
+    }))
+    .expect("approve body");
+    let hdrs = sign_admin_headers(&kp, c_address, "POST", &approve_path, &approve_body);
+    let approve_res = apply_headers(
+        harness
+            .http
+            .post(format!("{}{approve_path}", harness.base_url))
+            .header("content-type", "application/json")
+            .body(approve_body),
+        hdrs,
+    )
+    .send()
+    .await
+    .expect("approve");
+    assert_eq!(approve_res.status(), StatusCode::OK);
+
+    let poll_json: Value = harness
+        .http
+        .post(format!("{}/api/v1/pairing/{pid1}/poll", harness.base_url))
+        .json(&json!({ "poll_secret": secret1 }))
+        .send()
+        .await
+        .expect("poll")
+        .json()
+        .await
+        .expect("poll json");
+    assert_eq!(poll_json["mcp_url"], "https://api.turqwallet.xyz/mcp");
+}

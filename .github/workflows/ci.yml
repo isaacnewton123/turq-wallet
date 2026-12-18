@@ -80,7 +80,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build turq-crypto web WASM package
-        run: wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
 
       - name: Build turq-server binary for E2E verification
         run: cargo build -p turq-server --locked

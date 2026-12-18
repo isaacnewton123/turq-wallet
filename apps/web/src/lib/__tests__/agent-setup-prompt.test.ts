@@ -21,10 +21,21 @@ describe("agent-setup-prompt", () => {
     expect(md).toContain("https://api.example.com/api/v1/pairing/start");
     expect(md).toContain("https://api.example.com/api/v1/pairing/<pairing_id>/poll");
     expect(md).toContain("https://api.example.com/mcp");
+    expect(md).toContain("Verify the Turq Relayer & MCP API Is Reachable");
+    expect(md).not.toContain("cargo run -p turq-server");
     expect(md).toContain("Claude Code");
     expect(md).toContain("Claude Desktop");
     expect(md).toContain("Cursor");
     expect(md).toContain("turq_get_wallet_overview");
     expect(md).toContain("NEVER ask the user for their 24-word recovery phrase");
+  });
+
+  it("renders local server start hint when apiBaseUrl is loopback", () => {
+    const md = buildAgentSetupMarkdown({
+      webOrigin: "http://localhost:3000",
+      apiBaseUrl: "http://127.0.0.1:4000",
+    });
+    expect(md).toContain("Verify the Local Turq Server Is Running");
+    expect(md).toContain("cargo run -p turq-server");
   });
 });

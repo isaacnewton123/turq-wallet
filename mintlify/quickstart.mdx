@@ -1,0 +1,82 @@
+---
+title: "Quickstart"
+description: "Create a post-quantum Stellar Smart Account in minutes or run the full stack locally."
+keywords: ["quickstart", "create wallet", "testnet faucet", "local development"]
+---
+
+You can use Turq Wallet immediately in the browser on Stellar Testnet or run the full Rust, Soroban, and Next.js stack locally from source.
+
+## Browser Wallet Quickstart (Stellar Testnet)
+
+<Steps>
+  <Step title="Open Turq Wallet">
+    Visit [https://app.turqwallet.xyz](https://app.turqwallet.xyz) in any modern desktop or mobile browser. No browser extension is required.
+  </Step>
+  <Step title="Generate Your 24-Word Vault">
+    Select **Create Quantum Wallet**, set a strong local unlock passphrase (used strictly to derive your local Argon2id + AES-256-GCM vault encryption key), and write down your 24 BIP-39 recovery words.
+  </Step>
+  <Step title="Deploy & Fund Your Smart Account">
+    Turq deterministically deploys your `C...` Smart Account through `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`). Click **Get Testnet XLM** from Portfolio to receive `100 XLM` (`1,000,000,000` stroops) via the rate-limited Native XLM SAC faucet (`POST /api/v1/accounts/{c_address}/fund`).
+  </Step>
+  <Step title="Sign Your First ML-DSA-65 Transaction">
+    Send XLM or invoke `TurqPulse::attest` from **Explore**. Review the summary in the **Wallet Review** sheet and click **Approve & Sign**—your Web Worker signs the Soroban auth preimage using ML-DSA-65 and settles it on Stellar Protocol 30.
+  </Step>
+</Steps>
+
+---
+
+## Local Developer Quickstart
+
+### Prerequisites
+
+| Tool | Minimum Version | Purpose |
+| :--- | :--- | :--- |
+| **Rust & Cargo** | `1.91+` | Contracts, crypto core, relayer/MCP server, and CLI demo |
+| **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
+| **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
+| **wasm-pack** | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
+| **Node.js & pnpm** | Node `22+` | Running and testing `apps/web` |
+
+```bash
+rustup target add wasm32v1-none wasm32-unknown-unknown
+```
+
+### Build & Run Locally
+
+<Tabs>
+  <Tab title="1. Build Contracts & WASM">
+    ```bash
+    # Compile Soroban contracts (TurqAccount, TurqFactory, TurqPulse)
+    stellar contract build
+
+    # Build browser WASM package for apps/web
+    wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+    ```
+  </Tab>
+  <Tab title="2. Start Backend & MCP">
+    ```bash
+    # Starts REST/SSE API + Streamable HTTP /mcp on http://127.0.0.1:4000
+    # Automatically initializes SQLite and funds a Testnet relayer via Friendbot
+    cargo run -p turq-server
+    ```
+  </Tab>
+  <Tab title="3. Start Web Wallet">
+    ```bash
+    cd apps/web
+    pnpm install
+    pnpm dev
+    ```
+    Open `http://localhost:3000`.
+  </Tab>
+  <Tab title="4. Verify Agent CLI">
+    Generate a scoped token (`turq_tok_...`) in the **Assistants** tab and run:
+
+    ```bash
+    TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo
+    ```
+  </Tab>
+</Tabs>
+
+<Check>
+  Both local runs (`http://localhost:3000`) and production (`https://app.turqwallet.xyz`) perform zero server-side key custody—secrets remain exclusively inside the browser Web Worker and encrypted IndexedDB vault.
+</Check>

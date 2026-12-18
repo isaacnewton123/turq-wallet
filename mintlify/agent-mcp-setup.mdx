@@ -1,0 +1,96 @@
+---
+title: "One-Line AI Agent & MCP Setup"
+description: "Connect Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or OpenCode using one prompt and ML-DSA-65 browser consent."
+keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex"]
+---
+
+Turq connects AI assistants without asking for raw recovery phrases, JSON token copy-pasting, or autonomous broadcast permissions.
+
+## Recommended: One-Line Automated Setup
+
+Paste this prompt directly into your AI coding or chat assistant:
+
+```text
+Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
+```
+
+### How Browser Pairing Works
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Agent as AI Assistant (Claude / Cursor / Codex)
+    participant Prompt as app.turqwallet.xyz/agent-setup/prompt.md
+    participant Server as api.turqwallet.xyz
+    participant Wallet as Turq Wallet (/pair/[id])
+
+    Agent->>Prompt: Fetch setup playbook
+    Prompt-->>Agent: API endpoints + client config steps
+    Agent->>Server: POST /api/v1/pairing/start (client_name, requested caps)
+    Server-->>Agent: pairing_id, user_code (TRQ-XXXX), verification_url, poll_secret
+    Agent-->>User: Present clickable verification_url + user_code
+    User->>Wallet: Verify TRQ-XXXX, customize caps, click Allow & Sign In (ML-DSA-65)
+    Wallet->>Server: POST /api/v1/pairing/{id}/approve (X-Turq-Signature)
+    Agent->>Server: POST /api/v1/pairing/{id}/poll { poll_secret }
+    Server-->>Agent: Single-use raw_token (turq_tok_...) + https://api.turqwallet.xyz/mcp
+    Agent->>Agent: Save MCP config locally (secret scrubbed from server memory)
+```
+
+<Check>
+  When the AI assistant polls `/api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned **once** (`APPROVED`), immediately scrubbed from RAM, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
+</Check>
+
+---
+
+## Supported MCP Clients
+
+<Tabs>
+  <Tab title="Streamable HTTP (Recommended)">
+    Use `https://api.turqwallet.xyz/mcp` with `Authorization: Bearer turq_tok_...`:
+
+    ```json
+    {
+      "mcpServers": {
+        "turq-wallet": {
+          "url": "https://api.turqwallet.xyz/mcp",
+          "headers": {
+            "Authorization": "Bearer turq_tok_REPLACE_WITH_SCOPED_TOKEN"
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Claude Code CLI">
+    ```bash
+    claude mcp add --transport http turq-wallet https://api.turqwallet.xyz/mcp \
+      --header "Authorization: Bearer turq_tok_REPLACE_WITH_SCOPED_TOKEN"
+    ```
+  </Tab>
+  <Tab title="Local Stdio (Development)">
+    ```json
+    {
+      "mcpServers": {
+        "turq-wallet": {
+          "command": "cargo",
+          "args": ["run", "--quiet", "-p", "turq-server", "--", "--mcp-stdio"],
+          "env": {
+            "TURQ_AGENT_TOKEN": "turq_tok_REPLACE_WITH_SCOPED_TOKEN",
+            "TURQ_DB_PATH": "./data/turq.db",
+            "STELLAR_RPC_URL": "https://soroban-testnet.stellar.org"
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Policy Guardrails & Kill Switches
+
+- **Per-Transaction Cap (`per_tx_limit_stroops`):** Rejects any proposed transfer exceeding the per-request ceiling.
+- **Rolling 24h Cap (`daily_limit_stroops`):** Accounts for both `APPROVED_SETTLED` and active `PENDING_APPROVAL` requests to prevent concurrent burst exhaustion.
+- **Recipient & Contract Allowlists:** Optionally restrict proposals to pre-approved `G...`/`C...` addresses or curated Soroban contract IDs.
+- **Instant Revocation & Emergency Freeze:** Revoking a token in **Assistants** blocks future calls (`TOKEN_REVOKED`); activating **Emergency Freeze** blocks all MCP proposals (`WALLET_FROZEN`) and cancels every pending approval (`CANCELLED_BY_FREEZE`).

@@ -145,7 +145,7 @@ stellar contract build
 cargo test --workspace
 
 # 3. Build and test browser WASM crypto crate
-wasm-pack build crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
 wasm-pack test --headless --chrome crates/turq-crypto
 
 # 4. Formatting and strict static analysis (zero warnings)
@@ -154,6 +154,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, tests, and production build
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
+# 6. Mintlify documentation validation
+cd mintlify && mint validate && mint broken-links
 ```
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).

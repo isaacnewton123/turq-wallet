@@ -1,0 +1,89 @@
+---
+title: "System Architecture"
+description: "Component topology, trust boundaries, two-pass Soroban simulation, relayer hardening, and persistence schema."
+keywords: ["architecture", "trust boundaries", "two-pass simulation", "relayer", "sqlite"]
+---
+
+Turq is architected around strict separation between client key custody, zero-custody relayer/policy orchestration, and on-chain Protocol 30 smart contract enforcement.
+
+## Trust Boundaries & Data Flow
+
+```mermaid
+flowchart TB
+    subgraph ClientDevice["User Device — Trust Boundary A (Secret Custody)"]
+        WebUI["apps/web (Next.js App Router)"]
+        Worker["Web Worker (turq-crypto WASM)"]
+        Vault[("IndexedDB (Argon2id + AES-256-GCM)")]
+        WebUI <-->|"Unlock / Sign Messages"| Worker
+        Worker <-->|"Encrypted Vault"| Vault
+    end
+
+    subgraph ExternalActors["External Actors — Trust Boundary B (Untrusted Input)"]
+        Agent["AI Assistant / MCP Client"]
+        ExtDapp["External dApp (Turq Connect)"]
+    end
+
+    subgraph Backend["turq-server — Trust Boundary C (Policy & Sponsorship)"]
+        RestAPI["Axum REST & SSE API (/api/v1/*)"]
+        McpSvc["rmcp Streamable HTTP (/mcp) & Stdio"]
+        PolicyEngine["Policy & Risk Engine"]
+        SQLite[("SQLite (turq.db)")]
+        Relayer["Ed25519 Fee-Payer Relayer & SAC Faucet"]
+        Auditor["Classic G... Quantum Auditor"]
+
+        RestAPI <--> PolicyEngine
+        McpSvc <--> PolicyEngine
+        PolicyEngine <--> SQLite
+        RestAPI <--> Relayer
+        RestAPI <--> Auditor
+        McpSvc <--> Auditor
+    end
+
+    subgraph Network["Stellar Testnet — Protocol 30 (Trust Boundary D)"]
+        RPC["Soroban RPC (soroban-testnet.stellar.org)"]
+        Horizon["Horizon API"]
+        Factory["TurqFactory (C...)"]
+        SmartAcct["TurqAccount (C...)"]
+        Pulse["TurqPulse & SAC Contracts"]
+
+        RPC --> Factory
+        RPC --> SmartAcct
+        SmartAcct -->|"__check_auth -> verify_sig_ml_dsa_65"| Pulse
+    end
+
+    WebUI <-->|"REST / SSE"| RestAPI
+    ExtDapp -.->|"postMessage / Deep Link"| WebUI
+    Agent <-->|"Bearer turq_tok_..."| McpSvc
+    Relayer <-->|"Enforcing Simulation + Submit"| RPC
+    Auditor <-->|"Ledger & Flag Queries"| Horizon
+```
+
+## Monorepo Workspace Map
+
+| Path | Runtime | Responsibilities |
+| :--- | :--- | :--- |
+| `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`) | Post-quantum `CustomAccountInterface::__check_auth`, `MaxPerTx` enforcement, `set_frozen`, `rotate_signer`, `upgrade` |
+| `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic contract deployment from `SHA-256("turq:account:v1" \|\| pk)` |
+| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | Testnet reference dApp (SEP-41 savings vault + attestation registry) |
+| `crates/turq-crypto` | Rust (Native + WebAssembly) | BIP-39 24-word mnemonic, HKDF-SHA256, ML-DSA-65, Argon2id/AES-GCM vault, `zeroize` |
+| `crates/turq-types` | Rust | Shared domain types, stroop arithmetic (`i128`), error codes, and risk flags |
+| `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer/faucet, classic `G...` auditor, SQLite queue, pairing, REST/SSE & MCP server |
+| `crates/turq-agent-demo` | Rust CLI | Standalone verification client exercising MCP end-to-end |
+| `apps/web` | Next.js 16 (TypeScript) | Non-custodial browser wallet UI, Web Worker WASM signer, `/agent-setup/prompt.md`, `/pair/[id]` |
+
+## Two-Pass Soroban Simulation
+
+Every post-quantum transaction uses Soroban's two-pass workflow so Protocol 30 CPU instructions and ledger footprint bytes are metered accurately:
+
+1. **Recording Mode (`authMode = "record"`):** Simulates the unsigned `InvokeHostFunction` transaction to discover required `SorobanAuthorizationEntry` nonces and call trees. `__check_auth` does not execute yet.
+2. **ML-DSA-65 Signing (Browser Web Worker):** Computes the 32-byte `HashIdPreimage` auth digest (`network_id || nonce || signature_expiration_ledger || invocation`) and signs it with FIPS 204 `ctx = b"turq:soroban-auth:v1"` to attach the `3,309`-byte signature.
+3. **Enforcing Mode (`authMode = "enforce"`):** Re-simulates the signed envelope so Soroban runs `TurqAccount::__check_auth` and `verify_sig_ml_dsa_65`, returning accurate CPU instruction metering (~2.74M) and resource fees before submission.
+
+## Relayer XDR Hardening
+
+Before `turq-server` wraps any browser-submitted transaction with its Testnet `G...` fee-payer signature, `xdr_guard` validates:
+
+- The transaction contains exactly one `InvokeHostFunction` (or `ExtendFootprintTtl` / `RestoreFootprint`) operation.
+- Neither the operation's `source_account` nor any `SorobanAuthorizationEntry` credential references the relayer's `G...` address (blocking auth spoofing against the fee-payer).
+- Simulated `minResourceFee` and inclusion fees remain strictly within configured relayer ceilings (`TURQ_MAX_RESOURCE_FEE_STROOPS`, `TURQ_MAX_INCLUSION_FEE_STROOPS`).
+- Concurrent submissions serialize through `submit_mutex` so sequence numbers and Enforcing simulations never collide.

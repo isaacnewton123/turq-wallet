@@ -1,0 +1,27 @@
+---
+title: "Classic Quantum Audit & Migration"
+description: "Audit legacy G... Stellar accounts for Ed25519 exposure, asset compliance flags, and migrate safely to post-quantum C... custody."
+keywords: ["quantum audit", "migration", "classic account", "ed25519", "clawback", "sac"]
+---
+
+Legacy Stellar accounts (`G...`) encode a raw 32-byte **Ed25519** public key directly in their StrKey address and expose it on-ledger whenever a signer entry or transaction exists. Turq's **Upgrade** workflow inspects any `G...` address on Stellar Horizon and Soroban RPC and prepares a safe migration plan.
+
+## Exposure Classification Tiers
+
+When you enter a `G...` address in the **Upgrade** view or call `turq_audit_classic_account` via MCP, `turq-server` classifies the account into one of five tiers:
+
+| Exposure Tier | Criteria | Migration Posture |
+| :--- | :--- | :--- |
+| `EXPOSED_ACTIVE_ED25519` | Funded `G...` with live Ed25519 key / transactions | Migrate liquid XLM and SAC assets into your `C...` Smart Account |
+| `EXPOSED_MULTISIG_ED25519` | Funded `G...` controlled by multiple Ed25519 signers | Coordinate threshold signers for partial/full asset migration |
+| `DORMANT_STRKEY_PUBLIC` | Funded classic account with low activity (StrKey itself still public) | Eligible for clean migration |
+| `LOCKED_ISSUER_OR_CONTRACT_MANAGED` | Master weight zeroed or issuer-locked topology | Review thresholds before attempting transfers |
+| `UNFUNDED` | Account absent from ledger | Nothing on-ledger to migrate yet |
+
+## Regulated Asset & Reserve Guardrails
+
+Classic assets cannot always be moved blindly without understanding issuer flags and Stellar base reserves:
+
+- **`AUTH_CLAWBACK_ENABLED` / `AUTH_REVOCABLE` / `AUTH_REQUIRED`:** Turq surfaces issuer flags per held asset. Regulated assets requiring issuer authorization may remain bound to an authorized `G...` trustline or require issuer approval for a `C...` balance.
+- **Native Minimum Reserve (`base_reserve`):** Classic `G...` accounts must retain minimum XLM reserves for existing subentries (`signers`, `trustlines`, `offers`, `data`), unless closing out the account via Stellar `AccountMerge` once subentries are cleared.
+- **Non-Custodial Export:** Turq never asks you to paste your classic `G...` secret key (`S...`) onto the server. Review migration steps in **Upgrade**, or export an unsigned classic payment / SAC transfer XDR in **Advanced export** to sign safely in your legacy wallet.

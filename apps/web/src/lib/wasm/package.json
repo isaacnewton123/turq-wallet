@@ -1,0 +1,16 @@
+{
+  "name": "turq-crypto",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT OR Apache-2.0",
+  "files": [
+    "turq_crypto_bg.wasm",
+    "turq_crypto.js",
+    "turq_crypto.d.ts"
+  ],
+  "main": "turq_crypto.js",
+  "types": "turq_crypto.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

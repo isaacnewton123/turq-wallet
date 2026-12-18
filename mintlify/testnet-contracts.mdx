@@ -1,0 +1,44 @@
+---
+title: "Live Stellar Testnet Contracts"
+description: "Deployed Protocol 30 Contract IDs, SHA-256 WASM hashes, and verified on-chain CAP-0087 ML-DSA-65 proof transactions."
+keywords: ["stellar testnet", "contract id", "wasm hash", "protocol 30", "cap-0087", "stellar lab"]
+---
+
+All Turq smart contracts are compiled with `stellar-cli 30.1.0` (`soroban-sdk = "30.0.0"`) for `wasm32v1-none` and deployed live on **Stellar Testnet (Protocol 30 "Bell")**.
+
+## Network & Ecosystem Constants
+
+| Resource | Value |
+| :--- | :--- |
+| **Network Passphrase** | `Test SDF Network ; September 2015` |
+| **CAIP-2 Network ID** | `stellar:testnet` |
+| **Soroban RPC** | `https://soroban-testnet.stellar.org` |
+| **Horizon REST API** | `https://horizon-testnet.stellar.org` |
+| **Native XLM SAC** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
+| **Circle USDC Issuer** | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` |
+| **Circle USDC SAC** | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
+
+---
+
+## Deployed Turq Contracts & Verified WASMs
+
+| Artifact | Size | Address / SHA-256 WASM Hash | Explorer |
+| :--- | :--- | :--- | :--- |
+| **`TurqFactory` Contract** | `4,145 B` WASM | `CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5) |
+| **`TurqFactory` WASM Hash** | `4,145 B` | `c5c54c383a49552e3a902ed63c1a6e236d98af6f078be19d7d109d133b65410e` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/8eb0ce7387ccb07fe66a321ab1d875c3a76b11ad551e3608d2b5170ba8cff605) |
+| **`TurqAccount` WASM Hash** | `11,832 B` | `df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/ca653200ab0d4416309dddb9af88e71acb4374ba6658f4f7ae2d9af53bb3064c) |
+| **`TurqPulse` Reference dApp** | `6,512 B` WASM | `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT) |
+| **`TurqPulse` WASM Hash** | `6,512 B` | `ec0afe8b237b8467b6fb3220cfaa568ff22a4e873d34ddbc41261622e5582bef` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/ebe79a6a50f2af7c6e3b77df9b22bf1712d3b6ff67c609e34f05e60e2fa85880) |
+
+---
+
+## Verified On-Chain CAP-0087 ML-DSA-65 Proof Transactions
+
+A real deterministic `TurqAccount` (`CASMTE763QWYTWDXRU6V5LV6GVMXTQCEYEWSJY5CCNDTPIB3XRKKQOFP`) was deployed via `TurqFactory`, funded with `100 XLM` via Native XLM SAC drip, and authorized two genuine Protocol 30 transactions verified by `TurqAccount::__check_auth` (`verify_sig_ml_dsa_65`):
+
+| Step | Action | Ledger | Fee Charged | Transaction Hash & Verification Links |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Deploy Smart Account** | `TurqFactory::deploy_account` -> `CASMTE...KOFP` | `6312712` | `1,281,073` stroops (`0.128 XLM`) | `74b1c0735cf9d855c2348356f20f98fbac8554660dfcbacecc8c00089d64d741` — [StellarExpert](https://stellar.expert/explorer/testnet/tx/74b1c0735cf9d855c2348356f20f98fbac8554660dfcbacecc8c00089d64d741) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=74b1c0735cf9d855c2348356f20f98fbac8554660dfcbacecc8c00089d64d741&network=testnet) |
+| **2. SAC Faucet Drip** | `Native XLM SAC::transfer` (`100 XLM` -> `CASMTE...KOFP`) | `6312713` | `579,675` stroops (`0.058 XLM`) | `d637fa7846a77778f07c38643af6dae843b9753e3be2adc35d50c159be860b7b` — [StellarExpert](https://stellar.expert/explorer/testnet/tx/d637fa7846a77778f07c38643af6dae843b9753e3be2adc35d50c159be860b7b) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=d637fa7846a77778f07c38643af6dae843b9753e3be2adc35d50c159be860b7b&network=testnet) |
+| **3. ML-DSA-65 XLM Transfer** | `2.5 XLM` transfer authorized by 3,309-byte ML-DSA-65 signature | `6312714` | `17,610` stroops (`0.00176 XLM`) | `044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb` — [StellarExpert](https://stellar.expert/explorer/testnet/tx/044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb&network=testnet) |
+| **4. ML-DSA-65 `TurqPulse::attest`** | On-chain attestation signed by ML-DSA-65 `CustomAccountInterface` | `6312715` | `203,538` stroops (`0.020 XLM`) | `d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c` — [StellarExpert](https://stellar.expert/explorer/testnet/tx/d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c&network=testnet) |

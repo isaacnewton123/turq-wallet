@@ -1,0 +1,46 @@
+---
+title: "Smart Accounts & Recovery"
+description: "Counterfactual deployment via TurqFactory, TurqAccount policy controls, Emergency Freeze, and signer rotation."
+keywords: ["turq-account", "turq-factory", "custom account", "emergency freeze", "recovery", "signer rotation"]
+---
+
+Turq separates account identity from cryptographic implementation using deterministic factory deployment and modular Soroban `CustomAccountInterface` contracts.
+
+## Deterministic Deployment (`TurqFactory`)
+
+`TurqFactory` computes each account's deployment salt deterministically from its 1,952-byte ML-DSA-65 public key:
+
+```rust
+let mut data = Bytes::from_slice(&env, b"turq:account:v1");
+data.append(&Bytes::from_slice(&env, &public_key.to_array()));
+let salt: BytesN<32> = env.crypto().sha256(&data).into();
+```
+
+- **Counterfactual Addressing:** Anyone holding the 24-word mnemonic can compute the exact `C...` address locally before deploying a contract on-chain.
+- **Idempotent Deployment:** Calling `deploy_account(public_key)` returns the existing `C...` address cleanly if the account is already on-ledger.
+- **Self-Healing Relayer Bootstrap:** If a Testnet reset clears ledger state, `turq-server` verifies contract existence on Soroban RPC and automatically recovers or re-deploys as needed.
+
+## On-Chain Policy Controls (`TurqAccount`)
+
+Every `TurqAccount` stores three fields in Soroban `instance()` storage: `OwnerPk` (`BytesN<1952>`), `Frozen` (`bool`), and `MaxPerTx` (`Option<i128>`).
+
+### Execution Order Inside `__check_auth`
+
+1. **Extend Instance TTL:** Refreshes instance TTL (`BUMP_THRESHOLD = 3 * 17,280`, `BUMP_TO = 14 * 17,280` ledgers) so active accounts remain live without excessive upfront rent.
+2. **Verify ML-DSA-65 Signature First:** Invokes `env.crypto().ml_dsa_65_verify` over the 32-byte `signature_payload` using `b"turq:soroban-auth:v1"`. Invalid signatures or wrong contexts trap immediately.
+3. **Inspect Freeze State:** If `Frozen == true`, all external contract invocations fail with `AccountError::AccountFrozen` (`#1`) unless every `auth_context` targets the account itself with `set_frozen` or `rotate_signer`.
+4. **Enforce Cumulative `MaxPerTx`:** If configured, sums `amount` (`args.get(2)`) across **all** `transfer` and `approve` entries in `auth_contexts` via `checked_add`, rejecting multi-transfer batch splits with `AccountError::ExceedsMaxPerTx` (`#3`).
+
+## Recovery, Signer Rotation & Emergency Freeze
+
+<AccordionGroup>
+  <Accordion title="24-Word Deterministic Recovery">
+    Restoring a wallet with your 24 BIP-39 words on any device recomputes the exact HKDF-SHA256 `ML-DSA-65` keypair and `TurqFactory` address, immediately discovering your on-chain `C...` Smart Account and balances.
+  </Accordion>
+  <Accordion title="In-Place Signer Rotation (rotate_signer)">
+    Even after rotating your signing key to a new `ML-DSA-65` (or higher) public key via self-authorized `rotate_signer(new_pk)`, your `C...` Smart Account address and all held XLM/USDC/vault positions remain unchanged. Note: after rotation, only the new key can sign; keep the corresponding mnemonic backed up.
+  </Accordion>
+  <Accordion title="Dual-Layer Emergency Freeze">
+    Triggering **Emergency Freeze** in Turq Wallet immediately freezes AI agent tokens and cancels all `PENDING_APPROVAL` requests in `turq-server`, and optionally submits `TurqAccount::set_frozen(true)` on-chain so no token transfers can pass `__check_auth` until you explicitly unfreeze (`set_frozen(false)`).
+  </Accordion>
+</AccordionGroup>

@@ -10,8 +10,8 @@ use soroban_sdk::{
 
 const ACCOUNT_SALT_DOMAIN: &[u8] = b"turq:account:v1";
 const PUBLIC_KEY_LEN: usize = 1952;
-const BUMP_THRESHOLD: u32 = 30 * 17_280;
-const BUMP_TO: u32 = 120 * 17_280;
+const BUMP_THRESHOLD: u32 = 3 * 17_280;
+const BUMP_TO: u32 = 14 * 17_280;
 
 /// Persistent/instance storage keys for [`TurqFactory`].
 #[contracttype]

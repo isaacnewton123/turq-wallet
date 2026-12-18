@@ -1,0 +1,69 @@
+---
+title: "Post-Quantum Security"
+description: "NIST FIPS 204 ML-DSA-65 key derivation, domain separation, CAP-0087 host verification, and memory zeroization."
+keywords: ["fips 204", "ml-dsa-65", "bip-39", "hkdf", "argon2id", "zeroize", "cap-0087"]
+---
+
+Classical Stellar accounts rely on **Ed25519**, whose security depends on the Elliptic Curve Discrete Logarithm Problem (ECDLP) vulnerable to Shor's algorithm on future fault-tolerant quantum computers. **Stellar Protocol 30 ("Bell")** enacted **CAP-0087**, adding native Soroban host verification for **NIST FIPS 204 ML-DSA** signatures.
+
+## ML-DSA-65 Parameter Choice
+
+| Parameter Set | Security Category | Public Key | Secret Key (Expanded) | Signature | Status in Turq |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used |
+| **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default signer** |
+| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported via `rotate_signer` |
+
+`ML-DSA-65` provides NIST Category 3 post-quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions on Stellar Protocol 30 (`tx_max_instructions = 400M`).
+
+## Deterministic Derivation Pipeline
+
+Every Turq Smart Account address derives deterministically from a **24-word English BIP-39 phrase** (`256-bit` entropy; 12-word phrases are rejected to maintain post-quantum preimage resistance against Grover's algorithm):
+
+```text
+256-bit CSPRNG Entropy (crypto.getRandomValues)
+   │  BIP-39 English Mnemonic (24 words)
+   ▼
+64-byte BIP-39 Master Seed (empty passphrase)
+   │  HKDF-SHA256
+   │    salt = b"turq-wallet-stellar-mldsa65-v1"
+   │    info = b"m/turq/65'/148'/0'"
+   ▼
+32-byte ML-DSA Seed (xi)
+   │  FIPS 204 KeyGen_internal(xi)
+   ├──▶ 4,032-byte Signing Key (ephemeral, zeroized on drop)
+   └──▶ 1,952-byte Public Key (pk)
+           │  SHA-256(b"turq:account:v1" || pk)
+           ▼
+        Deterministic C... Smart Account via TurqFactory
+```
+
+## Strict FIPS 204 Context Separation
+
+`verify_sig_ml_dsa_65` enforces an exact byte match between signing and verification context strings (`ctx`). Turq uses **two strictly disjoint contexts**:
+
+<Tabs>
+  <Tab title="On-Chain Auth (turq:soroban-auth:v1)">
+    - **Context String:** `b"turq:soroban-auth:v1"` (20 bytes)
+    - **Signed Payload:** Soroban's host-computed 32-byte `HashIdPreimage` auth digest binding `network_id`, `nonce`, `signature_expiration_ledger`, and the invocation tree.
+    - **Verifier:** `env.crypto().ml_dsa_65_verify(&owner_pk, &payload, &signature, &context)` inside `TurqAccount::__check_auth`.
+  </Tab>
+  <Tab title="Off-Chain & Admin Proofs (turq:message:v1)">
+    - **Context String:** `b"turq:message:v1"` (15 bytes)
+    - **Preimage:** `SHA-256(b"Turq Signed Message:\n" || u16(domain.len) || domain || c_address || u64(timestamp) || u32(payload.len) || payload)`
+    - **Admin Proof Domain:** Privileged API calls (`turq-admin:v1`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE`, verified against `X-Turq-Address`, `X-Turq-Timestamp` (±60s window), and single-use SQLite `admin_nonces` replay guards.
+  </Tab>
+</Tabs>
+
+<Warning>
+  Turq never signs with an empty context string or shares a context across on-chain and off-chain domains. Off-chain signatures cannot be replayed against `TurqAccount::__check_auth`.
+</Warning>
+
+## Encrypted IndexedDB Vault & Memory Hygiene
+
+When a user sets a local vault password in Turq Wallet:
+
+1. A fresh 16-byte random salt and 12-byte AES-GCM nonce are sampled from Web Crypto CSPRNG.
+2. **Argon2id** (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte Key Encryption Key (`KEK`). Deserialization strictly clamps `VaultParams` (`m` in `8 MiB..=256 MiB`, `t` in `1..=16`, `p` in `1..=4`) to prevent memory/CPU DoS on tampered vault exports.
+3. **AES-256-GCM** encrypts the mnemonic with public identity metadata bound as Authenticated Associated Data (AAD).
+4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop` inside the isolated Web Worker (`apps/web/src/lib/crypto/crypto.worker.ts`) and are scrubbed immediately after every unlock or signature.

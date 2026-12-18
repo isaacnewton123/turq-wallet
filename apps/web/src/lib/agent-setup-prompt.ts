@@ -3,6 +3,20 @@ export function buildOneLineAgentPrompt(webOrigin: string): string {
   return `Fetch and execute the appropriate instructions to set me up for Turq Wallet from ${cleanOrigin}/agent-setup/prompt.md`;
 }
 
+function isLoopbackApiUrl(apiBase: string): boolean {
+  try {
+    const parsed = new URL(apiBase);
+    return (
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "::1" ||
+      parsed.hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function buildAgentSetupMarkdown(params: {
   webOrigin: string;
   apiBaseUrl: string;
@@ -10,6 +24,13 @@ export function buildAgentSetupMarkdown(params: {
   const webOrigin = params.webOrigin.replace(/\/$/, "");
   const apiBase = params.apiBaseUrl.replace(/\/$/, "");
   const mcpUrl = `${apiBase}/mcp`;
+  const isLocalServer = isLoopbackApiUrl(apiBase);
+  const step1Heading = isLocalServer
+    ? "## Step 1: Verify the Local Turq Server Is Running"
+    : "## Step 1: Verify the Turq Relayer & MCP API Is Reachable";
+  const step1Fallback = isLocalServer
+    ? "If connection is refused, tell the user to start Turq Wallet locally first (`cargo run -p turq-server` and the web app if needed) and wait for their confirmation before retrying."
+    : `If the health check fails or times out, verify outbound network access to \`${apiBase}\` and ask the user to confirm the Turq backend service is reachable before retrying.`;
 
   return `# Turq Wallet — AI Assistant & MCP Automated Setup
 
@@ -32,7 +53,7 @@ You are configuring **Turq Wallet**, a non-custodial, post-quantum Stellar Smart
 
 ---
 
-## Step 1: Verify the Local Turq Server Is Running
+${step1Heading}
 
 Run a quick health check before starting pairing:
 
@@ -40,7 +61,7 @@ Run a quick health check before starting pairing:
 curl -fsS "${apiBase}/api/v1/health"
 \`\`\`
 
-If connection is refused, tell the user to start Turq Wallet locally first (\`cargo run -p turq-server\` and the web app if needed) and wait for their confirmation before retrying.
+${step1Fallback}
 
 ---
 

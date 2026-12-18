@@ -47,19 +47,45 @@ use crate::{
 
 struct ClientIp(IpAddr);
 
-impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+impl FromRequestParts<Arc<AppState>> for ClientIp {
     type Rejection = Infallible;
 
     async fn from_request_parts(
         parts: &mut axum::http::request::Parts,
-        _state: &S,
+        state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        let ip = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |ci| ci.0.ip());
-        Ok(Self(ip))
+        Ok(Self(resolve_client_ip(
+            &parts.headers,
+            parts.extensions.get::<ConnectInfo<SocketAddr>>(),
+            state.config.trust_proxy_headers,
+        )))
     }
+}
+
+fn resolve_client_ip(
+    headers: &HeaderMap,
+    connect_info: Option<&ConnectInfo<SocketAddr>>,
+    trust_proxy_headers: bool,
+) -> IpAddr {
+    if trust_proxy_headers {
+        if let Some(ip) = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| raw.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
+        if let Some(ip) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| raw.split(',').next())
+            .and_then(|first| first.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
+    }
+
+    connect_info.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |ci| ci.0.ip())
 }
 
 /// Builds the complete Axum router exposing all 16 REST/SSE endpoints plus `/mcp`.
@@ -1175,7 +1201,7 @@ async fn poll_pairing_handler(
             raw_token: Some((*raw_token).clone()),
             token: Some(*token),
             c_address: Some(c_address),
-            mcp_url: Some(derive_mcp_url(&headers, &state.config.bind_addr)),
+            mcp_url: Some(derive_mcp_url(&headers, &state.config)),
             rejection_reason: None,
             expires_at,
         },
@@ -1210,7 +1236,11 @@ async fn poll_pairing_handler(
     Ok(Json(resp))
 }
 
-fn derive_mcp_url(headers: &HeaderMap, bind_addr: &str) -> String {
+fn derive_mcp_url(headers: &HeaderMap, config: &crate::config::ServerConfig) -> String {
+    if let Some(public_api_url) = &config.public_api_url {
+        return format!("{}/mcp", public_api_url.trim_end_matches('/'));
+    }
+
     let scheme = headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
@@ -1228,7 +1258,7 @@ fn derive_mcp_url(headers: &HeaderMap, bind_addr: &str) -> String {
                     b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
                 })
         })
-        .unwrap_or(bind_addr);
+        .unwrap_or(&config.bind_addr);
 
     format!("{scheme}://{host}/mcp")
 }
@@ -1275,4 +1305,53 @@ fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppErro
     hasher.update(raw_token.as_bytes());
     let hash_hex = hex::encode(hasher.finalize());
     Ok((raw_token, hash_hex))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_ip_ignores_proxy_headers_unless_explicitly_trusted() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "cf-connecting-ip",
+            HeaderValue::from_static("198.51.100.24"),
+        );
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("203.0.113.9, 10.0.0.1"),
+        );
+        let peer = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54321)));
+
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&peer), false),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&peer), true),
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 24))
+        );
+
+        headers.remove("cf-connecting-ip");
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&peer), true),
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9))
+        );
+    }
+
+    #[test]
+    fn derive_mcp_url_prefers_configured_public_api_url() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_static("127.0.0.1:4100"));
+
+        let mut cfg = crate::config::ServerConfig::default();
+        assert_eq!(derive_mcp_url(&headers, &cfg), "http://127.0.0.1:4100/mcp");
+
+        cfg.public_api_url = Some("https://api.turqwallet.xyz/".to_owned());
+        assert_eq!(
+            derive_mcp_url(&headers, &cfg),
+            "https://api.turqwallet.xyz/mcp"
+        );
+    }
 }

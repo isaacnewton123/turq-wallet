@@ -288,6 +288,12 @@ impl Relayer {
             })
     }
 
+    /// Ensures the relayer G... account is funded via Friendbot if absent on ledger.
+    pub async fn ensure_funded(&self) -> Result<(i64, StroopAmount), AppError> {
+        let _seq_guard = self.submit_mutex.lock().await;
+        self.ensure_funded_locked().await
+    }
+
     /// Ensures the relayer G... account is funded and returns its current balance + sequence.
     pub async fn relayer_status(&self) -> Result<Option<(i64, StroopAmount)>, AppError> {
         self.rpc

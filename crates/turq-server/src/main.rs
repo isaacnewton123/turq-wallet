@@ -42,6 +42,25 @@ async fn main() {
         return;
     }
 
+    if config.friendbot_url.is_some() {
+        match state.relayer.ensure_funded().await {
+            Ok((_, balance)) => {
+                tracing::info!(
+                    relayer = %state.relayer.g_address(),
+                    balance_stroops = %balance,
+                    "relayer G... account verified funded on ledger"
+                );
+            }
+            Err(err) => {
+                tracing::warn!(
+                    relayer = %state.relayer.g_address(),
+                    error = %err,
+                    "startup Friendbot check failed; relayer will retry on first write transaction"
+                );
+            }
+        }
+    }
+
     let listener = match tokio::net::TcpListener::bind(&config.bind_addr).await {
         Ok(l) => l,
         Err(err) => {

@@ -1,0 +1,46 @@
+---
+title: "Wallet Review & AI Approvals"
+description: "Unified browser consent cards for token sends, dApp connections, message signatures, and AI agent transaction proposals."
+keywords: ["wallet review", "approve ai request", "approval queue", "sse", "risk flags", "ml-dsa-65"]
+---
+
+Every state-changing action, off-chain challenge, or AI agent request routes through Turq's unified review system—never auto-signing or auto-broadcasting without human consent.
+
+## Two Contexts, One High-Trust Pattern
+
+<Columns cols={2}>
+  <Card title="Wallet Review" icon="shield-check">
+    Used for direct user actions initiated inside Turq Wallet or via `Turq Connect`: token transfers, Soroban contract invocations, account deployment/rotation/freeze toggles, and off-chain message signatures.
+  </Card>
+  <Card title="Approve AI Request" icon="bot">
+    Used when an external assistant initiates browser pairing (`/pair/[pairingId]`) or proposes a transaction via MCP (`/approve/[approvalId]`). Includes agent identity, policy budget consumption, and automated risk flags.
+  </Card>
+</Columns>
+
+## Real-Time Approval Queue & Risk Flags
+
+When an assistant invokes `turq_propose_transfer` or `turq_propose_contract_call`, `turq-server`:
+
+1. Validates token scopes, expiry, freeze lock, allowlists, per-tx cap, and rolling 24h budget.
+2. Runs Recording Mode simulation on Stellar Testnet RPC and verifies the operation builds cleanly.
+3. Attaches deterministic **Risk Flags** so high-impact requests stand out clearly:
+
+| Risk Flag | Trigger Condition |
+| :--- | :--- |
+| `NEW_RECIPIENT` | Destination has no prior settled activity from this Smart Account |
+| `UNVERIFIED_CONTRACT` | Target `C...` contract is not in the curated ecosystem directory or `TurqPulse` |
+| `LARGE_AMOUNT` | Transfer amount represents a high percentage of the token's remaining 24h cap |
+| `HIGH_RESOURCE_FEE` | Simulated Soroban resource fee exceeds normal transfer baseline |
+
+4. Streams the `PENDING_APPROVAL` item over **SSE** (`GET /api/v1/approvals/{c_address}/stream`) to open Turq Wallet sessions while returning the `approval_url` to the agent.
+
+## Approval Lifecycle State Machine
+
+| State | Meaning | Agent Behavior |
+| :--- | :--- | :--- |
+| `PENDING_APPROVAL` | Queued in SQLite and awaiting human ML-DSA-65 signature in browser | Poll `turq_get_approval_status` cleanly every 2–3 seconds |
+| `APPROVED_SETTLED` | Browser signed auth entries -> `turq-server` Enforcing-simulated & settled on Testnet | Report final `tx_hash` and Stellar Lab / StellarExpert links |
+| `REJECTED` | Owner declined the request in Turq Wallet | Inform user and stop |
+| `EXPIRED` | Proposal TTL elapsed (`600s` default) before signature | Inform user; start a new proposal only if requested |
+| `CANCELLED_BY_FREEZE` | Wallet Emergency Freeze cancelled the unsigned request | Stop immediately and report freeze status |
+| `FAILED_ONCHAIN` | Stellar Testnet rejected execution after submission | Report exact `error_message` |

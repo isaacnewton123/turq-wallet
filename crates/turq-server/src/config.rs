@@ -18,6 +18,10 @@ pub struct ServerConfig {
     pub relayer_key_path: PathBuf,
     /// Public web wallet base URL used to build `approval_url` links and CORS origin rules.
     pub wallet_web_url: String,
+    /// Optional public base URL for `turq-server` (used to advertise canonical `/mcp` URLs behind proxies).
+    pub public_api_url: Option<String>,
+    /// Whether to trust `CF-Connecting-IP` / `X-Forwarded-For` proxy headers for per-IP rate limits.
+    pub trust_proxy_headers: bool,
     /// Stellar network passphrase (`Test SDF Network ; September 2015` on Testnet).
     pub network_passphrase: String,
     /// Soroban JSON-RPC endpoint URL.
@@ -71,6 +75,8 @@ impl Default for ServerConfig {
             db_path: "./data/turq.db".to_owned(),
             relayer_key_path: PathBuf::from("./data/relayer.key"),
             wallet_web_url: "http://localhost:3000".to_owned(),
+            public_api_url: None,
+            trust_proxy_headers: false,
             network_passphrase: STELLAR_TESTNET_PASSPHRASE.to_owned(),
             stellar_rpc_url: STELLAR_TESTNET_RPC_URL.to_owned(),
             stellar_horizon_url: STELLAR_TESTNET_HORIZON_URL.to_owned(),
@@ -79,7 +85,7 @@ impl Default for ServerConfig {
             pulse_contract_id: None,
             wasm_artifacts_dir: PathBuf::from("./target/wasm32v1-none/release"),
             faucet_drip_stroops: StroopAmount(1_000_000_000),
-            max_resource_fee_stroops: 50_000_000,
+            max_resource_fee_stroops: 150_000_000,
             max_inclusion_fee_stroops: 1_000_000,
             deploy_ip_hourly_limit: 10,
             deploy_global_hourly_limit: 100,
@@ -120,6 +126,12 @@ fn env_parse_usize(key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+fn env_parse_bool(key: &str, default: bool) -> bool {
+    env_non_empty(key).map_or(default, |raw| {
+        matches!(raw.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+    })
+}
+
 impl ServerConfig {
     /// Loads server configuration from process environment variables with safe local defaults.
     #[must_use]
@@ -153,6 +165,11 @@ impl ServerConfig {
                 .map(PathBuf::from)
                 .unwrap_or(defaults.relayer_key_path),
             wallet_web_url: env_non_empty("TURQ_WALLET_WEB_URL").unwrap_or(defaults.wallet_web_url),
+            public_api_url: env_non_empty("TURQ_PUBLIC_API_URL"),
+            trust_proxy_headers: env_parse_bool(
+                "TURQ_TRUST_PROXY_HEADERS",
+                defaults.trust_proxy_headers,
+            ),
             network_passphrase: env_non_empty("STELLAR_NETWORK_PASSPHRASE")
                 .unwrap_or(defaults.network_passphrase),
             stellar_rpc_url: env_non_empty("STELLAR_RPC_URL").unwrap_or(defaults.stellar_rpc_url),

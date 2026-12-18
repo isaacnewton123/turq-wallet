@@ -18,8 +18,8 @@ pub const SIGNATURE_LEN: usize = 3309;
 /// FIPS 204 context string strictly bound to Soroban `__check_auth`.
 pub const CONTEXT_ONCHAIN_AUTH: &[u8] = b"turq:soroban-auth:v1";
 
-const BUMP_THRESHOLD: u32 = 30 * 17_280;
-const BUMP_TO: u32 = 120 * 17_280;
+const BUMP_THRESHOLD: u32 = 3 * 17_280;
+const BUMP_TO: u32 = 14 * 17_280;
 
 /// Persistent/instance storage keys for [`TurqAccount`].
 #[contracttype]

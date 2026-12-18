@@ -60,7 +60,7 @@ pub enum DataKey {
 }
 ```
 
-Storing `OwnerPk`, `Frozen`, and `MaxPerTx` in `instance()` storage (~2 KB total, well below the `64 KB` entry limit) ensures every `__check_auth` invocation loads all account state in a single ledger footprint read and refreshes instance TTL (`BUMP_THRESHOLD = 30 * 17280`, `BUMP_TO = 120 * 17280` ledgers) automatically.
+Storing `OwnerPk`, `Frozen`, and `MaxPerTx` in `instance()` storage (~2 KB total, well below the `64 KB` entry limit) ensures every `__check_auth` invocation loads all account state in a single ledger footprint read and refreshes instance TTL (`BUMP_THRESHOLD = 3 * 17280`, `BUMP_TO = 14 * 17280` ledgers) automatically.
 
 ### 3.2 Error Codes (`#[contracterror]`)
 

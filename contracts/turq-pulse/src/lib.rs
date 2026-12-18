@@ -8,8 +8,8 @@ use soroban_sdk::{
     Env, String,
 };
 
-const BUMP_THRESHOLD: u32 = 30 * 17_280;
-const BUMP_TO: u32 = 120 * 17_280;
+const BUMP_THRESHOLD: u32 = 3 * 17_280;
+const BUMP_TO: u32 = 14 * 17_280;
 const MAX_NOTE_BYTES: u32 = 128;
 
 /// Persistent storage keys for [`TurqPulse`].

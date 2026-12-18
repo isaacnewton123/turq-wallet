@@ -1,0 +1,47 @@
+---
+title: "REST & SSE API Reference"
+description: "HTTP API endpoints exposed by turq-server at https://api.turqwallet.xyz."
+keywords: ["api reference", "rest api", "sse", "admin proof", "faucet", "relayer"]
+---
+
+Base URL: `https://api.turqwallet.xyz` (local development: `http://127.0.0.1:4000`).
+
+## Administrative Proof Headers
+
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use replay-protected ML-DSA-65 proof headers signed in the browser under `turq:message:v1` (`domain = "turq-admin:v1"`):
+
+| Header | Description |
+| :--- | :--- |
+| `X-Turq-Address` | Owner `C...` Smart Account StrKey |
+| `X-Turq-Timestamp` | Unix seconds (±60s server window) |
+| `X-Turq-Nonce` | 128-bit single-use nonce (rejected if replayed within window) |
+| `X-Turq-Signature` | 3,309-byte ML-DSA-65 signature over `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` |
+
+---
+
+## Endpoints
+
+| Method & Path | Auth | Purpose |
+| :--- | :--- | :--- |
+| `GET /api/v1/health` | Public | Server readiness, RPC health, Protocol 30 status, relayer `G...` balance, and active contract IDs |
+| `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
+| `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
+| `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR, runs Enforcing simulation, sponsors fee, submits to RPC |
+| `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
+| `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata |
+| `POST /api/v1/tokens` | Admin Proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
+| `GET /api/v1/tokens/{target}` | Admin Proof | Lists active and revoked scoped tokens with rolling 24h spend |
+| `DELETE /api/v1/tokens/{target}` | Admin Proof | Immediately revokes a `tok_...` scoped agent token |
+| `GET /api/v1/approvals/{target}` | Public / Owner | Lists pending and settled agent approval requests for a Smart Account |
+| `GET /api/v1/approvals/{target}/stream` | Public (SSE) | Real-time Server-Sent Events stream of approval queue lifecycle changes |
+| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches proposal summary, risk flags, and unsigned XDR for review |
+| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA Auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution |
+| `POST /api/v1/approvals/{target}/reject` | Admin Proof | Marks a pending request `REJECTED` |
+| `POST /api/v1/wallets/{c_address}/freeze` | Admin Proof | Activates or lifts off-chain Emergency Freeze lock and cancels pending requests |
+| `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
+| `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |
+| `POST /api/v1/pairing/{pairing_id}/approve` | Admin Proof | Approves pairing with chosen spending limits and scopes |
+| `POST /api/v1/pairing/{pairing_id}/reject` | Admin Proof | Declines a pairing request |
+| `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Claims single-use `raw_token` once upon `APPROVED` status |
+| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for Turq MCP |

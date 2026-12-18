@@ -1,0 +1,88 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "maple",
+  "version": 2,
+  "name": "Turq Wallet",
+  "colors": {
+    "primary": "#0284C7",
+    "light": "#38BDF8",
+    "dark": "#0369A1"
+  },
+  "icons": {
+    "library": "lucide"
+  },
+  "logo": {
+    "light": "/logo/light.png",
+    "dark": "/logo/dark.png",
+    "href": "https://app.turqwallet.xyz"
+  },
+  "favicon": "/favicon.png",
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/isaacnewton123/turq-wallet"
+      },
+      {
+        "label": "Testnet Contracts",
+        "href": "/testnet-contracts"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Open Wallet",
+      "href": "https://app.turqwallet.xyz"
+    }
+  },
+  "seo": {
+    "metatags": {
+      "canonical": "https://docs.turqwallet.xyz"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "index",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Architecture & Security",
+            "pages": [
+              "architecture",
+              "post-quantum-security",
+              "smart-accounts-and-recovery",
+              "quantum-audit-and-migration"
+            ]
+          },
+          {
+            "group": "AI Agents & dApps",
+            "pages": [
+              "agent-mcp-setup",
+              "wallet-review-and-approvals",
+              "dapp-integration"
+            ]
+          },
+          {
+            "group": "Stellar Testnet & Reference",
+            "pages": [
+              "testnet-contracts",
+              "api-reference",
+              "mcp-tools-reference"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/isaacnewton123/turq-wallet"
+    }
+  }
+}

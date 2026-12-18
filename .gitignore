@@ -4,12 +4,15 @@
 .claude/
 .cursor/
 .gemini/
+.cloudflare/
+.mintlify/
+.mcp.json
+.template/
 skills-lock.json
 
 # Rust, Soroban & WASM build artifacts
 target/
 pkg/
-apps/web/src/lib/wasm/
 .stellar/
 .soroban/
 **/*.rs.bk
@@ -21,6 +24,7 @@ out/
 dist/
 build/
 .turbo/
+.vercel/
 playwright-report/
 test-results/
 *.tsbuildinfo
