@@ -132,9 +132,9 @@ function ReceiveModalDialog({
             Send XLM, USDC, or any supported Stellar Testnet token to this address.
           </p>
 
-          <TechDetails label="View technical details" className="w-full">
+          <TechDetails label="Compatibility note" className="w-full">
             <p className="leading-relaxed">
-              This is a Stellar smart contract address (<code className="font-mono text-ink">C…</code>). Some legacy wallets only support classic <code className="font-mono">G…</code> addresses unless sending via Stellar Soroban / SAC transfer.
+              This is a Stellar smart contract address (<code className="font-mono text-ink">C…</code>). Some older wallets only support classic <code className="font-mono">G…</code> addresses unless sending via Stellar Soroban.
             </p>
           </TechDetails>
         </div>

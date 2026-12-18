@@ -20,7 +20,9 @@ import {
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
   formatFriendlyAmount,
+  formatStroopsToUnits7,
   isValidGAddress,
+  parseUnits7ToStroops,
   truncateStrKey,
 } from "@/lib/stroops";
 import type { ClassicAuditReport, ExposureTier } from "@/lib/types";
@@ -56,6 +58,15 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
   }
 }
 
+function stroopsToEditableUnits(stroops: string): string {
+  try {
+    if (BigInt(stroops || "0") <= 0n) return "0";
+    return formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+  } catch {
+    return "0";
+  }
+}
+
 export function AuditView() {
   const searchParams = useSearchParams();
   const { identity, relayerGAddress, refreshWalletState } = useWallet();
@@ -67,7 +78,7 @@ export function AuditView() {
   const [report, setReport] = useState<ClassicAuditReport | null>(null);
 
   const [selectedAssetSac, setSelectedAssetSac] = useState<string>(NATIVE_XLM_SAC_TESTNET);
-  const [migrationCustomAmount, setMigrationCustomAmount] = useState<string>("");
+  const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
 
@@ -83,7 +94,7 @@ export function AuditView() {
       const res = await turqApi.auditClassicAccount(clean);
       setReport(res);
       setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-      setMigrationCustomAmount(res.xlm_migratable_stroops);
+      setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
     } catch (err) {
       setErrorMsg(formatActionableError(err));
     } finally {
@@ -100,7 +111,7 @@ export function AuditView() {
         if (active) {
           setReport(res);
           setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-          setMigrationCustomAmount(res.xlm_migratable_stroops);
+          setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
           setErrorMsg(null);
         }
       })
@@ -112,11 +123,20 @@ export function AuditView() {
     };
   }, [initialQueryG]);
 
+  const selectedMaxStroops = useMemo(() => {
+    if (!report) return "0";
+    if (selectedAssetSac === NATIVE_XLM_SAC_TESTNET) {
+      return report.xlm_migratable_stroops;
+    }
+    return (
+      report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0"
+    );
+  }, [report, selectedAssetSac]);
+
   const migrationPlan = useMemo(() => {
     if (!report || !identity?.c_address) return null;
     try {
-      const amt = BigInt(migrationCustomAmount || "0");
-      if (amt <= 0n) return null;
+      const amt = parseUnits7ToStroops(migrationUnitsInput);
       return buildClassicMigrationXdrAndCli({
         fromGAddress: report.g_address,
         toCAddress: identity.c_address,
@@ -127,7 +147,7 @@ export function AuditView() {
     } catch {
       return null;
     }
-  }, [identity, migrationCustomAmount, report, selectedAssetSac]);
+  }, [identity, migrationUnitsInput, report, selectedAssetSac]);
 
   if (!identity) return null;
 
@@ -273,7 +293,7 @@ export function AuditView() {
                 </div>
               </div>
 
-              <TechDetails label="View technical audit details" testId="audit-tech-details">
+              <TechDetails label="Account security details" testId="audit-tech-details">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
                     <span className="text-muted">Classification</span>
@@ -374,49 +394,79 @@ export function AuditView() {
             </div>
 
             <p className="text-xs leading-relaxed text-muted">
-              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own Stellar CLI—no classic private key ever touches this app.
+              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own terminal—no secret key ever enters this app.
             </p>
 
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="migrate-asset-select" className="block text-xs font-medium text-ink">
-                  1. Choose token to move
-                </label>
-                <select
-                  id="migrate-asset-select"
-                  value={selectedAssetSac}
-                  onChange={(e) => {
-                    const nextSac = e.target.value;
-                    setSelectedAssetSac(nextSac);
-                    if (nextSac === NATIVE_XLM_SAC_TESTNET) {
-                      setMigrationCustomAmount(report.xlm_migratable_stroops);
-                    } else {
-                      const match = report.assets.find((a) => a.sac_address === nextSac);
-                      setMigrationCustomAmount(match?.migratable_stroops ?? "0");
-                    }
-                  }}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-ink"
+            <div className="space-y-4">
+              {/* Dropdown-free Pill Picker */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-ink">1. Choose token to move</span>
+                <div
+                  role="radiogroup"
+                  aria-label="Choose token to move"
+                  className="flex flex-wrap gap-2"
                 >
-                  <option value={NATIVE_XLM_SAC_TESTNET}>
-                    XLM ({formatFriendlyAmount(report.xlm_migratable_stroops)} ready to move)
-                  </option>
-                  {report.assets.map((a) => (
-                    <option key={a.sac_address} value={a.sac_address}>
-                      {a.code} ({formatFriendlyAmount(a.migratable_stroops)} ready to move)
-                    </option>
-                  ))}
-                </select>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedAssetSac === NATIVE_XLM_SAC_TESTNET}
+                    onClick={() => {
+                      setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
+                      setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
+                    }}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                      selectedAssetSac === NATIVE_XLM_SAC_TESTNET
+                        ? "border-primary bg-secondary-container text-on-secondary-container"
+                        : "border-hairline bg-well text-ink hover:bg-container-high"
+                    }`}
+                  >
+                    XLM ({formatFriendlyAmount(report.xlm_migratable_stroops)})
+                  </button>
+                  {report.assets.map((a) => {
+                    const active = selectedAssetSac === a.sac_address;
+                    return (
+                      <button
+                        key={a.sac_address}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSelectedAssetSac(a.sac_address);
+                          setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
+                        }}
+                        className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                          active
+                            ? "border-primary bg-secondary-container text-on-secondary-container"
+                            : "border-hairline bg-well text-ink hover:bg-container-high"
+                        }`}
+                      >
+                        {a.code} ({formatFriendlyAmount(a.migratable_stroops)})
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
               <div>
-                <label htmlFor="migrate-amount-stroops" className="block text-xs font-medium text-ink">
-                  2. Destination Turq wallet ({truncateStrKey(identity.c_address, 5, 5)})
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="migrate-amount-units" className="text-xs font-medium text-ink">
+                    2. Amount to move → {truncateStrKey(identity.c_address, 5, 5)}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))}
+                    className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
+                  >
+                    Max
+                  </button>
+                </div>
                 <input
-                  id="migrate-amount-stroops"
+                  id="migrate-amount-units"
                   type="text"
-                  value={migrationCustomAmount}
-                  onChange={(e) => setMigrationCustomAmount(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                  inputMode="decimal"
+                  value={migrationUnitsInput}
+                  onChange={(e) => setMigrationUnitsInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-sm tabular-nums text-ink"
                 />
               </div>
             </div>
@@ -445,11 +495,11 @@ export function AuditView() {
                   </button>
                 </div>
 
-                <TechDetails label="View unsigned XDR & Stellar CLI command">
+                <TechDetails label="Advanced export">
                   <div className="space-y-3">
                     <div>
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-ink">Stellar CLI command</span>
+                        <span className="font-semibold text-ink">Command-line export</span>
                         <button
                           type="button"
                           onClick={() => void copyText(migrationPlan.cliCommand, "cli")}
@@ -460,7 +510,7 @@ export function AuditView() {
                           ) : (
                             <Copy className="h-3 w-3" aria-hidden="true" />
                           )}
-                          {copiedCli ? "Copied" : "Copy CLI"}
+                          {copiedCli ? "Copied" : "Copy command"}
                         </button>
                       </div>
                       <pre
@@ -472,7 +522,7 @@ export function AuditView() {
                     </div>
                     <div>
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-ink">Unsigned transaction XDR</span>
+                        <span className="font-semibold text-ink">Transaction payload</span>
                         <button
                           type="button"
                           onClick={() => void copyText(migrationPlan.unsignedXdrB64, "xdr")}
@@ -483,7 +533,7 @@ export function AuditView() {
                           ) : (
                             <Copy className="h-3 w-3" aria-hidden="true" />
                           )}
-                          {copiedXdr ? "Copied" : "Copy XDR"}
+                          {copiedXdr ? "Copied" : "Copy payload"}
                         </button>
                       </div>
                       <pre

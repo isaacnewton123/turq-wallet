@@ -2,6 +2,7 @@
 
 import {
   AlertOctagon,
+  ChevronDown,
   Eye,
   EyeOff,
   HelpCircle,
@@ -14,6 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddressPill } from "@/components/address-pill";
+import { MessageSignTool } from "@/components/message-sign-tool";
 import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
@@ -21,6 +23,13 @@ import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { encodeTypedScVal } from "@/lib/stellar-xdr";
 import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
 import { useWallet } from "@/context/wallet-context";
+
+const AUTO_LOCK_OPTIONS = [
+  { minutes: 5, label: "5m" },
+  { minutes: 15, label: "15m" },
+  { minutes: 30, label: "30m" },
+  { minutes: 60, label: "60m" },
+] as const;
 
 export function SettingsView() {
   const router = useRouter();
@@ -208,21 +217,32 @@ export function SettingsView() {
               Automatically locks your wallet if you leave this tab inactive.
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
-            <label htmlFor="auto-lock-select" className="sr-only">
-              Auto-lock minutes
-            </label>
-            <select
-              id="auto-lock-select"
-              value={autoLockMinutes}
-              onChange={(e) => void setAutoLockMinutes(Number(e.target.value))}
-              className="rounded-full border border-hairline bg-well px-3.5 py-2 text-xs text-ink"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="radiogroup"
+              aria-label="Auto-lock timer"
+              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
             >
-              <option value={5}>5 minutes</option>
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={60}>60 minutes</option>
-            </select>
+              {AUTO_LOCK_OPTIONS.map((opt) => {
+                const active = autoLockMinutes === opt.minutes;
+                return (
+                  <button
+                    key={opt.minutes}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => void setAutoLockMinutes(opt.minutes)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 ${
+                      active
+                        ? "bg-tab-active text-ink shadow-2xs"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               onClick={() => void lock()}
@@ -360,6 +380,20 @@ export function SettingsView() {
           </p>
         )}
       </section>
+
+      {/* Collapsible Message Signing & Verification Tool */}
+      <details className="surface-sheet group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-6 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <span>Developer &amp; message signing tools</span>
+          <ChevronDown
+            className="h-4 w-4 text-muted transition-transform duration-150 group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="border-t border-hairline p-6">
+          <MessageSignTool />
+        </div>
+      </details>
 
       {/* Collapsible Advanced Cryptography & Key Rotation */}
       <TechDetails label="Advanced cryptography & key settings">

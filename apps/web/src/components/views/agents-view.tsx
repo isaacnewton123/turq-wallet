@@ -1,18 +1,19 @@
 "use client";
 
 import {
-  AlertOctagon,
   AlertTriangle,
   Bot,
   Check,
   Copy,
   ExternalLink,
   KeyRound,
+  PauseCircle,
   RefreshCw,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
@@ -46,9 +47,19 @@ const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "propose:contract_call", label: "Request app actions" },
 ];
 
+const EXPIRATION_OPTIONS = [
+  { label: "1 hour", seconds: 3600 },
+  { label: "24 hours", seconds: 86_400 },
+  { label: "7 days", seconds: 604_800 },
+  { label: "30 days", seconds: 2_592_000 },
+] as const;
+
+type AgentsTab = "requests" | "connected" | "new";
 type SnippetTab = "http" | "stdio" | "cli";
 
 export function AgentsView() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const {
     identity,
     accountInfo,
@@ -58,6 +69,10 @@ export function AgentsView() {
     refreshWalletState,
     announceNotice,
   } = useWallet();
+
+  const rawTab = searchParams.get("tab");
+  const activeTab: AgentsTab =
+    rawTab === "connected" || rawTab === "new" || rawTab === "requests" ? rawTab : "requests";
 
   // Create scoped token form state
   const [label, setLabel] = useState("Claude Desktop");
@@ -119,6 +134,11 @@ export function AgentsView() {
   const isFrozen = accountInfo?.is_frozen ?? false;
   const pendingApprovals = approvals.filter((a) => a.status === "PENDING_APPROVAL");
   const historyApprovals = approvals.filter((a) => a.status !== "PENDING_APPROVAL");
+  const activeTokensCount = tokens.filter((t) => !t.revoked_at).length;
+
+  const switchTab = (next: AgentsTab) => {
+    router.replace(next === "requests" ? "/agents" : `/agents?tab=${next}`, { scroll: false });
+  };
 
   const toggleScope = (scope: TokenScope) => {
     setScopes((prev) =>
@@ -277,496 +297,567 @@ export function AgentsView() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
             AI Assistants &amp; Safety Rules
           </h1>
-          <p className="mt-1 text-sm text-muted">
-            Let AI tools like Claude Desktop or Cursor check balances and propose transfers within daily limits. Nothing moves without your approval.
+          <p className="mt-1 max-w-xl text-sm text-muted">
+            Let AI tools check balances and propose transfers within daily limits. Nothing moves without your approval.
           </p>
         </div>
-        {isFrozen && (
-          <span className="rounded-full bg-danger-container px-3.5 py-1 text-xs font-semibold text-on-danger-container">
-            Wallet Paused
-          </span>
-        )}
+
+        <button
+          type="button"
+          onClick={openFreezeModal}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
+            isFrozen
+              ? "bg-primary text-on-primary"
+              : "bg-danger-container text-on-danger-container"
+          }`}
+        >
+          <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{isFrozen ? "Unpause wallet" : "Pause wallet"}</span>
+        </button>
       </div>
 
-      {/* Waiting for Your Approval */}
-      <section data-testid="agent-pending-queue" className="surface-sheet space-y-4 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-lg font-semibold text-ink">Waiting for Your Approval</h2>
-          </div>
-          <span
-            data-testid="pending-approvals-count"
-            className="rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
-          >
-            {pendingApprovals.length} waiting
+      {/* Tabbed Sections */}
+      <div
+        role="tablist"
+        aria-label="AI Assistant sections"
+        className="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "requests"}
+          data-testid="agents-tab-requests"
+          onClick={() => switchTab("requests")}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+            activeTab === "requests" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+          }`}
+        >
+          <span>Requests</span>
+          {pendingApprovals.length > 0 && (
+            <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
+              {pendingApprovals.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "connected"}
+          data-testid="agents-tab-connected"
+          onClick={() => switchTab("connected")}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+            activeTab === "connected" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+          }`}
+        >
+          <span>Connected</span>
+          <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+            {activeTokensCount}
           </span>
-        </div>
+        </button>
 
-        {pendingApprovals.length === 0 ? (
-          <p className="text-xs text-muted">
-            No pending requests right now. When a connected AI assistant proposes a transfer or app call, it pops up here automatically.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {pendingApprovals.map((item) => {
-              const assetMeta = friendlyAssetMeta(item.asset_or_contract);
-              return (
-                <div
-                  key={item.approval_id}
-                  data-testid={`pending-approval-${item.approval_id}`}
-                  className="space-y-3 rounded-2xl border border-caution/40 bg-well p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">{item.summary}</p>
-                      <p className="mt-1 text-xs tabular-nums text-muted">
-                        Amount: {formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
-                      </p>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "new"}
+          data-testid="agents-tab-connect"
+          onClick={() => switchTab("new")}
+          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+            activeTab === "new" ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
+          }`}
+        >
+          Connect New
+        </button>
+      </div>
+
+      {/* Tab 1: Requests (Pending + Past) */}
+      {activeTab === "requests" && (
+        <div className="space-y-6">
+          <section data-testid="agent-pending-queue" className="surface-sheet space-y-4 p-6 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
+                <h2 className="text-lg font-semibold text-ink">Waiting for Your Approval</h2>
+              </div>
+              <span
+                data-testid="pending-approvals-count"
+                className="rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
+              >
+                {pendingApprovals.length} waiting
+              </span>
+            </div>
+
+            {pendingApprovals.length === 0 ? (
+              <div className="space-y-3 rounded-2xl bg-well p-5 text-center">
+                <p className="text-xs leading-relaxed text-muted">
+                  No pending requests right now. When a connected AI assistant proposes a transfer or app call, it appears here for your approval.
+                </p>
+                {tokens.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => switchTab("new")}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    Connect an assistant
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingApprovals.map((item) => {
+                  const assetMeta = friendlyAssetMeta(item.asset_or_contract);
+                  return (
+                    <div
+                      key={item.approval_id}
+                      data-testid={`pending-approval-${item.approval_id}`}
+                      className="space-y-3 rounded-2xl border border-caution/40 bg-well p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-ink">{item.summary}</p>
+                          <p className="mt-1 text-xs tabular-nums text-muted">
+                            Amount: {formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/approve/${encodeURIComponent(item.approval_id)}`}
+                            className="rounded-full bg-card px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                          >
+                            Details
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void handleRejectQueueItem(item)}
+                            className="rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
+                          >
+                            Decline
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openAgentApprovalModal(item)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                            Approve
+                          </button>
+                        </div>
+                      </div>
+
+                      {item.risk_flags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
+                          {item.risk_flags.map((flag) => (
+                            <span
+                              key={flag}
+                              className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
+                            >
+                              {friendlyRiskMeta(flag).title}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={`/approve/${encodeURIComponent(item.approval_id)}`}
-                        className="rounded-full bg-card px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                      >
-                        Details
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => void handleRejectQueueItem(item)}
-                        className="rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
-                      >
-                        Decline
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void openAgentApprovalModal(item)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        Approve
-                      </button>
+          {historyApprovals.length > 0 && (
+            <section className="surface-sheet space-y-3 p-6 sm:p-7">
+              <h2 className="text-lg font-semibold text-ink">Past AI Requests</h2>
+              <div className="divide-y divide-hairline text-xs">
+                {historyApprovals.map((item) => (
+                  <div
+                    key={item.approval_id}
+                    data-testid={`history-approval-${item.approval_id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-1 last:pb-1"
+                  >
+                    <span className="font-medium text-ink">{item.summary}</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                        {friendlyApprovalStatus(item.status)}
+                      </span>
+                      {item.tx_hash && (
+                        <a
+                          href={stellarLabTxUrl(item.tx_hash)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                        >
+                          Receipt
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      )}
                     </div>
                   </div>
-
-                  {item.risk_flags.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
-                      {item.risk_flags.map((flag) => (
-                        <span
-                          key={flag}
-                          className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
-                        >
-                          {friendlyRiskMeta(flag).title}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Connect an AI Assistant */}
-      <section className="surface-sheet space-y-5 p-6 sm:p-7">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-lg font-semibold text-ink">Connect an AI Assistant</h2>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
+      )}
 
-        <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="lg:col-span-2">
-              <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
-                Assistant name
-              </label>
-              <input
-                id="agent-label"
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                required
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
-                Max per request (XLM)
-              </label>
-              <input
-                id="agent-pertx"
-                type="text"
-                inputMode="decimal"
-                value={perTxXlm}
-                onChange={(e) => setPerTxXlm(e.target.value)}
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
-                Daily budget (XLM)
-              </label>
-              <input
-                id="agent-daily"
-                type="text"
-                inputMode="decimal"
-                value={dailyXlm}
-                onChange={(e) => setDailyXlm(e.target.value)}
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-              />
-            </div>
-          </div>
-
-          <div>
-            <span className="block text-xs font-medium text-ink">What this assistant can do</span>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {ALL_SCOPES.map((item) => (
-                <label
-                  key={item.scope}
-                  htmlFor={`scope-${item.scope}`}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-well px-3.5 py-1.5 text-xs text-ink"
-                >
-                  <input
-                    id={`scope-${item.scope}`}
-                    type="checkbox"
-                    checked={scopes.includes(item.scope)}
-                    onChange={() => toggleScope(item.scope)}
-                    className="h-3.5 w-3.5 accent-[var(--primary)]"
-                  />
-                  {item.label}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="agent-ttl" className="block text-xs font-medium text-ink">
-                Access expires after
-              </label>
-              <select
-                id="agent-ttl"
-                value={ttlSeconds}
-                onChange={(e) => setTtlSeconds(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-ink"
-              >
-                <option value={3600}>1 hour</option>
-                <option value={86400}>24 hours</option>
-                <option value={604800}>7 days</option>
-                <option value={2592000}>30 days</option>
-              </select>
-            </div>
-          </div>
-
-          <TechDetails label="Advanced address & app allowlists">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
-                  Only allow sending to (G… / C…)
-                </label>
-                <input
-                  id="agent-recipients"
-                  type="text"
-                  value={allowedRecipientsText}
-                  onChange={(e) => setAllowedRecipientsText(e.target.value)}
-                  placeholder="Optional (leave blank for any)…"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
-                  Only allow apps (C…)
-                </label>
-                <input
-                  id="agent-contracts"
-                  type="text"
-                  value={allowedContractsText}
-                  onChange={(e) => setAllowedContractsText(e.target.value)}
-                  placeholder="Optional (leave blank for any)…"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                />
-              </div>
-            </div>
-          </TechDetails>
-
-          {createError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+      {/* Tab 2: Connected Assistants */}
+      {activeTab === "connected" && (
+        <section className="surface-sheet space-y-4 p-6 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-ink">Connected Assistants</h2>
+            <button
+              type="button"
+              onClick={() => void loadTokens()}
+              disabled={tokensLoading}
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
             >
-              {createError}
-            </div>
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              Refresh
+            </button>
+          </div>
+
+          {tokensError && (
+            <p role="alert" className="text-xs text-danger">
+              {tokensError}
+            </p>
           )}
 
-          <button
-            type="submit"
-            disabled={createBusy}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-          >
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
-            {createBusy ? "Generating connection key…" : "Create connection key"}
-          </button>
-        </form>
-
-        {issuedToken && (
-          <div
-            data-testid="issued-token-panel"
-            className="space-y-4 rounded-2xl border border-primary/30 bg-well p-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-primary">
-                  Connection Key Created — Copy It Now
-                </p>
-                <p className="text-[11px] text-muted">
-                  For your safety, Turq only shows this secret key once. You can disconnect it anytime below.
-                </p>
-              </div>
+          {tokens.length === 0 ? (
+            <div className="space-y-3 rounded-2xl bg-well p-5 text-center">
+              <p className="text-xs text-muted">No AI assistants connected yet.</p>
               <button
                 type="button"
-                onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
-                className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                onClick={() => switchTab("new")}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
               >
-                {copiedKey === "raw_token" ? (
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                Connect an assistant
               </button>
             </div>
+          ) : (
+            <div className="divide-y divide-hairline">
+              {tokens.map((tok) => {
+                const dailyMax = Number(tok.daily_limit_stroops || "0");
+                const dailyUsed = Number(tok.daily_spent_or_pending_stroops || "0");
+                const pct =
+                  dailyMax > 0 ? Math.min(100, Math.round((dailyUsed / dailyMax) * 100)) : 0;
+                return (
+                  <div
+                    key={tok.token_id}
+                    data-testid={`token-row-${tok.token_id}`}
+                    className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        {!tok.revoked_at && (
+                          <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                        )}
+                        <span className="text-sm font-semibold text-ink">{tok.label}</span>
+                        <span
+                          className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
+                            tok.revoked_at ? "text-danger" : "text-success"
+                          }`}
+                        >
+                          {tok.revoked_at ? "Disconnected" : "Connected"}
+                        </span>
+                      </div>
 
-            <code
-              data-testid="issued-raw-token"
-              className="block break-all rounded-xl border border-hairline bg-card p-3.5 font-mono text-xs text-primary"
-              translate="no"
-            >
-              {issuedToken.raw_token}
-            </code>
+                      {!tok.revoked_at && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevokeToken(tok)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Disconnect
+                        </button>
+                      )}
+                    </div>
 
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-full border border-hairline bg-card p-1 text-[11px]">
-                  {(
-                    [
-                      ["http", "Claude / Cursor Config"],
-                      ["stdio", "Local Stdio Config"],
-                      ["cli", "Terminal Demo"],
-                    ] as const
-                  ).map(([id, text]) => (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap justify-between gap-2 text-muted">
+                        <span>
+                          Daily budget used:{" "}
+                          <span className="tabular-nums">
+                            {formatFriendlyAmount(tok.daily_spent_or_pending_stroops)} /{" "}
+                            {formatFriendlyAmount(tok.daily_limit_stroops)} XLM
+                          </span>
+                        </span>
+                        <span className="tabular-nums">
+                          Max per request: {formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-well">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Tab 3: Connect New Assistant */}
+      {activeTab === "new" && (
+        <section className="surface-sheet space-y-5 p-6 sm:p-7">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
+            <h2 className="text-lg font-semibold text-ink">Connect an AI Assistant</h2>
+          </div>
+
+          <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="lg:col-span-2">
+                <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
+                  Assistant name
+                </label>
+                <input
+                  id="agent-label"
+                  type="text"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  required
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
+                  Max per request (XLM)
+                </label>
+                <input
+                  id="agent-pertx"
+                  type="text"
+                  inputMode="decimal"
+                  value={perTxXlm}
+                  onChange={(e) => setPerTxXlm(e.target.value)}
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
+                  Daily budget (XLM)
+                </label>
+                <input
+                  id="agent-daily"
+                  type="text"
+                  inputMode="decimal"
+                  value={dailyXlm}
+                  onChange={(e) => setDailyXlm(e.target.value)}
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                />
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-ink">What this assistant can do</span>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {ALL_SCOPES.map((item) => (
+                  <label
+                    key={item.scope}
+                    htmlFor={`scope-${item.scope}`}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-well px-3.5 py-1.5 text-xs text-ink"
+                  >
+                    <input
+                      id={`scope-${item.scope}`}
+                      type="checkbox"
+                      checked={scopes.includes(item.scope)}
+                      onChange={() => toggleScope(item.scope)}
+                      className="h-3.5 w-3.5 accent-[var(--primary)]"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Dropdown-free Pill Selector for Access Expiration */}
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-ink">Access expires after</span>
+              <div
+                role="radiogroup"
+                aria-label="Access expires after"
+                className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-well p-1.5"
+              >
+                {EXPIRATION_OPTIONS.map((opt) => {
+                  const active = ttlSeconds === opt.seconds;
+                  return (
                     <button
-                      key={id}
+                      key={opt.seconds}
                       type="button"
-                      onClick={() => setSnippetTab(id)}
-                      className={`rounded-full px-3 py-1 font-semibold ${
-                        snippetTab === id
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setTtlSeconds(opt.seconds)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                        active
                           ? "bg-tab-active text-ink shadow-2xs"
                           : "text-muted hover:text-ink"
                       }`}
                     >
-                      {text}
+                      {opt.label}
                     </button>
-                  ))}
+                  );
+                })}
+              </div>
+            </div>
+
+            <TechDetails label="Optional recipient & app restrictions">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
+                    Only allow sending to (G… / C…)
+                  </label>
+                  <input
+                    id="agent-recipients"
+                    type="text"
+                    value={allowedRecipientsText}
+                    onChange={(e) => setAllowedRecipientsText(e.target.value)}
+                    placeholder="Optional (leave blank for any)…"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
+                    Only allow apps (C…)
+                  </label>
+                  <input
+                    id="agent-contracts"
+                    type="text"
+                    value={allowedContractsText}
+                    onChange={(e) => setAllowedContractsText(e.target.value)}
+                    placeholder="Optional (leave blank for any)…"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                  />
+                </div>
+              </div>
+            </TechDetails>
+
+            {createError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+              >
+                {createError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={createBusy}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {createBusy ? "Generating connection key…" : "Create connection key"}
+            </button>
+          </form>
+
+          {issuedToken && (
+            <div
+              data-testid="issued-token-panel"
+              className="space-y-4 rounded-2xl border border-primary/30 bg-well p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-primary">
+                    Connection Key Created — Copy It Now
+                  </p>
+                  <p className="text-[11px] text-muted">
+                    For your safety, Turq only shows this secret key once. You can disconnect it anytime under Connected.
+                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleCopy(
-                      snippetTab === "http"
-                        ? httpConfigJson
-                        : snippetTab === "stdio"
-                          ? stdioConfigJson
-                          : cliCommand,
-                      "snippet",
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
+                  onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
                 >
-                  {copiedKey === "snippet" ? (
-                    <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                  {copiedKey === "raw_token" ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
-                    <Copy className="h-3 w-3" aria-hidden="true" />
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  Copy snippet
+                  {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
                 </button>
               </div>
-              <pre className="overflow-x-auto rounded-xl border border-hairline bg-card p-3.5 font-mono text-[11px] text-ink">
-                {snippetTab === "http"
-                  ? httpConfigJson
-                  : snippetTab === "stdio"
-                    ? stdioConfigJson
-                    : cliCommand}
-              </pre>
-            </div>
-          </div>
-        )}
-      </section>
 
-      {/* Connected Assistants */}
-      <section className="surface-sheet space-y-4 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-ink">Connected Assistants</h2>
-          <button
-            type="button"
-            onClick={() => void loadTokens()}
-            disabled={tokensLoading}
-            className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            Refresh
-          </button>
-        </div>
+              <code
+                data-testid="issued-raw-token"
+                className="block break-all rounded-xl border border-hairline bg-card p-3.5 font-mono text-xs text-primary"
+                translate="no"
+              >
+                {issuedToken.raw_token}
+              </code>
 
-        {tokensError && (
-          <p role="alert" className="text-xs text-danger">
-            {tokensError}
-          </p>
-        )}
-
-        {tokens.length === 0 ? (
-          <p className="text-xs text-muted">No AI assistants connected yet.</p>
-        ) : (
-          <div className="divide-y divide-hairline">
-            {tokens.map((tok) => {
-              const dailyMax = Number(tok.daily_limit_stroops || "0");
-              const dailyUsed = Number(tok.daily_spent_or_pending_stroops || "0");
-              const pct = dailyMax > 0 ? Math.min(100, Math.round((dailyUsed / dailyMax) * 100)) : 0;
-              return (
-                <div
-                  key={tok.token_id}
-                  data-testid={`token-row-${tok.token_id}`}
-                  className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      {!tok.revoked_at && (
-                        <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-                      )}
-                      <span className="text-sm font-semibold text-ink">{tok.label}</span>
-                      <span
-                        className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
-                          tok.revoked_at ? "text-danger" : "text-success"
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-full border border-hairline bg-card p-1 text-[11px]">
+                    {(
+                      [
+                        ["http", "Claude / Cursor Config"],
+                        ["stdio", "Local Stdio Config"],
+                        ["cli", "Terminal Demo"],
+                      ] as const
+                    ).map(([id, text]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSnippetTab(id)}
+                        className={`rounded-full px-3 py-1 font-semibold ${
+                          snippetTab === id
+                            ? "bg-tab-active text-ink shadow-2xs"
+                            : "text-muted hover:text-ink"
                         }`}
                       >
-                        {tok.revoked_at ? "Disconnected" : "Connected"}
-                      </span>
-                    </div>
-
-                    {!tok.revoked_at && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRevokeToken(tok)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Disconnect
+                        {text}
                       </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy(
+                        snippetTab === "http"
+                          ? httpConfigJson
+                          : snippetTab === "stdio"
+                            ? stdioConfigJson
+                            : cliCommand,
+                        "snippet",
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
+                  >
+                    {copiedKey === "snippet" ? (
+                      <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
                     )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap justify-between gap-2 text-muted">
-                      <span>
-                        Daily budget used:{" "}
-                        <span className="tabular-nums">
-                          {formatFriendlyAmount(tok.daily_spent_or_pending_stroops)} /{" "}
-                          {formatFriendlyAmount(tok.daily_limit_stroops)} XLM
-                        </span>
-                      </span>
-                      <span className="tabular-nums">
-                        Max per request: {formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-well">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
+                    Copy snippet
+                  </button>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Past Requests */}
-      {historyApprovals.length > 0 && (
-        <section className="surface-sheet space-y-3 p-6 sm:p-7">
-          <h2 className="text-lg font-semibold text-ink">Past AI Requests</h2>
-          <div className="divide-y divide-hairline text-xs">
-            {historyApprovals.map((item) => (
-              <div
-                key={item.approval_id}
-                data-testid={`history-approval-${item.approval_id}`}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-1 last:pb-1"
-              >
-                <span className="font-medium text-ink">{item.summary}</span>
-                <div className="flex items-center gap-2.5">
-                  <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                    {friendlyApprovalStatus(item.status)}
-                  </span>
-                  {item.tx_hash && (
-                    <a
-                      href={stellarLabTxUrl(item.tx_hash)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                    >
-                      Receipt
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
+                <pre className="overflow-x-auto rounded-xl border border-hairline bg-card p-3.5 font-mono text-[11px] text-ink">
+                  {snippetTab === "http"
+                    ? httpConfigJson
+                    : snippetTab === "stdio"
+                      ? stdioConfigJson
+                      : cliCommand}
+                </pre>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </section>
       )}
-
-      {/* Emergency Pause Safety Card */}
-      <section className="surface-sheet border-danger/30 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-danger-container text-on-danger-container">
-              <AlertOctagon className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-ink">
-                {isFrozen ? "Wallet is currently paused" : "Emergency Pause"}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted">
-                {isFrozen
-                  ? "Unpause your wallet when you are ready to let transfers and AI requests run again."
-                  : "Instantly pause all AI assistants and block any outgoing transfers with one click."}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openFreezeModal}
-            className={`rounded-full px-5 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
-              isFrozen
-                ? "bg-primary text-on-primary"
-                : "bg-danger-container text-on-danger-container"
-            }`}
-          >
-            {isFrozen ? "Unpause wallet" : "Pause wallet"}
-          </button>
-        </div>
-      </section>
     </div>
   );
 }

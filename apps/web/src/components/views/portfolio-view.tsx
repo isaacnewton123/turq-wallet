@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Bot,
+  ChevronRight,
   Compass,
   Droplets,
   ExternalLink,
@@ -14,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { TechDetails } from "@/components/tech-details";
+import { TokenDetailSheet } from "@/components/token-detail-sheet";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
@@ -25,7 +26,7 @@ import {
   friendlyAssetMeta,
   stellarLabTxUrl,
 } from "@/lib/stroops";
-import type { ApprovalStatus, ScopedTokenSummary } from "@/lib/types";
+import type { ApprovalStatus, BalanceEntry, ScopedTokenSummary } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 
 interface UnifiedActivityRow {
@@ -85,6 +86,7 @@ export function PortfolioView() {
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [assetTab, setAssetTab] = useState<AssetTab>("coins");
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
+  const [selectedTokenSac, setSelectedTokenSac] = useState<string | null>(null);
 
   useEffect(() => {
     const cAddr = identity?.c_address;
@@ -108,7 +110,7 @@ export function PortfolioView() {
     [tokens],
   );
 
-  const balances = useMemo(() => {
+  const balances = useMemo<BalanceEntry[]>(() => {
     const existing = accountInfo?.balances ?? [];
     const bySac = new Map(existing.map((b) => [b.sac_address, b]));
     const ordered = [
@@ -135,6 +137,11 @@ export function PortfolioView() {
     }
     return ordered;
   }, [accountInfo?.balances]);
+
+  const selectedToken = useMemo(
+    () => balances.find((b) => b.sac_address === selectedTokenSac) ?? null,
+    [balances, selectedTokenSac],
+  );
 
   const primaryXlmStroops =
     balances.find((b) => b.sac_address === NATIVE_XLM_SAC_TESTNET)?.amount_stroops ?? "0";
@@ -247,8 +254,8 @@ export function PortfolioView() {
 
           <p className="text-sm text-muted">
             {primaryXlmStroops === "0"
-              ? "Click Get Testnet XLM to add free test funds. Your keys never leave this device."
-              : "Self-custodial on Stellar. Your keys never leave this device."}
+              ? "Click Get Testnet XLM to add free test funds. Your recovery phrase stays on this device."
+              : "Self-custodial on Stellar. Your recovery phrase stays on this device."}
           </p>
         </div>
 
@@ -290,14 +297,6 @@ export function PortfolioView() {
             <span>Explore</span>
           </Link>
         </div>
-
-        <div className="border-t border-hairline pt-3">
-          <TechDetails label="View full wallet address">
-            <p data-testid="portfolio-c-address" className="break-all font-mono text-ink" translate="no">
-              {identity.c_address}
-            </p>
-          </TechDetails>
-        </div>
       </section>
 
       {/* Clean 2-Column Asymmetric Split */}
@@ -310,7 +309,7 @@ export function PortfolioView() {
                 <h2 id="tokens-heading" className="text-lg font-semibold text-ink">
                   Balances
                 </h2>
-                <p className="mt-0.5 text-xs text-muted">Tokens in your wallet</p>
+                <p className="mt-0.5 text-xs text-muted">Tap any coin for details and actions</p>
               </div>
 
               <div
@@ -352,10 +351,12 @@ export function PortfolioView() {
                 {balances.map((entry) => {
                   const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
                   return (
-                    <div
+                    <button
                       key={entry.sac_address}
+                      type="button"
                       data-testid={`balance-card-${entry.sac_address}`}
-                      className="flex items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
+                      onClick={() => setSelectedTokenSac(entry.sac_address)}
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-well/70"
                     >
                       <div className="flex items-center gap-3.5">
                         <div
@@ -370,16 +371,19 @@ export function PortfolioView() {
                         </div>
                       </div>
 
-                      <div className="text-right">
-                        <p
-                          data-testid={`balance-value-${entry.sac_address}`}
-                          className="text-base font-semibold tabular-nums text-ink"
-                        >
-                          {formatFriendlyAmount(entry.amount_stroops)}
-                        </p>
-                        <p className="text-xs text-muted">{meta.symbol}</p>
+                      <div className="flex items-center gap-2.5">
+                        <div className="text-right">
+                          <p
+                            data-testid={`balance-value-${entry.sac_address}`}
+                            className="text-base font-semibold tabular-nums text-ink"
+                          >
+                            {formatFriendlyAmount(entry.amount_stroops)}
+                          </p>
+                          <p className="text-xs text-muted">{meta.symbol}</p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -399,24 +403,6 @@ export function PortfolioView() {
                 </Link>
               </div>
             )}
-
-            <div className="border-t border-hairline pt-2">
-              <TechDetails label="View token contract addresses">
-                <div className="space-y-2 font-mono text-[11px]">
-                  {balances.map((entry) => {
-                    const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
-                    return (
-                      <div key={entry.sac_address} className="flex flex-wrap justify-between gap-2">
-                        <span className="text-ink">{meta.symbol}</span>
-                        <span className="break-all" translate="no">
-                          {entry.sac_address}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </TechDetails>
-            </div>
           </article>
 
           <article aria-labelledby="activity-heading" className="surface-sheet space-y-4 p-6 sm:p-7">
@@ -510,15 +496,15 @@ export function PortfolioView() {
                 <span className="text-xs font-semibold text-ink">
                   {pendingCount > 0 ? `${pendingCount} Pending Request` : "Human-approved access"}
                 </span>
-                <span className="text-xs text-muted">Turq MCP</span>
+                <span className="text-xs text-muted">Spending guardrails</span>
               </div>
               <p className="text-xs leading-relaxed text-muted">
                 {pendingCount > 0
                   ? "An assistant proposed a transaction and is waiting for your confirmation."
-                  : "Let Claude Desktop or Cursor inspect balances and propose transfers you approve here."}
+                  : "Let Claude Desktop or Cursor check balances and propose transfers you approve here."}
               </p>
               <Link
-                href="/agents"
+                href={pendingCount > 0 ? "/agents?tab=requests" : "/agents?tab=new"}
                 className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
               >
                 <Bot className="h-3.5 w-3.5" aria-hidden="true" />
@@ -560,7 +546,7 @@ export function PortfolioView() {
                 <span>{isFrozen ? "Unpause Wallet" : "Pause All AI"}</span>
               </button>
               <Link
-                href="/agents"
+                href="/agents?tab=connected"
                 className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               >
                 Manage Access
@@ -571,9 +557,9 @@ export function PortfolioView() {
           <article className="surface-sheet space-y-3 p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-ink">Upgrade a classic G… wallet</h2>
+                <h2 className="text-base font-semibold text-ink">Upgrade an older wallet</h2>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Check an older Stellar address for exposed signing keys and move funds without pasting secrets.
+                  Check any existing Stellar account and move funds safely without pasting secret keys.
                 </p>
               </div>
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
@@ -584,11 +570,13 @@ export function PortfolioView() {
               href="/audit"
               className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
             >
-              Check classic account
+              Check existing account
             </Link>
           </article>
         </div>
       </div>
+
+      <TokenDetailSheet token={selectedToken} onClose={() => setSelectedTokenSac(null)} />
     </div>
   );
 }

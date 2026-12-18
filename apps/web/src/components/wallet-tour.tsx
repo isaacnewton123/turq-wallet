@@ -66,22 +66,20 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const measure = () => {
-      const el = document.querySelector(step.selector);
-      if (!el) {
-        setTargetRect(null);
-        return;
+      const candidates = document.querySelectorAll(step.selector);
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          setTargetRect({
+            top: r.top,
+            left: r.left,
+            width: r.width,
+            height: r.height,
+          });
+          return;
+        }
       }
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) {
-        setTargetRect(null);
-        return;
-      }
-      setTargetRect({
-        top: r.top,
-        left: r.left,
-        width: r.width,
-        height: r.height,
-      });
+      setTargetRect(null);
     };
 
     const raf = window.requestAnimationFrame(measure);

@@ -4,11 +4,10 @@ import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, RefreshCw } from "lucid
 import { useEffect, useMemo, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
-import { TechDetails } from "@/components/tech-details";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
+import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
 import type { PublicWalletIdentity } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 
@@ -261,11 +260,9 @@ export function OnboardingStudio() {
                   </button>
                 </div>
 
-                <TechDetails label="How Turq protects your funds">
-                  <p className="leading-relaxed">
-                    Your 24-word recovery phrase stays encrypted inside this browser with Argon2id and AES-256-GCM, and your account signs transactions with post-quantum FIPS 204 ML-DSA-65 on Stellar Protocol 30 (CAP-0087).
-                  </p>
-                </TechDetails>
+                <p className="text-center text-xs text-muted">
+                  Encrypted locally on this device · Sponsored Testnet fees
+                </p>
               </div>
             )}
 
@@ -420,31 +417,6 @@ export function OnboardingStudio() {
                   <span>I saved my 24-word recovery phrase in a safe place</span>
                 </label>
 
-                <TechDetails label="View technical details">
-                  {preview ? (
-                    <div className="space-y-1.5">
-                      <p>
-                        <span className="text-ink">Account address:</span>{" "}
-                        <code
-                          data-testid="preview-c-address"
-                          className="break-all font-mono text-primary"
-                          translate="no"
-                        >
-                          {preview.c_address}
-                        </code>
-                      </p>
-                      <p>
-                        <span className="text-ink">Post-quantum key fingerprint:</span>{" "}
-                        <code className="font-mono" translate="no">
-                          {truncateStrKey(preview.public_key_sha256_hex, 10, 10)}
-                        </code>
-                      </p>
-                    </div>
-                  ) : (
-                    <p>{previewError ?? "Connecting to Testnet server to compute wallet preview…"}</p>
-                  )}
-                </TechDetails>
-
                 {errorMsg && (
                   <div
                     role="alert"
@@ -503,22 +475,15 @@ export function OnboardingStudio() {
                   />
                 </div>
 
-                <TechDetails label="View technical details">
-                  {preview ? (
-                    <p>
-                      <span className="text-ink">Matched wallet address:</span>{" "}
-                      <code
-                        data-testid="preview-c-address"
-                        className="break-all font-mono text-primary"
-                        translate="no"
-                      >
-                        {preview.c_address}
-                      </code>
-                    </p>
-                  ) : (
-                    <p>{previewError ?? "Enter all 24 valid words to verify the matching wallet address."}</p>
-                  )}
-                </TechDetails>
+                {preview ? (
+                  <p className="text-xs font-medium text-success">
+                    ✓ Valid 24-word recovery phrase
+                  </p>
+                ) : (
+                  previewError && (
+                    <p className="text-xs text-caution">{previewError}</p>
+                  )
+                )}
 
                 {errorMsg && (
                   <div

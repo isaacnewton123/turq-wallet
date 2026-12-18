@@ -1,20 +1,9 @@
 "use client";
 
-import {
-  AlertOctagon,
-  Bot,
-  Compass,
-  HelpCircle,
-  Home,
-  Lock,
-  QrCode,
-  Send,
-  Settings,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { AccountMenu } from "@/components/account-menu";
 import { AddressPill } from "@/components/address-pill";
 import { ApprovalModal } from "@/components/approval-modal";
 import { BrandLogo } from "@/components/brand-logo";
@@ -26,26 +15,16 @@ import { UnlockScreen } from "@/components/unlock-screen";
 import { WalletTour } from "@/components/wallet-tour";
 import { useWallet } from "@/context/wallet-context";
 
-const PRIMARY_NAV_ITEMS = [
+const NAV_ITEMS = [
   { href: "/", label: "Wallet", icon: Home, tourId: undefined },
   { href: "/send", label: "Send", icon: Send, tourId: undefined },
   { href: "/explore", label: "Explore", icon: Compass, tourId: "nav-explore" },
   { href: "/agents", label: "Assistants", icon: Bot, tourId: "nav-agents" },
   { href: "/audit", label: "Upgrade", icon: ShieldCheck, tourId: undefined },
-  { href: "/settings", label: "Settings", icon: Settings, tourId: undefined },
-];
-
-const MOBILE_NAV_ITEMS = [
-  { href: "/", label: "Wallet", icon: Home },
-  { href: "/send", label: "Send", icon: Send },
-  { href: "/agents", label: "Assistants", icon: Bot },
-  { href: "/explore", label: "Explore", icon: Compass },
-  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function WalletShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const {
     status,
     identity,
@@ -54,10 +33,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     onboardingCompletePending,
     bannerNotice,
     clearNotice,
-    lock,
     openFreezeModal,
-    openReceiveModal,
-    startTour,
   } = useWallet();
 
   const isStandaloneConnector =
@@ -128,18 +104,11 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
   const isFrozen = accountInfo?.is_frozen ?? false;
 
-  const handleOpenTour = () => {
-    if (pathname !== "/") {
-      router.push("/");
-    }
-    startTour();
-  };
-
   return (
     <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
-      {/* Sticky Single-Row Header */}
+      {/* Sticky Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1080px] items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
           <Link href="/" className="shrink-0">
             <BrandLogo size={28} />
           </Link>
@@ -148,7 +117,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
             aria-label="Primary wallet navigation"
             className="hidden items-center gap-0.5 rounded-full border border-hairline bg-well/90 p-1 lg:flex"
           >
-            {PRIMARY_NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
@@ -157,7 +126,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   data-tour={item.tourId}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out ${
                     active
                       ? "bg-tab-active font-semibold text-ink shadow-2xs"
                       : "text-muted hover:text-ink"
@@ -177,43 +146,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {identity?.c_address && (
-              <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
-            )}
-
-            <button
-              type="button"
-              onClick={openReceiveModal}
-              aria-label="Show wallet QR code to receive tokens"
-              title="Receive tokens"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-ink transition-colors duration-150 ease-out hover:bg-container-high"
-            >
-              <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenTour}
-              aria-label="Start wallet tour"
-              title="Wallet tour"
-              className="hidden h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 ease-out hover:bg-container-high hover:text-ink sm:inline-flex"
-            >
-              <HelpCircle className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            <ThemeToggle />
-
-            <button
-              type="button"
-              onClick={() => void lock()}
-              aria-label="Lock wallet"
-              title="Lock wallet"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 ease-out hover:bg-container-high hover:text-ink"
-            >
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
+          <AccountMenu />
         </div>
       </header>
 
@@ -285,13 +218,13 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {/* Mobile & Tablet Fixed Bottom Dock */}
+      {/* Mobile & Tablet Fixed Bottom Dock (matches desktop 5 routes) */}
       <nav
         aria-label="Mobile wallet navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
       >
         <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-2">
-          {MOBILE_NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             const Icon = item.icon;
@@ -299,6 +232,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                data-tour={item.tourId}
                 aria-current={active ? "page" : undefined}
                 className={`relative flex flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[11px] font-medium transition-colors duration-150 ${
                   active ? "text-primary" : "text-muted hover:text-ink"

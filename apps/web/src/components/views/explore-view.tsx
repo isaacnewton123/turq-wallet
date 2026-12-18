@@ -130,6 +130,7 @@ export function ExploreView() {
   const [inspectBusy, setInspectBusy] = useState(false);
   const [readOutput, setReadOutput] = useState<string | null>(null);
   const [invokerError, setInvokerError] = useState<string | null>(null);
+  const [openArgTypeIdx, setOpenArgTypeIdx] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -874,45 +875,54 @@ export function ExploreView() {
                 </div>
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label htmlFor="invoker-method" className="block text-xs font-medium text-ink">
                   Method name
                 </label>
-                {inspectedFns.length > 0 ? (
-                  <select
-                    id="invoker-method"
-                    value={invokerMethod}
-                    onChange={(e) => {
-                      const chosen = inspectedFns.find((f) => f.name === e.target.value);
-                      setInvokerMethod(e.target.value);
-                      if (chosen) {
-                        setInvokerArgs(
-                          chosen.inputs.map((inp) => ({
-                            name: inp.name,
-                            type: inp.type,
-                            value: inp.type === "address" ? identity.c_address : "",
-                          })),
-                        );
-                      }
-                    }}
-                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
+                {inspectedFns.length > 0 && (
+                  <div
+                    role="radiogroup"
+                    aria-label="Detected contract methods"
+                    className="mt-1.5 flex flex-wrap gap-1.5"
                   >
-                    {inspectedFns.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id="invoker-method"
-                    type="text"
-                    value={invokerMethod}
-                    onChange={(e) => setInvokerMethod(e.target.value)}
-                    placeholder="function_name"
-                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
-                  />
+                    {inspectedFns.map((f) => {
+                      const active = invokerMethod === f.name;
+                      return (
+                        <button
+                          key={f.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setInvokerMethod(f.name);
+                            setInvokerArgs(
+                              f.inputs.map((inp) => ({
+                                name: inp.name,
+                                type: inp.type,
+                                value: inp.type === "address" ? identity.c_address : "",
+                              })),
+                            );
+                          }}
+                          className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                            active
+                              ? "bg-primary text-on-primary"
+                              : "bg-well text-muted hover:bg-container-high hover:text-ink"
+                          }`}
+                        >
+                          {f.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
+                <input
+                  id="invoker-method"
+                  type="text"
+                  value={invokerMethod}
+                  onChange={(e) => setInvokerMethod(e.target.value)}
+                  placeholder="function_name"
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
+                />
               </div>
             </div>
 
@@ -948,22 +958,50 @@ export function ExploreView() {
                     placeholder="arg"
                     className="rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-muted sm:col-span-3"
                   />
-                  <select
-                    aria-label={`Argument ${idx + 1} type`}
-                    value={arg.type}
-                    onChange={(e) =>
-                      setInvokerArgs((prev) =>
-                        prev.map((row, rIdx) => (rIdx === idx ? { ...row, type: e.target.value } : row)),
-                      )
-                    }
-                    className="rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink sm:col-span-3"
-                  >
-                    {ARG_TYPE_OPTIONS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative sm:col-span-3">
+                    <button
+                      type="button"
+                      aria-label={`Argument ${idx + 1} type`}
+                      aria-haspopup="listbox"
+                      aria-expanded={openArgTypeIdx === idx}
+                      onClick={() =>
+                        setOpenArgTypeIdx((cur) => (cur === idx ? null : idx))
+                      }
+                      className="flex w-full items-center justify-between rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink transition-colors duration-150 hover:bg-container-high"
+                    >
+                      <span className="truncate">{arg.type}</span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                    </button>
+                    {openArgTypeIdx === idx && (
+                      <div
+                        role="listbox"
+                        aria-label={`Choose type for argument ${idx + 1}`}
+                        className="surface-sheet absolute left-0 top-10 z-30 flex w-56 flex-wrap gap-1 p-2"
+                      >
+                        {ARG_TYPE_OPTIONS.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            role="option"
+                            aria-selected={arg.type === t}
+                            onClick={() => {
+                              setInvokerArgs((prev) =>
+                                prev.map((row, rIdx) => (rIdx === idx ? { ...row, type: t } : row)),
+                              );
+                              setOpenArgTypeIdx(null);
+                            }}
+                            className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                              arg.type === t
+                                ? "bg-primary text-on-primary"
+                                : "bg-well text-ink hover:bg-container-high"
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-1.5 sm:col-span-6">
                     <input
                       aria-label={`Argument ${idx + 1} value`}
