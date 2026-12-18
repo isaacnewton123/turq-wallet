@@ -1,0 +1,20 @@
+import { Suspense } from "react";
+import { AgentPairView } from "@/components/views/agent-pair-view";
+
+export function generateStaticParams() {
+  return [{ pairingId: "pair_preview" }];
+}
+
+export default function PairAgentPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
+          Loading assistant connection request…
+        </div>
+      }
+    >
+      <AgentPairView />
+    </Suspense>
+  );
+}

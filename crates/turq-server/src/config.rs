@@ -54,6 +54,10 @@ pub struct ServerConfig {
     pub sponsor_wallet_hourly_limit: usize,
     /// Global hourly cap on sponsored transaction submissions.
     pub sponsor_global_hourly_limit: usize,
+    /// Per-IP hourly cap on browser pairing session starts.
+    pub pairing_ip_hourly_limit: usize,
+    /// Global hourly cap on browser pairing session starts.
+    pub pairing_global_hourly_limit: usize,
     /// Allowed `Host` header values for Streamable HTTP MCP DNS-rebinding defense.
     pub mcp_allowed_hosts: Vec<String>,
     /// Validity TTL in seconds for newly created agent approval proposals (default 600s).
@@ -85,6 +89,8 @@ impl Default for ServerConfig {
             sponsor_ip_hourly_limit: 60,
             sponsor_wallet_hourly_limit: 30,
             sponsor_global_hourly_limit: 300,
+            pairing_ip_hourly_limit: 30,
+            pairing_global_hourly_limit: 300,
             mcp_allowed_hosts: vec![
                 "localhost".to_owned(),
                 "127.0.0.1".to_owned(),
@@ -198,6 +204,14 @@ impl ServerConfig {
             sponsor_global_hourly_limit: env_parse_usize(
                 "TURQ_SPONSOR_GLOBAL_HOURLY_LIMIT",
                 defaults.sponsor_global_hourly_limit,
+            ),
+            pairing_ip_hourly_limit: env_parse_usize(
+                "TURQ_PAIRING_IP_HOURLY_LIMIT",
+                defaults.pairing_ip_hourly_limit,
+            ),
+            pairing_global_hourly_limit: env_parse_usize(
+                "TURQ_PAIRING_GLOBAL_HOURLY_LIMIT",
+                defaults.pairing_global_hourly_limit,
             ),
             mcp_allowed_hosts,
             approval_ttl_secs: env_parse_u64("TURQ_APPROVAL_TTL_SECS", defaults.approval_ttl_secs),

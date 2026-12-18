@@ -230,3 +230,39 @@ export interface PublicWalletIdentity {
   deploy_salt_hex: string;
   factory_contract_id?: string;
 }
+
+export type PairingStatus = "PENDING" | "APPROVED" | "CLAIMED" | "REJECTED" | "EXPIRED";
+
+export interface PairingSessionPublic {
+  pairing_id: string;
+  user_code: string;
+  client_name: string;
+  client_type: string | null;
+  requested_scopes: TokenScope[];
+  requested_per_tx_limit_stroops: string;
+  requested_daily_limit_stroops: string;
+  requested_ttl_seconds: number;
+  status: PairingStatus;
+  c_address: string | null;
+  token_id: string | null;
+  rejection_reason: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApprovePairingInput {
+  c_address: string;
+  label?: string;
+  scopes: TokenScope[];
+  per_tx_limit_stroops: string;
+  daily_limit_stroops: string;
+  allowed_recipients: string[];
+  allowed_contracts: string[];
+  ttl_seconds: number;
+}
+
+export interface ApprovePairingResponse {
+  pairing: PairingSessionPublic;
+  token: ScopedTokenSummary;
+}

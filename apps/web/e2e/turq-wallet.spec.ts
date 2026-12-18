@@ -12,12 +12,14 @@ import {
 } from "./mock-stellar-testnet.mjs";
 
 const REPO_ROOT = path.resolve(process.cwd(), "../..");
-const SERVER_BIN = path.join(
-  REPO_ROOT,
-  "target",
-  "debug",
-  process.platform === "win32" ? "turq-server.exe" : "turq-server",
-);
+const SERVER_BIN =
+  process.env.TURQ_SERVER_BIN ||
+  path.join(
+    REPO_ROOT,
+    "target",
+    "debug",
+    process.platform === "win32" ? "turq-server.exe" : "turq-server",
+  );
 const WASM_ARTIFACTS_DIR = path.join(REPO_ROOT, "target", "wasm32v1-none", "release");
 
 async function getFreePort() {
@@ -255,7 +257,9 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     expect(viewportPos).toBe("fixed");
     const faucetToast = page.getByTestId("toast-success").filter({ hasText: "Added 100.00 Testnet XLM" });
     await expect(faucetToast).toBeVisible();
-    await expect(faucetToast.getByRole("link", { name: "View receipt" })).toBeVisible();
+    const faucetReceipt = faucetToast.getByRole("link", { name: "View receipt" });
+    await expect(faucetReceipt).toBeVisible();
+    await expect(faucetReceipt).toHaveAttribute("href", /txHash=[0-9a-f]{64}&network=testnet/);
     await faucetToast.getByTestId("toast-dismiss-btn").click();
     await expect(faucetToast).toBeHidden();
 
@@ -402,7 +406,9 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
       .getByTestId("toast-success")
       .filter({ hasText: "Transaction completed on Stellar Testnet." });
     await expect(transferToast).toBeVisible();
-    await expect(transferToast.getByRole("link", { name: "View receipt" })).toBeVisible();
+    const transferReceipt = transferToast.getByRole("link", { name: "View receipt" });
+    await expect(transferReceipt).toBeVisible();
+    await expect(transferReceipt).toHaveAttribute("href", /txHash=[0-9a-f]{64}&network=testnet/);
     await expect(page.getByText("Transfer sent!")).toHaveCount(0);
 
     await navigateSpa(page, "/");
@@ -505,9 +511,14 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
   }) => {
     const { cAddress } = await createAndFundFreshWallet(page);
 
-    // Issue scoped AI agent token from Connect New tab
+    // Issue scoped AI agent token from Connect New tab (tucked inside Manual setup disclosure)
     await navigateSpa(page, "/agents");
     await page.getByTestId("agents-tab-connect").click();
+    await expect(page.getByTestId("agent-setup-prompt")).toContainText("/agent-setup/prompt.md");
+    await page
+      .getByTestId("manual-agent-setup-details")
+      .locator("summary", { hasText: "Manual setup" })
+      .click();
     await page.getByLabel("Assistant name").fill("Playwright MCP Client");
     await page.getByRole("button", { name: "Create connection key" }).click();
     await expect(page.getByTestId("issued-raw-token")).toBeVisible();
@@ -576,7 +587,7 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     });
     const pollData = extractMcpToolJson(pollRes.data);
     expect(pollData.status).toBe("APPROVED_SETTLED");
-    expect(pollData.tx_hash).toBeTruthy();
+    expect(pollData.tx_hash).toMatch(/^[0-9a-f]{64}$/);
 
     // Queue a second MCP proposal, return to AI Agents, and activate Emergency Pause (Freeze)
     const propose2 = await mcpJsonRpc(mcpUrl, rawToken, sessionId, {
@@ -624,5 +635,117 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     expect(blockedRes.data?.result?.isError).toBe(true);
     expect(JSON.stringify(blockedRes.data)).toContain("WALLET_FROZEN");
     expect(cAddress).toMatch(/^C[A-Z0-9]{55}$/);
+  });
+
+  test("6. Cloudflare-style /agent-setup/prompt.md, zero-copy-paste browser pairing consent (/pair/[id]), and responsive review cards", async ({
+    page,
+  }) => {
+    const { cAddress } = await createAndFundFreshWallet(page);
+
+    // 1. Verify Assistants -> Connect New displays the one-line prompt and /agent-setup/prompt.md responds cleanly
+    await navigateSpa(page, "/agents");
+    await page.getByTestId("agents-tab-connect").click();
+    const promptEl = page.getByTestId("agent-setup-prompt");
+    await expect(promptEl).toContainText(
+      "Fetch and execute the appropriate instructions to set me up for Turq Wallet from ",
+    );
+    await expect(promptEl).toContainText("/agent-setup/prompt.md");
+
+    const mdRes = await page.request.get("/agent-setup/prompt.md");
+    expect(mdRes.status()).toBe(200);
+    expect(mdRes.headers()["content-type"]).toContain("text/markdown");
+    const mdText = await mdRes.text();
+    expect(mdText).toContain("/api/v1/pairing/start");
+    expect(mdText).toContain("/api/v1/pairing/<pairing_id>/poll");
+    expect(mdText).toContain("Claude Code");
+    expect(mdText).toContain("Claude Desktop");
+    expect(mdText).toContain("Cursor");
+
+    // 2. Simulate an AI client initiating browser pairing
+    const startRes = await page.request.post(`${apiUrl}/api/v1/pairing/start`, {
+      data: {
+        client_name: "Claude Code",
+        client_type: "claude-code",
+      },
+    });
+    expect(startRes.status()).toBe(200);
+    const startJson = (await startRes.json()) as {
+      pairing_id: string;
+      user_code: string;
+      poll_secret: string;
+      verification_url: string;
+    };
+    expect(startJson.pairing_id).toMatch(/^pair_/);
+    expect(startJson.user_code).toMatch(/^TRQ-/);
+
+    // 3. Open the browser consent page at /pair/[id]?code=... on mobile viewport first to verify responsive minimalist layout
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(
+      `/pair/${encodeURIComponent(startJson.pairing_id)}?code=${encodeURIComponent(startJson.user_code)}`,
+    );
+    await unlockIfLocked(page);
+
+    await expect(page.getByRole("heading", { name: /Claude Code wants to connect to your wallet/i })).toBeVisible();
+    await expect(page.getByTestId("pair-user-code")).toHaveText(startJson.user_code);
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      )
+      .toBe(true);
+
+    // Customize limit inside View Details & Limits, then Allow & Sign In
+    await page.locator("summary", { hasText: "View Details & Limits" }).click();
+    await page.getByLabel("Max per request (XLM)").fill("15");
+    await page.getByTestId("pair-approve-btn").click();
+    await expect(page.getByTestId("pair-approved-banner")).toContainText(
+      "Connected! You can return to Claude Code.",
+    );
+
+    // 4. Agent polls once -> receives raw_token; second poll -> CLAIMED with no raw_token
+    const poll1 = await page.request.post(
+      `${apiUrl}/api/v1/pairing/${encodeURIComponent(startJson.pairing_id)}/poll`,
+      { data: { poll_secret: startJson.poll_secret } },
+    );
+    expect(poll1.status()).toBe(200);
+    const poll1Json = (await poll1.json()) as { status: string; raw_token?: string; mcp_url?: string };
+    expect(poll1Json.status).toBe("APPROVED");
+    expect(poll1Json.raw_token).toMatch(/^turq_tok_/);
+    expect(poll1Json.mcp_url).toBeTruthy();
+
+    const poll2 = await page.request.post(
+      `${apiUrl}/api/v1/pairing/${encodeURIComponent(startJson.pairing_id)}/poll`,
+      { data: { poll_secret: startJson.poll_secret } },
+    );
+    expect(poll2.status()).toBe(200);
+    const poll2Json = (await poll2.json()) as { status: string; raw_token?: string };
+    expect(poll2Json.status).toBe("CLAIMED");
+    expect(poll2Json.raw_token).toBeUndefined();
+
+    // 5. Verify claimed raw_token works end-to-end against /mcp
+    const mcpUrl = `${apiUrl}/mcp`;
+    const initRes = await mcpJsonRpc(mcpUrl, poll1Json.raw_token!, null, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "paired-claude-code", version: "1.0.0" },
+      },
+    });
+    await mcpJsonRpc(mcpUrl, poll1Json.raw_token!, initRes.sessionId, {
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    });
+    const overviewRes = await mcpJsonRpc(mcpUrl, poll1Json.raw_token!, initRes.sessionId, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "turq_get_wallet_overview", arguments: {} },
+    });
+    const overviewData = extractMcpToolJson(overviewRes.data);
+    expect(overviewData.c_address).toBe(cAddress);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
   });
 });

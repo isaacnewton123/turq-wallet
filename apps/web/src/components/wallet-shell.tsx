@@ -34,16 +34,28 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     openFreezeModal,
   } = useWallet();
 
-  const isStandaloneConnector =
-    pathname.startsWith("/connect") || pathname.startsWith("/sign");
+  const isStandaloneReviewRoute =
+    pathname.startsWith("/connect") ||
+    pathname.startsWith("/sign") ||
+    pathname.startsWith("/approve/") ||
+    pathname.startsWith("/pair/") ||
+    pathname.startsWith("/agent-setup");
 
-  if (isStandaloneConnector) {
+  const standaloneSubtitle = pathname.startsWith("/pair/")
+    ? "Sign in with Turq"
+    : pathname.startsWith("/approve/")
+      ? "Approve AI Request"
+      : pathname.startsWith("/agent-setup")
+        ? "Agent Setup"
+        : "Wallet Review";
+
+  if (isStandaloneReviewRoute) {
     return (
       <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
         <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="shrink-0">
-              <BrandLogo size={28} subtitle="Connect" />
+              <BrandLogo size={28} subtitle={standaloneSubtitle} />
             </Link>
             <div className="flex min-w-0 items-center gap-2">
               {identity?.c_address && (
@@ -55,7 +67,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </header>
         <main
           id="main-workspace"
-          className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-1 items-center justify-center px-4 py-10 sm:px-6"
+          className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-10"
         >
           <div className="w-full min-w-0">{children}</div>
         </main>

@@ -35,7 +35,10 @@ use zeroize::Zeroizing;
 use crate::{
     auth::verify_admin_request,
     dapps::filter_dapps,
-    db::{str_to_approval_status, ApprovalRecord, NewScopedTokenParams, ScopedTokenSummary},
+    db::{
+        str_to_approval_status, ApprovalRecord, NewPairingSessionParams, NewScopedTokenParams,
+        PairingClaimOutcome, PairingSessionPublic, PairingStatus, ScopedTokenSummary,
+    },
     error::AppError,
     mcp::build_mcp_http_service,
     state::AppState,
@@ -101,6 +104,20 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/api/v1/wallets/{c_address}/freeze",
             post(freeze_wallet_handler),
+        )
+        .route("/api/v1/pairing/start", post(start_pairing_handler))
+        .route("/api/v1/pairing/{pairing_id}", get(get_pairing_handler))
+        .route(
+            "/api/v1/pairing/{pairing_id}/approve",
+            post(approve_pairing_handler),
+        )
+        .route(
+            "/api/v1/pairing/{pairing_id}/reject",
+            post(reject_pairing_handler),
+        )
+        .route(
+            "/api/v1/pairing/{pairing_id}/poll",
+            post(poll_pairing_handler),
         )
         .layer(DefaultBodyLimit::max(256 * 1024))
         .with_state(state.clone());
@@ -416,12 +433,7 @@ async fn create_token_handler(
         .map_err(|e| AppError::invalid_input(format!("invalid create token JSON: {e}")))?;
 
     validate_c_address(&req.c_address)?;
-    for r in &req.allowed_recipients {
-        validate_recipient_address(r)?;
-    }
-    for c in &req.allowed_contracts {
-        validate_c_address(c)?;
-    }
+    validate_allowlists(&req.allowed_recipients, &req.allowed_contracts)?;
 
     verify_admin_request(
         &state.db,
@@ -848,6 +860,401 @@ async fn freeze_wallet_handler(
         is_frozen: req.is_frozen,
         cancelled_approvals: count,
     }))
+}
+
+const DEFAULT_PAIRING_TTL_SECS: u64 = 600;
+const DEFAULT_PAIRING_TOKEN_TTL_SECS: u64 = 86_400;
+const DEFAULT_PAIRING_PER_TX_STROOPS: i128 = 250_000_000; // 25 XLM
+const DEFAULT_PAIRING_DAILY_STROOPS: i128 = 1_000_000_000; // 100 XLM
+
+fn default_pairing_scopes() -> Vec<TokenScope> {
+    vec![
+        TokenScope::ReadBalances,
+        TokenScope::ReadPolicy,
+        TokenScope::ReadAudit,
+        TokenScope::ReadDapps,
+        TokenScope::ReadActivity,
+        TokenScope::ProposeTransfer,
+        TokenScope::ProposeContractCall,
+    ]
+}
+
+fn validate_allowlists(
+    allowed_recipients: &[String],
+    allowed_contracts: &[String],
+) -> Result<(), AppError> {
+    for r in allowed_recipients {
+        validate_recipient_address(r)?;
+    }
+    for c in allowed_contracts {
+        validate_c_address(c)?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct StartPairingRequest {
+    client_name: String,
+    #[serde(default)]
+    client_type: Option<String>,
+    #[serde(default)]
+    requested_scopes: Option<Vec<TokenScope>>,
+    #[serde(default)]
+    requested_per_tx_limit_stroops: Option<StroopAmount>,
+    #[serde(default)]
+    requested_daily_limit_stroops: Option<StroopAmount>,
+    #[serde(default)]
+    requested_ttl_seconds: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct StartPairingResponse {
+    pairing_id: String,
+    user_code: String,
+    poll_secret: String,
+    verification_url: String,
+    poll_interval_secs: u64,
+    expires_at: String,
+}
+
+async fn start_pairing_handler(
+    State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<StartPairingRequest>,
+) -> Result<Json<StartPairingResponse>, AppError> {
+    state.rate_limiter.check_pairing(ip)?;
+
+    let client_name = req.client_name.trim().to_owned();
+    if client_name.is_empty() || client_name.len() > 80 {
+        return Err(AppError::invalid_input(
+            "client_name must be between 1 and 80 characters",
+        ));
+    }
+    let client_type = req
+        .client_type
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if s.len() > 40 {
+                Err(AppError::invalid_input(
+                    "client_type must be at most 40 characters",
+                ))
+            } else {
+                Ok(s)
+            }
+        })
+        .transpose()?;
+
+    let scopes = req.requested_scopes.unwrap_or_else(default_pairing_scopes);
+    let per_tx = req
+        .requested_per_tx_limit_stroops
+        .unwrap_or(StroopAmount(DEFAULT_PAIRING_PER_TX_STROOPS));
+    let daily = req
+        .requested_daily_limit_stroops
+        .unwrap_or(StroopAmount(DEFAULT_PAIRING_DAILY_STROOPS));
+    let token_ttl = req
+        .requested_ttl_seconds
+        .unwrap_or(DEFAULT_PAIRING_TOKEN_TTL_SECS);
+    if !(60..=2_592_000).contains(&token_ttl) {
+        return Err(AppError::invalid_input(
+            "requested_ttl_seconds must be between 60 and 2592000",
+        ));
+    }
+
+    let (user_code, poll_secret, poll_secret_hash) = generate_pairing_secrets()?;
+    let pairing = state
+        .db
+        .create_pairing_session(
+            NewPairingSessionParams {
+                user_code: user_code.clone(),
+                client_name,
+                client_type,
+                requested_scopes: scopes,
+                requested_per_tx_limit_stroops: per_tx,
+                requested_daily_limit_stroops: daily,
+                requested_ttl_seconds: token_ttl,
+                pairing_ttl_seconds: DEFAULT_PAIRING_TTL_SECS,
+            },
+            &poll_secret_hash,
+        )
+        .await?;
+
+    let verification_url = format!(
+        "{}/pair/{}?code={}",
+        state.config.wallet_web_url.trim_end_matches('/'),
+        pairing.pairing_id,
+        user_code
+    );
+
+    Ok(Json(StartPairingResponse {
+        pairing_id: pairing.pairing_id,
+        user_code,
+        poll_secret: (*poll_secret).clone(),
+        verification_url,
+        poll_interval_secs: 2,
+        expires_at: pairing.expires_at,
+    }))
+}
+
+async fn get_pairing_handler(
+    State(state): State<Arc<AppState>>,
+    Path(pairing_id): Path<String>,
+) -> Result<Json<PairingSessionPublic>, AppError> {
+    let rec = state
+        .db
+        .get_pairing_session(&pairing_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+    Ok(Json(rec))
+}
+
+#[derive(Deserialize)]
+struct ApprovePairingRequest {
+    c_address: String,
+    #[serde(default)]
+    label: Option<String>,
+    scopes: Vec<TokenScope>,
+    per_tx_limit_stroops: StroopAmount,
+    daily_limit_stroops: StroopAmount,
+    #[serde(default)]
+    allowed_recipients: Vec<String>,
+    #[serde(default)]
+    allowed_contracts: Vec<String>,
+    ttl_seconds: u64,
+}
+
+#[derive(Serialize)]
+struct ApprovePairingResponse {
+    pairing: PairingSessionPublic,
+    token: ScopedTokenSummary,
+}
+
+async fn approve_pairing_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(pairing_id): Path<String>,
+    raw_body: Bytes,
+) -> Result<Json<ApprovePairingResponse>, AppError> {
+    let req: ApprovePairingRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid approve pairing JSON: {e}")))?;
+
+    validate_c_address(&req.c_address)?;
+    validate_allowlists(&req.allowed_recipients, &req.allowed_contracts)?;
+
+    verify_admin_request(
+        &state.db,
+        &headers,
+        &method,
+        &uri,
+        &raw_body,
+        Some(&req.c_address),
+    )
+    .await?;
+
+    let existing = state
+        .db
+        .get_pairing_session(&pairing_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+
+    let chosen_label = req
+        .label
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| existing.client_name.chars().take(64).collect());
+
+    let (raw_token, token_hash_hex) = generate_scoped_bearer_token()?;
+    let (pairing, token) = state
+        .db
+        .approve_pairing_session(
+            &pairing_id,
+            NewScopedTokenParams {
+                c_address: req.c_address,
+                label: chosen_label,
+                scopes: req.scopes,
+                per_tx_limit_stroops: req.per_tx_limit_stroops,
+                daily_limit_stroops: req.daily_limit_stroops,
+                allowed_recipients: req.allowed_recipients,
+                allowed_contracts: req.allowed_contracts,
+                ttl_seconds: req.ttl_seconds,
+            },
+            raw_token,
+            &token_hash_hex,
+        )
+        .await?;
+
+    Ok(Json(ApprovePairingResponse { pairing, token }))
+}
+
+#[derive(Deserialize, Default)]
+struct RejectPairingRequest {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn reject_pairing_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    Path(pairing_id): Path<String>,
+    raw_body: Bytes,
+) -> Result<Json<PairingSessionPublic>, AppError> {
+    let req: RejectPairingRequest = if raw_body.is_empty() {
+        RejectPairingRequest::default()
+    } else {
+        serde_json::from_slice(&raw_body)
+            .map_err(|e| AppError::invalid_input(format!("invalid reject pairing JSON: {e}")))?
+    };
+
+    verify_admin_request(&state.db, &headers, &method, &uri, &raw_body, None).await?;
+    let updated = state
+        .db
+        .reject_pairing_session(&pairing_id, req.reason.as_deref())
+        .await?;
+    Ok(Json(updated))
+}
+
+#[derive(Deserialize)]
+struct PollPairingRequest {
+    poll_secret: String,
+}
+
+#[derive(Serialize)]
+struct PollPairingResponse {
+    status: PairingStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<ScopedTokenSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    c_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mcp_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejection_reason: Option<String>,
+    expires_at: String,
+}
+
+async fn poll_pairing_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(pairing_id): Path<String>,
+    Json(req): Json<PollPairingRequest>,
+) -> Result<Json<PollPairingResponse>, AppError> {
+    if req.poll_secret.trim().is_empty() {
+        return Err(AppError::unauthorized(
+            "INVALID_POLL_SECRET",
+            "poll_secret is required",
+        ));
+    }
+    let outcome = state
+        .db
+        .poll_pairing_session(&pairing_id, req.poll_secret.trim())
+        .await?;
+
+    let resp = match outcome {
+        PairingClaimOutcome::Pending { expires_at } => PollPairingResponse {
+            status: PairingStatus::Pending,
+            raw_token: None,
+            token: None,
+            c_address: None,
+            mcp_url: None,
+            rejection_reason: None,
+            expires_at,
+        },
+        PairingClaimOutcome::Approved {
+            raw_token,
+            token,
+            c_address,
+            expires_at,
+        } => PollPairingResponse {
+            status: PairingStatus::Approved,
+            raw_token: Some((*raw_token).clone()),
+            token: Some(*token),
+            c_address: Some(c_address),
+            mcp_url: Some(derive_mcp_url(&headers, &state.config.bind_addr)),
+            rejection_reason: None,
+            expires_at,
+        },
+        PairingClaimOutcome::Claimed { expires_at } => PollPairingResponse {
+            status: PairingStatus::Claimed,
+            raw_token: None,
+            token: None,
+            c_address: None,
+            mcp_url: None,
+            rejection_reason: None,
+            expires_at,
+        },
+        PairingClaimOutcome::Rejected { reason, expires_at } => PollPairingResponse {
+            status: PairingStatus::Rejected,
+            raw_token: None,
+            token: None,
+            c_address: None,
+            mcp_url: None,
+            rejection_reason: reason,
+            expires_at,
+        },
+        PairingClaimOutcome::Expired { expires_at } => PollPairingResponse {
+            status: PairingStatus::Expired,
+            raw_token: None,
+            token: None,
+            c_address: None,
+            mcp_url: None,
+            rejection_reason: None,
+            expires_at,
+        },
+    };
+    Ok(Json(resp))
+}
+
+fn derive_mcp_url(headers: &HeaderMap, bind_addr: &str) -> String {
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| s.eq_ignore_ascii_case("https"))
+        .map_or("http", |_| "https");
+
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|h| {
+            !h.is_empty()
+                && h.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+                })
+        })
+        .unwrap_or(bind_addr);
+
+    format!("{scheme}://{host}/mcp")
+}
+
+fn generate_pairing_secrets() -> Result<(String, Zeroizing<String>, String), AppError> {
+    const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    let mut code_bytes = [0u8; 4];
+    getrandom::fill(&mut code_bytes)
+        .map_err(|e| AppError::Internal(format!("CSPRNG failed generating pairing code: {e}")))?;
+    let mut suffix = String::with_capacity(4);
+    for b in code_bytes {
+        suffix.push(char::from(CODE_ALPHABET[usize::from(b & 31)]));
+    }
+    let user_code = format!("TRQ-{suffix}");
+
+    let mut secret_bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *secret_bytes).map_err(|e| {
+        AppError::Internal(format!("CSPRNG failed generating pairing poll secret: {e}"))
+    })?;
+    let poll_secret = Zeroizing::new(hex::encode(*secret_bytes));
+    let mut hasher = Sha256::new();
+    hasher.update(poll_secret.as_bytes());
+    let poll_secret_hash = hex::encode(hasher.finalize());
+
+    Ok((user_code, poll_secret, poll_secret_hash))
 }
 
 fn decode_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {

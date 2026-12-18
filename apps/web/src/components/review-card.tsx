@@ -1,0 +1,333 @@
+"use client";
+
+import { AlertTriangle, AlertOctagon, KeyRound, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { useState, type ReactNode } from "react";
+import { BrandLogo } from "@/components/brand-logo";
+import { formatActionableError } from "@/lib/api-client";
+import { truncateStrKey } from "@/lib/stroops";
+import { useWallet } from "@/context/wallet-context";
+
+interface ReviewCardProps {
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  accountAddress?: string | null;
+  accountLabel?: string;
+  onClose?: () => void;
+  closeDisabled?: boolean;
+  closeLabel?: string;
+  maxWidthClass?: string;
+  footer?: ReactNode;
+  children: ReactNode;
+}
+
+export function ReviewCard({
+  eyebrow,
+  title,
+  subtitle,
+  accountAddress,
+  accountLabel = "Main Wallet",
+  onClose,
+  closeDisabled = false,
+  closeLabel = "Close review dialog",
+  maxWidthClass = "max-w-[440px]",
+  footer,
+  children,
+}: ReviewCardProps) {
+  return (
+    <article
+      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card p-6 shadow-[var(--card-shadow)] sm:p-7`}
+    >
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={closeDisabled}
+          aria-label={closeLabel}
+          className="absolute right-4 top-4 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+
+      <header className="flex flex-col items-center text-center">
+        <BrandLogo size={32} showWordmark={false} />
+        {eyebrow && (
+          <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="mt-2 text-xl font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:text-[22px]">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="mt-1.5 max-w-[36ch] text-xs leading-relaxed text-muted break-words [overflow-wrap:anywhere]">
+            {subtitle}
+          </p>
+        )}
+
+        {accountAddress && (
+          <div className="mt-3.5 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3.5 py-1.5 text-xs">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+            <span className="font-medium text-ink">{accountLabel}</span>
+            <span className="font-mono text-muted" translate="no">
+              ({truncateStrKey(accountAddress, 4, 4)})
+            </span>
+          </div>
+        )}
+      </header>
+
+      <div className="mt-5 min-w-0 space-y-4">{children}</div>
+
+      {footer && (
+        <footer className="mt-6 border-t border-hairline pt-5">{footer}</footer>
+      )}
+    </article>
+  );
+}
+
+export function ReviewSummaryWell({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well px-4 py-1 text-xs ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function ReviewRow({
+  label,
+  value,
+  valueClassName = "text-ink",
+  mono = false,
+  breakAll = false,
+  testId,
+}: {
+  label: string;
+  value: ReactNode;
+  valueClassName?: string;
+  mono?: boolean;
+  breakAll?: boolean;
+  testId?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <span className="shrink-0 text-muted">{label}</span>
+      <span
+        data-testid={testId}
+        translate={mono ? "no" : undefined}
+        className={`min-w-0 text-right font-semibold ${
+          mono ? "font-mono" : ""
+        } ${
+          breakAll ? "break-all" : "break-words [overflow-wrap:anywhere]"
+        } ${valueClassName}`}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+export function ReviewWarningBox({
+  title,
+  children,
+  testId,
+}: {
+  title?: string;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs"
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1 text-ink break-words [overflow-wrap:anywhere]">
+        {title && <p className="font-semibold text-caution">{title}</p>}
+        <div className="text-muted">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ReviewErrorBox({
+  title,
+  children,
+  testId,
+}: {
+  title?: string;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      data-testid={testId}
+      className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3.5 text-xs text-on-danger-container"
+    >
+      <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1 break-words [overflow-wrap:anywhere]">
+        {title && <p className="font-semibold">{title}</p>}
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ReviewTwoButtonFooter({
+  cancelLabel,
+  onCancel,
+  confirmLabel,
+  onConfirm,
+  cancelDisabled = false,
+  confirmDisabled = false,
+  confirmDanger = false,
+  cancelTestId,
+  confirmTestId,
+}: {
+  cancelLabel: string;
+  onCancel: () => void;
+  confirmLabel: string;
+  onConfirm: () => void;
+  cancelDisabled?: boolean;
+  confirmDisabled?: boolean;
+  confirmDanger?: boolean;
+  cancelTestId?: string;
+  confirmTestId?: string;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <button
+        type="button"
+        data-testid={cancelTestId}
+        onClick={onCancel}
+        disabled={cancelDisabled}
+        className="h-11 rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40"
+      >
+        {cancelLabel}
+      </button>
+      <button
+        type="button"
+        data-testid={confirmTestId}
+        onClick={onConfirm}
+        disabled={confirmDisabled}
+        className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+          confirmDanger
+            ? "bg-danger-container text-on-danger-container"
+            : "bg-primary text-on-primary"
+        }`}
+      >
+        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{confirmLabel}</span>
+      </button>
+    </div>
+  );
+}
+
+export function ReviewInlineGateCard({
+  status,
+  contextSubtitle = "Unlock your wallet to continue reviewing this request.",
+  noVaultSubtitle = "Create or import a Turq wallet on this device before approving requests.",
+  loadingText = "Loading request…",
+}: {
+  status: "loading" | "no_vault" | "locked" | "unlocked";
+  contextSubtitle?: string;
+  noVaultSubtitle?: string;
+  loadingText?: string;
+}) {
+  const { unlock } = useWallet();
+  const [passphrase, setPassphrase] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !passphrase) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unlock(passphrase);
+      setPassphrase("");
+    } catch (err) {
+      setError(formatActionableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (status === "loading") {
+    return (
+      <div className="mx-auto w-full max-w-[440px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted shadow-[var(--card-shadow)]">
+        {loadingText}
+      </div>
+    );
+  }
+
+  if (status === "no_vault") {
+    return (
+      <ReviewCard
+        eyebrow="Turq Wallet"
+        title="Set up your wallet first"
+        subtitle={noVaultSubtitle}
+      >
+        <Link
+          href="/"
+          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+        >
+          Go to Turq Setup
+        </Link>
+      </ReviewCard>
+    );
+  }
+
+  if (status === "locked") {
+    return (
+      <ReviewCard
+        eyebrow="Turq Wallet"
+        title="Unlock your wallet"
+        subtitle={contextSubtitle}
+      >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="review-unlock-passphrase" className="block text-xs font-medium text-ink">
+              Password
+            </label>
+            <input
+              id="review-unlock-passphrase"
+              type="password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              required
+              autoComplete="current-password"
+              className="w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink"
+            />
+          </div>
+          {error && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+          >
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+            {busy ? "Unlocking…" : "Unlock"}
+          </button>
+        </form>
+      </ReviewCard>
+    );
+  }
+
+  return null;
+}

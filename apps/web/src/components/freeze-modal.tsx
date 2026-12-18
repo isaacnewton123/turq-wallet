@@ -1,7 +1,11 @@
 "use client";
 
-import { AlertOctagon, ShieldOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  ReviewCard,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "@/components/review-card";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
@@ -145,88 +149,61 @@ function FreezeModalDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="freeze-modal-title"
-        className="surface-sheet max-h-[90dvh] w-full max-w-md min-w-0 overflow-y-auto p-6 sm:p-7"
+        aria-label={targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
+        className="max-h-[90dvh] w-full max-w-[440px] min-w-0 overflow-y-auto"
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
-                targetFreezeState
-                  ? "bg-danger-container text-on-danger-container"
-                  : "bg-secondary-container text-on-secondary-container"
-              }`}
-            >
-              {targetFreezeState ? (
-                <AlertOctagon className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <ShieldOff className="h-5 w-5" aria-hidden="true" />
-              )}
-            </div>
-            <div>
-              <h2 id="freeze-modal-title" className="text-lg font-semibold text-ink">
-                {targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
-              </h2>
-              <p className="text-xs text-muted">Emergency safety switch</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={closeFreezeModal}
-            disabled={busy}
-            aria-label="Close wallet pause dialog"
-            className="rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <p className="mt-4 text-sm leading-relaxed text-muted">
-          {targetFreezeState
-            ? "Pausing immediately blocks AI assistants, cancels any pending approval requests, and stops outgoing transfers until you unpause."
-            : "Resuming lets you send tokens and approve AI assistant requests normally again."}
-        </p>
-
-        <label
-          htmlFor="sync-onchain-freeze"
-          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-2xl bg-well p-3.5 text-xs text-ink"
+        <ReviewCard
+          eyebrow="Emergency Safety Switch"
+          title={targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
+          subtitle="Control outgoing transfers and AI assistant access."
+          accountAddress={identity.c_address}
+          onClose={closeFreezeModal}
+          closeDisabled={busy}
+          closeLabel="Close wallet pause dialog"
+          footer={
+            <ReviewTwoButtonFooter
+              cancelLabel="Cancel"
+              onCancel={closeFreezeModal}
+              confirmLabel={
+                busy
+                  ? "Updating…"
+                  : targetFreezeState
+                    ? "Pause wallet now"
+                    : "Unpause wallet"
+              }
+              onConfirm={() => void handleConfirm()}
+              cancelDisabled={busy}
+              confirmDisabled={busy}
+              confirmDanger={targetFreezeState}
+            />
+          }
         >
-          <input
-            id="sync-onchain-freeze"
-            type="checkbox"
-            checked={syncOnChain}
-            onChange={(e) => setSyncOnChain(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-          />
-          <span>Also enforce this pause directly on the Stellar network (recommended).</span>
-        </label>
-
-        <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-hairline pt-4">
-          <button
-            type="button"
-            onClick={closeFreezeModal}
-            disabled={busy}
-            className="rounded-full bg-well px-4 py-2 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleConfirm()}
-            disabled={busy}
-            className={`rounded-full px-5 py-2 text-sm font-semibold transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 ${
+          <ReviewWarningBox
+            title={
               targetFreezeState
-                ? "bg-danger-container text-on-danger-container"
-                : "bg-primary text-on-primary"
-            }`}
+                ? "Immediate wallet freeze"
+                : "Restore normal wallet activity"
+            }
           >
-            {busy
-              ? "Updating…"
-              : targetFreezeState
-                ? "Pause wallet now"
-                : "Unpause wallet"}
-          </button>
-        </div>
+            {targetFreezeState
+              ? "Pausing immediately blocks AI assistants, cancels any pending approval requests, and stops outgoing transfers until you unpause."
+              : "Resuming lets you send tokens and approve AI assistant requests normally again."}
+          </ReviewWarningBox>
+
+          <label
+            htmlFor="sync-onchain-freeze"
+            className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink"
+          >
+            <input
+              id="sync-onchain-freeze"
+              type="checkbox"
+              checked={syncOnChain}
+              onChange={(e) => setSyncOnChain(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+            />
+            <span>Also enforce this pause directly on the Stellar network (recommended).</span>
+          </label>
+        </ReviewCard>
       </div>
     </div>
   );

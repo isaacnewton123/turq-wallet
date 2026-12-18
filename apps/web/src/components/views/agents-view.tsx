@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { TechDetails } from "@/components/tech-details";
+import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getTurqApiBaseUrl, getStellarRpcUrl } from "@/lib/runtime-config";
@@ -54,6 +55,7 @@ const EXPIRATION_OPTIONS = [
   { label: "30 days", seconds: 2_592_000 },
 ] as const;
 
+const emptySubscribe = () => () => {};
 type AgentsTab = "requests" | "connected" | "new";
 type SnippetTab = "http" | "stdio" | "cli";
 
@@ -86,6 +88,13 @@ export function AgentsView() {
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
+
+  const webOrigin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => "http://localhost:3000",
+  );
+  const oneLinePrompt = buildOneLineAgentPrompt(webOrigin);
 
   // Connected assistants list state
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
@@ -149,7 +158,11 @@ export function AgentsView() {
       setTimeout(() => setCopiedKey(null), 1800);
       announceNotice(
         "success",
-        tag === "raw_token" ? "Connection key copied." : "Configuration snippet copied.",
+        tag === "raw_token"
+          ? "Connection key copied."
+          : tag === "one_line_prompt"
+            ? "One-line AI setup prompt copied."
+            : "Configuration snippet copied.",
         { durationMs: 2400 },
       );
     } catch {
@@ -611,243 +624,300 @@ export function AgentsView() {
 
       {/* Tab 3: Connect New Assistant */}
       {activeTab === "new" && (
-        <section className="surface-sheet space-y-5 p-6 sm:p-7">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-lg font-semibold text-ink">Connect an AI Assistant</h2>
-          </div>
-
-          <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="lg:col-span-2">
-                <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
-                  Assistant name
-                </label>
-                <input
-                  id="agent-label"
-                  type="text"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  required
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink"
-                />
+        <section className="surface-sheet min-w-0 space-y-6 p-6 sm:p-7">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+                  <Bot className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold text-ink">One-Line AI Setup</h2>
+                  <p className="text-xs text-muted">
+                    Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex &amp; OpenCode.
+                  </p>
+                </div>
               </div>
 
-              <div>
-                <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
-                  Max per request (XLM)
-                </label>
-                <input
-                  id="agent-pertx"
-                  type="text"
-                  inputMode="decimal"
-                  value={perTxXlm}
-                  onChange={(e) => setPerTxXlm(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
-                  Daily budget (XLM)
-                </label>
-                <input
-                  id="agent-daily"
-                  type="text"
-                  inputMode="decimal"
-                  value={dailyXlm}
-                  onChange={(e) => setDailyXlm(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-                />
-              </div>
-            </div>
-
-            <div>
-              <span className="block text-xs font-medium text-ink">What this assistant can do</span>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {ALL_SCOPES.map((item) => (
-                  <label
-                    key={item.scope}
-                    htmlFor={`scope-${item.scope}`}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-well px-3.5 py-1.5 text-xs text-ink"
-                  >
-                    <input
-                      id={`scope-${item.scope}`}
-                      type="checkbox"
-                      checked={scopes.includes(item.scope)}
-                      onChange={() => toggleScope(item.scope)}
-                      className="h-3.5 w-3.5 accent-[var(--primary)]"
-                    />
-                    {item.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Dropdown-free Pill Selector for Access Expiration */}
-            <div className="space-y-2">
-              <span className="block text-xs font-medium text-ink">Access expires after</span>
-              <div
-                role="radiogroup"
-                aria-label="Access expires after"
-                className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-well p-1.5"
+              <a
+                href="/agent-setup/prompt.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               >
-                {EXPIRATION_OPTIONS.map((opt) => {
-                  const active = ttlSeconds === opt.seconds;
-                  return (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setTtlSeconds(opt.seconds)}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                        active
-                          ? "bg-tab-active text-ink shadow-2xs"
-                          : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+                <span>View instructions</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
             </div>
 
-            <TechDetails label="Optional recipient & app restrictions">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
-                    Only allow sending to (G… / C…)
-                  </label>
-                  <input
-                    id="agent-recipients"
-                    type="text"
-                    value={allowedRecipientsText}
-                    onChange={(e) => setAllowedRecipientsText(e.target.value)}
-                    placeholder="Optional (leave blank for any)…"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                  />
-                </div>
+            <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 sm:p-5">
+              <p className="text-xs text-muted">
+                Copy this single prompt into your AI assistant. It will configure Turq MCP automatically and give you a browser approval link—no JSON or key copy-pasting needed.
+              </p>
 
-                <div>
-                  <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
-                    Only allow apps (C…)
-                  </label>
-                  <input
-                    id="agent-contracts"
-                    type="text"
-                    value={allowedContractsText}
-                    onChange={(e) => setAllowedContractsText(e.target.value)}
-                    placeholder="Optional (leave blank for any)…"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                  />
-                </div>
-              </div>
-            </TechDetails>
-
-            <button
-              type="submit"
-              disabled={createBusy}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-            >
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
-              {createBusy ? "Generating connection key…" : "Create connection key"}
-            </button>
-          </form>
-
-          {issuedToken && (
-            <div
-              data-testid="issued-token-panel"
-              className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-well p-5"
-            >
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-primary">
-                    Connection Key Created — Copy It Now
-                  </p>
-                  <p className="text-[11px] text-muted">
-                    For your safety, Turq only shows this secret key once. You can disconnect it anytime under Connected.
-                  </p>
-                </div>
+              <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+                <code
+                  data-testid="agent-setup-prompt"
+                  className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary break-words [overflow-wrap:anywhere]"
+                  translate="no"
+                >
+                  {oneLinePrompt}
+                </code>
                 <button
                   type="button"
-                  onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                  data-testid="copy-agent-setup-prompt-btn"
+                  onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                 >
-                  {copiedKey === "raw_token" ? (
+                  {copiedKey === "one_line_prompt" ? (
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
+                  {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
                 </button>
               </div>
+            </div>
+          </div>
 
-              <code
-                data-testid="issued-raw-token"
-                className="block break-all rounded-xl border border-hairline bg-card p-3.5 font-mono text-xs text-primary"
-                translate="no"
-              >
-                {issuedToken.raw_token}
-              </code>
+          <TechDetails
+            label="Manual setup (advanced — create key &amp; config JSON)"
+            testId="manual-agent-setup-details"
+          >
+            <div className="space-y-5">
+              <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="lg:col-span-2">
+                    <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
+                      Assistant name
+                    </label>
+                    <input
+                      id="agent-label"
+                      type="text"
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      required
+                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-4 py-2.5 text-xs text-ink"
+                    />
+                  </div>
 
-              <div className="min-w-0 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-card p-1 text-[11px] sm:rounded-full">
-                    {(
-                      [
-                        ["http", "Claude / Cursor Config"],
-                        ["stdio", "Local Stdio Config"],
-                        ["cli", "Terminal Demo"],
-                      ] as const
-                    ).map(([id, text]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setSnippetTab(id)}
-                        className={`rounded-full px-3 py-1 font-semibold ${
-                          snippetTab === id
-                            ? "bg-tab-active text-ink shadow-2xs"
-                            : "text-muted hover:text-ink"
-                        }`}
+                  <div>
+                    <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
+                      Max per request (XLM)
+                    </label>
+                    <input
+                      id="agent-pertx"
+                      type="text"
+                      inputMode="decimal"
+                      value={perTxXlm}
+                      onChange={(e) => setPerTxXlm(e.target.value)}
+                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
+                      Daily budget (XLM)
+                    </label>
+                    <input
+                      id="agent-daily"
+                      type="text"
+                      inputMode="decimal"
+                      value={dailyXlm}
+                      onChange={(e) => setDailyXlm(e.target.value)}
+                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-xs font-medium text-ink">What this assistant can do</span>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {ALL_SCOPES.map((item) => (
+                      <label
+                        key={item.scope}
+                        htmlFor={`scope-${item.scope}`}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
                       >
-                        {text}
-                      </button>
+                        <input
+                          id={`scope-${item.scope}`}
+                          type="checkbox"
+                          checked={scopes.includes(item.scope)}
+                          onChange={() => toggleScope(item.scope)}
+                          className="h-3.5 w-3.5 accent-[var(--primary)]"
+                        />
+                        {item.label}
+                      </label>
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopy(
-                        snippetTab === "http"
-                          ? httpConfigJson
-                          : snippetTab === "stdio"
-                            ? stdioConfigJson
-                            : cliCommand,
-                        "snippet",
-                      )
-                    }
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
-                  >
-                    {copiedKey === "snippet" ? (
-                      <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    Copy snippet
-                  </button>
                 </div>
-                <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-3.5 font-mono text-[11px] text-ink">
-                  {snippetTab === "http"
-                    ? httpConfigJson
-                    : snippetTab === "stdio"
-                      ? stdioConfigJson
-                      : cliCommand}
-                </pre>
-              </div>
+
+                {/* Dropdown-free Pill Selector for Access Expiration */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium text-ink">Access expires after</span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Access expires after"
+                    className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-card p-1.5"
+                  >
+                    {EXPIRATION_OPTIONS.map((opt) => {
+                      const active = ttlSeconds === opt.seconds;
+                      return (
+                        <button
+                          key={opt.seconds}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setTtlSeconds(opt.seconds)}
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                            active
+                              ? "bg-tab-active text-ink shadow-2xs"
+                              : "text-muted hover:text-ink"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <TechDetails label="Optional recipient &amp; app restrictions">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
+                        Only allow sending to (G… / C…)
+                      </label>
+                      <input
+                        id="agent-recipients"
+                        type="text"
+                        value={allowedRecipientsText}
+                        onChange={(e) => setAllowedRecipientsText(e.target.value)}
+                        placeholder="Optional (leave blank for any)…"
+                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
+                        Only allow apps (C…)
+                      </label>
+                      <input
+                        id="agent-contracts"
+                        type="text"
+                        value={allowedContractsText}
+                        onChange={(e) => setAllowedContractsText(e.target.value)}
+                        placeholder="Optional (leave blank for any)…"
+                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                      />
+                    </div>
+                  </div>
+                </TechDetails>
+
+                <button
+                  type="submit"
+                  disabled={createBusy}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                >
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                  {createBusy ? "Generating connection key…" : "Create connection key"}
+                </button>
+              </form>
+
+              {issuedToken && (
+                <div
+                  data-testid="issued-token-panel"
+                  className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-5"
+                >
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-primary">
+                        Connection Key Created — Copy It Now
+                      </p>
+                      <p className="text-[11px] text-muted">
+                        For your safety, Turq only shows this secret key once. You can disconnect it anytime under Connected.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                    >
+                      {copiedKey === "raw_token" ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
+                    </button>
+                  </div>
+
+                  <code
+                    data-testid="issued-raw-token"
+                    className="block break-all rounded-xl border border-hairline bg-well p-3.5 font-mono text-xs text-primary"
+                    translate="no"
+                  >
+                    {issuedToken.raw_token}
+                  </code>
+
+                  <div className="min-w-0 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full">
+                        {(
+                          [
+                            ["http", "Claude / Cursor Config"],
+                            ["stdio", "Local Stdio Config"],
+                            ["cli", "Terminal Demo"],
+                          ] as const
+                        ).map(([id, text]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setSnippetTab(id)}
+                            className={`rounded-full px-3 py-1 font-semibold ${
+                              snippetTab === id
+                                ? "bg-tab-active text-ink shadow-2xs"
+                                : "text-muted hover:text-ink"
+                            }`}
+                          >
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopy(
+                            snippetTab === "http"
+                              ? httpConfigJson
+                              : snippetTab === "stdio"
+                                ? stdioConfigJson
+                                : cliCommand,
+                            "snippet",
+                          )
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
+                      >
+                        {copiedKey === "snippet" ? (
+                          <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        Copy snippet
+                      </button>
+                    </div>
+                    <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink">
+                      {snippetTab === "http"
+                        ? httpConfigJson
+                        : snippetTab === "stdio"
+                          ? stdioConfigJson
+                          : cliCommand}
+                    </pre>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          </TechDetails>
         </section>
       )}
     </div>

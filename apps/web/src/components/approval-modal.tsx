@@ -1,7 +1,14 @@
 "use client";
 
-import { AlertTriangle, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import {
+  ReviewCard,
+  ReviewErrorBox,
+  ReviewRow,
+  ReviewSummaryWell,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -18,7 +25,6 @@ import {
   friendlyAssetMeta,
   friendlyRiskMeta,
   stellarLabTxUrl,
-  truncateStrKey,
 } from "@/lib/stroops";
 import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import type { PublicWalletIdentity, RiskFlag } from "@/lib/types";
@@ -264,86 +270,65 @@ function ApprovalModalDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="approval-modal-title"
-        className="surface-sheet max-h-[90dvh] w-full max-w-[460px] min-w-0 overflow-y-auto p-6 sm:p-7"
+        aria-label={isUser ? "Review transaction" : "Approve AI request"}
+        className="max-h-[90dvh] w-full max-w-[440px] min-w-0 overflow-y-auto"
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h2 id="approval-modal-title" className="text-lg font-semibold text-ink">
-                {isUser ? "Review transaction" : "Approve AI request"}
-              </h2>
-              <p className="truncate text-xs text-muted">{originLabel}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={closeApprovalModal}
-            disabled={submitting}
-            aria-label="Close transaction review"
-            className="shrink-0 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-5 min-w-0 space-y-4">
-          <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1">
+        <ReviewCard
+          eyebrow={isUser ? "Wallet Review" : "Approve AI Request"}
+          title={isUser ? "Review transaction" : "Approve AI request"}
+          subtitle={originLabel}
+          accountAddress={identity.c_address}
+          onClose={closeApprovalModal}
+          closeDisabled={submitting}
+          closeLabel="Close transaction review"
+          footer={
+            <ReviewTwoButtonFooter
+              cancelLabel={isUser ? "Cancel" : "Decline"}
+              onCancel={isUser ? closeApprovalModal : () => void handleRejectAgent()}
+              confirmLabel={submitting ? "Signing…" : "Approve & Sign"}
+              onConfirm={() => void handleApproveAndSign()}
+              cancelDisabled={submitting}
+              confirmDisabled={submitting || simLoading || (isUser && Boolean(simError))}
+              confirmTestId="approval-confirm-btn"
+            />
+          }
+        >
+          <ReviewSummaryWell>
             <p className="py-3 text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
               {summaryText}
             </p>
-            <div className="flex items-center justify-between gap-3 py-3 text-xs">
-              <span className="shrink-0 text-muted">Amount / Effect</span>
-              <span className="min-w-0 text-right font-semibold tabular-nums text-ink break-words [overflow-wrap:anywhere]">
-                {amountLabel}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3 text-xs">
-              <span className="shrink-0 text-muted">Network fee</span>
-              <span className="font-semibold text-success">Free (Sponsored)</span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3 text-xs">
-              <span className="shrink-0 text-muted">Signing wallet</span>
-              <span className="font-mono text-ink" translate="no">
-                {truncateStrKey(identity.c_address, 6, 6)}
-              </span>
-            </div>
-          </div>
+            <ReviewRow label="Amount / Effect" value={amountLabel} />
+            <ReviewRow
+              label="Network fee"
+              value="Free (Sponsored)"
+              valueClassName="text-success"
+            />
+          </ReviewSummaryWell>
 
           {riskFlags.length > 0 && (
-            <div className="space-y-2 rounded-2xl border border-caution/30 bg-container p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-caution">
-                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Things to check</span>
-              </div>
-              <ul className="space-y-1.5 text-xs text-ink">
+            <ReviewWarningBox title="Things to check">
+              <ul className="space-y-1">
                 {riskFlags.map((flag) => {
                   const info = friendlyRiskMeta(flag);
                   return (
                     <li key={flag}>
                       <span className="font-semibold text-caution">{info.title}:</span>{" "}
-                      <span className="text-muted">{info.description}</span>
+                      <span>{info.description}</span>
                     </li>
                   );
                 })}
               </ul>
-            </div>
+            </ReviewWarningBox>
           )}
 
           {simLoading && (
-            <p className="text-xs text-muted">Checking transaction safety before signing…</p>
+            <p className="text-center text-xs text-muted">
+              Checking transaction safety before signing…
+            </p>
           )}
 
           {simError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-            >
-              Simulation could not complete: {simError}
-            </div>
+            <ReviewErrorBox title="Simulation could not complete">{simError}</ReviewErrorBox>
           )}
 
           <TechDetails label="View technical details">
@@ -372,38 +357,7 @@ function ApprovalModalDialog({
               </div>
             </div>
           </TechDetails>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-hairline pt-4">
-          <button
-            type="button"
-            onClick={closeApprovalModal}
-            disabled={submitting}
-            className="rounded-full bg-well px-4 py-2 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40"
-          >
-            Cancel
-          </button>
-          {!isUser && (
-            <button
-              type="button"
-              onClick={() => void handleRejectAgent()}
-              disabled={submitting}
-              className="rounded-full bg-danger-container px-4 py-2 text-sm font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
-            >
-              Decline
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="approval-confirm-btn"
-            onClick={() => void handleApproveAndSign()}
-            disabled={submitting || simLoading || (isUser && Boolean(simError))}
-            className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            {submitting ? "Confirming…" : "Confirm"}
-          </button>
-        </div>
+        </ReviewCard>
       </div>
     </div>
   );

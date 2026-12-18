@@ -4,6 +4,8 @@ import type {
   ApprovalItemResponse,
   ApprovalRecord,
   ApprovalSseEvent,
+  ApprovePairingInput,
+  ApprovePairingResponse,
   ClassicAuditReport,
   CreateTokenInput,
   CreateTokenResponse,
@@ -11,6 +13,7 @@ import type {
   DeployAccountResponse,
   FundAccountResponse,
   HealthResponse,
+  PairingSessionPublic,
   ScopedTokenSummary,
   SponsorTxResponse,
 } from "@/lib/types";
@@ -57,6 +60,12 @@ export function formatActionableError(err: unknown): string {
         return "Approval submission is already in flight — wait for confirmation.";
       case "APPROVAL_NOT_PENDING":
         return "This approval request has already resolved and is no longer pending.";
+      case "PAIRING_NOT_FOUND":
+        return "Pairing request was not found — ask your assistant to start a fresh connection.";
+      case "PAIRING_EXPIRED":
+        return "This pairing link has expired — ask your assistant to start a fresh connection.";
+      case "PAIRING_NOT_PENDING":
+        return "This pairing request has already been handled.";
       case "SIMULATION_FAILED":
       case "TX_FAILED_ONCHAIN":
         return `${err.message}. Check your XLM balance (click Fund Testnet XLM if empty) or retry simulation.`;
@@ -224,6 +233,40 @@ export const turqApi = {
   ): Promise<{ c_address: string; is_frozen: boolean; cancelled_approvals: number }> {
     const path = `/api/v1/wallets/${encodeURIComponent(cAddress)}/freeze`;
     const rawBody = JSON.stringify({ is_frozen: isFrozen, tx_hash: txHash });
+    const adminProof = await signProof("POST", path, rawBody);
+    return apiRequest(path, {
+      method: "POST",
+      body: rawBody,
+      adminProof,
+    });
+  },
+
+  getPairingSession(pairingId: string): Promise<PairingSessionPublic> {
+    return apiRequest(`/api/v1/pairing/${encodeURIComponent(pairingId)}`);
+  },
+
+  async approvePairing(
+    pairingId: string,
+    input: ApprovePairingInput,
+    signProof: AdminProofSigner,
+  ): Promise<ApprovePairingResponse> {
+    const path = `/api/v1/pairing/${encodeURIComponent(pairingId)}/approve`;
+    const rawBody = JSON.stringify(input);
+    const adminProof = await signProof("POST", path, rawBody);
+    return apiRequest(path, {
+      method: "POST",
+      body: rawBody,
+      adminProof,
+    });
+  },
+
+  async rejectPairing(
+    pairingId: string,
+    reason: string | undefined,
+    signProof: AdminProofSigner,
+  ): Promise<PairingSessionPublic> {
+    const path = `/api/v1/pairing/${encodeURIComponent(pairingId)}/reject`;
+    const rawBody = JSON.stringify({ reason });
     const adminProof = await signProof("POST", path, rawBody);
     return apiRequest(path, {
       method: "POST",

@@ -1,10 +1,18 @@
 "use client";
 
 import { hash as stellarSha256 } from "@stellar/stellar-sdk";
-import { AlertOctagon, CheckCircle2, KeyRound, Link2, ShieldCheck } from "lucide-react";
-import Link from "next/link";
+import { CheckCircle2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import {
+  ReviewCard,
+  ReviewErrorBox,
+  ReviewInlineGateCard,
+  ReviewRow,
+  ReviewSummaryWell,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -27,16 +35,51 @@ interface PostMessagePendingRequest {
   payload: TurqConnectRequestPayload;
 }
 
+function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {
+  const appLabel = req?.appName?.trim() || requestingOrigin;
+  switch (req?.method) {
+    case "turq:sign_message":
+      return {
+        title: `Sign message for ${appLabel}`,
+        subtitle: `${requestingOrigin} wants you to sign an off-chain message`,
+        warningTitle: "Review the message before signing",
+        warningBody: "Only sign messages from websites and applications you trust.",
+        confirmLabel: "Approve & Sign",
+      };
+    case "turq:sign_auth_entry":
+      return {
+        title: "Approve token or contract action",
+        subtitle: `${requestingOrigin} wants your ML-DSA-65 authorization`,
+        warningTitle: "Verify the requested permission",
+        warningBody: "Authorizing allows this app action to execute using your Smart Account.",
+        confirmLabel: "Approve & Sign",
+      };
+    case "turq:sign_transaction":
+      return {
+        title: `Review transaction from ${appLabel}`,
+        subtitle: `${requestingOrigin} wants you to approve and sign a transaction`,
+        warningTitle: "Check the summary before signing",
+        warningBody: "Verify the app identity and action summary before confirming.",
+        confirmLabel: "Approve & Sign",
+      };
+    case "turq:connect":
+    default:
+      return {
+        title: `Connect wallet to ${appLabel}`,
+        subtitle: `${requestingOrigin} wants to view your wallet address`,
+        warningTitle: "Only connect to websites you trust",
+        warningBody: "Connecting shares your public Smart Account address. Your keys stay private.",
+        confirmLabel: "Connect",
+      };
+  }
+}
+
 export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sign" }) {
   const searchParams = useSearchParams();
-  const { status, identity, unlock, announceNotice } = useWallet();
+  const { status, identity, announceNotice } = useWallet();
 
   const requestParam = searchParams.get("request");
   const callbackParam = searchParams.get("callback");
-
-  const [unlockPassphrase, setUnlockPassphrase] = useState("");
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [unlockBusy, setUnlockBusy] = useState(false);
 
   const [postMsgReq, setPostMsgReq] = useState<PostMessagePendingRequest | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,21 +171,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     activeRequest?.origin ??
     activeRequest?.appName ??
     "Direct App Link";
-
-  const handleUnlockInline = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (unlockBusy || !unlockPassphrase) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    try {
-      await unlock(unlockPassphrase);
-      setUnlockPassphrase("");
-    } catch (err) {
-      setUnlockError(formatActionableError(err));
-    } finally {
-      setUnlockBusy(false);
-    }
-  };
 
   const handleReject = () => {
     setRejected(true);
@@ -252,118 +280,70 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     }
   };
 
-  if (status === "loading") {
+  if (status !== "unlocked" || !identity) {
     return (
-      <div className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] p-6 text-sm text-muted">
-        Loading Turq Connect…
-      </div>
+      <ReviewInlineGateCard
+        status={status}
+        contextSubtitle="Unlock your wallet to review and approve this app request."
+        noVaultSubtitle="Create or import a Turq wallet before connecting to external apps."
+        loadingText="Loading Turq Wallet Review…"
+      />
     );
   }
 
-  if (status === "no_vault") {
-    return (
-      <article className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] space-y-4 overflow-hidden p-7 sm:p-8">
-        <h1 className="text-xl font-semibold text-ink">Set up your wallet first</h1>
-        <p className="text-sm text-muted">
-          Create or import a Turq wallet before connecting to external apps.
-        </p>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-        >
-          Go to Turq Setup
-        </Link>
-      </article>
-    );
-  }
-
-  if (status === "locked") {
-    return (
-      <article className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] space-y-5 overflow-hidden p-7 sm:p-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <h1 className="text-xl font-semibold text-ink">Unlock your wallet</h1>
-        </div>
-        <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-4">
-          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-medium text-ink">
-            Password
-          </label>
-          <input
-            id="connect-unlock-passphrase"
-            type="password"
-            value={unlockPassphrase}
-            onChange={(e) => setUnlockPassphrase(e.target.value)}
-            required
-            className="w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink"
-          />
-          {unlockError && (
-            <p role="alert" className="text-xs text-danger">
-              {unlockError}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={unlockBusy}
-            className="h-11 w-full rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-          >
-            {unlockBusy ? "Unlocking…" : "Unlock"}
-          </button>
-        </form>
-      </article>
-    );
-  }
+  const copy = getReviewCopy(activeRequest, requestingOrigin);
 
   return (
-    <article className="surface-sheet mx-auto w-full min-w-0 max-w-[480px] space-y-5 overflow-hidden p-7 sm:p-8">
-      <header className="flex flex-col items-center space-y-2.5 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
-          <Link2 className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <h1 className="text-2xl font-semibold text-ink">App Connection Request</h1>
-        <p className="text-sm text-muted">
-          Review what this app is asking before approving
-        </p>
-      </header>
-
+    <ReviewCard
+      eyebrow="Wallet Review"
+      title={activeRequest ? copy.title : "App Connection Request"}
+      subtitle={
+        activeRequest
+          ? copy.subtitle
+          : "Waiting for a request from an external Stellar app."
+      }
+      accountAddress={identity.c_address}
+      maxWidthClass="max-w-[440px]"
+      footer={
+        activeRequest && !signedOutput && !rejected ? (
+          <ReviewTwoButtonFooter
+            cancelLabel="Reject"
+            onCancel={handleReject}
+            confirmLabel={busy ? "Signing…" : copy.confirmLabel}
+            onConfirm={() => void handleApprove()}
+            cancelDisabled={busy}
+            confirmDisabled={busy || Boolean(callbackValidation.blockedError)}
+            confirmTestId="turq-connect-approve-btn"
+          />
+        ) : undefined
+      }
+    >
       {callbackValidation.blockedError && (
-        <div
-          data-testid="blocked-callback-alert"
-          role="alert"
-          className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
-        >
-          <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
-            <p className="font-semibold">Unsafe Return Link Blocked</p>
-            <p className="mt-1">{callbackValidation.blockedError}</p>
-          </div>
-        </div>
+        <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
+          {callbackValidation.blockedError}
+        </ReviewErrorBox>
       )}
 
-      {urlParsed.parseError && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-        >
-          {urlParsed.parseError}
-        </div>
-      )}
+      {urlParsed.parseError && <ReviewErrorBox>{urlParsed.parseError}</ReviewErrorBox>}
 
-      {activeRequest ? (
-        <div className="min-w-0 space-y-4">
-          <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="shrink-0 text-muted">Requesting app</span>
-              <span
-                data-testid="connect-origin"
-                className="min-w-0 break-all text-right font-semibold text-primary"
-              >
-                {requestingOrigin}
-              </span>
-            </div>
+      {activeRequest && (
+        <>
+          {!callbackValidation.blockedError && !signedOutput && !rejected && (
+            <ReviewWarningBox title={copy.warningTitle}>
+              {copy.warningBody}
+            </ReviewWarningBox>
+          )}
+
+          <ReviewSummaryWell>
+            <ReviewRow
+              label="Website"
+              value={requestingOrigin}
+              valueClassName="text-primary"
+              breakAll
+              testId="connect-origin"
+            />
             {activeRequest.summary && (
-              <p className="py-3 text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
+              <p className="py-3 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
                 {activeRequest.summary}
               </p>
             )}
@@ -375,13 +355,17 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 </pre>
               </div>
             )}
-          </div>
+          </ReviewSummaryWell>
 
-          <TechDetails label="View technical request details">
+          <TechDetails label="View Details">
             <div className="min-w-0 space-y-2">
               <p>
                 <span className="text-ink">Method:</span>{" "}
                 <code className="break-all font-mono">{activeRequest.method}</code>
+              </p>
+              <p>
+                <span className="text-ink">Signature:</span>{" "}
+                <span className="font-mono text-ink">CAP-0087 · ML-DSA-65</span>
               </p>
               {activeRequest.unsignedXdr && (
                 <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
@@ -394,7 +378,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {rejected && (
             <div
               role="status"
-              className="rounded-2xl border border-caution/30 bg-container p-3.5 text-xs text-caution"
+              className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
             >
               Declined. Nothing was signed.
             </div>
@@ -403,7 +387,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {Boolean(signedOutput) && (
             <div
               data-testid="turq-connect-result"
-              className="min-w-0 space-y-3 overflow-hidden rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
+              className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-success/30 bg-secondary-container p-4 text-xs text-on-secondary-container"
             >
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -424,35 +408,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               )}
             </div>
           )}
-
-          {!signedOutput && !rejected && (
-            <div className="grid grid-cols-2 gap-3 border-t border-hairline pt-4">
-              <button
-                type="button"
-                onClick={handleReject}
-                disabled={busy}
-                className="h-11 rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-              >
-                Decline
-              </button>
-              <button
-                type="button"
-                data-testid="turq-connect-approve-btn"
-                onClick={() => void handleApprove()}
-                disabled={busy || Boolean(callbackValidation.blockedError)}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                {busy ? "Signing…" : "Approve"}
-              </button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <p className="text-center text-xs text-muted">
-          Waiting for a request from an external Stellar app.
-        </p>
+        </>
       )}
-    </article>
+    </ReviewCard>
   );
 }

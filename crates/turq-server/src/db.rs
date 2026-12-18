@@ -23,6 +23,7 @@ use turq_types::{
     StroopAmount, TokenScope, TransferEvaluationInput,
 };
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::error::AppError;
 
@@ -101,6 +102,28 @@ CREATE INDEX IF NOT EXISTS idx_tokens_wallet_active
 
 CREATE INDEX IF NOT EXISTS idx_admin_nonces_expires
     ON admin_nonces (expires_at);
+
+CREATE TABLE IF NOT EXISTS pairing_sessions (
+    pairing_id                      TEXT PRIMARY KEY,
+    user_code                       TEXT NOT NULL,
+    poll_secret_hash                TEXT NOT NULL,
+    client_name                     TEXT NOT NULL,
+    client_type                     TEXT,
+    requested_scopes_json           TEXT NOT NULL,
+    requested_per_tx_limit_stroop   TEXT NOT NULL,
+    requested_daily_limit_stroop    TEXT NOT NULL,
+    requested_ttl_seconds           INTEGER NOT NULL,
+    status                          TEXT NOT NULL,
+    c_address                       TEXT REFERENCES wallets(c_address),
+    token_id                        TEXT REFERENCES scoped_tokens(token_id),
+    rejection_reason                TEXT,
+    expires_at                      TEXT NOT NULL,
+    created_at                      TEXT NOT NULL,
+    updated_at                      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pairing_sessions_expires
+    ON pairing_sessions (expires_at);
 "#;
 
 /// Stored public Smart Account metadata row.
@@ -327,12 +350,126 @@ impl Drop for InFlightApprovalGuard {
     }
 }
 
+/// Lifecycle status of a browser-based AI assistant pairing session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PairingStatus {
+    /// Waiting for wallet owner review in the browser.
+    Pending,
+    /// Approved by wallet owner; waiting for single-use pickup by initiating agent.
+    Approved,
+    /// Ephemeral token claimed once by the initiating agent and scrubbed from RAM.
+    Claimed,
+    /// Declined by wallet owner.
+    Rejected,
+    /// Pairing session expired before approval/claim.
+    Expired,
+}
+
+/// Safe public summary of a pairing session (never includes `poll_secret` or raw bearer tokens).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairingSessionPublic {
+    /// Unique pairing session identifier (`pair_...`).
+    pub pairing_id: String,
+    /// Short human-verifiable confirmation code (e.g. `TRQ-4K7N`).
+    pub user_code: String,
+    /// Assistant / client display name (e.g. `Claude Code`).
+    pub client_name: String,
+    /// Optional client platform identifier (`claude-code`, `cursor`, `claude-desktop`, etc.).
+    pub client_type: Option<String>,
+    /// Requested permission scopes.
+    pub requested_scopes: Vec<TokenScope>,
+    /// Requested per-transaction stroop ceiling.
+    pub requested_per_tx_limit_stroops: StroopAmount,
+    /// Requested rolling 24h stroop ceiling.
+    pub requested_daily_limit_stroops: StroopAmount,
+    /// Requested token lifetime in seconds.
+    pub requested_ttl_seconds: u64,
+    /// Current pairing status.
+    pub status: PairingStatus,
+    /// Approved Smart Account `C...` address, once approved.
+    pub c_address: Option<String>,
+    /// Issued public token ID (`tok_...`), once approved.
+    pub token_id: Option<String>,
+    /// Decline reason, if rejected.
+    pub rejection_reason: Option<String>,
+    /// RFC-3339 pairing expiry timestamp.
+    pub expires_at: String,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+    /// RFC-3339 last-update timestamp.
+    pub updated_at: String,
+}
+
+/// Input parameters for creating a browser-based agent pairing session.
+#[derive(Debug, Clone)]
+pub struct NewPairingSessionParams {
+    /// Short human-verifiable confirmation code (`TRQ-XXXX`).
+    pub user_code: String,
+    /// Display name of the requesting AI client.
+    pub client_name: String,
+    /// Optional client type tag.
+    pub client_type: Option<String>,
+    /// Requested permission scopes.
+    pub requested_scopes: Vec<TokenScope>,
+    /// Requested per-transaction stroop ceiling.
+    pub requested_per_tx_limit_stroops: StroopAmount,
+    /// Requested rolling 24h stroop ceiling.
+    pub requested_daily_limit_stroops: StroopAmount,
+    /// Requested scoped token TTL in seconds.
+    pub requested_ttl_seconds: u64,
+    /// Pairing session approval window in seconds.
+    pub pairing_ttl_seconds: u64,
+}
+
+/// Result returned when an initiating AI client polls `/api/v1/pairing/{pairing_id}/poll`.
+#[derive(Debug)]
+pub enum PairingClaimOutcome {
+    /// Wallet owner has not yet approved or rejected.
+    Pending {
+        /// RFC-3339 expiration timestamp of the pairing session.
+        expires_at: String,
+    },
+    /// Approved and claimed atomically; `raw_token` is delivered exactly once.
+    Approved {
+        /// Ephemeral `turq_tok_...` secret delivered once and wiped from memory.
+        raw_token: Zeroizing<String>,
+        /// Public summary of the newly issued token.
+        token: Box<ScopedTokenSummary>,
+        /// Bound Smart Account `C...` address.
+        c_address: String,
+        /// RFC-3339 expiration timestamp of the pairing session.
+        expires_at: String,
+    },
+    /// Token was already picked up on an earlier poll.
+    Claimed {
+        /// RFC-3339 expiration timestamp of the pairing session.
+        expires_at: String,
+    },
+    /// Declined by the wallet owner.
+    Rejected {
+        /// Optional rejection reason.
+        reason: Option<String>,
+        /// RFC-3339 expiration timestamp of the pairing session.
+        expires_at: String,
+    },
+    /// Pairing window elapsed before pickup.
+    Expired {
+        /// RFC-3339 expiration timestamp of the pairing session.
+        expires_at: String,
+    },
+}
+
+type EphemeralTokenMap = Arc<std::sync::Mutex<HashMap<String, (Zeroizing<String>, DateTime<Utc>)>>>;
+
 /// SQLite-backed persistence store with per-wallet serialization locks.
 #[derive(Clone, Debug)]
 pub struct TurqDb {
     pool: SqlitePool,
     wallet_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
+    /// Strictly RAM-only storage for newly approved `turq_tok_...` until single-use agent poll claim.
+    ephemeral_pairing_tokens: EphemeralTokenMap,
 }
 
 impl TurqDb {
@@ -376,6 +513,7 @@ impl TurqDb {
             pool,
             wallet_locks: Arc::new(Mutex::new(HashMap::new())),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
+            ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
         };
         db.init_schema().await?;
         Ok(db)
@@ -540,6 +678,17 @@ impl TurqDb {
         params: NewScopedTokenParams,
         token_hash_hex: &str,
     ) -> Result<ScopedTokenSummary, AppError> {
+        let mut tx = self.pool.begin().await?;
+        let summary = Self::insert_scoped_token_tx(&mut tx, params, token_hash_hex).await?;
+        tx.commit().await?;
+        Ok(summary)
+    }
+
+    async fn insert_scoped_token_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        params: NewScopedTokenParams,
+        token_hash_hex: &str,
+    ) -> Result<ScopedTokenSummary, AppError> {
         if params.label.trim().is_empty() || params.label.len() > 64 {
             return Err(AppError::invalid_input(
                 "token label must be between 1 and 64 characters",
@@ -581,7 +730,6 @@ impl TurqDb {
         let now_str = format_rfc3339(now);
         let exp_str = format_rfc3339(expires_at);
 
-        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO scoped_tokens (
                 token_id, c_address, label, token_hash, scopes_json,
@@ -600,7 +748,7 @@ impl TurqDb {
         .bind(&contracts_json)
         .bind(&exp_str)
         .bind(&now_str)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
         let meta = serde_json::json!({
@@ -610,7 +758,7 @@ impl TurqDb {
         })
         .to_string();
         Self::insert_activity_tx(
-            &mut tx,
+            tx,
             &params.c_address,
             "owner",
             "token_issued",
@@ -620,7 +768,6 @@ impl TurqDb {
             &now_str,
         )
         .await?;
-        tx.commit().await?;
 
         Ok(ScopedTokenSummary {
             token_id,
@@ -1302,6 +1449,427 @@ impl TurqDb {
         Ok(cancelled)
     }
 
+    fn sweep_expired_pairing_tokens(&self, now: DateTime<Utc>) {
+        if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
+            guard.retain(|_, (_, exp)| *exp > now);
+        }
+    }
+
+    /// Creates a new browser pairing session storing ONLY the SHA-256 hash of `poll_secret`.
+    pub async fn create_pairing_session(
+        &self,
+        params: NewPairingSessionParams,
+        poll_secret_hash: &str,
+    ) -> Result<PairingSessionPublic, AppError> {
+        let client_name = params.client_name.trim();
+        if client_name.is_empty() || client_name.len() > 80 {
+            return Err(AppError::invalid_input(
+                "client_name must be between 1 and 80 characters",
+            ));
+        }
+        if params.requested_scopes.is_empty() {
+            return Err(AppError::invalid_input(
+                "at least one requested scope is required",
+            ));
+        }
+        if params.requested_per_tx_limit_stroops.as_i128() < 0
+            || params.requested_daily_limit_stroops.as_i128() < 0
+            || params.requested_per_tx_limit_stroops > params.requested_daily_limit_stroops
+        {
+            return Err(AppError::invalid_input(
+                "requested_per_tx_limit_stroops must be non-negative and <= requested_daily_limit_stroops",
+            ));
+        }
+        if params.requested_ttl_seconds == 0 || params.requested_ttl_seconds > 365 * 24 * 3_600 {
+            return Err(AppError::invalid_input(
+                "requested_ttl_seconds must be between 1 and 31536000",
+            ));
+        }
+        if params.pairing_ttl_seconds == 0 || params.pairing_ttl_seconds > 3_600 {
+            return Err(AppError::invalid_input(
+                "pairing_ttl_seconds must be between 1 and 3600",
+            ));
+        }
+
+        let now = Utc::now();
+        self.sweep_expired_pairing_tokens(now);
+
+        let expires_at = now
+            + chrono::TimeDelta::seconds(
+                i64::try_from(params.pairing_ttl_seconds)
+                    .map_err(|_| AppError::invalid_input("pairing ttl overflow"))?,
+            );
+        let pairing_id = format!("pair_{}", Uuid::new_v4().simple());
+        let scopes_json = serde_json::to_string(&params.requested_scopes)
+            .map_err(|e| AppError::Internal(format!("serialize scopes: {e}")))?;
+        let now_str = format_rfc3339(now);
+        let exp_str = format_rfc3339(expires_at);
+        let ttl_i64 = i64::try_from(params.requested_ttl_seconds)
+            .map_err(|_| AppError::invalid_input("requested_ttl_seconds overflow"))?;
+
+        sqlx::query(
+            "INSERT INTO pairing_sessions (
+                pairing_id, user_code, poll_secret_hash, client_name, client_type,
+                requested_scopes_json, requested_per_tx_limit_stroop, requested_daily_limit_stroop,
+                requested_ttl_seconds, status, c_address, token_id, rejection_reason,
+                expires_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL, NULL, NULL, ?, ?, ?)",
+        )
+        .bind(&pairing_id)
+        .bind(&params.user_code)
+        .bind(poll_secret_hash)
+        .bind(client_name)
+        .bind(&params.client_type)
+        .bind(&scopes_json)
+        .bind(params.requested_per_tx_limit_stroops.to_string())
+        .bind(params.requested_daily_limit_stroops.to_string())
+        .bind(ttl_i64)
+        .bind(&exp_str)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(PairingSessionPublic {
+            pairing_id,
+            user_code: params.user_code,
+            client_name: client_name.to_owned(),
+            client_type: params.client_type,
+            requested_scopes: params.requested_scopes,
+            requested_per_tx_limit_stroops: params.requested_per_tx_limit_stroops,
+            requested_daily_limit_stroops: params.requested_daily_limit_stroops,
+            requested_ttl_seconds: params.requested_ttl_seconds,
+            status: PairingStatus::Pending,
+            c_address: None,
+            token_id: None,
+            rejection_reason: None,
+            expires_at: exp_str,
+            created_at: now_str.clone(),
+            updated_at: now_str,
+        })
+    }
+
+    /// Fetches safe public metadata for `pairing_id`, lazily expiring stale sessions.
+    pub async fn get_pairing_session(
+        &self,
+        pairing_id: &str,
+    ) -> Result<Option<PairingSessionPublic>, AppError> {
+        let now = Utc::now();
+        self.sweep_expired_pairing_tokens(now);
+
+        let row = sqlx::query("SELECT * FROM pairing_sessions WHERE pairing_id = ?")
+            .bind(pairing_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+
+        let mut rec = Self::row_to_pairing_session(row)?;
+        if matches!(rec.status, PairingStatus::Pending | PairingStatus::Approved)
+            && parse_rfc3339(&rec.expires_at).is_none_or(|exp| now >= exp)
+        {
+            let now_str = format_rfc3339(now);
+            sqlx::query(
+                "UPDATE pairing_sessions
+                 SET status = 'EXPIRED', updated_at = ?
+                 WHERE pairing_id = ? AND status IN ('PENDING', 'APPROVED')",
+            )
+            .bind(&now_str)
+            .bind(pairing_id)
+            .execute(&self.pool)
+            .await?;
+            if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
+                guard.remove(pairing_id);
+            }
+            rec.status = PairingStatus::Expired;
+            rec.updated_at = now_str;
+        }
+        Ok(Some(rec))
+    }
+
+    /// Approves a pending pairing session, issues a scoped token, and stages `raw_token` in RAM for single-use pickup.
+    pub async fn approve_pairing_session(
+        &self,
+        pairing_id: &str,
+        token_params: NewScopedTokenParams,
+        raw_token: Zeroizing<String>,
+        token_hash_hex: &str,
+    ) -> Result<(PairingSessionPublic, ScopedTokenSummary), AppError> {
+        let now = Utc::now();
+        self.sweep_expired_pairing_tokens(now);
+
+        let existing = self
+            .get_pairing_session(pairing_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+        match existing.status {
+            PairingStatus::Pending => {}
+            PairingStatus::Expired => {
+                return Err(AppError::conflict(
+                    "PAIRING_EXPIRED",
+                    "pairing session has expired",
+                ));
+            }
+            other => {
+                return Err(AppError::conflict(
+                    "PAIRING_NOT_PENDING",
+                    format!("pairing session is already {other:?}"),
+                ));
+            }
+        }
+
+        let lock = self.wallet_lock(&token_params.c_address).await;
+        let _guard = lock.lock().await;
+
+        let now_str = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let current_row =
+            sqlx::query("SELECT status, expires_at FROM pairing_sessions WHERE pairing_id = ?")
+                .bind(pairing_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| {
+                    AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found")
+                })?;
+
+        let status_str: String = current_row.try_get("status")?;
+        let exp_str: String = current_row.try_get("expires_at")?;
+        if status_str != "PENDING" {
+            return Err(AppError::conflict(
+                "PAIRING_NOT_PENDING",
+                format!("pairing session is already {status_str}"),
+            ));
+        }
+        let exp_dt = parse_rfc3339(&exp_str)
+            .ok_or_else(|| AppError::Internal("corrupt pairing_sessions expires_at".to_owned()))?;
+        if now >= exp_dt {
+            sqlx::query(
+                "UPDATE pairing_sessions SET status = 'EXPIRED', updated_at = ? WHERE pairing_id = ? AND status = 'PENDING'",
+            )
+            .bind(&now_str)
+            .bind(pairing_id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Err(AppError::conflict(
+                "PAIRING_EXPIRED",
+                "pairing session has expired",
+            ));
+        }
+
+        let summary = Self::insert_scoped_token_tx(&mut tx, token_params, token_hash_hex).await?;
+        let updated = sqlx::query(
+            "UPDATE pairing_sessions
+             SET status = 'APPROVED',
+                 c_address = ?,
+                 token_id = ?,
+                 updated_at = ?
+             WHERE pairing_id = ? AND status = 'PENDING'",
+        )
+        .bind(&summary.c_address)
+        .bind(&summary.token_id)
+        .bind(&now_str)
+        .bind(pairing_id)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(AppError::conflict(
+                "PAIRING_NOT_PENDING",
+                "pairing session is no longer pending",
+            ));
+        }
+
+        tx.commit().await?;
+
+        {
+            let mut guard = self.ephemeral_pairing_tokens.lock().map_err(|_| {
+                AppError::Internal("ephemeral pairing token registry poisoned".to_owned())
+            })?;
+            guard.insert(pairing_id.to_owned(), (raw_token, exp_dt));
+        }
+
+        let pairing = self.get_pairing_session(pairing_id).await?.ok_or_else(|| {
+            AppError::Internal("pairing session disappeared after approve".to_owned())
+        })?;
+        Ok((pairing, summary))
+    }
+
+    /// Declines a pending pairing session without issuing any token.
+    pub async fn reject_pairing_session(
+        &self,
+        pairing_id: &str,
+        reason: Option<&str>,
+    ) -> Result<PairingSessionPublic, AppError> {
+        let existing = self
+            .get_pairing_session(pairing_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+        match existing.status {
+            PairingStatus::Pending => {}
+            PairingStatus::Expired => {
+                return Err(AppError::conflict(
+                    "PAIRING_EXPIRED",
+                    "pairing session has expired",
+                ));
+            }
+            other => {
+                return Err(AppError::conflict(
+                    "PAIRING_NOT_PENDING",
+                    format!("pairing session is already {other:?}"),
+                ));
+            }
+        }
+
+        let reason_clean = reason
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("declined by wallet owner")
+            .to_owned();
+        let now_str = now_rfc3339();
+        let res = sqlx::query(
+            "UPDATE pairing_sessions
+             SET status = 'REJECTED',
+                 rejection_reason = ?,
+                 updated_at = ?
+             WHERE pairing_id = ? AND status = 'PENDING'",
+        )
+        .bind(&reason_clean)
+        .bind(&now_str)
+        .bind(pairing_id)
+        .execute(&self.pool)
+        .await?;
+        if res.rows_affected() != 1 {
+            return Err(AppError::conflict(
+                "PAIRING_NOT_PENDING",
+                "pairing session is no longer pending",
+            ));
+        }
+
+        if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
+            guard.remove(pairing_id);
+        }
+
+        self.get_pairing_session(pairing_id).await?.ok_or_else(|| {
+            AppError::Internal("pairing session disappeared after reject".to_owned())
+        })
+    }
+
+    /// Polls a pairing session using its single-party `poll_secret` and atomically delivers an
+    /// approved `raw_token` at most once before scrubbing it from memory.
+    pub async fn poll_pairing_session(
+        &self,
+        pairing_id: &str,
+        poll_secret: &str,
+    ) -> Result<PairingClaimOutcome, AppError> {
+        let now = Utc::now();
+        self.sweep_expired_pairing_tokens(now);
+
+        let row = sqlx::query("SELECT * FROM pairing_sessions WHERE pairing_id = ?")
+            .bind(pairing_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+
+        let secret_hash_hex: String = row.try_get("poll_secret_hash")?;
+        let stored_bytes = hex::decode(secret_hash_hex)
+            .map_err(|_| AppError::Internal("corrupt poll_secret_hash".to_owned()))?;
+        let stored_arr: [u8; 32] = stored_bytes
+            .try_into()
+            .map_err(|_| AppError::Internal("corrupt poll_secret_hash length".to_owned()))?;
+        if !verify_scoped_token_hash(poll_secret, &stored_arr) {
+            return Err(AppError::unauthorized(
+                "INVALID_POLL_SECRET",
+                "invalid pairing poll_secret",
+            ));
+        }
+
+        let mut rec = Self::row_to_pairing_session(row)?;
+        if matches!(rec.status, PairingStatus::Pending | PairingStatus::Approved)
+            && parse_rfc3339(&rec.expires_at).is_none_or(|exp| now >= exp)
+        {
+            let now_str = format_rfc3339(now);
+            sqlx::query(
+                "UPDATE pairing_sessions
+                 SET status = 'EXPIRED', updated_at = ?
+                 WHERE pairing_id = ? AND status IN ('PENDING', 'APPROVED')",
+            )
+            .bind(&now_str)
+            .bind(pairing_id)
+            .execute(&self.pool)
+            .await?;
+            if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
+                guard.remove(pairing_id);
+            }
+            rec.status = PairingStatus::Expired;
+        }
+
+        match rec.status {
+            PairingStatus::Pending => Ok(PairingClaimOutcome::Pending {
+                expires_at: rec.expires_at,
+            }),
+            PairingStatus::Claimed => Ok(PairingClaimOutcome::Claimed {
+                expires_at: rec.expires_at,
+            }),
+            PairingStatus::Rejected => Ok(PairingClaimOutcome::Rejected {
+                reason: rec.rejection_reason,
+                expires_at: rec.expires_at,
+            }),
+            PairingStatus::Expired => Ok(PairingClaimOutcome::Expired {
+                expires_at: rec.expires_at,
+            }),
+            PairingStatus::Approved => {
+                let now_str = format_rfc3339(now);
+                let claim_res = sqlx::query(
+                    "UPDATE pairing_sessions
+                     SET status = 'CLAIMED', updated_at = ?
+                     WHERE pairing_id = ? AND status = 'APPROVED'",
+                )
+                .bind(&now_str)
+                .bind(pairing_id)
+                .execute(&self.pool)
+                .await?;
+                if claim_res.rows_affected() != 1 {
+                    return Ok(PairingClaimOutcome::Claimed {
+                        expires_at: rec.expires_at,
+                    });
+                }
+
+                let raw_entry = {
+                    let mut guard = self.ephemeral_pairing_tokens.lock().map_err(|_| {
+                        AppError::Internal("ephemeral pairing token registry poisoned".to_owned())
+                    })?;
+                    guard.remove(pairing_id)
+                };
+                let Some((raw_token, _)) = raw_entry else {
+                    return Ok(PairingClaimOutcome::Claimed {
+                        expires_at: rec.expires_at,
+                    });
+                };
+
+                let (Some(c_address), Some(token_id)) = (rec.c_address, rec.token_id) else {
+                    return Err(AppError::Internal(
+                        "approved pairing session missing c_address or token_id".to_owned(),
+                    ));
+                };
+                let tokens = self.list_tokens_for_wallet(&c_address).await?;
+                let token = tokens
+                    .into_iter()
+                    .find(|t| t.token_id == token_id)
+                    .ok_or_else(|| {
+                        AppError::Internal("issued token missing for approved pairing".to_owned())
+                    })?;
+
+                Ok(PairingClaimOutcome::Approved {
+                    raw_token,
+                    token: Box::new(token),
+                    c_address,
+                    expires_at: rec.expires_at,
+                })
+            }
+        }
+    }
+
     /// Returns `true` if `token_id` has been revoked.
     pub async fn is_token_revoked(&self, token_id: &str) -> Result<bool, AppError> {
         let revoked_at: Option<Option<String>> =
@@ -1460,6 +2028,50 @@ impl TurqDb {
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         })
+    }
+
+    fn row_to_pairing_session(
+        row: sqlx::sqlite::SqliteRow,
+    ) -> Result<PairingSessionPublic, AppError> {
+        let status_str: String = row.try_get("status")?;
+        let scopes_str: String = row.try_get("requested_scopes_json")?;
+        let per_tx_str: String = row.try_get("requested_per_tx_limit_stroop")?;
+        let daily_str: String = row.try_get("requested_daily_limit_stroop")?;
+        let ttl_i64: i64 = row.try_get("requested_ttl_seconds")?;
+
+        Ok(PairingSessionPublic {
+            pairing_id: row.try_get("pairing_id")?,
+            user_code: row.try_get("user_code")?,
+            client_name: row.try_get("client_name")?,
+            client_type: row.try_get("client_type")?,
+            requested_scopes: serde_json::from_str(&scopes_str)
+                .map_err(|e| AppError::Internal(format!("corrupt requested_scopes_json: {e}")))?,
+            requested_per_tx_limit_stroops: per_tx_str.parse()?,
+            requested_daily_limit_stroops: daily_str.parse()?,
+            requested_ttl_seconds: u64::try_from(ttl_i64).map_err(|_| {
+                AppError::Internal("corrupt negative requested_ttl_seconds".to_owned())
+            })?,
+            status: str_to_pairing_status(&status_str)?,
+            c_address: row.try_get("c_address")?,
+            token_id: row.try_get("token_id")?,
+            rejection_reason: row.try_get("rejection_reason")?,
+            expires_at: row.try_get("expires_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+}
+
+fn str_to_pairing_status(raw: &str) -> Result<PairingStatus, AppError> {
+    match raw {
+        "PENDING" => Ok(PairingStatus::Pending),
+        "APPROVED" => Ok(PairingStatus::Approved),
+        "CLAIMED" => Ok(PairingStatus::Claimed),
+        "REJECTED" => Ok(PairingStatus::Rejected),
+        "EXPIRED" => Ok(PairingStatus::Expired),
+        other => Err(AppError::Internal(format!(
+            "corrupt pairing status '{other}'"
+        ))),
     }
 }
 

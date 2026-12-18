@@ -1,9 +1,18 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ExternalLink, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import {
+  ReviewCard,
+  ReviewErrorBox,
+  ReviewInlineGateCard,
+  ReviewRow,
+  ReviewSummaryWell,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -23,7 +32,7 @@ import { useWallet } from "@/context/wallet-context";
 export function ApproveDetailView() {
   const params = useParams<{ approvalId: string }>();
   const approvalId = params?.approvalId ?? "";
-  const { identity, approvals, refreshWalletState, announceNotice } = useWallet();
+  const { status, identity, approvals, refreshWalletState, announceNotice } = useWallet();
 
   const [item, setItem] = useState<ApprovalItemResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +61,16 @@ export function ApproveDetailView() {
     };
   }, [approvalId, approvals]);
 
-  if (!identity) return null;
+  if (status !== "unlocked" || !identity) {
+    return (
+      <ReviewInlineGateCard
+        status={status}
+        contextSubtitle="Unlock your wallet to review and approve this AI assistant request."
+        noVaultSubtitle="Create or import a Turq wallet before reviewing AI requests."
+        loadingText="Loading AI request…"
+      />
+    );
+  }
 
   const handleApproveAndSign = async () => {
     if (!item || busy) return;
@@ -121,7 +139,7 @@ export function ApproveDetailView() {
 
   if (loading) {
     return (
-      <div className="surface-sheet mx-auto w-full min-w-0 max-w-[480px] p-6 text-sm text-muted">
+      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted shadow-[var(--card-shadow)]">
         Loading request details…
       </div>
     );
@@ -129,12 +147,16 @@ export function ApproveDetailView() {
 
   if (loadError || !item) {
     return (
-      <div
-        role="alert"
-        className="mx-auto w-full min-w-0 max-w-[480px] rounded-3xl border border-danger/30 bg-danger-container p-6 text-sm text-on-danger-container break-words [overflow-wrap:anywhere]"
-      >
-        {loadError ?? "Approval request not found."}
-      </div>
+      <ReviewCard eyebrow="Approve AI Request" title="Request unavailable" maxWidthClass="max-w-[460px]">
+        <ReviewErrorBox>{loadError ?? "Approval request not found."}</ReviewErrorBox>
+        <Link
+          href="/agents"
+          className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-well px-5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to AI Agents
+        </Link>
+      </ReviewCard>
     );
   }
 
@@ -143,88 +165,96 @@ export function ApproveDetailView() {
   const assetMeta = friendlyAssetMeta(item.asset_or_contract);
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[500px] space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-ink">Review AI Request</h1>
-          <p className="mt-1 text-sm text-muted">
-            Check the details below before approving from your wallet.
-          </p>
-        </div>
+    <div className="mx-auto w-full min-w-0 max-w-[460px] space-y-4">
+      <div className="flex items-center justify-between px-1">
         <Link
           href="/agents"
-          className="shrink-0 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
         >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to AI Agents
         </Link>
+
+        <span
+          data-testid="approval-detail-status"
+          className={`rounded-full border border-hairline bg-well px-3 py-1 text-xs font-semibold ${
+            item.status === "APPROVED_SETTLED"
+              ? "text-success"
+              : item.status === "PENDING_APPROVAL"
+                ? "text-caution"
+                : "text-danger"
+          }`}
+        >
+          {friendlyApprovalStatus(item.status)}
+        </span>
       </div>
 
-      {addressMismatch && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
-        >
-          This request belongs to wallet <code className="break-all font-mono">{item.c_address}</code>, while
-          your current unlocked wallet is <code className="break-all font-mono">{identity.c_address}</code>.
-        </div>
-      )}
+      <ReviewCard
+        eyebrow="Approve AI Request"
+        title="Approve AI assistant action"
+        subtitle="Check the summary and details below before signing with ML-DSA-65."
+        accountAddress={identity.c_address}
+        maxWidthClass="max-w-[460px]"
+        footer={
+          isPending ? (
+            <ReviewTwoButtonFooter
+              cancelLabel="Decline"
+              onCancel={() => void handleReject()}
+              confirmLabel={busy ? "Signing…" : "Approve & Sign"}
+              onConfirm={() => void handleApproveAndSign()}
+              cancelDisabled={busy || addressMismatch}
+              confirmDisabled={busy || addressMismatch}
+              confirmTestId="approve-detail-sign-btn"
+            />
+          ) : undefined
+        }
+      >
+        {addressMismatch && (
+          <ReviewErrorBox title="Wrong unlocked wallet">
+            This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
+            while your current unlocked wallet is{" "}
+            <code className="break-all font-mono">{identity.c_address}</code>.
+          </ReviewErrorBox>
+        )}
 
-      <article className="surface-sheet min-w-0 space-y-5 overflow-hidden p-6 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            data-testid="approval-detail-status"
-            className={`rounded-full bg-well px-3 py-1 text-xs font-semibold ${
-              item.status === "APPROVED_SETTLED"
-                ? "text-success"
-                : item.status === "PENDING_APPROVAL"
-                  ? "text-caution"
-                  : "text-danger"
-            }`}
-          >
-            {friendlyApprovalStatus(item.status)}
-          </span>
-          <span className="text-xs font-medium text-muted">Network fee: Free</span>
-        </div>
-
-        <p className="text-lg font-semibold text-ink break-words [overflow-wrap:anywhere]">
-          {item.summary}
-        </p>
-
-        <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1 text-xs">
-          <div className="flex items-center justify-between gap-2 py-3">
-            <span className="text-muted">Amount</span>
-            <span className="text-sm font-semibold tabular-nums text-primary">
-              {formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
-            </span>
-          </div>
+        <ReviewSummaryWell>
+          <p className="py-3 text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
+            {item.summary}
+          </p>
+          <ReviewRow
+            label="Amount"
+            value={`${formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`}
+            valueClassName="text-primary tabular-nums"
+          />
           {item.recipient && (
-            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="text-muted">Recipient</span>
-              <span className="break-all font-mono text-ink" translate="no">
-                {item.recipient}
-              </span>
-            </div>
+            <ReviewRow
+              label="Recipient"
+              value={item.recipient}
+              mono
+              breakAll
+            />
           )}
-        </div>
+          <ReviewRow
+            label="Network fee"
+            value="Free (Sponsored)"
+            valueClassName="text-success"
+          />
+        </ReviewSummaryWell>
 
         {item.risk_flags.length > 0 && (
-          <div className="space-y-2 rounded-2xl border border-caution/30 bg-container p-4 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-caution">
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Things to check
-            </div>
-            <ul className="space-y-1 text-ink">
+          <ReviewWarningBox title="Things to check">
+            <ul className="space-y-1">
               {item.risk_flags.map((flag) => {
                 const info = friendlyRiskMeta(flag);
                 return (
                   <li key={flag}>
                     <span className="font-semibold text-caution">{info.title}:</span>{" "}
-                    <span className="text-muted">{info.description}</span>
+                    <span>{info.description}</span>
                   </li>
                 );
               })}
             </ul>
-          </div>
+          </ReviewWarningBox>
         )}
 
         <TechDetails label="View technical details">
@@ -239,6 +269,10 @@ export function ApproveDetailView() {
                 {item.asset_or_contract} ({item.method})
               </code>
             </p>
+            <p>
+              <span className="text-ink">Verification:</span>{" "}
+              <span className="font-mono text-ink">CAP-0087 · ML-DSA-65 (3,309 B)</span>
+            </p>
             <pre className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
               {JSON.stringify(item.args_json, null, 2)}
             </pre>
@@ -248,10 +282,10 @@ export function ApproveDetailView() {
         {item.tx_hash && (
           <div
             data-testid="approval-settled-banner"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-4 text-xs text-on-secondary-container"
           >
             <span className="inline-flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               Completed on Stellar Testnet
             </span>
             <a
@@ -264,30 +298,7 @@ export function ApproveDetailView() {
             </a>
           </div>
         )}
-
-        {isPending && (
-          <div className="grid grid-cols-2 gap-3 border-t border-hairline pt-4">
-            <button
-              type="button"
-              onClick={() => void handleReject()}
-              disabled={busy || addressMismatch}
-              className="h-11 rounded-full bg-danger-container px-4 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
-            >
-              Decline
-            </button>
-            <button
-              type="button"
-              data-testid="approve-detail-sign-btn"
-              onClick={() => void handleApproveAndSign()}
-              disabled={busy || addressMismatch}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-            >
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {busy ? "Confirming…" : "Approve & send"}
-            </button>
-          </div>
-        )}
-      </article>
+      </ReviewCard>
     </div>
   );
 }

@@ -281,7 +281,7 @@ export async function startMockStellarTestnet(options = {}) {
       case "hostFunctionTypeUploadContractWasm": {
         const wasmBuf = Buffer.from(hostFn.wasm?.value ?? hostFn.wasm);
         const digest = sha256Buf(wasmBuf);
-        if (commit) state.uploadedWasms.add(digest.toString("hex"));
+        if (commit) state.uploadedWasms.add(bytesToHex(digest));
         return { ret: xdr.ScVal.scvBytes(digest), auth: [] };
       }
       case "hostFunctionTypeCreateContract": {
@@ -584,7 +584,7 @@ export async function startMockStellarTestnet(options = {}) {
         }
         case "sendTransaction": {
           const tx = new Transaction(params.transaction, STELLAR_TESTNET_PASSPHRASE);
-          const txHashHex = tx.hash().toString("hex");
+          const txHashHex = bytesToHex(tx.hash());
           const acct = state.classicAccounts.get(tx.source);
           if (!acct) {
             result = { status: "ERROR", errorResultXdr: "tx_no_account" };
