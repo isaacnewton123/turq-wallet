@@ -140,22 +140,22 @@ function FreezeModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overscroll-contain"
       role="presentation"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="freeze-modal-title"
-        className="w-full max-w-md rounded-2xl border border-hairline bg-slate-panel p-6 shadow-2xl"
+        className="w-full max-w-md rounded-xl border border-hairline bg-card p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
-              className={`flex h-10 w-10 items-center justify-center rounded-xl border ${
+              className={`flex h-10 w-10 items-center justify-center rounded-lg border border-hairline ${
                 targetFreezeState
-                  ? "border-danger/40 bg-danger/15 text-danger"
-                  : "border-turq/40 bg-turq/15 text-turq"
+                  ? "bg-danger-container text-on-danger-container"
+                  : "bg-secondary-container text-on-secondary-container"
               }`}
             >
               {targetFreezeState ? (
@@ -165,7 +165,7 @@ function FreezeModalDialog({
               )}
             </div>
             <div>
-              <h2 id="freeze-modal-title" className="text-lg font-bold text-ink">
+              <h2 id="freeze-modal-title" className="font-display text-lg font-semibold text-ink">
                 {targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
               </h2>
               <p className="text-xs text-muted">Emergency safety switch</p>
@@ -176,7 +176,7 @@ function FreezeModalDialog({
             onClick={closeFreezeModal}
             disabled={busy}
             aria-label="Close wallet pause dialog"
-            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink disabled:opacity-40"
+            className="rounded-lg p-1.5 text-muted transition-colors duration-100 hover:bg-container-high hover:text-ink disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -190,14 +190,14 @@ function FreezeModalDialog({
 
         <label
           htmlFor="sync-onchain-freeze"
-          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-hairline bg-obsidian/70 p-3 text-xs text-ink"
+          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-hairline bg-well p-3 text-xs text-ink"
         >
           <input
             id="sync-onchain-freeze"
             type="checkbox"
             checked={syncOnChain}
             onChange={(e) => setSyncOnChain(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-[#14D8C4]"
+            className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
           />
           <span>
             Also enforce this pause directly on the Stellar network (recommended).
@@ -207,18 +207,18 @@ function FreezeModalDialog({
         {errorMsg && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+            className="mt-4 rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
           >
             {errorMsg}
           </div>
         )}
 
-        <div className="mt-6 flex items-center justify-end gap-3">
+        <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-hairline pt-4">
           <button
             type="button"
             onClick={closeFreezeModal}
             disabled={busy}
-            className="rounded-xl border border-hairline bg-elevated px-4 py-2 text-sm font-medium text-muted transition-colors hover:text-ink"
+            className="rounded-lg border border-hairline bg-well px-4 py-2 text-sm font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
           >
             Cancel
           </button>
@@ -226,8 +226,10 @@ function FreezeModalDialog({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={busy}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 ${
-              targetFreezeState ? "bg-danger text-obsidian" : "bg-turq text-obsidian"
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-opacity duration-100 hover:opacity-90 disabled:opacity-50 ${
+              targetFreezeState
+                ? "bg-danger-container text-on-danger-container"
+                : "bg-primary text-on-primary"
             }`}
           >
             {busy

@@ -276,16 +276,18 @@ export function AgentsView() {
   const cliCommand = `TURQ_AGENT_TOKEN="${activeBearer}" TURQ_MCP_URL="${mcpHttpUrl}" cargo run -p turq-agent-demo`;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">AI Assistants & Safety Rules</h1>
+          <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+            AI Assistants &amp; Safety Rules
+          </h1>
           <p className="text-sm text-muted">
-            Give AI tools like Claude Desktop or Cursor permission to propose actions under daily spending caps. Nothing ever moves without your confirmation.
+            Let AI tools like Claude Desktop or Cursor check balances and propose transfers within daily limits. Nothing moves without your approval.
           </p>
         </div>
         {isFrozen && (
-          <span className="rounded-full border border-danger/50 bg-danger/15 px-3 py-1 text-xs font-semibold text-danger">
+          <span className="rounded-full border border-danger/50 bg-danger-container px-3 py-1 text-xs font-semibold text-on-danger-container">
             Wallet Paused
           </span>
         )}
@@ -294,16 +296,18 @@ export function AgentsView() {
       {/* Waiting for Your Approval */}
       <section
         data-testid="agent-pending-queue"
-        className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4"
+        className="space-y-4 rounded-xl border border-hairline bg-card p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-turq" aria-hidden="true" />
-            <h2 className="text-base font-bold text-ink">Waiting for Your Approval</h2>
+            <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold text-ink">
+              Waiting for Your Approval
+            </h2>
           </div>
           <span
             data-testid="pending-approvals-count"
-            className="rounded-full border border-hairline bg-elevated px-2.5 py-0.5 font-mono text-xs text-ink"
+            className="rounded-full border border-hairline bg-container px-2.5 py-0.5 font-mono text-xs tabular-nums text-ink"
           >
             {pendingApprovals.length} waiting
           </span>
@@ -321,7 +325,7 @@ export function AgentsView() {
                 <div
                   key={item.approval_id}
                   data-testid={`pending-approval-${item.approval_id}`}
-                  className="rounded-xl border border-caution/40 bg-obsidian/70 p-4 space-y-3"
+                  className="space-y-3 rounded-lg border border-caution/60 bg-well p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -334,21 +338,21 @@ export function AgentsView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/approve/${encodeURIComponent(item.approval_id)}`}
-                        className="rounded-xl border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:border-turq/60"
+                        className="rounded-lg border border-hairline bg-card px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
                       >
                         Details
                       </Link>
                       <button
                         type="button"
                         onClick={() => void handleRejectQueueItem(item)}
-                        className="rounded-xl border border-danger/50 bg-danger/10 px-3 py-1.5 text-xs font-medium text-danger hover:bg-danger/20"
+                        className="rounded-lg bg-danger-container px-3 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-100 hover:opacity-90"
                       >
                         Decline
                       </button>
                       <button
                         type="button"
                         onClick={() => void openAgentApprovalModal(item)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-turq px-3.5 py-1.5 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                         Approve
@@ -362,7 +366,7 @@ export function AgentsView() {
                       {item.risk_flags.map((flag) => (
                         <span
                           key={flag}
-                          className="rounded-full border border-caution/50 bg-caution/10 px-2.5 py-0.5 text-[11px] font-medium text-caution"
+                          className="rounded-full border border-caution/60 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution"
                         >
                           {friendlyRiskMeta(flag).title}
                         </span>
@@ -377,16 +381,16 @@ export function AgentsView() {
       </section>
 
       {/* Connect an AI Assistant */}
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
+      <section className="space-y-5 rounded-xl border border-hairline bg-card p-6">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-turq" aria-hidden="true" />
-          <h2 className="text-base font-bold text-ink">Connect an AI Assistant</h2>
+          <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold text-ink">Connect an AI Assistant</h2>
         </div>
 
         <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="lg:col-span-2">
-              <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
+              <label htmlFor="agent-label" className="block text-xs font-semibold text-ink">
                 Assistant name
               </label>
               <input
@@ -395,12 +399,12 @@ export function AgentsView() {
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 required
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2 text-xs text-ink"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2 text-xs text-ink"
               />
             </div>
 
             <div>
-              <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
+              <label htmlFor="agent-pertx" className="block text-xs font-semibold text-ink">
                 Max per request (XLM)
               </label>
               <input
@@ -409,12 +413,12 @@ export function AgentsView() {
                 inputMode="decimal"
                 value={perTxXlm}
                 onChange={(e) => setPerTxXlm(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs tabular-nums text-ink"
               />
             </div>
 
             <div>
-              <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
+              <label htmlFor="agent-daily" className="block text-xs font-semibold text-ink">
                 Daily budget (XLM)
               </label>
               <input
@@ -423,26 +427,26 @@ export function AgentsView() {
                 inputMode="decimal"
                 value={dailyXlm}
                 onChange={(e) => setDailyXlm(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs tabular-nums text-ink"
               />
             </div>
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-ink">What this assistant can do</span>
+            <span className="block text-xs font-semibold text-ink">What this assistant can do</span>
             <div className="mt-2 flex flex-wrap gap-2">
               {ALL_SCOPES.map((item) => (
                 <label
                   key={item.scope}
                   htmlFor={`scope-${item.scope}`}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-obsidian/70 px-3 py-1.5 text-xs text-ink"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs text-ink"
                 >
                   <input
                     id={`scope-${item.scope}`}
                     type="checkbox"
                     checked={scopes.includes(item.scope)}
                     onChange={() => toggleScope(item.scope)}
-                    className="h-3.5 w-3.5 accent-[#14D8C4]"
+                    className="h-3.5 w-3.5 accent-[var(--primary)]"
                   />
                   {item.label}
                 </label>
@@ -452,14 +456,14 @@ export function AgentsView() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="agent-ttl" className="block text-xs font-medium text-ink">
+              <label htmlFor="agent-ttl" className="block text-xs font-semibold text-ink">
                 Access expires after
               </label>
               <select
                 id="agent-ttl"
                 value={ttlSeconds}
                 onChange={(e) => setTtlSeconds(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-elevated px-3 py-2 text-xs text-ink"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 text-xs text-ink"
               >
                 <option value={3600}>1 hour</option>
                 <option value={86400}>24 hours</option>
@@ -472,7 +476,7 @@ export function AgentsView() {
           <TechDetails label="Advanced address & app allowlists">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
+                <label htmlFor="agent-recipients" className="block text-xs font-semibold text-ink">
                   Only allow sending to (G… / C…)
                 </label>
                 <input
@@ -481,12 +485,12 @@ export function AgentsView() {
                   value={allowedRecipientsText}
                   onChange={(e) => setAllowedRecipientsText(e.target.value)}
                   placeholder="Optional (leave blank for any)…"
-                  className="mt-1 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+                  className="mt-1 w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
                 />
               </div>
 
               <div>
-                <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
+                <label htmlFor="agent-contracts" className="block text-xs font-semibold text-ink">
                   Only allow apps (C…)
                 </label>
                 <input
@@ -495,14 +499,17 @@ export function AgentsView() {
                   value={allowedContractsText}
                   onChange={(e) => setAllowedContractsText(e.target.value)}
                   placeholder="Optional (leave blank for any)…"
-                  className="mt-1 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+                  className="mt-1 w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
                 />
               </div>
             </div>
           </TechDetails>
 
           {createError && (
-            <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
+            <div
+              role="alert"
+              className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+            >
               {createError}
             </div>
           )}
@@ -510,7 +517,7 @@ export function AgentsView() {
           <button
             type="submit"
             disabled={createBusy}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turq px-5 py-2.5 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
           >
             <KeyRound className="h-4 w-4" aria-hidden="true" />
             {createBusy ? "Generating connection key…" : "Create connection key"}
@@ -520,11 +527,11 @@ export function AgentsView() {
         {issuedToken && (
           <div
             data-testid="issued-token-panel"
-            className="rounded-2xl border border-turq/50 bg-obsidian/90 p-5 space-y-4"
+            className="space-y-4 rounded-xl border border-primary/50 bg-container p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-bold text-turq">
+                <p className="text-xs font-bold text-primary">
                   Connection Key Created — Copy It Now
                 </p>
                 <p className="text-[11px] text-muted">
@@ -534,7 +541,7 @@ export function AgentsView() {
               <button
                 type="button"
                 onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-turq/40 bg-turq/10 px-3 py-1.5 text-xs font-semibold text-turq"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary"
               >
                 {copiedKey === "raw_token" ? (
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -547,7 +554,7 @@ export function AgentsView() {
 
             <code
               data-testid="issued-raw-token"
-              className="block break-all rounded-xl border border-hairline bg-slate-panel p-3 font-mono text-xs text-turq"
+              className="block break-all rounded-lg border border-hairline bg-card p-3 font-mono text-xs text-primary"
               translate="no"
             >
               {issuedToken.raw_token}
@@ -555,7 +562,7 @@ export function AgentsView() {
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-xl border border-hairline bg-slate-panel p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg border border-hairline bg-well p-1 text-[11px]">
                   {(
                     [
                       ["http", "Claude / Cursor Config"],
@@ -567,8 +574,10 @@ export function AgentsView() {
                       key={id}
                       type="button"
                       onClick={() => setSnippetTab(id)}
-                      className={`rounded-lg px-2.5 py-1 font-medium ${
-                        snippetTab === id ? "bg-elevated text-turq" : "text-muted hover:text-ink"
+                      className={`rounded-sm px-2.5 py-1 font-semibold ${
+                        snippetTab === id
+                          ? "bg-tab-active text-ink"
+                          : "text-muted hover:text-ink"
                       }`}
                     >
                       {text}
@@ -587,17 +596,17 @@ export function AgentsView() {
                       "snippet",
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-elevated px-2.5 py-1 text-[11px] text-ink"
+                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-card px-2.5 py-1 text-[11px] font-semibold text-ink"
                 >
                   {copiedKey === "snippet" ? (
-                    <Check className="h-3 w-3 text-turq" aria-hidden="true" />
+                    <Check className="h-3 w-3 text-success" aria-hidden="true" />
                   ) : (
                     <Copy className="h-3 w-3" aria-hidden="true" />
                   )}
                   Copy snippet
                 </button>
               </div>
-              <pre className="overflow-x-auto rounded-xl border border-hairline bg-slate-panel p-3 font-mono text-[11px] text-ink">
+              <pre className="overflow-x-auto rounded-lg border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
                 {snippetTab === "http"
                   ? httpConfigJson
                   : snippetTab === "stdio"
@@ -610,14 +619,14 @@ export function AgentsView() {
       </section>
 
       {/* Connected Assistants */}
-      <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+      <section className="space-y-4 rounded-xl border border-hairline bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-ink">Connected Assistants</h2>
+          <h2 className="font-display text-lg font-semibold text-ink">Connected Assistants</h2>
           <button
             type="button"
             onClick={() => void loadTokens()}
             disabled={tokensLoading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:border-turq/60"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
@@ -645,16 +654,17 @@ export function AgentsView() {
                 <div
                   key={tok.token_id}
                   data-testid={`token-row-${tok.token_id}`}
-                  className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-xs space-y-2.5"
+                  className="space-y-2.5 rounded-lg bg-well p-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-ink">{tok.label}</span>
+                      {!tok.revoked_at && (
+                        <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                      )}
+                      <span className="font-display text-sm font-semibold text-ink">{tok.label}</span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                          tok.revoked_at
-                            ? "border-danger/50 bg-danger/10 text-danger"
-                            : "border-turq/40 bg-turq/10 text-turq"
+                        className={`rounded-full border border-hairline bg-container px-2 py-0.5 text-[11px] font-medium ${
+                          tok.revoked_at ? "text-danger" : "text-success"
                         }`}
                       >
                         {tok.revoked_at ? "Disconnected" : "Connected"}
@@ -665,7 +675,7 @@ export function AgentsView() {
                       <button
                         type="button"
                         onClick={() => void handleRevokeToken(tok)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-danger/50 bg-danger/10 px-3 py-1.5 text-xs font-medium text-danger hover:bg-danger/20"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-danger-container px-3 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-100 hover:opacity-90"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Disconnect
@@ -676,13 +686,18 @@ export function AgentsView() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap justify-between gap-2 text-muted">
                       <span>
-                        Daily budget used: {formatFriendlyAmount(tok.daily_spent_or_pending_stroops)} /{" "}
-                        {formatFriendlyAmount(tok.daily_limit_stroops)} XLM
+                        Daily budget used:{" "}
+                        <span className="tabular-nums">
+                          {formatFriendlyAmount(tok.daily_spent_or_pending_stroops)} /{" "}
+                          {formatFriendlyAmount(tok.daily_limit_stroops)} XLM
+                        </span>
                       </span>
-                      <span>Max per request: {formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM</span>
+                      <span className="tabular-nums">
+                        Max per request: {formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
+                      </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
-                      <div className="h-full rounded-full bg-turq" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 </div>
@@ -694,18 +709,18 @@ export function AgentsView() {
 
       {/* Past Requests */}
       {historyApprovals.length > 0 && (
-        <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-3">
-          <h2 className="text-base font-bold text-ink">Past AI Requests</h2>
+        <section className="space-y-3 rounded-xl border border-hairline bg-card p-6">
+          <h2 className="font-display text-lg font-semibold text-ink">Past AI Requests</h2>
           <div className="space-y-2 text-xs">
             {historyApprovals.map((item) => (
               <div
                 key={item.approval_id}
                 data-testid={`history-approval-${item.approval_id}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-obsidian/60 px-3.5 py-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-well px-3.5 py-2.5"
               >
                 <span className="font-medium text-ink">{item.summary}</span>
                 <div className="flex items-center gap-2.5">
-                  <span className="rounded-full border border-hairline bg-elevated px-2.5 py-0.5 text-[10px] font-medium text-ink">
+                  <span className="rounded-full border border-hairline bg-container px-2.5 py-0.5 text-[11px] font-medium text-ink">
                     {friendlyApprovalStatus(item.status)}
                   </span>
                   {item.tx_hash && (
@@ -713,7 +728,7 @@ export function AgentsView() {
                       href={stellarLabTxUrl(item.tx_hash)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-turq hover:underline"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                     >
                       Receipt
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -727,14 +742,14 @@ export function AgentsView() {
       )}
 
       {/* Emergency Pause Safety Card */}
-      <section className="rounded-2xl border border-danger/30 bg-slate-panel p-6">
+      <section className="rounded-xl border border-danger/40 bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-danger/40 bg-danger/10 text-danger">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-hairline bg-danger-container text-on-danger-container">
               <AlertOctagon className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-ink">
+              <h2 className="font-display text-base font-semibold text-ink">
                 {isFrozen ? "Wallet is currently paused" : "Emergency Pause"}
               </h2>
               <p className="mt-0.5 text-xs text-muted">
@@ -747,8 +762,10 @@ export function AgentsView() {
           <button
             type="button"
             onClick={openFreezeModal}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90 ${
-              isFrozen ? "bg-turq text-obsidian" : "bg-danger text-obsidian"
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-opacity duration-100 hover:opacity-90 ${
+              isFrozen
+                ? "bg-primary text-on-primary"
+                : "bg-danger-container text-on-danger-container"
             }`}
           >
             {isFrozen ? "Unpause wallet" : "Pause wallet"}

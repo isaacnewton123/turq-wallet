@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -95,6 +96,8 @@ export function ExploreView() {
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
   const [dappsError, setDappsError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
   // Turq Pulse console state
   const [pulseVaultBalance, setPulseVaultBalance] = useState<string>("0");
@@ -230,10 +233,20 @@ export function ExploreView() {
   }, [identity, relayerGAddress, resolvedPulseId]);
 
   const filteredDapps = useMemo(() => {
-    if (activeCategory === "all") return dapps;
-    if (activeCategory === "live") return dapps.filter((d) => d.live_on_testnet);
-    return dapps.filter((d) => d.category === activeCategory);
-  }, [activeCategory, dapps]);
+    const q = searchQuery.trim().toLowerCase();
+    return dapps.filter((d) => {
+      const catMatch =
+        activeCategory === "all"
+          ? true
+          : activeCategory === "live"
+            ? d.live_on_testnet
+            : d.category === activeCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      const haystack = `${d.name} ${d.tagline} ${d.explorer_url} ${d.contract_id ?? ""}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [activeCategory, dapps, searchQuery]);
 
   const verifiedContractIds = useMemo(
     () => new Set(dapps.filter((d) => d.verified && d.contract_id).map((d) => d.contract_id!)),
@@ -464,25 +477,120 @@ export function ExploreView() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-ink">Explore Stellar Apps</h1>
-        <p className="text-sm text-muted">
-          Try Turq Pulse savings right inside your wallet or browse Stellar ecosystem apps.
-        </p>
-      </div>
+    <div className="space-y-5">
+      {/* Header & Stitch Horizontal Category Tabs */}
+      <section className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+            Explore Stellar dApps
+          </h1>
+          <p className="text-sm text-muted">
+            Search verified apps, open any Stellar site safely, or try Turq Pulse right inside your wallet.
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Filter apps by category"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-hairline bg-container p-1"
+        >
+          {CATEGORY_CHIPS.map((chip) => {
+            const active = activeCategory === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setCategory(chip.id)}
+                className={`rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors duration-100 ${
+                  active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Stitch Search & Direct Site Navigation Bar */}
+      <section
+        aria-label="Search and open dApp site"
+        className="rounded-xl border border-hairline bg-card p-4"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const raw = searchQuery.trim();
+            if (!raw) return;
+            try {
+              const candidate = /^https?:\/\//i.test(raw)
+                ? raw
+                : `https://${raw.replace(/\s+/g, "")}`;
+              const parsed = new URL(candidate);
+              if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+                setSearchNotice("Only http:// or https:// app URLs can be opened.");
+                return;
+              }
+              setSearchNotice(null);
+              window.open(parsed.toString(), "_blank", "noopener,noreferrer");
+            } catch {
+              setSearchNotice("Enter a valid domain or URL (for example, app.aqua.network).");
+            }
+          }}
+          className="flex flex-wrap items-center gap-2.5"
+        >
+          <div className="relative flex min-w-[240px] flex-1 items-center">
+            <Search
+              className="pointer-events-none absolute left-3 h-4 w-4 text-muted"
+              aria-hidden="true"
+            />
+            <label htmlFor="dapp-search-input" className="sr-only">
+              Search dApps or enter dApp site URL
+            </label>
+            <input
+              id="dapp-search-input"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchNotice(null);
+              }}
+              placeholder="Search apps by name or paste a dApp URL (e.g. app.aqua.network)…"
+              className="w-full rounded-lg border border-hairline bg-well py-2 pl-9 pr-3.5 text-sm text-ink placeholder:text-muted/60"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={!searchQuery.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Open site
+          </button>
+        </form>
+        {searchNotice && (
+          <p role="alert" className="mt-2 text-xs text-danger">
+            {searchNotice}
+          </p>
+        )}
+      </section>
 
       {/* Featured Interactive App: Turq Pulse */}
       <section
         data-testid="turq-pulse-console"
-        className="rounded-2xl border border-turq/30 bg-slate-panel p-6 space-y-5"
+        className="space-y-5 rounded-xl border border-primary/50 bg-card p-6"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-turq" aria-hidden="true" />
-              <h2 className="text-base font-bold text-ink">Turq Pulse Vault & Notes</h2>
-              <span className="rounded-full border border-turq/40 bg-turq/10 px-2.5 py-0.5 text-[10px] font-semibold text-turq">
+              <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Turq Pulse Vault &amp; Notes
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-container px-2.5 py-0.5 text-[11px] font-medium text-success">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
                 Live on Testnet
               </span>
             </div>
@@ -495,7 +603,7 @@ export function ExploreView() {
             type="button"
             onClick={() => void refreshPulseState()}
             disabled={pulseReadBusy || !resolvedPulseId}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-turq/60 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high disabled:opacity-40"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${pulseReadBusy ? "animate-spin" : ""}`}
@@ -506,19 +614,19 @@ export function ExploreView() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-hairline bg-obsidian/70 p-4">
-            <p className="text-xs text-muted">Saved in vault</p>
+          <div className="rounded-lg border border-hairline bg-well p-4">
+            <p className="text-xs font-medium text-muted">Saved in vault</p>
             <p
               data-testid="pulse-vault-balance"
-              className="mt-1 font-mono text-2xl font-bold tabular-nums text-turq"
+              className="mt-1 font-display text-2xl font-bold tabular-nums text-primary"
             >
               {formatFriendlyAmount(pulseVaultBalance)} XLM
             </p>
           </div>
-          <div className="rounded-xl border border-hairline bg-obsidian/70 p-4">
-            <p className="text-xs text-muted">Latest saved note</p>
+          <div className="rounded-lg border border-hairline bg-well p-4">
+            <p className="text-xs font-medium text-muted">Latest saved note</p>
             {pulseAttestation ? (
-              <div data-testid="pulse-attestation-readout" className="mt-1 text-sm font-medium text-ink">
+              <div data-testid="pulse-attestation-readout" className="mt-1 text-sm font-semibold text-ink">
                 <p>{String(pulseAttestation.note ?? "(Saved on-chain)")}</p>
               </div>
             ) : (
@@ -541,7 +649,7 @@ export function ExploreView() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <form
             onSubmit={(e) => void handlePulseDeposit(e)}
-            className="space-y-3 rounded-xl border border-hairline bg-obsidian/45 p-4"
+            className="space-y-3 rounded-lg border border-hairline bg-well p-4"
           >
             <label htmlFor="pulse-deposit-amount" className="block text-xs font-semibold text-ink">
               Save XLM to vault
@@ -553,12 +661,12 @@ export function ExploreView() {
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               placeholder="10"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-sm tabular-nums text-ink"
+              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-sm tabular-nums text-ink"
             />
             <button
               type="submit"
               disabled={!resolvedPulseId}
-              className="w-full rounded-xl bg-turq px-3 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
             >
               Save to vault
             </button>
@@ -566,7 +674,7 @@ export function ExploreView() {
 
           <form
             onSubmit={(e) => void handlePulseWithdraw(e)}
-            className="space-y-3 rounded-xl border border-hairline bg-obsidian/45 p-4"
+            className="space-y-3 rounded-lg border border-hairline bg-well p-4"
           >
             <label htmlFor="pulse-withdraw-amount" className="block text-xs font-semibold text-ink">
               Withdraw XLM to wallet
@@ -578,12 +686,12 @@ export function ExploreView() {
               value={withdrawAmount}
               onChange={(e) => setWithdrawAmount(e.target.value)}
               placeholder="5"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-sm tabular-nums text-ink"
+              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-sm tabular-nums text-ink"
             />
             <button
               type="submit"
               disabled={!resolvedPulseId || !withdrawAmount.trim()}
-              className="w-full rounded-xl border border-hairline bg-elevated px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-turq/60 disabled:opacity-40"
+              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high disabled:opacity-40"
             >
               Withdraw
             </button>
@@ -591,7 +699,7 @@ export function ExploreView() {
 
           <form
             onSubmit={(e) => void handlePulseAttest(e)}
-            className="space-y-2.5 rounded-xl border border-hairline bg-obsidian/45 p-4"
+            className="space-y-2.5 rounded-lg border border-hairline bg-well p-4"
           >
             <label htmlFor="pulse-attest-digest" className="block text-xs font-semibold text-ink">
               Record permanent note
@@ -602,7 +710,7 @@ export function ExploreView() {
               value={attestTextOrHex}
               onChange={(e) => setAttestTextOrHex(e.target.value)}
               placeholder="Text or digest to timestamp…"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-1.5 text-xs text-ink"
+              className="w-full rounded-lg border border-hairline bg-card px-3 py-1.5 text-xs text-ink"
             />
             <label htmlFor="pulse-attest-note" className="sr-only">
               Short note
@@ -613,12 +721,12 @@ export function ExploreView() {
               value={attestNote}
               onChange={(e) => setAttestNote(e.target.value)}
               placeholder="Label shown in vault…"
-              className="w-full rounded-xl border border-hairline bg-obsidian px-3 py-1.5 text-xs text-ink"
+              className="w-full rounded-lg border border-hairline bg-card px-3 py-1.5 text-xs text-ink"
             />
             <button
               type="submit"
               disabled={!resolvedPulseId}
-              className="w-full rounded-xl border border-turq/50 bg-turq/15 px-3 py-2 text-xs font-semibold text-turq transition-colors hover:bg-turq/25 disabled:opacity-40"
+              className="w-full rounded-lg border border-primary/50 bg-secondary-container px-3 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
             >
               Save note on Stellar
             </button>
@@ -645,34 +753,22 @@ export function ExploreView() {
 
       {/* Curated Directory */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-ink">Stellar Ecosystem Directory</h2>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter apps by category">
-            {CATEGORY_CHIPS.map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setCategory(chip.id)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  activeCategory === chip.id
-                    ? "border-turq bg-turq text-obsidian"
-                    : "border-hairline bg-slate-panel text-muted hover:text-ink"
-                }`}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-semibold text-ink">Stellar Ecosystem Directory</h2>
+          <span className="text-xs text-muted">{filteredDapps.length} apps</span>
         </div>
 
         {dappsError && (
-          <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-4 text-xs text-danger">
+          <div
+            role="alert"
+            className="rounded-xl border border-danger/50 bg-danger-container p-4 text-xs text-on-danger-container"
+          >
             {dappsError}
           </div>
         )}
 
         {dappsLoading ? (
-          <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-xs text-muted">
+          <div className="rounded-xl border border-hairline bg-card p-6 text-xs text-muted">
             Loading Stellar apps…
           </div>
         ) : (
@@ -680,19 +776,17 @@ export function ExploreView() {
             {filteredDapps.map((entry) => (
               <article
                 key={entry.id}
-                className="flex flex-col justify-between rounded-2xl border border-hairline bg-slate-panel p-5"
+                className="flex flex-col justify-between gap-4 rounded-xl border border-hairline bg-card p-5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-semibold text-ink">{entry.name}</h3>
+                      <h3 className="font-display text-base font-semibold text-ink">{entry.name}</h3>
                       <p className="mt-1 text-xs leading-relaxed text-muted">{entry.tagline}</p>
                     </div>
                     <span
-                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
-                        entry.live_on_testnet
-                          ? "border-turq/40 bg-turq/10 text-turq"
-                          : "border-hairline bg-elevated text-muted"
+                      className={`shrink-0 rounded-full border border-hairline bg-container px-2.5 py-0.5 text-[11px] font-medium ${
+                        entry.live_on_testnet ? "text-success" : "text-muted"
                       }`}
                     >
                       {entry.live_on_testnet ? "Live" : entry.category}
@@ -700,7 +794,7 @@ export function ExploreView() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
                   <div className="flex flex-wrap gap-1.5">
                     {entry.contract_id &&
                       entry.methods.map((m) => (
@@ -708,7 +802,7 @@ export function ExploreView() {
                           key={m.name}
                           type="button"
                           onClick={() => handleLoadDappMethod(entry, m)}
-                          className="rounded-lg border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium text-turq transition-colors hover:border-turq/60"
+                          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
                         >
                           Run {m.name}
                         </button>
@@ -718,9 +812,9 @@ export function ExploreView() {
                     href={entry.explorer_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
+                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-well px-2.5 py-1 text-xs font-medium text-ink transition-colors duration-100 hover:bg-container-high"
                   >
-                    Learn more <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    Visit site <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
               </article>
@@ -733,18 +827,18 @@ export function ExploreView() {
       <details
         open={devToolsOpen}
         onToggle={(e) => setDevToolsOpen(e.currentTarget.open)}
-        className="group rounded-2xl border border-hairline bg-slate-panel"
+        className="group rounded-xl border border-hairline bg-card"
       >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
-          <span>Developer & custom contract tools</span>
+          <span>Developer &amp; custom contract tools</span>
           <ChevronDown
-            className="h-4 w-4 text-muted transition-transform group-open:rotate-180"
+            className="h-4 w-4 text-muted transition-transform duration-100 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
 
         <div className="space-y-5 border-t border-hairline p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-obsidian/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-well p-4">
             <div>
               <p className="text-xs font-semibold text-ink">Extensionless Turq Connect Demo</p>
               <p className="mt-0.5 text-xs text-muted">
@@ -753,7 +847,7 @@ export function ExploreView() {
             </div>
             <Link
               href={demoConnectHref}
-              className="inline-flex items-center gap-2 rounded-xl border border-turq/40 bg-turq/10 px-3.5 py-2 text-xs font-semibold text-turq transition-colors hover:bg-turq/20"
+              className="inline-flex items-center gap-2 rounded-lg bg-secondary-container px-3.5 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-100 hover:opacity-90"
             >
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
               Try Turq Connect
@@ -761,10 +855,12 @@ export function ExploreView() {
           </div>
 
           <div className="space-y-4">
-            <h3 className="text-sm font-semibold text-ink">Custom Soroban Contract Call</h3>
+            <h3 className="font-display text-sm font-semibold text-ink">
+              Custom Soroban Contract Call
+            </h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className="md:col-span-2">
-                <label htmlFor="invoker-contract-id" className="block text-xs font-medium text-ink">
+                <label htmlFor="invoker-contract-id" className="block text-xs font-semibold text-ink">
                   Contract address (C…)
                 </label>
                 <div className="mt-1.5 flex gap-2">
@@ -775,13 +871,13 @@ export function ExploreView() {
                     onChange={(e) => setInvokerContractInput(e.target.value)}
                     placeholder="C…"
                     spellCheck={false}
-                    className="flex-1 rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+                    className="flex-1 rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
                   <button
                     type="button"
                     onClick={() => void handleInspectSpec()}
                     disabled={inspectBusy}
-                    className="rounded-xl border border-hairline bg-elevated px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-turq/60"
+                    className="rounded-lg border border-hairline bg-well px-3 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
                   >
                     {inspectBusy ? "Loading…" : "Load spec"}
                   </button>
@@ -789,7 +885,7 @@ export function ExploreView() {
               </div>
 
               <div>
-                <label htmlFor="invoker-method" className="block text-xs font-medium text-ink">
+                <label htmlFor="invoker-method" className="block text-xs font-semibold text-ink">
                   Method name
                 </label>
                 {inspectedFns.length > 0 ? (
@@ -809,7 +905,7 @@ export function ExploreView() {
                         );
                       }
                     }}
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-elevated px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
                   >
                     {inspectedFns.map((f) => (
                       <option key={f.name} value={f.name}>
@@ -824,7 +920,7 @@ export function ExploreView() {
                     value={invokerMethod}
                     onChange={(e) => setInvokerMethod(e.target.value)}
                     placeholder="function_name"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
                 )}
               </div>
@@ -841,7 +937,7 @@ export function ExploreView() {
                       { name: `arg${prev.length}`, type: "string", value: "" },
                     ])
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-elevated px-2.5 py-1 text-xs text-ink hover:border-turq/60"
+                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-well px-2.5 py-1 text-xs font-medium text-ink hover:bg-container-high"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
                   Add argument
@@ -860,7 +956,7 @@ export function ExploreView() {
                       )
                     }
                     placeholder="arg"
-                    className="rounded-xl border border-hairline bg-obsidian px-2.5 py-1.5 font-mono text-xs text-muted sm:col-span-3"
+                    className="rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-muted sm:col-span-3"
                   />
                   <select
                     aria-label={`Argument ${idx + 1} type`}
@@ -870,7 +966,7 @@ export function ExploreView() {
                         prev.map((row, rIdx) => (rIdx === idx ? { ...row, type: e.target.value } : row)),
                       )
                     }
-                    className="rounded-xl border border-hairline bg-elevated px-2.5 py-1.5 font-mono text-xs text-ink sm:col-span-3"
+                    className="rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-ink sm:col-span-3"
                   >
                     {ARG_TYPE_OPTIONS.map((t) => (
                       <option key={t} value={t}>
@@ -889,7 +985,7 @@ export function ExploreView() {
                         )
                       }
                       placeholder="Value…"
-                      className="flex-1 rounded-xl border border-hairline bg-obsidian px-2.5 py-1.5 font-mono text-xs text-ink"
+                      className="flex-1 rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-ink"
                     />
                     <button
                       type="button"
@@ -897,7 +993,7 @@ export function ExploreView() {
                         setInvokerArgs((prev) => prev.filter((_, rIdx) => rIdx !== idx))
                       }
                       aria-label={`Remove argument ${idx + 1}`}
-                      className="rounded-xl border border-hairline bg-elevated px-2.5 text-muted hover:text-danger"
+                      className="rounded-lg border border-hairline bg-well px-2.5 text-muted hover:text-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -907,14 +1003,17 @@ export function ExploreView() {
             </div>
 
             {invokerError && (
-              <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
+              <div
+                role="alert"
+                className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+              >
                 {invokerError}
               </div>
             )}
 
             {readOutput !== null && (
-              <div className="rounded-xl border border-hairline bg-obsidian p-3 text-xs">
-                <p className="font-semibold text-turq">Read-only result</p>
+              <div className="rounded-lg border border-hairline bg-well p-3 text-xs">
+                <p className="font-semibold text-primary">Read-only result</p>
                 <pre className="mt-1 overflow-auto font-mono text-[11px] text-ink">{readOutput}</pre>
               </div>
             )}
@@ -923,7 +1022,7 @@ export function ExploreView() {
               <button
                 type="button"
                 onClick={() => void handleInvokerRead()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink transition-colors hover:border-turq/60"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 Test read-only
@@ -931,10 +1030,10 @@ export function ExploreView() {
               <button
                 type="button"
                 onClick={() => void handleInvokerWrite()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Review & sign
+                Review &amp; sign
               </button>
             </div>
           </div>

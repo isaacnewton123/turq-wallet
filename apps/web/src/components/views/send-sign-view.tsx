@@ -191,31 +191,33 @@ export function SendSignView() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto w-full max-w-[480px] space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">
-            {activeTab === "transfer" ? "Send tokens" : "Sign a message"}
+          <h1 className="font-display text-2xl font-semibold text-ink">
+            {activeTab === "transfer" ? "Send crypto" : "Sign a message"}
           </h1>
-          <p className="text-sm text-muted">
+          <p className="text-xs text-muted">
             {activeTab === "transfer"
-              ? "Send tokens anywhere on Stellar Testnet with zero gas fees."
-              : "Prove you own this wallet to a site or friend without sending tokens."}
+              ? "Zero Testnet gas fees · Signed safely on this device"
+              : "Prove you own this wallet without moving any tokens"}
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Send or sign mode"
-          className="inline-flex rounded-xl border border-hairline bg-slate-panel p-1"
+          className="inline-flex rounded-lg border border-hairline bg-container p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "transfer"}
             onClick={() => switchTab("transfer")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              activeTab === "transfer" ? "bg-elevated text-turq" : "text-muted hover:text-ink"
+            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors duration-100 ${
+              activeTab === "transfer"
+                ? "bg-tab-active text-ink"
+                : "text-muted hover:text-ink"
             }`}
           >
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -226,8 +228,10 @@ export function SendSignView() {
             role="tab"
             aria-selected={activeTab === "message"}
             onClick={() => switchTab("message")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              activeTab === "message" ? "bg-elevated text-turq" : "text-muted hover:text-ink"
+            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors duration-100 ${
+              activeTab === "message"
+                ? "bg-tab-active text-ink"
+                : "text-muted hover:text-ink"
             }`}
           >
             <FileSignature className="h-3.5 w-3.5" aria-hidden="true" />
@@ -237,12 +241,12 @@ export function SendSignView() {
       </div>
 
       {activeTab === "transfer" ? (
-        <section className="rounded-2xl border border-hairline bg-slate-panel p-6">
+        <section className="rounded-xl border border-hairline bg-card p-6 sm:p-7">
           <form onSubmit={(e) => void handleTransferSubmit(e)} className="space-y-4">
-            <div className="rounded-xl border border-hairline bg-obsidian/60 p-4 space-y-3">
+            <div className="space-y-2 rounded-lg border border-hairline bg-well p-3.5">
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="transfer-asset" className="font-medium text-muted">
-                  Token
+                <label htmlFor="transfer-asset" className="font-semibold text-muted">
+                  Asset
                 </label>
                 <span className="font-mono tabular-nums text-muted">
                   Available: {formatFriendlyAmount(selectedBalance)} {selectedMeta.symbol}
@@ -252,17 +256,17 @@ export function SendSignView() {
                 id="transfer-asset"
                 value={assetChoice}
                 onChange={(e) => setAssetChoice(e.target.value)}
-                className="w-full rounded-xl border border-hairline bg-elevated px-3.5 py-2.5 text-sm font-medium text-ink"
+                className="w-full rounded-lg border border-hairline bg-card px-3 py-2 text-sm font-medium text-ink"
               >
-                <option value={NATIVE_XLM_SAC_TESTNET}>XLM — Stellar Lumens</option>
-                <option value={USDC_SAC_TESTNET}>USDC — USD Coin</option>
+                <option value={NATIVE_XLM_SAC_TESTNET}>Stellar Lumens (XLM)</option>
+                <option value={USDC_SAC_TESTNET}>USD Coin (USDC)</option>
                 <option value="custom">Other Stellar token…</option>
               </select>
             </div>
 
             {assetChoice === "custom" && (
               <div>
-                <label htmlFor="custom-sac-input" className="block text-xs font-medium text-ink">
+                <label htmlFor="custom-sac-input" className="block text-xs font-semibold text-ink">
                   Token contract address (C…)
                 </label>
                 <input
@@ -272,13 +276,13 @@ export function SendSignView() {
                   onChange={(e) => setCustomAssetSac(e.target.value)}
                   placeholder="C…"
                   spellCheck={false}
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 font-mono text-sm text-ink"
+                  className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm text-ink"
                 />
               </div>
             )}
 
             <div>
-              <label htmlFor="transfer-recipient" className="block text-xs font-medium text-ink">
+              <label htmlFor="transfer-recipient" className="block text-xs font-semibold text-ink">
                 Recipient address
               </label>
               <input
@@ -289,20 +293,20 @@ export function SendSignView() {
                 placeholder="Paste G… or C… Stellar address…"
                 spellCheck={false}
                 required
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 font-mono text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm text-ink placeholder:text-muted/60"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between">
-                <label htmlFor="transfer-amount" className="text-xs font-medium text-ink">
+                <label htmlFor="transfer-amount" className="text-xs font-semibold text-ink">
                   Amount ({selectedMeta.symbol})
                 </label>
                 {BigInt(selectedBalance) > 0n && (
                   <button
                     type="button"
                     onClick={handleMaxAmount}
-                    className="rounded-md bg-elevated px-2 py-0.5 text-[11px] font-semibold text-turq hover:bg-hairline"
+                    className="rounded-md bg-container px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
                   >
                     Max
                   </button>
@@ -316,12 +320,12 @@ export function SendSignView() {
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="0.00"
                 required
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-3 font-mono text-lg font-semibold tabular-nums text-ink placeholder:text-muted/50"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-3 font-mono text-lg font-semibold tabular-nums text-ink placeholder:text-muted/50"
               />
             </div>
 
             <div>
-              <label htmlFor="transfer-memo" className="block text-xs font-medium text-ink">
+              <label htmlFor="transfer-memo" className="block text-xs font-semibold text-ink">
                 Note (Optional)
               </label>
               <input
@@ -330,14 +334,14 @@ export function SendSignView() {
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?…"
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
               />
             </div>
 
             {transferError && (
               <div
                 role="alert"
-                className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+                className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
               >
                 {transferError}
               </div>
@@ -346,9 +350,9 @@ export function SendSignView() {
             {lastTxHash && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-turq/40 bg-turq/10 p-3.5 text-xs text-turq"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-secondary-container p-3.5 text-xs text-on-secondary-container"
               >
-                <span>Transfer sent!</span>
+                <span className="font-semibold">Transfer sent!</span>
                 <a
                   href={stellarLabTxUrl(lastTxHash)}
                   target="_blank"
@@ -362,18 +366,18 @@ export function SendSignView() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-turq px-5 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90"
+              className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
             >
               Review transfer
             </button>
           </form>
         </section>
       ) : (
-        <div className="space-y-6">
-          <section className="rounded-2xl border border-hairline bg-slate-panel p-6">
+        <div className="space-y-5">
+          <section className="rounded-xl border border-hairline bg-card p-6 sm:p-7">
             <form onSubmit={(e) => void handleSignOffchain(e)} className="space-y-4">
               <div>
-                <label htmlFor="offchain-domain" className="block text-xs font-medium text-ink">
+                <label htmlFor="offchain-domain" className="block text-xs font-semibold text-ink">
                   Website or app domain
                 </label>
                 <input
@@ -381,12 +385,12 @@ export function SendSignView() {
                   type="text"
                   value={msgDomain}
                   onChange={(e) => setMsgDomain(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 font-mono text-sm text-ink"
+                  className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm text-ink"
                 />
               </div>
 
               <div>
-                <label htmlFor="offchain-message" className="block text-xs font-medium text-ink">
+                <label htmlFor="offchain-message" className="block text-xs font-semibold text-ink">
                   Message to sign
                 </label>
                 <textarea
@@ -396,14 +400,14 @@ export function SendSignView() {
                   onChange={(e) => setMsgText(e.target.value)}
                   placeholder="Write a statement or verification challenge…"
                   required
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-obsidian p-3 text-sm text-ink placeholder:text-muted/60"
+                  className="mt-1.5 w-full rounded-lg border border-hairline bg-well p-3 text-sm text-ink placeholder:text-muted/60"
                 />
               </div>
 
               {signError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger"
+                  className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
                 >
                   {signError}
                 </div>
@@ -412,7 +416,7 @@ export function SendSignView() {
               <button
                 type="submit"
                 disabled={signBusy || !msgText}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turq px-5 py-2.5 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
               >
                 <FileSignature className="h-4 w-4" aria-hidden="true" />
                 {signBusy ? "Signing…" : "Sign message"}
@@ -422,19 +426,19 @@ export function SendSignView() {
             {signedBundle && (
               <div
                 data-testid="signed-message-bundle"
-                className="mt-5 space-y-3 rounded-xl border border-turq/40 bg-turq/10 p-4 text-xs"
+                className="mt-5 space-y-3 rounded-lg border border-hairline bg-secondary-container p-4 text-xs text-on-secondary-container"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-turq">
+                  <span className="font-semibold">
                     Message signed! Ready to share or verify below.
                   </span>
                   <button
                     type="button"
                     onClick={() => void copySignature()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-turq/40 bg-obsidian/70 px-2.5 py-1 text-[11px] font-medium text-turq"
+                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-card px-2.5 py-1 text-[11px] font-semibold text-ink"
                   >
                     {copiedSig ? (
-                      <Check className="h-3 w-3" aria-hidden="true" />
+                      <Check className="h-3 w-3 text-success" aria-hidden="true" />
                     ) : (
                       <Copy className="h-3 w-3" aria-hidden="true" />
                     )}
@@ -451,16 +455,16 @@ export function SendSignView() {
             )}
           </section>
 
-          <section className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
+          <section className="space-y-4 rounded-xl border border-hairline bg-card p-6 sm:p-7">
             <div>
-              <h2 className="text-base font-bold text-ink">Check a signature</h2>
+              <h2 className="font-display text-lg font-semibold text-ink">Check a signature</h2>
               <p className="mt-0.5 text-xs text-muted">
                 Verify a signed message offline. Try changing a single letter in the message to confirm tampering is caught.
               </p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="verify-domain" className="block text-xs font-medium text-ink">
+                <label htmlFor="verify-domain" className="block text-xs font-semibold text-ink">
                   Domain
                 </label>
                 <input
@@ -468,11 +472,11 @@ export function SendSignView() {
                   type="text"
                   value={verifyDomain}
                   onChange={(e) => setVerifyDomain(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 font-mono text-xs text-ink"
+                  className="mt-1 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
                 />
               </div>
               <div>
-                <label htmlFor="verify-message" className="block text-xs font-medium text-ink">
+                <label htmlFor="verify-message" className="block text-xs font-semibold text-ink">
                   Message
                 </label>
                 <input
@@ -480,12 +484,12 @@ export function SendSignView() {
                   type="text"
                   value={verifyMessage}
                   onChange={(e) => setVerifyMessage(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-obsidian px-3 py-2 text-xs text-ink"
+                  className="mt-1 w-full rounded-lg border border-hairline bg-well px-3 py-2 text-xs text-ink"
                 />
               </div>
             </div>
             <TechDetails label="Signature data">
-              <label htmlFor="verify-sig" className="block text-xs font-medium text-ink">
+              <label htmlFor="verify-sig" className="block text-xs font-semibold text-ink">
                 Signature hex
               </label>
               <textarea
@@ -493,7 +497,7 @@ export function SendSignView() {
                 rows={2}
                 value={verifySigHex}
                 onChange={(e) => setVerifySigHex(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-hairline bg-obsidian p-2.5 font-mono text-[11px] text-ink"
+                className="mt-1.5 w-full rounded-lg border border-hairline bg-well p-2.5 font-mono text-[11px] text-ink"
               />
             </TechDetails>
 
@@ -507,10 +511,10 @@ export function SendSignView() {
               <div
                 data-testid="verify-message-result"
                 role="status"
-                className={`flex items-center gap-2 rounded-xl border p-3 text-xs font-medium ${
+                className={`flex items-center gap-2 rounded-lg border p-3 text-xs font-semibold ${
                   verifyResult
-                    ? "border-turq/40 bg-turq/10 text-turq"
-                    : "border-danger/50 bg-danger/10 text-danger"
+                    ? "border-primary/40 bg-secondary-container text-on-secondary-container"
+                    : "border-danger/50 bg-danger-container text-on-danger-container"
                 }`}
               >
                 {verifyResult ? (
@@ -530,7 +534,7 @@ export function SendSignView() {
               type="button"
               onClick={() => void handleVerifyOffchain()}
               disabled={!verifySigHex.trim()}
-              className="w-full rounded-xl border border-hairline bg-elevated px-4 py-2.5 text-xs font-semibold text-ink transition-colors hover:border-turq/60 disabled:opacity-40"
+              className="w-full rounded-lg border border-hairline bg-well px-4 py-2.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high disabled:opacity-40"
             >
               Verify signature
             </button>

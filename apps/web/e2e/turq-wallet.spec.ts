@@ -102,7 +102,7 @@ function extractMcpToolJson(rpcReply: {
 }
 
 async function navigateSpa(page: Page, href: string) {
-  await page.locator(`aside[aria-label="Primary wallet navigation"] a[href="${href}"]`).click();
+  await page.locator(`header nav[aria-label="Primary wallet navigation"] a[href="${href}"]`).click();
 }
 
 async function unlockIfLocked(page: Page, passphrase = "QuantumVault#2026") {
@@ -255,6 +255,21 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await tourCard.getByRole("button", { name: "Skip" }).click();
     await expect(tourCard).toBeHidden();
 
+    // Dual-mode Light/Dark theme toggle updates html.dark and swaps brand logo asset
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.getByTestId("brand-logo-img")).toHaveAttribute(
+      "src",
+      /dark-mode-logo\.png/,
+    );
+    await page.getByRole("button", { name: "Toggle color mode" }).click();
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    await expect(page.getByTestId("brand-logo-img")).toHaveAttribute(
+      "src",
+      /light-mode-logo\.png/,
+    );
+    await page.getByRole("button", { name: "Toggle color mode" }).click();
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+
     // Receive QR modal shows scannable SVG and exact wallet address
     await page.getByRole("button", { name: "Show wallet QR code to receive tokens" }).click();
     await expect(page.getByRole("heading", { name: "Receive tokens" })).toBeVisible();
@@ -267,6 +282,11 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     await page.getByRole("button", { name: "Replay tour" }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('nav[aria-label="Mobile wallet navigation"]')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      )
+      .toBe(true);
     await expect(page.getByTestId("wallet-tour-card")).toBeVisible();
     await page.getByTestId("wallet-tour-card").getByRole("button", { name: "Skip" }).click();
     await page.setViewportSize({ width: 1280, height: 720 });

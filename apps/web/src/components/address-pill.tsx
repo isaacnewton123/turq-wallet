@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { truncateStrKey } from "@/lib/stroops";
 
@@ -30,11 +30,12 @@ export function AddressPill({ address, labelPrefix = "Address", className = "" }
       aria-label={`Copy ${labelPrefix} ${address}`}
       title={address}
       translate="no"
-      className={`inline-flex items-center gap-2 rounded-md border border-hairline bg-elevated px-2.5 py-1.5 font-mono text-xs text-ink transition-colors hover:border-turq/60 ${className}`}
+      className={`inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-container px-2.5 font-mono text-xs text-ink transition-colors duration-100 ease-out hover:border-primary hover:bg-container-high sm:px-3 ${className}`}
     >
+      <KeyRound className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
       <span className="truncate">{truncateStrKey(address)}</span>
       {copied ? (
-        <Check className="h-3.5 w-3.5 shrink-0 text-turq" aria-hidden="true" />
+        <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
       ) : (
         <Copy className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
       )}

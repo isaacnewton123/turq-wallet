@@ -256,7 +256,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "loading") {
     return (
-      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
+      <div className="w-full max-w-[460px] rounded-xl border border-hairline bg-card p-6 text-sm text-muted">
         Loading Turq Connect…
       </div>
     );
@@ -264,30 +264,32 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "no_vault") {
     return (
-      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
-        <h1 className="text-lg font-bold text-ink">Set up your wallet first</h1>
+      <article className="w-full max-w-[460px] space-y-4 rounded-xl border border-hairline bg-card p-6 sm:p-8">
+        <h1 className="font-display text-xl font-semibold text-ink">Set up your wallet first</h1>
         <p className="text-sm text-muted">
           Create or import a Turq wallet before connecting to external apps.
         </p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
         >
           Go to Turq Setup
         </Link>
-      </div>
+      </article>
     );
   }
 
   if (status === "locked") {
     return (
-      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-5 w-5 text-turq" aria-hidden="true" />
-          <h1 className="text-lg font-bold text-ink">Unlock your wallet</h1>
+      <article className="w-full max-w-[460px] space-y-4 rounded-xl border border-hairline bg-card p-6 sm:p-8">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-secondary-container text-on-secondary-container">
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-xl font-semibold text-ink">Unlock your wallet</h1>
         </div>
         <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-3">
-          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-medium text-ink">
+          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-semibold text-ink">
             Password
           </label>
           <input
@@ -296,7 +298,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             value={unlockPassphrase}
             onChange={(e) => setUnlockPassphrase(e.target.value)}
             required
-            className="w-full rounded-xl border border-hairline bg-obsidian px-3.5 py-2.5 text-sm text-ink"
+            className="w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 text-sm text-ink"
           />
           {unlockError && (
             <p role="alert" className="text-xs text-danger">
@@ -306,154 +308,159 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           <button
             type="submit"
             disabled={unlockBusy}
-            className="rounded-xl bg-turq px-4 py-2 text-xs font-semibold text-obsidian"
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
           >
             {unlockBusy ? "Unlocking…" : "Unlock"}
           </button>
         </form>
-      </div>
+      </article>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-hairline bg-slate-panel p-6 space-y-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-turq/30 bg-turq/10 text-turq">
-            <Link2 className="h-5 w-5" aria-hidden="true" />
-          </div>
+    <article className="w-full max-w-[480px] space-y-5 rounded-xl border border-hairline bg-card p-6 sm:p-8">
+      <header className="flex flex-col items-center space-y-2 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-hairline bg-secondary-container text-on-secondary-container">
+          <Link2 className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <h1 className="font-display text-2xl font-semibold text-ink">App Connection Request</h1>
+        <p className="text-sm text-muted">
+          Review what this app is asking before approving
+        </p>
+      </header>
+
+      {callbackValidation.blockedError && (
+        <div
+          data-testid="blocked-callback-alert"
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-danger bg-danger-container p-4 text-xs text-on-danger-container"
+        >
+          <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
-            <h1 className="text-lg font-bold text-ink">App Connection Request</h1>
-            <p className="text-xs text-muted">
-              Review what this app is asking before approving
-            </p>
+            <p className="font-bold">Unsafe Return Link Blocked</p>
+            <p className="mt-1">{callbackValidation.blockedError}</p>
           </div>
         </div>
+      )}
 
-        {callbackValidation.blockedError && (
-          <div
-            data-testid="blocked-callback-alert"
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-danger bg-danger/15 p-4 text-xs text-danger"
-          >
-            <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-bold">Unsafe Return Link Blocked</p>
-              <p className="mt-1">{callbackValidation.blockedError}</p>
+      {urlParsed.parseError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-danger/50 bg-danger-container p-4 text-xs text-on-danger-container"
+        >
+          {urlParsed.parseError}
+        </div>
+      )}
+
+      {activeRequest ? (
+        <div className="space-y-4">
+          <div className="space-y-2.5 rounded-lg border border-hairline bg-well p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted">Requesting app</span>
+              <span data-testid="connect-origin" className="font-semibold text-primary">
+                {requestingOrigin}
+              </span>
             </div>
-          </div>
-        )}
-
-        {urlParsed.parseError && (
-          <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-4 text-xs text-danger">
-            {urlParsed.parseError}
-          </div>
-        )}
-
-        {activeRequest ? (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-hairline bg-obsidian/70 p-4 text-xs space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted">Requesting app</span>
-                <span data-testid="connect-origin" className="font-semibold text-turq">
-                  {requestingOrigin}
-                </span>
-              </div>
-              {activeRequest.summary && (
-                <p className="border-t border-hairline pt-2.5 text-sm font-medium text-ink">
-                  {activeRequest.summary}
-                </p>
-              )}
-              {activeRequest.message && (
-                <div className="border-t border-hairline pt-2.5">
-                  <span className="text-muted">Message</span>
-                  <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-slate-panel p-2.5 font-mono text-xs text-ink">
-                    {activeRequest.message}
-                  </pre>
-                </div>
-              )}
-            </div>
-
-            <TechDetails label="View technical request details">
-              <div className="space-y-2">
-                <p>
-                  <span className="text-ink">Method:</span>{" "}
-                  <code className="font-mono">{activeRequest.method}</code>
-                </p>
-                {activeRequest.unsignedXdr && (
-                  <pre className="max-h-24 overflow-auto break-all rounded bg-obsidian p-2 font-mono text-[10px] text-muted">
-                    {activeRequest.unsignedXdr}
-                  </pre>
-                )}
-              </div>
-            </TechDetails>
-
-            {actionError && (
-              <div role="alert" className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-xs text-danger">
-                {actionError}
+            {activeRequest.summary && (
+              <p className="border-t border-hairline pt-2.5 text-sm font-medium text-ink">
+                {activeRequest.summary}
+              </p>
+            )}
+            {activeRequest.message && (
+              <div className="border-t border-hairline pt-2.5">
+                <span className="text-muted">Message</span>
+                <pre className="mt-1 whitespace-pre-wrap rounded-lg border border-hairline bg-card p-2.5 font-mono text-xs text-ink">
+                  {activeRequest.message}
+                </pre>
               </div>
             )}
+          </div>
 
-            {rejected && (
-              <div role="status" className="rounded-xl border border-caution/40 bg-caution/10 p-3 text-xs text-caution">
-                Declined. Nothing was signed.
+          <TechDetails label="View technical request details">
+            <div className="space-y-2">
+              <p>
+                <span className="text-ink">Method:</span>{" "}
+                <code className="font-mono">{activeRequest.method}</code>
+              </p>
+              {activeRequest.unsignedXdr && (
+                <pre className="max-h-24 overflow-auto break-all rounded-lg border border-hairline bg-card p-2 font-mono text-[10px] text-muted">
+                  {activeRequest.unsignedXdr}
+                </pre>
+              )}
+            </div>
+          </TechDetails>
+
+          {actionError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+            >
+              {actionError}
+            </div>
+          )}
+
+          {rejected && (
+            <div
+              role="status"
+              className="rounded-lg border border-caution/60 bg-container p-3 text-xs text-caution"
+            >
+              Declined. Nothing was signed.
+            </div>
+          )}
+
+          {Boolean(signedOutput) && (
+            <div
+              data-testid="turq-connect-result"
+              className="space-y-3 rounded-lg border border-hairline bg-secondary-container p-4 text-xs text-on-secondary-container"
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                Approved &amp; Signed
               </div>
-            )}
+              <TechDetails label="View signed response">
+                <pre className="max-h-40 overflow-auto rounded-lg border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+                  {JSON.stringify(signedOutput, null, 2)}
+                </pre>
+              </TechDetails>
+              {redirectUrl && (
+                <a
+                  href={redirectUrl}
+                  className="inline-flex items-center rounded-lg bg-primary px-3.5 py-2 font-semibold text-on-primary"
+                >
+                  Return to app
+                </a>
+              )}
+            </div>
+          )}
 
-            {Boolean(signedOutput) && (
-              <div
-                data-testid="turq-connect-result"
-                className="space-y-3 rounded-xl border border-turq/40 bg-turq/10 p-4 text-xs"
+          {!signedOutput && !rejected && (
+            <div className="grid grid-cols-2 gap-3 border-t border-hairline pt-4">
+              <button
+                type="button"
+                onClick={handleReject}
+                disabled={busy}
+                className="rounded-lg border border-hairline bg-well px-4 py-2.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
               >
-                <div className="flex items-center gap-2 font-semibold text-turq">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Approved & Signed
-                </div>
-                <TechDetails label="View signed response">
-                  <pre className="max-h-40 overflow-auto rounded bg-obsidian p-2.5 font-mono text-[11px] text-ink">
-                    {JSON.stringify(signedOutput, null, 2)}
-                  </pre>
-                </TechDetails>
-                {redirectUrl && (
-                  <a
-                    href={redirectUrl}
-                    className="inline-flex items-center rounded-xl bg-turq px-3.5 py-2 font-semibold text-obsidian"
-                  >
-                    Return to app
-                  </a>
-                )}
-              </div>
-            )}
-
-            {!signedOutput && !rejected && (
-              <div className="flex flex-wrap justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={handleReject}
-                  disabled={busy}
-                  className="rounded-xl border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-muted hover:text-ink"
-                >
-                  Decline
-                </button>
-                <button
-                  type="button"
-                  data-testid="turq-connect-approve-btn"
-                  onClick={() => void handleApprove()}
-                  disabled={busy || Boolean(callbackValidation.blockedError)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-turq px-5 py-2 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  {busy ? "Signing…" : "Approve"}
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <p className="text-xs text-muted">
-            Waiting for a request from an external Stellar app.
-          </p>
-        )}
-      </div>
-    </div>
+                Decline
+              </button>
+              <button
+                type="button"
+                data-testid="turq-connect-approve-btn"
+                onClick={() => void handleApprove()}
+                disabled={busy || Boolean(callbackValidation.blockedError)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                {busy ? "Signing…" : "Approve"}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="text-center text-xs text-muted">
+          Waiting for a request from an external Stellar app.
+        </p>
+      )}
+    </article>
   );
 }

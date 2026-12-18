@@ -1,32 +1,100 @@
 @import "tailwindcss";
 
 :root {
-  --bg-obsidian: #070b0e;
-  --bg-slate: #0d1419;
-  --bg-elevated: #131d24;
-  --border-hairline: #1e2d38;
-  --accent-turq: #14d8c4;
-  --accent-cyan: #22e6ff;
-  --text-primary: #eef5f7;
-  --text-muted: #8ca0ae;
-  --status-caution: #f5a524;
-  --status-danger: #f45b69;
+  --surface: #f6faf9;
+  --surface-card: #ffffff;
+  --surface-well: #f1f4f3;
+  --surface-container: #ebefee;
+  --surface-high: #e5e9e8;
+  --surface-highest: #dfe3e2;
+  --surface-lowest: #ffffff;
+  --surface-tab-active: #ffffff;
+  --on-surface: #181c1c;
+  --on-surface-variant: #3e4948;
+  --outline: #6e7979;
+  --outline-variant: #bdc9c8;
+  --primary: #005f60;
+  --on-primary: #ffffff;
+  --primary-container: #0d7a7a;
+  --on-primary-container: #affffe;
+  --secondary-container: #c7e9e8;
+  --on-secondary-container: #153535;
+  --accent: #14b8a6;
+  --success: #0b7b55;
+  --warning: #a25905;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+  color-scheme: light;
+}
+
+html.dark {
+  --surface: #101414;
+  --surface-card: #181c1c;
+  --surface-well: #1c2020;
+  --surface-container: #1c2020;
+  --surface-high: #262b2b;
+  --surface-highest: #313635;
+  --surface-lowest: #0b0f0f;
+  --surface-tab-active: #262b2b;
+  --on-surface: #dfe3e2;
+  --on-surface-variant: #bdc9c8;
+  --outline: #889392;
+  --outline-variant: #3e4948;
+  --primary: #7dd5d4;
+  --on-primary: #003737;
+  --primary-container: #0d7a7a;
+  --on-primary-container: #affffe;
+  --secondary-container: #2d4c4c;
+  --on-secondary-container: #d6f2f1;
+  --accent: #14b8a6;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
   color-scheme: dark;
 }
 
 @theme inline {
-  --color-obsidian: var(--bg-obsidian);
-  --color-slate-panel: var(--bg-slate);
-  --color-elevated: var(--bg-elevated);
-  --color-hairline: var(--border-hairline);
-  --color-turq: var(--accent-turq);
-  --color-cyan-glow: var(--accent-cyan);
-  --color-ink: var(--text-primary);
-  --color-muted: var(--text-muted);
-  --color-caution: var(--status-caution);
-  --color-danger: var(--status-danger);
-  --font-sans: var(--font-sans), "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-surface: var(--surface);
+  --color-card: var(--surface-card);
+  --color-well: var(--surface-well);
+  --color-container: var(--surface-container);
+  --color-container-high: var(--surface-high);
+  --color-container-highest: var(--surface-highest);
+  --color-lowest: var(--surface-lowest);
+  --color-tab-active: var(--surface-tab-active);
+  --color-ink: var(--on-surface);
+  --color-muted: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-hairline: var(--outline-variant);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-caution: var(--warning);
+  --color-danger: var(--error);
+  --color-on-danger: var(--on-error);
+  --color-danger-container: var(--error-container);
+  --color-on-danger-container: var(--on-error-container);
+
+  /* Semantic aliases preserved for existing utility classes */
+  --color-obsidian: var(--surface);
+  --color-slate-panel: var(--surface-card);
+  --color-elevated: var(--surface-well);
+  --color-turq: var(--primary);
+  --color-cyan-glow: var(--accent);
+
+  --font-display: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  --font-sans: var(--font-sans), "Instrument Sans", system-ui, sans-serif;
+  --font-mono: var(--font-mono), "Space Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @media (pointer: fine) {
@@ -37,11 +105,11 @@
 
 html,
 body {
-  background-color: var(--bg-obsidian);
-  color: var(--text-primary);
+  background-color: var(--surface);
+  color: var(--on-surface);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
-  -webkit-tap-highlight-color: rgba(20, 216, 196, 0.16);
+  -webkit-tap-highlight-color: rgba(20, 184, 166, 0.16);
 }
 
 .font-mono,
@@ -56,25 +124,20 @@ a,
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-cyan);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 select,
 select option {
-  background-color: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-input,
-textarea,
-select {
-  color-scheme: dark;
+  background-color: var(--surface-well);
+  color: var(--on-surface);
 }
 
 h1,
 h2,
 h3 {
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   text-wrap: balance;
 }
 
@@ -83,11 +146,11 @@ h3 {
   left: -9999px;
   top: 0;
   z-index: 100;
-  background: var(--accent-turq);
-  color: var(--bg-obsidian);
+  background: var(--primary);
+  color: var(--on-primary);
   padding: 0.5rem 1rem;
   font-weight: 600;
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
 }
 
 .skip-link:focus {
