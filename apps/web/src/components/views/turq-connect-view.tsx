@@ -256,7 +256,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "loading") {
     return (
-      <div className="w-full max-w-[460px] rounded-xl border border-hairline bg-card p-6 text-sm text-muted">
+      <div className="surface-sheet w-full max-w-[460px] p-6 text-sm text-muted">
         Loading Turq Connect…
       </div>
     );
@@ -264,14 +264,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "no_vault") {
     return (
-      <article className="w-full max-w-[460px] space-y-4 rounded-xl border border-hairline bg-card p-6 sm:p-8">
-        <h1 className="font-display text-xl font-semibold text-ink">Set up your wallet first</h1>
+      <article className="surface-sheet w-full max-w-[460px] space-y-4 p-7 sm:p-8">
+        <h1 className="text-xl font-semibold text-ink">Set up your wallet first</h1>
         <p className="text-sm text-muted">
           Create or import a Turq wallet before connecting to external apps.
         </p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+          className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
         >
           Go to Turq Setup
         </Link>
@@ -281,15 +281,15 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "locked") {
     return (
-      <article className="w-full max-w-[460px] space-y-4 rounded-xl border border-hairline bg-card p-6 sm:p-8">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-secondary-container text-on-secondary-container">
+      <article className="surface-sheet w-full max-w-[460px] space-y-5 p-7 sm:p-8">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
             <KeyRound className="h-4 w-4" aria-hidden="true" />
           </div>
-          <h1 className="font-display text-xl font-semibold text-ink">Unlock your wallet</h1>
+          <h1 className="text-xl font-semibold text-ink">Unlock your wallet</h1>
         </div>
-        <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-3">
-          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-semibold text-ink">
+        <form onSubmit={(e) => void handleUnlockInline(e)} className="space-y-4">
+          <label htmlFor="connect-unlock-passphrase" className="block text-xs font-medium text-ink">
             Password
           </label>
           <input
@@ -298,7 +298,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             value={unlockPassphrase}
             onChange={(e) => setUnlockPassphrase(e.target.value)}
             required
-            className="w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 text-sm text-ink"
+            className="w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink"
           />
           {unlockError && (
             <p role="alert" className="text-xs text-danger">
@@ -308,7 +308,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           <button
             type="submit"
             disabled={unlockBusy}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
+            className="h-11 w-full rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
           >
             {unlockBusy ? "Unlocking…" : "Unlock"}
           </button>
@@ -318,12 +318,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   }
 
   return (
-    <article className="w-full max-w-[480px] space-y-5 rounded-xl border border-hairline bg-card p-6 sm:p-8">
-      <header className="flex flex-col items-center space-y-2 text-center">
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-hairline bg-secondary-container text-on-secondary-container">
+    <article className="surface-sheet w-full max-w-[480px] space-y-5 p-7 sm:p-8">
+      <header className="flex flex-col items-center space-y-2.5 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
           <Link2 className="h-5 w-5" aria-hidden="true" />
         </div>
-        <h1 className="font-display text-2xl font-semibold text-ink">App Connection Request</h1>
+        <h1 className="text-2xl font-semibold text-ink">App Connection Request</h1>
         <p className="text-sm text-muted">
           Review what this app is asking before approving
         </p>
@@ -333,11 +333,11 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         <div
           data-testid="blocked-callback-alert"
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-danger bg-danger-container p-4 text-xs text-on-danger-container"
+          className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
         >
           <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
-            <p className="font-bold">Unsafe Return Link Blocked</p>
+            <p className="font-semibold">Unsafe Return Link Blocked</p>
             <p className="mt-1">{callbackValidation.blockedError}</p>
           </div>
         </div>
@@ -346,7 +346,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       {urlParsed.parseError && (
         <div
           role="alert"
-          className="rounded-lg border border-danger/50 bg-danger-container p-4 text-xs text-on-danger-container"
+          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
         >
           {urlParsed.parseError}
         </div>
@@ -354,22 +354,22 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
       {activeRequest ? (
         <div className="space-y-4">
-          <div className="space-y-2.5 rounded-lg border border-hairline bg-well p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="divide-y divide-hairline rounded-2xl bg-well px-4 py-1 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
               <span className="text-muted">Requesting app</span>
               <span data-testid="connect-origin" className="font-semibold text-primary">
                 {requestingOrigin}
               </span>
             </div>
             {activeRequest.summary && (
-              <p className="border-t border-hairline pt-2.5 text-sm font-medium text-ink">
+              <p className="py-3 text-sm font-medium text-ink">
                 {activeRequest.summary}
               </p>
             )}
             {activeRequest.message && (
-              <div className="border-t border-hairline pt-2.5">
+              <div className="py-3">
                 <span className="text-muted">Message</span>
-                <pre className="mt-1 whitespace-pre-wrap rounded-lg border border-hairline bg-card p-2.5 font-mono text-xs text-ink">
+                <pre className="mt-1.5 whitespace-pre-wrap rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
                   {activeRequest.message}
                 </pre>
               </div>
@@ -383,7 +383,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 <code className="font-mono">{activeRequest.method}</code>
               </p>
               {activeRequest.unsignedXdr && (
-                <pre className="max-h-24 overflow-auto break-all rounded-lg border border-hairline bg-card p-2 font-mono text-[10px] text-muted">
+                <pre className="max-h-24 overflow-auto break-all rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
                   {activeRequest.unsignedXdr}
                 </pre>
               )}
@@ -393,7 +393,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {actionError && (
             <div
               role="alert"
-              className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
             >
               {actionError}
             </div>
@@ -402,7 +402,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {rejected && (
             <div
               role="status"
-              className="rounded-lg border border-caution/60 bg-container p-3 text-xs text-caution"
+              className="rounded-2xl border border-caution/30 bg-container p-3.5 text-xs text-caution"
             >
               Declined. Nothing was signed.
             </div>
@@ -411,21 +411,21 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {Boolean(signedOutput) && (
             <div
               data-testid="turq-connect-result"
-              className="space-y-3 rounded-lg border border-hairline bg-secondary-container p-4 text-xs text-on-secondary-container"
+              className="space-y-3 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
             >
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 Approved &amp; Signed
               </div>
               <TechDetails label="View signed response">
-                <pre className="max-h-40 overflow-auto rounded-lg border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+                <pre className="max-h-40 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
                   {JSON.stringify(signedOutput, null, 2)}
                 </pre>
               </TechDetails>
               {redirectUrl && (
                 <a
                   href={redirectUrl}
-                  className="inline-flex items-center rounded-lg bg-primary px-3.5 py-2 font-semibold text-on-primary"
+                  className="inline-flex items-center rounded-full bg-primary px-4 py-2 font-semibold text-on-primary"
                 >
                   Return to app
                 </a>
@@ -439,7 +439,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 type="button"
                 onClick={handleReject}
                 disabled={busy}
-                className="rounded-lg border border-hairline bg-well px-4 py-2.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                className="h-11 rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               >
                 Decline
               </button>
@@ -448,7 +448,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 data-testid="turq-connect-approve-btn"
                 onClick={() => void handleApprove()}
                 disabled={busy || Boolean(callbackValidation.blockedError)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 {busy ? "Signing…" : "Approve"}

@@ -30,7 +30,7 @@ export function AddressPill({ address, labelPrefix = "Address", className = "" }
       aria-label={`Copy ${labelPrefix} ${address}`}
       title={address}
       translate="no"
-      className={`inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-container px-2.5 font-mono text-xs text-ink transition-colors duration-100 ease-out hover:border-primary hover:bg-container-high sm:px-3 ${className}`}
+      className={`inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high ${className}`}
     >
       <KeyRound className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
       <span className="truncate">{truncateStrKey(address)}</span>

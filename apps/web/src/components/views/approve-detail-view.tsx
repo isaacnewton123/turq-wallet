@@ -112,7 +112,7 @@ export function ApproveDetailView() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[480px] rounded-xl border border-hairline bg-card p-6 text-sm text-muted">
+      <div className="surface-sheet mx-auto max-w-[480px] p-6 text-sm text-muted">
         Loading request details…
       </div>
     );
@@ -122,7 +122,7 @@ export function ApproveDetailView() {
     return (
       <div
         role="alert"
-        className="mx-auto max-w-[480px] rounded-xl border border-danger/50 bg-danger-container p-6 text-sm text-on-danger-container"
+        className="mx-auto max-w-[480px] rounded-3xl border border-danger/30 bg-danger-container p-6 text-sm text-on-danger-container"
       >
         {loadError ?? "Approval request not found."}
       </div>
@@ -134,17 +134,17 @@ export function ApproveDetailView() {
   const assetMeta = friendlyAssetMeta(item.asset_or_contract);
 
   return (
-    <div className="mx-auto max-w-[500px] space-y-5">
+    <div className="mx-auto max-w-[500px] space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-ink">Review AI Request</h1>
-          <p className="text-sm text-muted">
+          <h1 className="text-2xl font-semibold text-ink">Review AI Request</h1>
+          <p className="mt-1 text-sm text-muted">
             Check the details below before approving from your wallet.
           </p>
         </div>
         <Link
           href="/agents"
-          className="rounded-lg border border-hairline bg-well px-3.5 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+          className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
         >
           Back to AI Agents
         </Link>
@@ -153,18 +153,18 @@ export function ApproveDetailView() {
       {addressMismatch && (
         <div
           role="alert"
-          className="rounded-xl border border-danger/50 bg-danger-container p-4 text-xs text-on-danger-container"
+          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
         >
           This request belongs to wallet <code className="font-mono">{item.c_address}</code>, while
           your current unlocked wallet is <code className="font-mono">{identity.c_address}</code>.
         </div>
       )}
 
-      <article className="space-y-5 rounded-xl border border-hairline bg-card p-6 sm:p-7">
+      <article className="surface-sheet space-y-5 p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             data-testid="approval-detail-status"
-            className={`rounded-full border border-hairline bg-container px-3 py-1 text-xs font-semibold ${
+            className={`rounded-full bg-well px-3 py-1 text-xs font-semibold ${
               item.status === "APPROVED_SETTLED"
                 ? "text-success"
                 : item.status === "PENDING_APPROVAL"
@@ -177,17 +177,17 @@ export function ApproveDetailView() {
           <span className="text-xs font-medium text-muted">Network fee: Free</span>
         </div>
 
-        <p className="font-display text-lg font-semibold text-ink">{item.summary}</p>
+        <p className="text-lg font-semibold text-ink">{item.summary}</p>
 
-        <div className="space-y-2.5 rounded-lg border border-hairline bg-well p-4 text-xs">
-          <div className="flex items-center justify-between gap-2">
+        <div className="divide-y divide-hairline rounded-2xl bg-well px-4 py-1 text-xs">
+          <div className="flex items-center justify-between gap-2 py-3">
             <span className="text-muted">Amount</span>
-            <span className="font-mono text-sm font-bold tabular-nums text-primary">
+            <span className="text-sm font-semibold tabular-nums text-primary">
               {formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
             </span>
           </div>
           {item.recipient && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
               <span className="text-muted">Recipient</span>
               <span className="break-all font-mono text-ink" translate="no">
                 {item.recipient}
@@ -197,7 +197,7 @@ export function ApproveDetailView() {
         </div>
 
         {item.risk_flags.length > 0 && (
-          <div className="space-y-2 rounded-lg border border-caution/60 bg-container p-4 text-xs">
+          <div className="space-y-2 rounded-2xl border border-caution/30 bg-container p-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-caution">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               Things to check
@@ -228,7 +228,7 @@ export function ApproveDetailView() {
                 {item.asset_or_contract} ({item.method})
               </code>
             </p>
-            <pre className="max-h-36 overflow-auto rounded-lg border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+            <pre className="max-h-36 overflow-auto rounded-xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
               {JSON.stringify(item.args_json, null, 2)}
             </pre>
           </div>
@@ -237,7 +237,7 @@ export function ApproveDetailView() {
         {item.tx_hash && (
           <div
             data-testid="approval-settled-banner"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-secondary-container p-4 text-xs text-on-secondary-container"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
           >
             <span className="inline-flex items-center gap-2 font-semibold">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -257,7 +257,7 @@ export function ApproveDetailView() {
         {actionError && (
           <div
             role="alert"
-            className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
           >
             {actionError}
           </div>
@@ -269,7 +269,7 @@ export function ApproveDetailView() {
               type="button"
               onClick={() => void handleReject()}
               disabled={busy || addressMismatch}
-              className="rounded-lg bg-danger-container px-4 py-2.5 text-xs font-semibold text-on-danger-container transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
+              className="h-11 rounded-full bg-danger-container px-4 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
             >
               Decline
             </button>
@@ -278,7 +278,7 @@ export function ApproveDetailView() {
               data-testid="approve-detail-sign-btn"
               onClick={() => void handleApproveAndSign()}
               disabled={busy || addressMismatch}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               {busy ? "Confirming…" : "Approve & send"}

@@ -207,12 +207,11 @@ export function OnboardingStudio() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface text-ink">
-      {/* Minimalist Top Bar (Stitch Setup Pattern) */}
-      <header className="flex h-16 items-center justify-between px-4 sm:px-6">
-        <span className="text-xs font-semibold text-muted">Set up Turq Wallet</span>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-hairline bg-container px-2.5 py-1 text-xs font-medium text-muted">
+    <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
+      <header className="mx-auto flex h-16 w-full max-w-[1040px] items-center justify-between px-4 sm:px-6">
+        <BrandLogo size={26} />
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-full border border-hairline bg-well px-3 py-1 text-xs font-medium text-muted">
             Step {effectiveStep} of 4
           </span>
           <ThemeToggle />
@@ -220,29 +219,28 @@ export function OnboardingStudio() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
-        <div className="w-full max-w-[520px] space-y-5">
-          {/* Progress bar */}
-          <div aria-hidden="true" className="grid grid-cols-4 gap-2">
+        <div className="w-full max-w-[500px] space-y-5">
+          <div aria-hidden="true" className="grid grid-cols-4 gap-2 px-1">
             {[1, 2, 3, 4].map((idx) => (
               <div
                 key={idx}
-                className={`h-1.5 rounded-full transition-colors duration-100 ${
+                className={`h-1 rounded-full transition-colors duration-150 ${
                   idx <= effectiveStep ? "bg-primary" : "bg-hairline"
                 }`}
               />
             ))}
           </div>
 
-          <article className="rounded-xl border border-hairline bg-card p-6 sm:p-8">
+          <article className="surface-sheet p-7 sm:p-9">
             {effectiveStep === 1 && (
-              <div className="space-y-6">
-                <header className="flex flex-col items-center space-y-2.5 text-center">
-                  <BrandLogo size={36} subtitle="QUANTUM" />
-                  <h1 className="pt-1 font-display text-2xl font-semibold tracking-tight text-ink">
+              <div className="space-y-7">
+                <header className="flex flex-col items-center space-y-3 text-center">
+                  <BrandLogo size={40} />
+                  <h1 className="pt-1 text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">
                     Your quantum-safe Stellar wallet
                   </h1>
-                  <p className="text-sm leading-relaxed text-muted">
-                    Send tokens, explore Stellar apps, and set safe spending rules for AI assistants. Your keys never leave this device.
+                  <p className="max-w-sm text-sm leading-relaxed text-muted">
+                    Send tokens, explore Stellar apps, and set safe spending rules for AI assistants. Your keys stay on this device.
                   </p>
                 </header>
 
@@ -250,14 +248,14 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     onClick={() => startFlow("create")}
-                    className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+                    className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                   >
                     Create a new wallet
                   </button>
                   <button
                     type="button"
                     onClick={() => startFlow("import")}
-                    className="w-full rounded-lg border border-hairline bg-well px-5 py-3 text-sm font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                    className="h-11 w-full rounded-full bg-well px-6 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     I already have a recovery phrase
                   </button>
@@ -278,24 +276,24 @@ export function OnboardingStudio() {
                 <button
                   type="button"
                   onClick={goBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-100 hover:text-ink"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
                 </button>
 
                 <div>
-                  <h1 className="font-display text-xl font-semibold text-ink">
+                  <h1 className="text-xl font-semibold text-ink">
                     {flow === "create" ? "Create a password" : "Create a password for this device"}
                   </h1>
-                  <p className="mt-1 text-sm text-muted">
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted">
                     This locks your wallet on this browser so nobody else using your device can open it.
                   </p>
                 </div>
 
                 <div className="space-y-4">
                   <div>
-                    <label htmlFor="onboard-password" className="block text-sm font-medium text-ink">
+                    <label htmlFor="onboard-password" className="block text-xs font-medium text-ink">
                       Password
                     </label>
                     <input
@@ -306,11 +304,11 @@ export function OnboardingStudio() {
                       placeholder="At least 8 characters…"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
                     />
                   </div>
                   <div>
-                    <label htmlFor="onboard-password-confirm" className="block text-sm font-medium text-ink">
+                    <label htmlFor="onboard-password-confirm" className="block text-xs font-medium text-ink">
                       Confirm password
                     </label>
                     <input
@@ -321,7 +319,7 @@ export function OnboardingStudio() {
                       placeholder="Re-enter your password…"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
                     />
                   </div>
                 </div>
@@ -329,7 +327,7 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
                   >
                     {errorMsg}
                   </div>
@@ -338,7 +336,7 @@ export function OnboardingStudio() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
+                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
                 >
                   {flow === "create"
                     ? "Continue"
@@ -356,17 +354,15 @@ export function OnboardingStudio() {
                   type="button"
                   onClick={goBack}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-100 hover:text-ink"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
                 </button>
 
                 <div>
-                  <h1 className="font-display text-xl font-semibold text-ink">
-                    Save your recovery phrase
-                  </h1>
-                  <p className="mt-1 text-sm text-muted">
+                  <h1 className="text-xl font-semibold text-ink">Save your recovery phrase</h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted">
                     Write these 24 words down somewhere safe. Nobody at Turq can reset or recover them if lost.
                   </p>
                 </div>
@@ -375,7 +371,7 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     onClick={() => void handleCopyMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     {copiedPhrase ? (
                       <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
@@ -387,7 +383,7 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     onClick={() => void loadNewMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                     New phrase
@@ -401,7 +397,7 @@ export function OnboardingStudio() {
                   {generatedWords.map((word, idx) => (
                     <div
                       key={`${idx}-${word}`}
-                      className="flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs"
+                      className="flex items-center gap-1.5 rounded-xl bg-well px-2.5 py-2 font-mono text-xs"
                       translate="no"
                     >
                       <span className="text-[11px] text-muted">{idx + 1}.</span>
@@ -412,7 +408,7 @@ export function OnboardingStudio() {
 
                 <label
                   htmlFor="confirm-mnemonic-backup"
-                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-hairline bg-well p-3 text-xs text-ink"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-2xl bg-well p-3.5 text-xs text-ink"
                 >
                   <input
                     id="confirm-mnemonic-backup"
@@ -452,7 +448,7 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
                   >
                     {errorMsg}
                   </div>
@@ -462,7 +458,7 @@ export function OnboardingStudio() {
                   type="button"
                   onClick={() => void handleFinalDeploy()}
                   disabled={busy}
-                  className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-50"
+                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "Setting up your wallet…" : "Create wallet"}
                 </button>
@@ -475,22 +471,22 @@ export function OnboardingStudio() {
                 <button
                   type="button"
                   onClick={goBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-100 hover:text-ink"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
                 </button>
 
                 <div>
-                  <h1 className="font-display text-xl font-semibold text-ink">Import your wallet</h1>
-                  <p className="mt-1 text-sm text-muted">
+                  <h1 className="text-xl font-semibold text-ink">Import your wallet</h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted">
                     Enter your 24-word recovery phrase separated by spaces. Your existing Stellar balance and settings will load automatically.
                   </p>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between">
-                    <label htmlFor="restore-mnemonic-input" className="text-sm font-medium text-ink">
+                    <label htmlFor="restore-mnemonic-input" className="text-xs font-medium text-ink">
                       24-word recovery phrase
                     </label>
                     <span className="font-mono text-xs text-muted">{importWordCount} / 24 words</span>
@@ -503,7 +499,7 @@ export function OnboardingStudio() {
                     placeholder="Paste or type your 24 words…"
                     spellCheck={false}
                     autoComplete="off"
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-well p-3 font-mono text-sm text-ink placeholder:text-muted/60"
+                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well p-4 font-mono text-sm text-ink placeholder:text-muted/60"
                   />
                 </div>
 
@@ -527,7 +523,7 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
                   >
                     {errorMsg}
                   </div>
@@ -535,7 +531,7 @@ export function OnboardingStudio() {
 
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                 >
                   Continue
                 </button>
@@ -545,7 +541,7 @@ export function OnboardingStudio() {
             {/* Step 4: Ready */}
             {effectiveStep === 4 && identity && (
               <div className="space-y-6 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-hairline bg-secondary-container text-on-secondary-container">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
                   {flow === "import" ? (
                     <KeyRound className="h-7 w-7" aria-hidden="true" />
                   ) : (
@@ -554,7 +550,7 @@ export function OnboardingStudio() {
                 </div>
 
                 <div>
-                  <h1 className="font-display text-2xl font-semibold text-ink">
+                  <h1 className="text-2xl font-semibold text-ink">
                     {flow === "import" ? "Wallet restored" : "Your wallet is ready"}
                   </h1>
                   <p className="mt-1.5 text-sm text-muted">
@@ -564,14 +560,14 @@ export function OnboardingStudio() {
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-hairline bg-well p-4 text-left">
+                <div className="rounded-2xl bg-well p-4 text-left">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-muted">Your wallet address</span>
+                    <span className="text-xs font-medium text-muted">Your wallet address</span>
                     <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
                   </div>
                   <p
                     data-testid="ready-c-address"
-                    className="mt-2 break-all font-mono text-xs text-ink"
+                    className="mt-2.5 break-all font-mono text-xs leading-relaxed text-ink"
                     translate="no"
                   >
                     {identity.c_address}
@@ -583,7 +579,7 @@ export function OnboardingStudio() {
                     type="button"
                     data-testid="open-wallet-btn"
                     onClick={() => finishOnboarding({ startTour: flow === "create" })}
-                    className="w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+                    className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                   >
                     Open wallet
                   </button>
@@ -591,7 +587,7 @@ export function OnboardingStudio() {
                     <button
                       type="button"
                       onClick={() => finishOnboarding({ startTour: false })}
-                      className="w-full rounded-lg py-2 text-xs font-semibold text-muted transition-colors duration-100 hover:text-ink"
+                      className="w-full rounded-full py-2 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
                     >
                       Skip welcome tour
                     </button>

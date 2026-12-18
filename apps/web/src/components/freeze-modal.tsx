@@ -140,19 +140,19 @@ function FreezeModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs overscroll-contain"
       role="presentation"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="freeze-modal-title"
-        className="w-full max-w-md rounded-xl border border-hairline bg-card p-6"
+        className="surface-sheet w-full max-w-md p-6 sm:p-7"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
-              className={`flex h-10 w-10 items-center justify-center rounded-lg border border-hairline ${
+              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
                 targetFreezeState
                   ? "bg-danger-container text-on-danger-container"
                   : "bg-secondary-container text-on-secondary-container"
@@ -165,7 +165,7 @@ function FreezeModalDialog({
               )}
             </div>
             <div>
-              <h2 id="freeze-modal-title" className="font-display text-lg font-semibold text-ink">
+              <h2 id="freeze-modal-title" className="text-lg font-semibold text-ink">
                 {targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
               </h2>
               <p className="text-xs text-muted">Emergency safety switch</p>
@@ -176,7 +176,7 @@ function FreezeModalDialog({
             onClick={closeFreezeModal}
             disabled={busy}
             aria-label="Close wallet pause dialog"
-            className="rounded-lg p-1.5 text-muted transition-colors duration-100 hover:bg-container-high hover:text-ink disabled:opacity-40"
+            className="rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -190,7 +190,7 @@ function FreezeModalDialog({
 
         <label
           htmlFor="sync-onchain-freeze"
-          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-hairline bg-well p-3 text-xs text-ink"
+          className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-2xl bg-well p-3.5 text-xs text-ink"
         >
           <input
             id="sync-onchain-freeze"
@@ -199,15 +199,13 @@ function FreezeModalDialog({
             onChange={(e) => setSyncOnChain(e.target.checked)}
             className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
           />
-          <span>
-            Also enforce this pause directly on the Stellar network (recommended).
-          </span>
+          <span>Also enforce this pause directly on the Stellar network (recommended).</span>
         </label>
 
         {errorMsg && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+            className="mt-4 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
           >
             {errorMsg}
           </div>
@@ -218,7 +216,7 @@ function FreezeModalDialog({
             type="button"
             onClick={closeFreezeModal}
             disabled={busy}
-            className="rounded-lg border border-hairline bg-well px-4 py-2 text-sm font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+            className="rounded-full bg-well px-4 py-2 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             Cancel
           </button>
@@ -226,7 +224,7 @@ function FreezeModalDialog({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={busy}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-opacity duration-100 hover:opacity-90 disabled:opacity-50 ${
+            className={`rounded-full px-5 py-2 text-sm font-semibold transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 ${
               targetFreezeState
                 ? "bg-danger-container text-on-danger-container"
                 : "bg-primary text-on-primary"

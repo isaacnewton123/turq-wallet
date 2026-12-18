@@ -18,19 +18,17 @@ export function TechDetails({
   testId,
 }: TechDetailsProps) {
   return (
-    <details
-      open={defaultOpen}
-      data-testid={testId}
-      className={`group rounded-lg border border-hairline bg-well ${className}`}
-    >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-semibold text-muted transition-colors duration-100 ease-out hover:text-ink [&::-webkit-details-marker]:hidden">
+    <details open={defaultOpen} data-testid={testId} className={`group ${className}`}>
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full py-1 text-xs font-medium text-muted transition-colors duration-150 ease-out hover:text-ink [&::-webkit-details-marker]:hidden">
         <span>{label}</span>
         <ChevronDown
-          className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-100 group-open:rotate-180"
+          className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
           aria-hidden="true"
         />
       </summary>
-      <div className="border-t border-hairline px-3.5 py-3 text-xs text-muted">{children}</div>
+      <div className="mt-2.5 rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
+        {children}
+      </div>
     </details>
   );
 }

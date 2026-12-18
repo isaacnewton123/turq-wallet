@@ -10,7 +10,7 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({
-  size = 32,
+  size = 28,
   showWordmark = true,
   subtitle,
 }: BrandLogoProps) {
@@ -27,16 +27,18 @@ export function BrandLogo({
         width={size}
         height={size}
         priority
-        className="shrink-0 object-contain"
+        className="shrink-0 rounded-lg object-contain"
       />
       {showWordmark && (
-        <div className="flex items-baseline gap-1.5">
-          <span className="font-display text-base font-bold tracking-tight text-ink sm:text-lg">
+        <div className="flex items-center gap-2">
+          <span className="text-base font-semibold tracking-tight text-ink sm:text-[17px]">
             Turq
           </span>
-          <span className="hidden text-[11px] font-semibold tracking-wider text-primary sm:inline lg:hidden 2xl:inline">
-            {subtitle ?? "WALLET"}
-          </span>
+          {subtitle && (
+            <span className="hidden rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-semibold tracking-wide text-on-secondary-container sm:inline">
+              {subtitle}
+            </span>
+          )}
         </div>
       )}
     </div>

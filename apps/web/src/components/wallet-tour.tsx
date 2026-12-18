@@ -109,7 +109,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       {targetRect && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-40 rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgba(11,15,15,0.52)] transition-[top,left,width,height]"
+          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] transition-[top,left,width,height] duration-150"
           style={{
             top: Math.max(4, targetRect.top - 6),
             left: Math.max(4, targetRect.left - 6),
@@ -124,7 +124,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="false"
         aria-label="Wallet tour"
-        className="pointer-events-auto fixed bottom-20 right-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-primary bg-card p-5 md:bottom-6 md:right-6"
+        className="surface-sheet pointer-events-auto fixed bottom-20 right-4 z-50 w-[min(22rem,calc(100vw-2rem))] border-primary/40 p-5 md:bottom-6 md:right-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-primary">
@@ -137,20 +137,20 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             aria-label="Close wallet tour"
-            className="rounded-lg p-1 text-muted transition-colors duration-100 hover:bg-container-high hover:text-ink"
+            className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <h2 className="mt-2 font-display text-base font-semibold text-ink">{step.title}</h2>
+        <h2 className="mt-2.5 text-base font-semibold text-ink">{step.title}</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">{step.description}</p>
 
         <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
           {TOUR_STEPS.map((item, idx) => (
             <span
               key={item.title}
-              className={`h-1.5 rounded-full transition-colors duration-100 ${
+              className={`h-1.5 rounded-full transition-colors duration-150 ${
                 idx === stepIdx ? "w-5 bg-primary" : "w-1.5 bg-hairline"
               }`}
             />
@@ -161,7 +161,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="text-xs font-medium text-muted transition-colors duration-100 hover:text-ink"
+            className="text-xs font-medium text-muted transition-colors duration-150 hover:text-ink"
           >
             Skip
           </button>
@@ -170,7 +170,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                className="inline-flex items-center gap-1 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Back
@@ -185,7 +185,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
                   setStepIdx((i) => Math.min(TOUR_STEPS.length - 1, i + 1));
                 }
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
             >
               {isLast ? "Finish" : "Next"}
               {!isLast && <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}

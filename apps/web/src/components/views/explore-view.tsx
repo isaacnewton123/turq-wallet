@@ -477,13 +477,10 @@ export function ExploreView() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header & Stitch Horizontal Category Tabs */}
+    <div className="space-y-6">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
-            Explore Stellar dApps
-          </h1>
+          <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">Explore Stellar dApps</h1>
           <p className="text-sm text-muted">
             Search verified apps, open any Stellar site safely, or try Turq Pulse right inside your wallet.
           </p>
@@ -492,7 +489,7 @@ export function ExploreView() {
         <div
           role="tablist"
           aria-label="Filter apps by category"
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-hairline bg-container p-1"
+          className="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
         >
           {CATEGORY_CHIPS.map((chip) => {
             const active = activeCategory === chip.id;
@@ -503,8 +500,8 @@ export function ExploreView() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setCategory(chip.id)}
-                className={`rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors duration-100 ${
-                  active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 ${
+                  active ? "bg-tab-active text-ink shadow-2xs" : "text-muted hover:text-ink"
                 }`}
               >
                 {chip.label}
@@ -514,11 +511,7 @@ export function ExploreView() {
         </div>
       </section>
 
-      {/* Stitch Search & Direct Site Navigation Bar */}
-      <section
-        aria-label="Search and open dApp site"
-        className="rounded-xl border border-hairline bg-card p-4"
-      >
+      <section aria-label="Search and open dApp site" className="surface-sheet p-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -543,7 +536,7 @@ export function ExploreView() {
         >
           <div className="relative flex min-w-[240px] flex-1 items-center">
             <Search
-              className="pointer-events-none absolute left-3 h-4 w-4 text-muted"
+              className="pointer-events-none absolute left-4 h-4 w-4 text-muted"
               aria-hidden="true"
             />
             <label htmlFor="dapp-search-input" className="sr-only">
@@ -558,43 +551,38 @@ export function ExploreView() {
                 setSearchNotice(null);
               }}
               placeholder="Search apps by name or paste a dApp URL (e.g. app.aqua.network)…"
-              className="w-full rounded-lg border border-hairline bg-well py-2 pl-9 pr-3.5 text-sm text-ink placeholder:text-muted/60"
+              className="w-full rounded-full border border-hairline bg-well py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-muted/60"
             />
           </div>
           <button
             type="submit"
             disabled={!searchQuery.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Open site
           </button>
         </form>
         {searchNotice && (
-          <p role="alert" className="mt-2 text-xs text-danger">
+          <p role="alert" className="mt-2 px-2 text-xs text-danger">
             {searchNotice}
           </p>
         )}
       </section>
 
       {/* Featured Interactive App: Turq Pulse */}
-      <section
-        data-testid="turq-pulse-console"
-        className="space-y-5 rounded-xl border border-primary/50 bg-card p-6"
-      >
+      <section data-testid="turq-pulse-console" className="surface-sheet space-y-5 p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-ink">
-                Turq Pulse Vault &amp; Notes
-              </h2>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-container px-2.5 py-0.5 text-[11px] font-medium text-success">
+              <h2 className="text-lg font-semibold text-ink">Turq Pulse Vault &amp; Notes</h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
                 Live on Testnet
               </span>
             </div>
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-1 text-xs leading-relaxed text-muted">
               Set aside Testnet XLM in a personal savings vault or stamp a short verified note onto Stellar.
             </p>
           </div>
@@ -603,7 +591,7 @@ export function ExploreView() {
             type="button"
             onClick={() => void refreshPulseState()}
             disabled={pulseReadBusy || !resolvedPulseId}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${pulseReadBusy ? "animate-spin" : ""}`}
@@ -614,16 +602,16 @@ export function ExploreView() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-lg border border-hairline bg-well p-4">
+          <div className="rounded-2xl bg-well p-4">
             <p className="text-xs font-medium text-muted">Saved in vault</p>
             <p
               data-testid="pulse-vault-balance"
-              className="mt-1 font-display text-2xl font-bold tabular-nums text-primary"
+              className="mt-1 text-2xl font-semibold tabular-nums text-primary"
             >
               {formatFriendlyAmount(pulseVaultBalance)} XLM
             </p>
           </div>
-          <div className="rounded-lg border border-hairline bg-well p-4">
+          <div className="rounded-2xl bg-well p-4">
             <p className="text-xs font-medium text-muted">Latest saved note</p>
             {pulseAttestation ? (
               <div data-testid="pulse-attestation-readout" className="mt-1 text-sm font-semibold text-ink">
@@ -649,24 +637,26 @@ export function ExploreView() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <form
             onSubmit={(e) => void handlePulseDeposit(e)}
-            className="space-y-3 rounded-lg border border-hairline bg-well p-4"
+            className="flex flex-col justify-between gap-3 rounded-2xl bg-well p-4"
           >
-            <label htmlFor="pulse-deposit-amount" className="block text-xs font-semibold text-ink">
-              Save XLM to vault
-            </label>
-            <input
-              id="pulse-deposit-amount"
-              type="text"
-              inputMode="decimal"
-              value={depositAmount}
-              onChange={(e) => setDepositAmount(e.target.value)}
-              placeholder="10"
-              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-sm tabular-nums text-ink"
-            />
+            <div className="space-y-2.5">
+              <label htmlFor="pulse-deposit-amount" className="block text-xs font-semibold text-ink">
+                Save XLM to vault
+              </label>
+              <input
+                id="pulse-deposit-amount"
+                type="text"
+                inputMode="decimal"
+                value={depositAmount}
+                onChange={(e) => setDepositAmount(e.target.value)}
+                placeholder="10"
+                className="w-full rounded-xl border border-hairline bg-card px-3.5 py-2 font-mono text-sm tabular-nums text-ink"
+              />
+            </div>
             <button
               type="submit"
               disabled={!resolvedPulseId}
-              className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
+              className="h-9 w-full rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
             >
               Save to vault
             </button>
@@ -674,24 +664,26 @@ export function ExploreView() {
 
           <form
             onSubmit={(e) => void handlePulseWithdraw(e)}
-            className="space-y-3 rounded-lg border border-hairline bg-well p-4"
+            className="flex flex-col justify-between gap-3 rounded-2xl bg-well p-4"
           >
-            <label htmlFor="pulse-withdraw-amount" className="block text-xs font-semibold text-ink">
-              Withdraw XLM to wallet
-            </label>
-            <input
-              id="pulse-withdraw-amount"
-              type="text"
-              inputMode="decimal"
-              value={withdrawAmount}
-              onChange={(e) => setWithdrawAmount(e.target.value)}
-              placeholder="5"
-              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 font-mono text-sm tabular-nums text-ink"
-            />
+            <div className="space-y-2.5">
+              <label htmlFor="pulse-withdraw-amount" className="block text-xs font-semibold text-ink">
+                Withdraw XLM to wallet
+              </label>
+              <input
+                id="pulse-withdraw-amount"
+                type="text"
+                inputMode="decimal"
+                value={withdrawAmount}
+                onChange={(e) => setWithdrawAmount(e.target.value)}
+                placeholder="5"
+                className="w-full rounded-xl border border-hairline bg-card px-3.5 py-2 font-mono text-sm tabular-nums text-ink"
+              />
+            </div>
             <button
               type="submit"
               disabled={!resolvedPulseId || !withdrawAmount.trim()}
-              className="w-full rounded-lg border border-hairline bg-card px-3 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high disabled:opacity-40"
+              className="h-9 w-full rounded-full bg-card px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40"
             >
               Withdraw
             </button>
@@ -699,34 +691,36 @@ export function ExploreView() {
 
           <form
             onSubmit={(e) => void handlePulseAttest(e)}
-            className="space-y-2.5 rounded-lg border border-hairline bg-well p-4"
+            className="flex flex-col justify-between gap-3 rounded-2xl bg-well p-4"
           >
-            <label htmlFor="pulse-attest-digest" className="block text-xs font-semibold text-ink">
-              Record permanent note
-            </label>
-            <input
-              id="pulse-attest-digest"
-              type="text"
-              value={attestTextOrHex}
-              onChange={(e) => setAttestTextOrHex(e.target.value)}
-              placeholder="Text or digest to timestamp…"
-              className="w-full rounded-lg border border-hairline bg-card px-3 py-1.5 text-xs text-ink"
-            />
-            <label htmlFor="pulse-attest-note" className="sr-only">
-              Short note
-            </label>
-            <input
-              id="pulse-attest-note"
-              type="text"
-              value={attestNote}
-              onChange={(e) => setAttestNote(e.target.value)}
-              placeholder="Label shown in vault…"
-              className="w-full rounded-lg border border-hairline bg-card px-3 py-1.5 text-xs text-ink"
-            />
+            <div className="space-y-2.5">
+              <label htmlFor="pulse-attest-digest" className="block text-xs font-semibold text-ink">
+                Record permanent note
+              </label>
+              <input
+                id="pulse-attest-digest"
+                type="text"
+                value={attestTextOrHex}
+                onChange={(e) => setAttestTextOrHex(e.target.value)}
+                placeholder="Text or digest to timestamp…"
+                className="w-full rounded-xl border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
+              />
+              <label htmlFor="pulse-attest-note" className="sr-only">
+                Short note
+              </label>
+              <input
+                id="pulse-attest-note"
+                type="text"
+                value={attestNote}
+                onChange={(e) => setAttestNote(e.target.value)}
+                placeholder="Label shown in vault…"
+                className="w-full rounded-xl border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
+              />
+            </div>
             <button
               type="submit"
               disabled={!resolvedPulseId}
-              className="w-full rounded-lg border border-primary/50 bg-secondary-container px-3 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-100 hover:opacity-90 disabled:opacity-40"
+              className="h-9 w-full rounded-full bg-secondary-container px-4 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
             >
               Save note on Stellar
             </button>
@@ -754,47 +748,45 @@ export function ExploreView() {
       {/* Curated Directory */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-semibold text-ink">Stellar Ecosystem Directory</h2>
+          <h2 className="text-lg font-semibold text-ink">Stellar Ecosystem Directory</h2>
           <span className="text-xs text-muted">{filteredDapps.length} apps</span>
         </div>
 
         {dappsError && (
           <div
             role="alert"
-            className="rounded-xl border border-danger/50 bg-danger-container p-4 text-xs text-on-danger-container"
+            className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
           >
             {dappsError}
           </div>
         )}
 
         {dappsLoading ? (
-          <div className="rounded-xl border border-hairline bg-card p-6 text-xs text-muted">
-            Loading Stellar apps…
-          </div>
+          <div className="surface-sheet p-6 text-xs text-muted">Loading Stellar apps…</div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {filteredDapps.map((entry) => (
               <article
                 key={entry.id}
-                className="flex flex-col justify-between gap-4 rounded-xl border border-hairline bg-card p-5"
+                className="surface-sheet flex flex-col justify-between gap-4 p-6"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-base font-semibold text-ink">{entry.name}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-muted">{entry.tagline}</p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full border border-hairline bg-container px-2.5 py-0.5 text-[11px] font-medium ${
-                        entry.live_on_testnet ? "text-success" : "text-muted"
-                      }`}
-                    >
-                      {entry.live_on_testnet ? "Live" : entry.category}
-                    </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-ink">{entry.name}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted">{entry.tagline}</p>
                   </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      entry.live_on_testnet
+                        ? "bg-secondary-container text-on-secondary-container"
+                        : "bg-well text-muted"
+                    }`}
+                  >
+                    {entry.live_on_testnet ? "Live" : entry.category}
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3.5">
                   <div className="flex flex-wrap gap-1.5">
                     {entry.contract_id &&
                       entry.methods.map((m) => (
@@ -802,7 +794,7 @@ export function ExploreView() {
                           key={m.name}
                           type="button"
                           onClick={() => handleLoadDappMethod(entry, m)}
-                          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+                          className="rounded-full bg-primary px-3.5 py-1 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                         >
                           Run {m.name}
                         </button>
@@ -812,7 +804,7 @@ export function ExploreView() {
                     href={entry.explorer_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-well px-2.5 py-1 text-xs font-medium text-ink transition-colors duration-100 hover:bg-container-high"
+                    className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1 text-xs font-medium text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     Visit site <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
@@ -827,18 +819,18 @@ export function ExploreView() {
       <details
         open={devToolsOpen}
         onToggle={(e) => setDevToolsOpen(e.currentTarget.open)}
-        className="group rounded-xl border border-hairline bg-card"
+        className="surface-sheet group"
       >
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-6 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <span>Developer &amp; custom contract tools</span>
           <ChevronDown
-            className="h-4 w-4 text-muted transition-transform duration-100 group-open:rotate-180"
+            className="h-4 w-4 text-muted transition-transform duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
 
-        <div className="space-y-5 border-t border-hairline p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-well p-4">
+        <div className="space-y-5 border-t border-hairline p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-well p-4">
             <div>
               <p className="text-xs font-semibold text-ink">Extensionless Turq Connect Demo</p>
               <p className="mt-0.5 text-xs text-muted">
@@ -847,7 +839,7 @@ export function ExploreView() {
             </div>
             <Link
               href={demoConnectHref}
-              className="inline-flex items-center gap-2 rounded-lg bg-secondary-container px-3.5 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-100 hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-full bg-secondary-container px-4 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
             >
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
               Try Turq Connect
@@ -855,12 +847,10 @@ export function ExploreView() {
           </div>
 
           <div className="space-y-4">
-            <h3 className="font-display text-sm font-semibold text-ink">
-              Custom Soroban Contract Call
-            </h3>
+            <h3 className="text-sm font-semibold text-ink">Custom Soroban Contract Call</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className="md:col-span-2">
-                <label htmlFor="invoker-contract-id" className="block text-xs font-semibold text-ink">
+                <label htmlFor="invoker-contract-id" className="block text-xs font-medium text-ink">
                   Contract address (C…)
                 </label>
                 <div className="mt-1.5 flex gap-2">
@@ -871,13 +861,13 @@ export function ExploreView() {
                     onChange={(e) => setInvokerContractInput(e.target.value)}
                     placeholder="C…"
                     spellCheck={false}
-                    className="flex-1 rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                    className="flex-1 rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
                   />
                   <button
                     type="button"
                     onClick={() => void handleInspectSpec()}
                     disabled={inspectBusy}
-                    className="rounded-lg border border-hairline bg-well px-3 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                    className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     {inspectBusy ? "Loading…" : "Load spec"}
                   </button>
@@ -885,7 +875,7 @@ export function ExploreView() {
               </div>
 
               <div>
-                <label htmlFor="invoker-method" className="block text-xs font-semibold text-ink">
+                <label htmlFor="invoker-method" className="block text-xs font-medium text-ink">
                   Method name
                 </label>
                 {inspectedFns.length > 0 ? (
@@ -905,7 +895,7 @@ export function ExploreView() {
                         );
                       }
                     }}
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
                   >
                     {inspectedFns.map((f) => (
                       <option key={f.name} value={f.name}>
@@ -920,7 +910,7 @@ export function ExploreView() {
                     value={invokerMethod}
                     onChange={(e) => setInvokerMethod(e.target.value)}
                     placeholder="function_name"
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
                   />
                 )}
               </div>
@@ -937,7 +927,7 @@ export function ExploreView() {
                       { name: `arg${prev.length}`, type: "string", value: "" },
                     ])
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-well px-2.5 py-1 text-xs font-medium text-ink hover:bg-container-high"
+                  className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1 text-xs font-medium text-ink hover:bg-container-high"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
                   Add argument
@@ -956,7 +946,7 @@ export function ExploreView() {
                       )
                     }
                     placeholder="arg"
-                    className="rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-muted sm:col-span-3"
+                    className="rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-muted sm:col-span-3"
                   />
                   <select
                     aria-label={`Argument ${idx + 1} type`}
@@ -966,7 +956,7 @@ export function ExploreView() {
                         prev.map((row, rIdx) => (rIdx === idx ? { ...row, type: e.target.value } : row)),
                       )
                     }
-                    className="rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-ink sm:col-span-3"
+                    className="rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink sm:col-span-3"
                   >
                     {ARG_TYPE_OPTIONS.map((t) => (
                       <option key={t} value={t}>
@@ -985,7 +975,7 @@ export function ExploreView() {
                         )
                       }
                       placeholder="Value…"
-                      className="flex-1 rounded-lg border border-hairline bg-well px-2.5 py-1.5 font-mono text-xs text-ink"
+                      className="flex-1 rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink"
                     />
                     <button
                       type="button"
@@ -993,7 +983,7 @@ export function ExploreView() {
                         setInvokerArgs((prev) => prev.filter((_, rIdx) => rIdx !== idx))
                       }
                       aria-label={`Remove argument ${idx + 1}`}
-                      className="rounded-lg border border-hairline bg-well px-2.5 text-muted hover:text-danger"
+                      className="rounded-full bg-well px-2.5 text-muted hover:text-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -1005,14 +995,14 @@ export function ExploreView() {
             {invokerError && (
               <div
                 role="alert"
-                className="rounded-lg border border-danger/50 bg-danger-container p-3 text-xs text-on-danger-container"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
               >
                 {invokerError}
               </div>
             )}
 
             {readOutput !== null && (
-              <div className="rounded-lg border border-hairline bg-well p-3 text-xs">
+              <div className="rounded-2xl bg-well p-4 text-xs">
                 <p className="font-semibold text-primary">Read-only result</p>
                 <pre className="mt-1 overflow-auto font-mono text-[11px] text-ink">{readOutput}</pre>
               </div>
@@ -1022,7 +1012,7 @@ export function ExploreView() {
               <button
                 type="button"
                 onClick={() => void handleInvokerRead()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+                className="inline-flex items-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 Test read-only
@@ -1030,7 +1020,7 @@ export function ExploreView() {
               <button
                 type="button"
                 onClick={() => void handleInvokerWrite()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Review &amp; sign

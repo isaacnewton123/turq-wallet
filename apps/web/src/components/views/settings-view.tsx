@@ -142,57 +142,57 @@ export function SettingsView() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+        <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
           Settings &amp; Security
         </h1>
-        <p className="text-sm text-muted">
+        <p className="mt-1 text-sm text-muted">
           Manage appearance, password lock, spending limits, recovery phrase backup, and wallet safety controls.
         </p>
       </div>
 
-      {/* Help, Classic Upgrade & Appearance Quick Links */}
+      {/* Quick Actions Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <section className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-card p-5">
+        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
           <div>
-            <h2 className="font-display text-sm font-semibold text-ink">Appearance</h2>
+            <h2 className="text-sm font-semibold text-ink">Appearance</h2>
             <p className="mt-0.5 text-xs text-muted">
-              {theme === "dark" ? "Obsidian dark" : "Alabaster light"}
+              {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
             </p>
           </div>
           <button
             type="button"
             onClick={toggleTheme}
-            className="rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             {theme === "dark" ? "Light mode" : "Dark mode"}
           </button>
         </section>
 
-        <section className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-card p-5">
+        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
           <div>
-            <h2 className="font-display text-sm font-semibold text-ink">Welcome walkthrough</h2>
-            <p className="mt-0.5 text-xs text-muted">Quick guided tour of Turq.</p>
+            <h2 className="text-sm font-semibold text-ink">Welcome tour</h2>
+            <p className="mt-0.5 text-xs text-muted">Quick guided tour.</p>
           </div>
           <button
             type="button"
             onClick={handleReplayTour}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-secondary-container px-3 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-100 hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             Replay tour
           </button>
         </section>
 
-        <section className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-card p-5">
+        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
           <div>
-            <h2 className="font-display text-sm font-semibold text-ink">Classic account</h2>
+            <h2 className="text-sm font-semibold text-ink">Classic account</h2>
             <p className="mt-0.5 text-xs text-muted">Check &amp; move G… funds.</p>
           </div>
           <Link
             href="/audit"
-            className="rounded-lg border border-hairline bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             Open tool
           </Link>
@@ -200,11 +200,11 @@ export function SettingsView() {
       </div>
 
       {/* Session & Emergency Pause */}
-      <section className="space-y-5 rounded-xl border border-hairline bg-card p-6">
+      <section className="surface-sheet space-y-5 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-base font-semibold text-ink">Auto-lock timer</h2>
-            <p className="text-xs text-muted">
+            <h2 className="text-base font-semibold text-ink">Auto-lock timer</h2>
+            <p className="mt-0.5 text-xs text-muted">
               Automatically locks your wallet if you leave this tab inactive.
             </p>
           </div>
@@ -216,7 +216,7 @@ export function SettingsView() {
               id="auto-lock-select"
               value={autoLockMinutes}
               onChange={(e) => void setAutoLockMinutes(Number(e.target.value))}
-              className="rounded-lg border border-hairline bg-well px-3 py-2 text-xs text-ink"
+              className="rounded-full border border-hairline bg-well px-3.5 py-2 text-xs text-ink"
             >
               <option value={5}>5 minutes</option>
               <option value={15}>15 minutes</option>
@@ -226,7 +226,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => void lock()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3.5 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
               Lock now
@@ -238,10 +238,10 @@ export function SettingsView() {
           <div className="flex items-center gap-3">
             <AlertOctagon className="h-5 w-5 text-danger" aria-hidden="true" />
             <div>
-              <h3 className="font-display text-sm font-semibold text-ink">
+              <h3 className="text-sm font-semibold text-ink">
                 {isFrozen ? "Wallet is paused" : "Emergency wallet pause"}
               </h3>
-              <p className="text-xs text-muted">
+              <p className="mt-0.5 text-xs text-muted">
                 Temporarily block outgoing transfers and AI assistant requests.
               </p>
             </div>
@@ -249,7 +249,7 @@ export function SettingsView() {
           <button
             type="button"
             onClick={openFreezeModal}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-opacity duration-100 hover:opacity-90 ${
+            className={`rounded-full px-4 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
               isFrozen
                 ? "bg-primary text-on-primary"
                 : "bg-danger-container text-on-danger-container"
@@ -261,17 +261,15 @@ export function SettingsView() {
       </section>
 
       {/* On-Chain Spending Limit */}
-      <section className="space-y-4 rounded-xl border border-hairline bg-card p-6">
+      <section className="surface-sheet space-y-4 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-semibold text-ink">
-              Per-transaction spending limit
-            </h2>
-            <p className="text-xs text-muted">
+            <h2 className="text-base font-semibold text-ink">Per-transaction spending limit</h2>
+            <p className="mt-0.5 text-xs text-muted">
               Cap the maximum XLM allowed in a single transaction directly on Stellar.
             </p>
           </div>
-          <span className="rounded-full border border-hairline bg-container px-3 py-1 font-mono text-xs tabular-nums text-primary">
+          <span className="rounded-full bg-secondary-container px-3.5 py-1 text-xs font-semibold tabular-nums text-on-secondary-container">
             {accountInfo?.max_per_tx_stroops
               ? `${formatFriendlyAmount(accountInfo.max_per_tx_stroops)} XLM limit`
               : "No limit set"}
@@ -288,19 +286,19 @@ export function SettingsView() {
             inputMode="decimal"
             value={maxPerTxInput}
             onChange={(e) => setMaxPerTxInput(e.target.value)}
-            className="min-w-44 flex-1 rounded-lg border border-hairline bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink"
+            className="min-w-44 flex-1 rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-xs tabular-nums text-ink"
           />
           <button
             type="button"
             onClick={() => void handleSetMaxPerTx(false)}
-            className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-100 hover:opacity-90"
+            className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
           >
             Set limit
           </button>
           <button
             type="button"
             onClick={() => void handleSetMaxPerTx(true)}
-            className="rounded-lg border border-hairline bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+            className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             Remove limit
           </button>
@@ -313,21 +311,21 @@ export function SettingsView() {
       </section>
 
       {/* Recovery Phrase Backup */}
-      <section className="space-y-4 rounded-xl border border-hairline bg-card p-6">
+      <section className="surface-sheet space-y-4 p-6 sm:p-7">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="font-display text-base font-semibold text-ink">View Recovery Phrase</h2>
+          <h2 className="text-base font-semibold text-ink">View Recovery Phrase</h2>
         </div>
 
         {revealedMnemonic ? (
-          <div className="space-y-3 rounded-lg border border-caution/60 bg-well p-4">
+          <div className="space-y-3 rounded-2xl border border-caution/40 bg-well p-4">
             <p className="font-mono text-xs leading-relaxed text-ink" translate="no">
               {revealedMnemonic}
             </p>
             <button
               type="button"
               onClick={() => setRevealedMnemonic(null)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-card px-3.5 py-2 text-xs font-semibold text-ink"
+              className="inline-flex items-center gap-1.5 rounded-full bg-card px-4 py-1.5 text-xs font-semibold text-ink"
             >
               <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
               Hide recovery phrase
@@ -345,11 +343,11 @@ export function SettingsView() {
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words…"
               required
-              className="min-w-60 flex-1 rounded-lg border border-hairline bg-well px-3.5 py-2 text-xs text-ink"
+              className="min-w-60 flex-1 rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-100 hover:bg-container-high"
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-4 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               Show recovery phrase
@@ -375,13 +373,13 @@ export function SettingsView() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-1 rounded-lg border border-hairline bg-card p-3.5">
+            <div className="space-y-1 rounded-2xl bg-card p-4">
               <p className="font-semibold text-primary">Stage 1: Your Account Signature</p>
               <p>
                 Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="font-mono">verify_sig_ml_dsa_65</code>).
               </p>
             </div>
-            <div className="space-y-1 rounded-lg border border-hairline bg-card p-3.5">
+            <div className="space-y-1 rounded-2xl bg-card p-4">
               <p className="font-semibold text-ink">Stage 2: Sponsored Fee Relayer</p>
               <p>
                 Outer Testnet fee sponsorship is paid by relayer <code className="font-mono">{relayerGAddress ?? "relayer"}</code>, which holds zero authority over your wallet funds.
@@ -389,7 +387,7 @@ export function SettingsView() {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-hairline bg-card p-3.5">
+          <div className="space-y-2 rounded-2xl bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted">Smart Account (C…)</span>
               <AddressPill address={identity.c_address} />
@@ -414,7 +412,7 @@ export function SettingsView() {
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="max-h-32 overflow-auto break-all rounded-lg border border-hairline bg-well p-2 font-mono text-[10px] text-muted">
+              <pre className="max-h-32 overflow-auto break-all rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
                 {identity.public_key_hex}
               </pre>
             )}
@@ -422,7 +420,7 @@ export function SettingsView() {
 
           <form
             onSubmit={(e) => void handleRotateSigner(e)}
-            className="space-y-3 rounded-lg border border-hairline bg-card p-4"
+            className="space-y-3 rounded-2xl bg-card p-4"
           >
             <p className="font-semibold text-ink">Rotate ML-DSA-65 Signing Key</p>
             <label htmlFor="rotate-pk-hex" className="sr-only">
@@ -434,7 +432,7 @@ export function SettingsView() {
               value={rotatePkHex}
               onChange={(e) => setRotatePkHex(e.target.value)}
               placeholder="3,904 hex chars (1,952 bytes)…"
-              className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+              className="w-full rounded-xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
             />
             <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">
               <input
@@ -453,7 +451,7 @@ export function SettingsView() {
             )}
             <button
               type="submit"
-              className="rounded-lg border border-caution/60 bg-container px-4 py-2 text-xs font-semibold text-caution transition-colors duration-100 hover:bg-container-high"
+              className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution transition-colors duration-150 hover:bg-container-high"
             >
               Rotate signing key
             </button>
@@ -462,13 +460,11 @@ export function SettingsView() {
       </TechDetails>
 
       {/* Remove Wallet from This Browser */}
-      <section className="rounded-xl border border-danger/40 bg-card p-6">
+      <section className="surface-sheet border-danger/30 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-sm font-semibold text-danger">
-              Remove wallet from this browser
-            </h2>
-            <p className="text-xs text-muted">
+            <h2 className="text-sm font-semibold text-danger">Remove wallet from this browser</h2>
+            <p className="mt-0.5 text-xs text-muted">
               Clears your encrypted wallet on this device. Make sure you saved your 24 recovery words first.
             </p>
           </div>
@@ -476,7 +472,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => setConfirmWipe(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-danger-container px-4 py-2 text-xs font-semibold text-on-danger-container transition-opacity duration-100 hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-4 py-2 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Remove wallet
@@ -487,14 +483,14 @@ export function SettingsView() {
                 type="button"
                 data-testid="confirm-wipe-vault-btn"
                 onClick={() => void wipeVault()}
-                className="rounded-lg bg-danger px-4 py-2 text-xs font-semibold text-on-danger"
+                className="rounded-full bg-danger px-4 py-2 text-xs font-semibold text-on-danger"
               >
                 Confirm removal
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmWipe(false)}
-                className="rounded-lg border border-hairline bg-well px-3 py-2 text-xs font-semibold text-ink hover:bg-container-high"
+                className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink hover:bg-container-high"
               >
                 Cancel
               </button>
