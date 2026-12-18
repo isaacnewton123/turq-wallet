@@ -248,18 +248,18 @@ function ApprovalModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="approval-modal-title"
-        className="surface-sheet w-full max-w-[460px] p-6 sm:p-7"
+        className="surface-sheet max-h-[90dvh] w-full max-w-[460px] min-w-0 overflow-y-auto p-6 sm:p-7"
       >
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 id="approval-modal-title" className="text-lg font-semibold text-ink">
                 {isUser ? "Review transaction" : "Approve AI request"}
               </h2>
-              <p className="text-xs text-muted">{originLabel}</p>
+              <p className="truncate text-xs text-muted">{originLabel}</p>
             </div>
           </div>
           <button
@@ -267,25 +267,29 @@ function ApprovalModalDialog({
             onClick={closeApprovalModal}
             disabled={submitting}
             aria-label="Close transaction review"
-            className="rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
+            className="shrink-0 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="mt-5 space-y-4">
-          <div className="divide-y divide-hairline rounded-2xl bg-well px-4 py-1">
-            <p className="py-3 text-sm font-medium text-ink">{summaryText}</p>
-            <div className="flex items-center justify-between py-3 text-xs">
-              <span className="text-muted">Amount / Effect</span>
-              <span className="font-semibold tabular-nums text-ink">{amountLabel}</span>
+        <div className="mt-5 min-w-0 space-y-4">
+          <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1">
+            <p className="py-3 text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
+              {summaryText}
+            </p>
+            <div className="flex items-center justify-between gap-3 py-3 text-xs">
+              <span className="shrink-0 text-muted">Amount / Effect</span>
+              <span className="min-w-0 text-right font-semibold tabular-nums text-ink break-words [overflow-wrap:anywhere]">
+                {amountLabel}
+              </span>
             </div>
-            <div className="flex items-center justify-between py-3 text-xs">
-              <span className="text-muted">Network fee</span>
+            <div className="flex items-center justify-between gap-3 py-3 text-xs">
+              <span className="shrink-0 text-muted">Network fee</span>
               <span className="font-semibold text-success">Free (Sponsored)</span>
             </div>
-            <div className="flex items-center justify-between py-3 text-xs">
-              <span className="text-muted">Signing wallet</span>
+            <div className="flex items-center justify-between gap-3 py-3 text-xs">
+              <span className="shrink-0 text-muted">Signing wallet</span>
               <span className="font-mono text-ink" translate="no">
                 {truncateStrKey(identity.c_address, 6, 6)}
               </span>
@@ -319,7 +323,7 @@ function ApprovalModalDialog({
           {simError && (
             <div
               role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
             >
               Simulation could not complete: {simError}
             </div>
@@ -327,21 +331,21 @@ function ApprovalModalDialog({
 
           <TechDetails label="View technical details">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0">
                 <span className="text-muted">Contract</span>
                 <p className="mt-0.5 break-all font-mono text-ink" translate="no">
                   {contractLabel}
                 </p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-muted">Method</span>
-                <p className="mt-0.5 font-mono text-primary">{methodLabel}</p>
+                <p className="mt-0.5 break-all font-mono text-primary">{methodLabel}</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-muted">Verification</span>
                 <p className="mt-0.5 font-mono text-ink">CAP-0087 · ML-DSA-65 (3,309 B)</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-muted">Sponsored resource fee</span>
                 <p className="mt-0.5 font-mono tabular-nums text-ink">
                   {preview
@@ -355,7 +359,7 @@ function ApprovalModalDialog({
           {submitError && (
             <div
               role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
             >
               {submitError}
             </div>

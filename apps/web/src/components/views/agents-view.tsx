@@ -296,9 +296,9 @@ export function AgentsView() {
   const cliCommand = `TURQ_AGENT_TOKEN="${activeBearer}" TURQ_MCP_URL="${mcpHttpUrl}" cargo run -p turq-agent-demo`;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
             AI Assistants &amp; Safety Rules
           </h1>
@@ -310,7 +310,7 @@ export function AgentsView() {
         <button
           type="button"
           onClick={openFreezeModal}
-          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
             isFrozen
               ? "bg-primary text-on-primary"
               : "bg-danger-container text-on-danger-container"
@@ -325,7 +325,7 @@ export function AgentsView() {
       <div
         role="tablist"
         aria-label="AI Assistant sections"
-        className="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
+        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
       >
         <button
           type="button"
@@ -377,8 +377,11 @@ export function AgentsView() {
 
       {/* Tab 1: Requests (Pending + Past) */}
       {activeTab === "requests" && (
-        <div className="space-y-6">
-          <section data-testid="agent-pending-queue" className="surface-sheet space-y-4 p-6 sm:p-7">
+        <div className="min-w-0 space-y-6">
+          <section
+            data-testid="agent-pending-queue"
+            className="surface-sheet min-w-0 space-y-4 p-6 sm:p-7"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -416,17 +419,19 @@ export function AgentsView() {
                     <div
                       key={item.approval_id}
                       data-testid={`pending-approval-${item.approval_id}`}
-                      className="space-y-3 rounded-2xl border border-caution/40 bg-well p-4"
+                      className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-caution/40 bg-well p-4"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-semibold text-ink">{item.summary}</p>
+                      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink break-words [overflow-wrap:anywhere]">
+                            {item.summary}
+                          </p>
                           <p className="mt-1 text-xs tabular-nums text-muted">
                             Amount: {formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
                           <Link
                             href={`/approve/${encodeURIComponent(item.approval_id)}`}
                             className="rounded-full bg-card px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
@@ -472,17 +477,19 @@ export function AgentsView() {
           </section>
 
           {historyApprovals.length > 0 && (
-            <section className="surface-sheet space-y-3 p-6 sm:p-7">
+            <section className="surface-sheet min-w-0 space-y-3 p-6 sm:p-7">
               <h2 className="text-lg font-semibold text-ink">Past AI Requests</h2>
               <div className="divide-y divide-hairline text-xs">
                 {historyApprovals.map((item) => (
                   <div
                     key={item.approval_id}
                     data-testid={`history-approval-${item.approval_id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-1 last:pb-1"
+                    className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <span className="font-medium text-ink">{item.summary}</span>
-                    <div className="flex items-center gap-2.5">
+                    <span className="min-w-0 flex-1 font-medium text-ink break-words [overflow-wrap:anywhere]">
+                      {item.summary}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2.5">
                       <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
                         {friendlyApprovalStatus(item.status)}
                       </span>
@@ -748,7 +755,7 @@ export function AgentsView() {
             {createError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
               >
                 {createError}
               </div>
@@ -767,10 +774,10 @@ export function AgentsView() {
           {issuedToken && (
             <div
               data-testid="issued-token-panel"
-              className="space-y-4 rounded-2xl border border-primary/30 bg-well p-5"
+              className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-well p-5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-primary">
                     Connection Key Created — Copy It Now
                   </p>
@@ -781,7 +788,7 @@ export function AgentsView() {
                 <button
                   type="button"
                   onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
                 >
                   {copiedKey === "raw_token" ? (
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -800,9 +807,9 @@ export function AgentsView() {
                 {issuedToken.raw_token}
               </code>
 
-              <div className="space-y-2.5">
+              <div className="min-w-0 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-full border border-hairline bg-card p-1 text-[11px]">
+                  <div className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-card p-1 text-[11px] sm:rounded-full">
                     {(
                       [
                         ["http", "Claude / Cursor Config"],
@@ -836,7 +843,7 @@ export function AgentsView() {
                         "snippet",
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
                   >
                     {copiedKey === "snippet" ? (
                       <Check className="h-3 w-3 text-success" aria-hidden="true" />
@@ -846,7 +853,7 @@ export function AgentsView() {
                     Copy snippet
                   </button>
                 </div>
-                <pre className="overflow-x-auto rounded-xl border border-hairline bg-card p-3.5 font-mono text-[11px] text-ink">
+                <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-3.5 font-mono text-[11px] text-ink">
                   {snippetTab === "http"
                     ? httpConfigJson
                     : snippetTab === "stdio"

@@ -43,11 +43,11 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
         <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="shrink-0">
               <BrandLogo size={28} subtitle="Connect" />
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               {identity?.c_address && (
                 <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
               )}
@@ -57,9 +57,9 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </header>
         <main
           id="main-workspace"
-          className="mx-auto flex w-full max-w-[1040px] flex-1 items-center justify-center px-4 py-10 sm:px-6"
+          className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-1 items-center justify-center px-4 py-10 sm:px-6"
         >
-          {children}
+          <div className="w-full min-w-0">{children}</div>
         </main>
         <ApprovalModal />
         <FreezeModal />
@@ -108,7 +108,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
       {/* Sticky Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/" className="shrink-0">
             <BrandLogo size={28} />
           </Link>
@@ -153,20 +153,20 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
       {/* Main Workspace */}
       <main
         id="main-workspace"
-        className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
+        className="mx-auto flex w-full min-w-0 max-w-[960px] flex-1 flex-col gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
       >
         {isFrozen && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-container px-5 py-3.5 text-xs text-on-danger-container">
-            <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-danger/30 bg-danger-container px-5 py-3.5 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="font-semibold">
+              <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
                 Wallet paused. Outgoing transfers and AI assistants are disabled.
               </span>
             </div>
             <button
               type="button"
               onClick={openFreezeModal}
-              className="rounded-full bg-danger px-4 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90"
+              className="shrink-0 self-start rounded-full bg-danger px-4 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 sm:self-auto"
             >
               Unpause wallet
             </button>
@@ -174,17 +174,17 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         )}
 
         {pendingCount > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs shadow-xs">
-            <div className="flex items-center gap-2.5 text-caution">
+          <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs shadow-xs sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 text-caution">
               <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="font-semibold">
+              <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
                 {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
                 confirmation
               </span>
             </div>
             <Link
               href="/agents"
-              className="rounded-full bg-primary px-4 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+              className="shrink-0 self-start rounded-full bg-primary px-4 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:self-auto"
             >
               Review
             </Link>
@@ -195,7 +195,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
           <div
             role="status"
             aria-live="polite"
-            className={`flex items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-xs ${
+            className={`flex min-w-0 items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-xs ${
               bannerNotice.kind === "error"
                 ? "border-danger/30 bg-danger-container text-on-danger-container"
                 : bannerNotice.kind === "success"
@@ -203,19 +203,21 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
                   : "border-caution/30 bg-card text-caution"
             }`}
           >
-            <span className="font-medium">{bannerNotice.text}</span>
+            <span className="min-w-0 flex-1 font-medium break-words [overflow-wrap:anywhere]">
+              {bannerNotice.text}
+            </span>
             <button
               type="button"
               onClick={clearNotice}
               aria-label="Dismiss notification"
-              className="rounded-full p-1 transition-colors hover:bg-well"
+              className="shrink-0 rounded-full p-1 transition-colors hover:bg-well"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {children}
+        <div className="w-full min-w-0">{children}</div>
       </main>
 
       {/* Mobile & Tablet Fixed Bottom Dock (matches desktop 5 routes) */}

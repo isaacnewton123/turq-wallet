@@ -112,7 +112,7 @@ export function ApproveDetailView() {
 
   if (loading) {
     return (
-      <div className="surface-sheet mx-auto max-w-[480px] p-6 text-sm text-muted">
+      <div className="surface-sheet mx-auto w-full min-w-0 max-w-[480px] p-6 text-sm text-muted">
         Loading request details…
       </div>
     );
@@ -122,7 +122,7 @@ export function ApproveDetailView() {
     return (
       <div
         role="alert"
-        className="mx-auto max-w-[480px] rounded-3xl border border-danger/30 bg-danger-container p-6 text-sm text-on-danger-container"
+        className="mx-auto w-full min-w-0 max-w-[480px] rounded-3xl border border-danger/30 bg-danger-container p-6 text-sm text-on-danger-container break-words [overflow-wrap:anywhere]"
       >
         {loadError ?? "Approval request not found."}
       </div>
@@ -134,9 +134,9 @@ export function ApproveDetailView() {
   const assetMeta = friendlyAssetMeta(item.asset_or_contract);
 
   return (
-    <div className="mx-auto max-w-[500px] space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[500px] space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink">Review AI Request</h1>
           <p className="mt-1 text-sm text-muted">
             Check the details below before approving from your wallet.
@@ -144,7 +144,7 @@ export function ApproveDetailView() {
         </div>
         <Link
           href="/agents"
-          className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          className="shrink-0 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
         >
           Back to AI Agents
         </Link>
@@ -153,14 +153,14 @@ export function ApproveDetailView() {
       {addressMismatch && (
         <div
           role="alert"
-          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
+          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
         >
-          This request belongs to wallet <code className="font-mono">{item.c_address}</code>, while
-          your current unlocked wallet is <code className="font-mono">{identity.c_address}</code>.
+          This request belongs to wallet <code className="break-all font-mono">{item.c_address}</code>, while
+          your current unlocked wallet is <code className="break-all font-mono">{identity.c_address}</code>.
         </div>
       )}
 
-      <article className="surface-sheet space-y-5 p-6 sm:p-8">
+      <article className="surface-sheet min-w-0 space-y-5 overflow-hidden p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             data-testid="approval-detail-status"
@@ -177,9 +177,11 @@ export function ApproveDetailView() {
           <span className="text-xs font-medium text-muted">Network fee: Free</span>
         </div>
 
-        <p className="text-lg font-semibold text-ink">{item.summary}</p>
+        <p className="text-lg font-semibold text-ink break-words [overflow-wrap:anywhere]">
+          {item.summary}
+        </p>
 
-        <div className="divide-y divide-hairline rounded-2xl bg-well px-4 py-1 text-xs">
+        <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1 text-xs">
           <div className="flex items-center justify-between gap-2 py-3">
             <span className="text-muted">Amount</span>
             <span className="text-sm font-semibold tabular-nums text-primary">
@@ -217,18 +219,18 @@ export function ApproveDetailView() {
         )}
 
         <TechDetails label="View technical details">
-          <div className="space-y-2">
-            <p>
+          <div className="min-w-0 space-y-2">
+            <p className="break-words">
               <span className="text-ink">Request ID:</span>{" "}
-              <code className="font-mono">{item.approval_id}</code>
+              <code className="break-all font-mono">{item.approval_id}</code>
             </p>
-            <p>
+            <p className="break-words">
               <span className="text-ink">Contract / Method:</span>{" "}
-              <code className="font-mono">
+              <code className="break-all font-mono">
                 {item.asset_or_contract} ({item.method})
               </code>
             </p>
-            <pre className="max-h-36 overflow-auto rounded-xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
+            <pre className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
               {JSON.stringify(item.args_json, null, 2)}
             </pre>
           </div>
@@ -257,7 +259,7 @@ export function ApproveDetailView() {
         {actionError && (
           <div
             role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
           >
             {actionError}
           </div>

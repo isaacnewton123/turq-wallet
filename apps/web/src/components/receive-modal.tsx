@@ -67,7 +67,7 @@ function ReceiveModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="receive-modal-title"
-        className="surface-sheet w-full max-w-md p-6 sm:p-7"
+        className="surface-sheet max-h-[90dvh] w-full max-w-md min-w-0 overflow-y-auto p-6 sm:p-7"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -104,7 +104,7 @@ function ReceiveModalDialog({
             )}
           </div>
 
-          <div className="w-full rounded-2xl bg-well p-4 text-center">
+          <div className="w-full min-w-0 rounded-2xl bg-well p-4 text-center">
             <p className="text-xs font-medium text-muted">Your Turq address</p>
             <p
               data-testid="receive-address-text"

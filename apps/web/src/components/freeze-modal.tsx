@@ -147,7 +147,7 @@ function FreezeModalDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="freeze-modal-title"
-        className="surface-sheet w-full max-w-md p-6 sm:p-7"
+        className="surface-sheet max-h-[90dvh] w-full max-w-md min-w-0 overflow-y-auto p-6 sm:p-7"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -205,7 +205,7 @@ function FreezeModalDialog({
         {errorMsg && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+            className="mt-4 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
           >
             {errorMsg}
           </div>

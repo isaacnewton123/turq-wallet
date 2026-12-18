@@ -5,7 +5,11 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
-import { NATIVE_XLM_SAC_TESTNET, startMockStellarTestnet } from "./mock-stellar-testnet.mjs";
+import {
+  NATIVE_XLM_SAC_TESTNET,
+  USDC_SAC_TESTNET,
+  startMockStellarTestnet,
+} from "./mock-stellar-testnet.mjs";
 
 const REPO_ROOT = path.resolve(process.cwd(), "../..");
 const SERVER_BIN = path.join(
@@ -343,17 +347,33 @@ test.describe("Turq Post-Quantum Web Wallet E2E", () => {
     ).toHaveText("100.00");
   });
 
-  test("2. executes ML-DSA-65 sponsored XLM transfer with tactile picker/presets & Settings message signing", async ({
+  test("2. executes ML-DSA-65 sponsored XLM transfer via two-step searchable Send, deep-link, presets & Settings message signing", async ({
     page,
   }) => {
     await createAndFundFreshWallet(page);
 
+    // Entry point A: Token Detail sheet -> Send XLM opens directly on Step 2 (transfer form)
+    await page.getByTestId(`balance-card-${NATIVE_XLM_SAC_TESTNET}`).click();
+    await page.getByTestId("token-detail-send-btn").click();
+    await expect(page.getByTestId("send-step-form")).toBeVisible();
+    await expect(page.getByLabel("Amount (XLM)")).toBeVisible();
+    await page.getByTestId("send-back-to-tokens").click();
+    await expect(page.getByTestId("send-step-select")).toBeVisible();
+
+    // Entry point B: Primary Send tab opens Step 1 searchable token picker -> filter -> Step 2
+    await navigateSpa(page, "/");
     const destG = Keypair.random().publicKey();
     await navigateSpa(page, "/send");
-    await expect(page.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`)).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await expect(page.getByTestId("send-step-select")).toBeVisible();
+    await page.getByTestId("send-token-search").fill("usdc");
+    await expect(page.getByTestId(`select-token-${USDC_SAC_TESTNET}`)).toBeVisible();
+    await expect(page.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`)).toBeHidden();
+
+    await page.getByTestId("send-token-search").fill("");
+    await expect(page.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`)).toBeVisible();
+    await page.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`).click();
+    await expect(page.getByTestId("send-step-form")).toBeVisible();
+
     await page.getByTestId("amount-preset-25").click();
     await expect(page.getByLabel("Amount (XLM)")).toHaveValue("25");
 

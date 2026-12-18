@@ -478,9 +478,9 @@ export function ExploreView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <section className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">Explore Stellar dApps</h1>
           <p className="text-sm text-muted">
             Search verified apps, open any Stellar site safely, or try Turq Pulse right inside your wallet.
@@ -490,7 +490,7 @@ export function ExploreView() {
         <div
           role="tablist"
           aria-label="Filter apps by category"
-          className="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
+          className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-well p-1 sm:rounded-full"
         >
           {CATEGORY_CHIPS.map((chip) => {
             const active = activeCategory === chip.id;
@@ -533,9 +533,9 @@ export function ExploreView() {
               setSearchNotice("Enter a valid domain or URL (for example, app.aqua.network).");
             }
           }}
-          className="flex flex-wrap items-center gap-2.5"
+          className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center"
         >
-          <div className="relative flex min-w-[240px] flex-1 items-center">
+          <div className="relative flex min-w-0 w-full items-center sm:flex-1">
             <Search
               className="pointer-events-none absolute left-4 h-4 w-4 text-muted"
               aria-hidden="true"
@@ -572,9 +572,9 @@ export function ExploreView() {
       </section>
 
       {/* Featured Interactive App: Turq Pulse */}
-      <section data-testid="turq-pulse-console" className="surface-sheet space-y-5 p-6 sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+      <section data-testid="turq-pulse-console" className="surface-sheet min-w-0 space-y-5 p-6 sm:p-8">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
               <h2 className="text-lg font-semibold text-ink">Turq Pulse Vault &amp; Notes</h2>
@@ -603,7 +603,7 @@ export function ExploreView() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-2xl bg-well p-4">
+          <div className="min-w-0 rounded-2xl bg-well p-4">
             <p className="text-xs font-medium text-muted">Saved in vault</p>
             <p
               data-testid="pulse-vault-balance"
@@ -612,10 +612,13 @@ export function ExploreView() {
               {formatFriendlyAmount(pulseVaultBalance)} XLM
             </p>
           </div>
-          <div className="rounded-2xl bg-well p-4">
+          <div className="min-w-0 rounded-2xl bg-well p-4">
             <p className="text-xs font-medium text-muted">Latest saved note</p>
             {pulseAttestation ? (
-              <div data-testid="pulse-attestation-readout" className="mt-1 text-sm font-semibold text-ink">
+              <div
+                data-testid="pulse-attestation-readout"
+                className="mt-1 text-sm font-semibold text-ink break-words [overflow-wrap:anywhere]"
+              >
                 <p>{String(pulseAttestation.note ?? "(Saved on-chain)")}</p>
               </div>
             ) : (
@@ -769,12 +772,14 @@ export function ExploreView() {
             {filteredDapps.map((entry) => (
               <article
                 key={entry.id}
-                className="surface-sheet flex flex-col justify-between gap-4 p-6"
+                className="surface-sheet flex min-w-0 flex-col justify-between gap-4 p-6"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-semibold text-ink">{entry.name}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted">{entry.tagline}</p>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base font-semibold text-ink break-words">{entry.name}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted break-words [overflow-wrap:anywhere]">
+                      {entry.tagline}
+                    </p>
                   </div>
                   <span
                     className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -820,19 +825,19 @@ export function ExploreView() {
       <details
         open={devToolsOpen}
         onToggle={(e) => setDevToolsOpen(e.currentTarget.open)}
-        className="surface-sheet group"
+        className="surface-sheet group w-full min-w-0 max-w-full"
       >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-6 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <span>Developer &amp; custom contract tools</span>
           <ChevronDown
-            className="h-4 w-4 text-muted transition-transform duration-150 group-open:rotate-180"
+            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
 
-        <div className="space-y-5 border-t border-hairline p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-well p-4">
-            <div>
+        <div className="min-w-0 space-y-5 border-t border-hairline p-6">
+          <div className="flex min-w-0 flex-col gap-3 rounded-2xl bg-well p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-ink">Extensionless Turq Connect Demo</p>
               <p className="mt-0.5 text-xs text-muted">
                 Test how external apps request wallet approval without installing a browser extension.
@@ -840,21 +845,21 @@ export function ExploreView() {
             </div>
             <Link
               href={demoConnectHref}
-              className="inline-flex items-center gap-2 rounded-full bg-secondary-container px-4 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full bg-secondary-container px-4 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
             >
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
               Try Turq Connect
             </Link>
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <h3 className="text-sm font-semibold text-ink">Custom Soroban Contract Call</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="md:col-span-2">
+              <div className="min-w-0 md:col-span-2">
                 <label htmlFor="invoker-contract-id" className="block text-xs font-medium text-ink">
                   Contract address (C…)
                 </label>
-                <div className="mt-1.5 flex gap-2">
+                <div className="mt-1.5 flex min-w-0 gap-2">
                   <input
                     id="invoker-contract-id"
                     type="text"
@@ -862,20 +867,20 @@ export function ExploreView() {
                     onChange={(e) => setInvokerContractInput(e.target.value)}
                     placeholder="C…"
                     spellCheck={false}
-                    className="flex-1 rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
+                    className="min-w-0 flex-1 rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
                   />
                   <button
                     type="button"
                     onClick={() => void handleInspectSpec()}
                     disabled={inspectBusy}
-                    className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    className="shrink-0 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                   >
                     {inspectBusy ? "Loading…" : "Load spec"}
                   </button>
                 </div>
               </div>
 
-              <div className="md:col-span-2">
+              <div className="min-w-0 md:col-span-2">
                 <label htmlFor="invoker-method" className="block text-xs font-medium text-ink">
                   Method name
                 </label>
@@ -976,7 +981,7 @@ export function ExploreView() {
                       <div
                         role="listbox"
                         aria-label={`Choose type for argument ${idx + 1}`}
-                        className="surface-sheet absolute left-0 top-10 z-30 flex w-56 flex-wrap gap-1 p-2"
+                        className="surface-sheet absolute left-0 top-10 z-30 flex w-56 max-w-[calc(100vw-3rem)] flex-wrap gap-1 p-2"
                       >
                         {ARG_TYPE_OPTIONS.map((t) => (
                           <button
@@ -1002,7 +1007,7 @@ export function ExploreView() {
                       </div>
                     )}
                   </div>
-                  <div className="flex gap-1.5 sm:col-span-6">
+                  <div className="flex min-w-0 gap-1.5 sm:col-span-6">
                     <input
                       aria-label={`Argument ${idx + 1} value`}
                       type="text"
@@ -1013,7 +1018,7 @@ export function ExploreView() {
                         )
                       }
                       placeholder="Value…"
-                      className="flex-1 rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink"
+                      className="min-w-0 flex-1 rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink"
                     />
                     <button
                       type="button"
@@ -1021,7 +1026,7 @@ export function ExploreView() {
                         setInvokerArgs((prev) => prev.filter((_, rIdx) => rIdx !== idx))
                       }
                       aria-label={`Remove argument ${idx + 1}`}
-                      className="rounded-full bg-well px-2.5 text-muted hover:text-danger"
+                      className="shrink-0 rounded-full bg-well px-2.5 text-muted hover:text-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -1033,16 +1038,18 @@ export function ExploreView() {
             {invokerError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
               >
                 {invokerError}
               </div>
             )}
 
             {readOutput !== null && (
-              <div className="rounded-2xl bg-well p-4 text-xs">
+              <div className="min-w-0 rounded-2xl bg-well p-4 text-xs">
                 <p className="font-semibold text-primary">Read-only result</p>
-                <pre className="mt-1 overflow-auto font-mono text-[11px] text-ink">{readOutput}</pre>
+                <pre className="mt-1 w-full max-w-full overflow-auto break-all whitespace-pre-wrap font-mono text-[11px] text-ink">
+                  {readOutput}
+                </pre>
               </div>
             )}
 

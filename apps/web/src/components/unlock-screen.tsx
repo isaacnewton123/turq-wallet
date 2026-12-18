@@ -48,7 +48,7 @@ export function UnlockScreen() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
-        <article className="surface-sheet w-full max-w-[420px] p-7 sm:p-9">
+        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-7 sm:p-9">
           <header className="flex flex-col items-center space-y-2.5 text-center">
             <BrandLogo size={38} />
             <h1 className="pt-1 text-2xl font-semibold text-ink">Welcome back</h1>
@@ -56,7 +56,7 @@ export function UnlockScreen() {
           </header>
 
           {identity?.c_address && (
-            <div className="mt-6 flex items-center justify-between rounded-2xl bg-well px-4 py-2.5 text-xs">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-well px-4 py-2.5 text-xs">
               <span className="font-medium text-muted">Main Wallet</span>
               <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
             </div>
@@ -83,7 +83,7 @@ export function UnlockScreen() {
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
               >
                 {errorMsg}
               </div>

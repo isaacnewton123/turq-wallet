@@ -135,7 +135,8 @@ function optionI128ScVal(val) {
   return nativeToScVal(BigInt(val), { type: "i128" });
 }
 
-export async function startMockStellarTestnet() {
+export async function startMockStellarTestnet(options = {}) {
+  const { port = 0, host = "127.0.0.1" } = options;
   const networkId = sha256Buf(Buffer.from(STELLAR_TESTNET_PASSPHRASE, "utf8"));
   const corpSac = new Asset("CORP", CORP_ISSUER_G).contractId(STELLAR_TESTNET_PASSPHRASE);
 
@@ -739,7 +740,7 @@ export async function startMockStellarTestnet() {
     res.end(JSON.stringify({ error: "not found" }));
   });
 
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => server.listen(port, host, resolve));
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 

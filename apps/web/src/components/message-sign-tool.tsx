@@ -77,7 +77,7 @@ export function MessageSignTool() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <form onSubmit={(e) => void handleSignOffchain(e)} className="space-y-4">
         <div>
           <label htmlFor="offchain-domain" className="block text-xs font-medium text-ink">
@@ -110,7 +110,7 @@ export function MessageSignTool() {
         {signError && (
           <div
             role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
+            className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
           >
             {signError}
           </div>
@@ -129,16 +129,16 @@ export function MessageSignTool() {
       {signedBundle && (
         <div
           data-testid="signed-message-bundle"
-          className="space-y-3 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
+          className="min-w-0 space-y-3 overflow-hidden rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 font-semibold">
               Message signed! Ready to share or verify below.
             </span>
             <button
               type="button"
               onClick={() => void copySignature()}
-              className="inline-flex items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink"
             >
               {copiedSig ? (
                 <Check className="h-3 w-3 text-success" aria-hidden="true" />
@@ -150,7 +150,7 @@ export function MessageSignTool() {
           </div>
 
           <TechDetails label="View raw signature proof">
-            <pre className="max-h-40 overflow-auto font-mono text-[11px] text-ink">
+            <pre className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap font-mono text-[11px] text-ink">
               {JSON.stringify(signedBundle, null, 2)}
             </pre>
           </TechDetails>
@@ -226,7 +226,7 @@ export function MessageSignTool() {
             ) : (
               <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
-            <span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
               {verifyResult
                 ? "Verified — this message was genuinely signed by your wallet."
                 : "Invalid signature — the message, domain, or signature does not match."}

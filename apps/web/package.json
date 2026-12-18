@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "test": "vitest run && playwright test"
+    "test": "vitest run && playwright test",
+    "mock:stellar": "node scripts/mock-stellar.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",

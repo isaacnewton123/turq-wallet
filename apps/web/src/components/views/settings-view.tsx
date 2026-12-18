@@ -151,7 +151,7 @@ export function SettingsView() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
           Settings &amp; Security
@@ -163,8 +163,8 @@ export function SettingsView() {
 
       {/* Quick Actions Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
-          <div>
+        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
             <p className="mt-0.5 text-xs text-muted">
               {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
@@ -173,35 +173,35 @@ export function SettingsView() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             {theme === "dark" ? "Light mode" : "Dark mode"}
           </button>
         </section>
 
-        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
-          <div>
+        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Welcome tour</h2>
             <p className="mt-0.5 text-xs text-muted">Quick guided tour.</p>
           </div>
           <button
             type="button"
             onClick={handleReplayTour}
-            className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             Replay tour
           </button>
         </section>
 
-        <section className="surface-sheet flex items-center justify-between gap-3 p-5">
-          <div>
+        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Classic account</h2>
             <p className="mt-0.5 text-xs text-muted">Check &amp; move G… funds.</p>
           </div>
           <Link
             href="/audit"
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             Open tool
           </Link>
@@ -296,7 +296,7 @@ export function SettingsView() {
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
           <label htmlFor="max-pertx-input" className="sr-only">
             Spending limit in XLM
           </label>
@@ -306,7 +306,7 @@ export function SettingsView() {
             inputMode="decimal"
             value={maxPerTxInput}
             onChange={(e) => setMaxPerTxInput(e.target.value)}
-            className="min-w-44 flex-1 rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-xs tabular-nums text-ink"
+            className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-xs tabular-nums text-ink sm:flex-1"
           />
           <button
             type="button"
@@ -338,8 +338,8 @@ export function SettingsView() {
         </div>
 
         {revealedMnemonic ? (
-          <div className="space-y-3 rounded-2xl border border-caution/40 bg-well p-4">
-            <p className="font-mono text-xs leading-relaxed text-ink" translate="no">
+          <div className="min-w-0 space-y-3 rounded-2xl border border-caution/40 bg-well p-4">
+            <p className="break-words font-mono text-xs leading-relaxed text-ink" translate="no">
               {revealedMnemonic}
             </p>
             <button
@@ -352,7 +352,7 @@ export function SettingsView() {
             </button>
           </div>
         ) : (
-          <form onSubmit={(e) => void handleExportMnemonic(e)} className="flex flex-wrap gap-3">
+          <form onSubmit={(e) => void handleExportMnemonic(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <label htmlFor="reveal-passphrase" className="sr-only">
               Enter your password to reveal recovery phrase
             </label>
@@ -363,7 +363,7 @@ export function SettingsView() {
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words…"
               required
-              className="min-w-60 flex-1 rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink"
+              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink sm:flex-1"
             />
             <button
               type="submit"
@@ -382,46 +382,50 @@ export function SettingsView() {
       </section>
 
       {/* Collapsible Message Signing & Verification Tool */}
-      <details className="surface-sheet group">
+      <details className="surface-sheet group w-full min-w-0 max-w-full">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-6 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <span>Developer &amp; message signing tools</span>
           <ChevronDown
-            className="h-4 w-4 text-muted transition-transform duration-150 group-open:rotate-180"
+            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
-        <div className="border-t border-hairline p-6">
+        <div className="min-w-0 border-t border-hairline p-6">
           <MessageSignTool />
         </div>
       </details>
 
       {/* Collapsible Advanced Cryptography & Key Rotation */}
       <TechDetails label="Advanced cryptography & key settings">
-        <div className="space-y-5">
-          <div className="flex items-center justify-between">
+        <div className="min-w-0 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-ink">
-              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+              <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               Two-Stage Post-Quantum Architecture
             </span>
             <span className="font-mono">WASM v{wasmVersion}</span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-1 rounded-2xl bg-card p-4">
+            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-4">
               <p className="font-semibold text-primary">Stage 1: Your Account Signature</p>
-              <p>
-                Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="font-mono">verify_sig_ml_dsa_65</code>).
+              <p className="break-words [overflow-wrap:anywhere]">
+                Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
               </p>
             </div>
-            <div className="space-y-1 rounded-2xl bg-card p-4">
+            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-4">
               <p className="font-semibold text-ink">Stage 2: Sponsored Fee Relayer</p>
-              <p>
-                Outer Testnet fee sponsorship is paid by relayer <code className="font-mono">{relayerGAddress ?? "relayer"}</code>, which holds zero authority over your wallet funds.
+              <p className="break-words [overflow-wrap:anywhere]">
+                Outer Testnet fee sponsorship is paid by relayer{" "}
+                <code className="break-all font-mono" translate="no">
+                  {relayerGAddress ?? "relayer"}
+                </code>
+                , which holds zero authority over your wallet funds.
               </p>
             </div>
           </div>
 
-          <div className="space-y-2 rounded-2xl bg-card p-4">
+          <div className="min-w-0 space-y-2 rounded-2xl bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted">Smart Account (C…)</span>
               <AddressPill address={identity.c_address} />
@@ -432,9 +436,9 @@ export function SettingsView() {
                 <AddressPill address={factoryContractId} labelPrefix="TurqFactory" />
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted">ML-DSA-65 PK SHA-256</span>
-              <code className="break-all font-mono text-ink" translate="no">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <span className="shrink-0 text-muted">ML-DSA-65 PK SHA-256</span>
+              <code className="min-w-0 break-all font-mono text-ink" translate="no">
                 {identity.public_key_sha256_hex}
               </code>
             </div>
@@ -446,7 +450,7 @@ export function SettingsView() {
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="max-h-32 overflow-auto break-all rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
+              <pre className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
                 {identity.public_key_hex}
               </pre>
             )}

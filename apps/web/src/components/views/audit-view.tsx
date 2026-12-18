@@ -167,7 +167,7 @@ export function AuditView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
           Safety Check &amp; Upgrade
@@ -177,7 +177,7 @@ export function AuditView() {
         </p>
       </div>
 
-      <section className="surface-sheet space-y-4 p-6 sm:p-7">
+      <section className="surface-sheet min-w-0 space-y-4 p-6 sm:p-7">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -188,7 +188,7 @@ export function AuditView() {
           <label htmlFor="audit-g-input" className="block text-xs font-medium text-ink">
             Classic Stellar address (G…)
           </label>
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
             <input
               id="audit-g-input"
               type="text"
@@ -196,7 +196,7 @@ export function AuditView() {
               onChange={(e) => setGAddressInput(e.target.value)}
               placeholder="Paste G… address to check…"
               spellCheck={false}
-              className="min-w-64 flex-1 rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60"
+              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60 sm:flex-1"
             />
             <button
               type="submit"
@@ -238,7 +238,7 @@ export function AuditView() {
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+            className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
           >
             {errorMsg}
           </div>
@@ -250,39 +250,41 @@ export function AuditView() {
           className="grid grid-cols-1 gap-6 lg:grid-cols-12"
           data-testid="audit-report-panel"
         >
-          <div className="space-y-6 lg:col-span-7">
-            <section className="surface-sheet space-y-5 p-6 sm:p-7">
+          <div className="min-w-0 space-y-6 lg:col-span-7">
+            <section className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
               <div
                 data-testid="audit-exposure-tier"
                 className={`rounded-2xl border p-4 text-sm font-semibold ${tierSummary(report.exposure_tier).style}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-2 break-words [overflow-wrap:anywhere]">
                     <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {tierSummary(report.exposure_tier).title}
+                    <span>{tierSummary(report.exposure_tier).title}</span>
                   </span>
-                  <span className="font-mono text-xs opacity-80" translate="no">
+                  <span className="shrink-0 font-mono text-xs opacity-80" translate="no">
                     {truncateStrKey(report.g_address, 6, 6)}
                   </span>
                 </div>
               </div>
 
-              <p className="text-sm leading-relaxed text-ink">{report.recommended_action}</p>
+              <p className="text-sm leading-relaxed text-ink break-words [overflow-wrap:anywhere]">
+                {report.recommended_action}
+              </p>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl bg-well p-4 text-xs">
+                <div className="min-w-0 rounded-2xl bg-well p-4 text-xs">
                   <span className="text-muted">Total XLM on account</span>
                   <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
                     {formatFriendlyAmount(report.xlm_balance_stroops)} XLM
                   </p>
                 </div>
-                <div className="rounded-2xl bg-well p-4 text-xs">
+                <div className="min-w-0 rounded-2xl bg-well p-4 text-xs">
                   <span className="text-muted">Required Stellar reserve</span>
                   <p className="mt-1 text-lg font-semibold tabular-nums text-muted">
                     {formatFriendlyAmount(report.xlm_reserve_stroops)} XLM
                   </p>
                 </div>
-                <div className="rounded-2xl bg-secondary-container p-4 text-xs">
+                <div className="min-w-0 rounded-2xl bg-secondary-container p-4 text-xs">
                   <span className="font-medium text-on-secondary-container">Ready to move</span>
                   <p
                     data-testid="audit-migratable-xlm"
@@ -294,20 +296,20 @@ export function AuditView() {
               </div>
 
               <TechDetails label="Account security details" testId="audit-tech-details">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <span className="text-muted">Classification</span>
-                    <p className="mt-0.5 font-mono text-ink">{report.exposure_tier}</p>
+                    <p className="mt-0.5 break-all font-mono text-ink">{report.exposure_tier}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-muted">Master key weight</span>
                     <p className="mt-0.5 font-mono tabular-nums text-ink">{report.master_key_weight}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-muted">Ed25519 signers</span>
                     <p className="mt-0.5 font-mono tabular-nums text-ink">{report.ed25519_signers_count}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-muted">Thresholds (L/M/H)</span>
                     <p className="mt-0.5 font-mono tabular-nums text-ink">
                       {report.thresholds.low}/{report.thresholds.med}/{report.thresholds.high}
@@ -364,7 +366,7 @@ export function AuditView() {
                       {asset.blocking_reasons.length > 0 && (
                         <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <ul className="list-disc space-y-0.5 pl-4">
+                          <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 break-words [overflow-wrap:anywhere]">
                             {asset.blocking_reasons.map((reason, idx) => (
                               <li key={idx}>{reason}</li>
                             ))}
@@ -381,7 +383,7 @@ export function AuditView() {
           {/* Non-Custodial Guided Migration Steps */}
           <section
             data-testid="migration-wizard"
-            className="surface-sheet h-fit space-y-4 p-6 sm:p-7 lg:col-span-5"
+            className="surface-sheet h-fit min-w-0 space-y-4 p-6 sm:p-7 lg:col-span-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -496,9 +498,9 @@ export function AuditView() {
                 </div>
 
                 <TechDetails label="Advanced export">
-                  <div className="space-y-3">
-                    <div>
-                      <div className="flex items-center justify-between">
+                  <div className="min-w-0 space-y-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Command-line export</span>
                         <button
                           type="button"
@@ -515,13 +517,13 @@ export function AuditView() {
                       </div>
                       <pre
                         data-testid="migration-cli-command"
-                        className="mt-1.5 overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
+                        className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
                       >
                         {migrationPlan.cliCommand}
                       </pre>
                     </div>
-                    <div>
-                      <div className="flex items-center justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Transaction payload</span>
                         <button
                           type="button"
@@ -538,7 +540,7 @@ export function AuditView() {
                       </div>
                       <pre
                         data-testid="migration-unsigned-xdr"
-                        className="mt-1.5 max-h-24 overflow-auto break-all rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-muted"
+                        className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-muted"
                       >
                         {migrationPlan.unsignedXdrB64}
                       </pre>

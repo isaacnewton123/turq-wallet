@@ -83,7 +83,7 @@ export function AccountMenu() {
         aria-label="Account menu"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="inline-flex h-10 items-center gap-2 rounded-full border border-hairline bg-well pl-1.5 pr-3 text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
+        className="inline-flex h-10 max-w-[calc(100vw-8.5rem)] min-w-0 items-center gap-2 rounded-full border border-hairline bg-well pl-1.5 pr-3 text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
       >
         <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold tracking-tight text-on-secondary-container">
           <span translate="no">{avatarInitials}</span>
@@ -94,11 +94,11 @@ export function AccountMenu() {
             }`}
           />
         </span>
-        <span className="font-mono text-xs text-ink" translate="no">
+        <span className="min-w-0 truncate font-mono text-xs text-ink" translate="no">
           {truncateStrKey(identity.c_address, 4, 4)}
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 text-muted transition-transform duration-150 ${
+          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ${
             open ? "rotate-180" : ""
           }`}
           aria-hidden="true"
@@ -109,7 +109,7 @@ export function AccountMenu() {
         <div
           role="menu"
           data-testid="account-menu-dropdown"
-          className="surface-sheet absolute right-0 top-12 z-50 w-72 p-2"
+          className="surface-sheet absolute right-0 top-12 z-50 w-72 max-w-[calc(100vw-2rem)] p-2"
         >
           {/* Account Summary */}
           <div className="mb-1 rounded-2xl bg-well p-3">

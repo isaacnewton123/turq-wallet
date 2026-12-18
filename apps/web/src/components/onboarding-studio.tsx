@@ -207,9 +207,9 @@ export function OnboardingStudio() {
 
   return (
     <div className="ambient-canvas flex min-h-screen flex-col bg-surface text-ink">
-      <header className="mx-auto flex h-16 w-full max-w-[1040px] items-center justify-between px-4 sm:px-6">
+      <header className="mx-auto flex h-16 w-full min-w-0 max-w-[1040px] items-center justify-between gap-2 px-4 sm:px-6">
         <BrandLogo size={26} />
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <span className="rounded-full border border-hairline bg-well px-3 py-1 text-xs font-medium text-muted">
             Step {effectiveStep} of 4
           </span>
@@ -218,7 +218,7 @@ export function OnboardingStudio() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
-        <div className="w-full max-w-[500px] space-y-5">
+        <div className="w-full min-w-0 max-w-[500px] space-y-5">
           <div aria-hidden="true" className="grid grid-cols-4 gap-2 px-1">
             {[1, 2, 3, 4].map((idx) => (
               <div
@@ -230,7 +230,7 @@ export function OnboardingStudio() {
             ))}
           </div>
 
-          <article className="surface-sheet p-7 sm:p-9">
+          <article className="surface-sheet min-w-0 overflow-hidden p-7 sm:p-9">
             {effectiveStep === 1 && (
               <div className="space-y-7">
                 <header className="flex flex-col items-center space-y-3 text-center">
@@ -394,11 +394,11 @@ export function OnboardingStudio() {
                   {generatedWords.map((word, idx) => (
                     <div
                       key={`${idx}-${word}`}
-                      className="flex items-center gap-1.5 rounded-xl bg-well px-2.5 py-2 font-mono text-xs"
+                      className="flex min-w-0 items-center gap-1.5 rounded-xl bg-well px-2.5 py-2 font-mono text-xs"
                       translate="no"
                     >
-                      <span className="text-[11px] text-muted">{idx + 1}.</span>
-                      <span className="truncate font-medium text-ink">{word}</span>
+                      <span className="shrink-0 text-[11px] text-muted">{idx + 1}.</span>
+                      <span className="min-w-0 truncate font-medium text-ink">{word}</span>
                     </div>
                   ))}
                 </div>
@@ -525,8 +525,8 @@ export function OnboardingStudio() {
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-well p-4 text-left">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 rounded-2xl bg-well p-4 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted">Your wallet address</span>
                     <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
                   </div>

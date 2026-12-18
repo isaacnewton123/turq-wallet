@@ -18,7 +18,11 @@ export function TechDetails({
   testId,
 }: TechDetailsProps) {
   return (
-    <details open={defaultOpen} data-testid={testId} className={`group ${className}`}>
+    <details
+      open={defaultOpen}
+      data-testid={testId}
+      className={`group w-full min-w-0 max-w-full ${className}`}
+    >
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full py-1 text-xs font-medium text-muted transition-colors duration-150 ease-out hover:text-ink [&::-webkit-details-marker]:hidden">
         <span>{label}</span>
         <ChevronDown
@@ -26,7 +30,7 @@ export function TechDetails({
           aria-hidden="true"
         />
       </summary>
-      <div className="mt-2.5 rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
+      <div className="mt-2.5 min-w-0 max-w-full overflow-x-auto rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">
         {children}
       </div>
     </details>

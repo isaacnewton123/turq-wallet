@@ -200,12 +200,12 @@ export function PortfolioView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       {/* Hero Balance Stage */}
       <section
         data-tour="hero-balance"
         aria-label="Portfolio summary"
-        className="surface-sheet space-y-6 p-6 sm:p-8"
+        className="surface-sheet min-w-0 space-y-6 p-6 sm:p-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -302,8 +302,8 @@ export function PortfolioView() {
       {/* Clean 2-Column Asymmetric Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Primary Column: Balances & Activity */}
-        <div className="space-y-6 lg:col-span-7">
-          <article aria-labelledby="tokens-heading" className="surface-sheet space-y-5 p-6 sm:p-7">
+        <div className="min-w-0 space-y-6 lg:col-span-7">
+          <article aria-labelledby="tokens-heading" className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
             <header className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 id="tokens-heading" className="text-lg font-semibold text-ink">
@@ -358,7 +358,7 @@ export function PortfolioView() {
                       onClick={() => setSelectedTokenSac(entry.sac_address)}
                       className="flex w-full items-center justify-between gap-3 rounded-2xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-well/70"
                     >
-                      <div className="flex items-center gap-3.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-3.5">
                         <div
                           aria-hidden="true"
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary-container text-xs font-semibold text-on-secondary-container"
@@ -366,12 +366,12 @@ export function PortfolioView() {
                           {meta.symbol.slice(0, 4)}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-ink">{meta.name}</p>
+                          <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
                           <p className="text-xs text-muted">{meta.symbol}</p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex shrink-0 items-center gap-2.5">
                         <div className="text-right">
                           <p
                             data-testid={`balance-value-${entry.sac_address}`}
@@ -429,14 +429,14 @@ export function PortfolioView() {
                     key={row.id}
                     className="flex items-center justify-between gap-4 py-3.5 first:pt-1 last:pb-1"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
                       <div
                         aria-hidden="true"
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-well text-primary"
                       >
                         <ArrowUpRight className="h-4 w-4" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-ink">{row.summary}</p>
                         <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
                           <span>{row.source}</span>
@@ -475,8 +475,8 @@ export function PortfolioView() {
         </div>
 
         {/* Companion Column: AI Assistants & Account Upgrade */}
-        <div className="space-y-6 lg:col-span-5">
-          <article className="surface-sheet space-y-5 p-6 sm:p-7">
+        <div className="min-w-0 space-y-6 lg:col-span-5">
+          <article className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
             <header className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold text-ink">AI Assistants</h2>

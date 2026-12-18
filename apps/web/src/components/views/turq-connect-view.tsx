@@ -256,7 +256,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "loading") {
     return (
-      <div className="surface-sheet w-full max-w-[460px] p-6 text-sm text-muted">
+      <div className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] p-6 text-sm text-muted">
         Loading Turq Connect…
       </div>
     );
@@ -264,7 +264,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "no_vault") {
     return (
-      <article className="surface-sheet w-full max-w-[460px] space-y-4 p-7 sm:p-8">
+      <article className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] space-y-4 overflow-hidden p-7 sm:p-8">
         <h1 className="text-xl font-semibold text-ink">Set up your wallet first</h1>
         <p className="text-sm text-muted">
           Create or import a Turq wallet before connecting to external apps.
@@ -281,7 +281,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status === "locked") {
     return (
-      <article className="surface-sheet w-full max-w-[460px] space-y-5 p-7 sm:p-8">
+      <article className="surface-sheet mx-auto w-full min-w-0 max-w-[460px] space-y-5 overflow-hidden p-7 sm:p-8">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
             <KeyRound className="h-4 w-4" aria-hidden="true" />
@@ -318,7 +318,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   }
 
   return (
-    <article className="surface-sheet w-full max-w-[480px] space-y-5 p-7 sm:p-8">
+    <article className="surface-sheet mx-auto w-full min-w-0 max-w-[480px] space-y-5 overflow-hidden p-7 sm:p-8">
       <header className="flex flex-col items-center space-y-2.5 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
           <Link2 className="h-5 w-5" aria-hidden="true" />
@@ -333,10 +333,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         <div
           data-testid="blocked-callback-alert"
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
+          className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
         >
           <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
+          <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
             <p className="font-semibold">Unsafe Return Link Blocked</p>
             <p className="mt-1">{callbackValidation.blockedError}</p>
           </div>
@@ -346,30 +346,33 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       {urlParsed.parseError && (
         <div
           role="alert"
-          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container"
+          className="rounded-2xl border border-danger/30 bg-danger-container p-4 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
         >
           {urlParsed.parseError}
         </div>
       )}
 
       {activeRequest ? (
-        <div className="space-y-4">
-          <div className="divide-y divide-hairline rounded-2xl bg-well px-4 py-1 text-xs">
+        <div className="min-w-0 space-y-4">
+          <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-4 py-1 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="text-muted">Requesting app</span>
-              <span data-testid="connect-origin" className="font-semibold text-primary">
+              <span className="shrink-0 text-muted">Requesting app</span>
+              <span
+                data-testid="connect-origin"
+                className="min-w-0 break-all text-right font-semibold text-primary"
+              >
                 {requestingOrigin}
               </span>
             </div>
             {activeRequest.summary && (
-              <p className="py-3 text-sm font-medium text-ink">
+              <p className="py-3 text-sm font-medium text-ink break-words [overflow-wrap:anywhere]">
                 {activeRequest.summary}
               </p>
             )}
             {activeRequest.message && (
-              <div className="py-3">
+              <div className="min-w-0 py-3">
                 <span className="text-muted">Message</span>
-                <pre className="mt-1.5 whitespace-pre-wrap rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
+                <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
                   {activeRequest.message}
                 </pre>
               </div>
@@ -377,13 +380,13 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           </div>
 
           <TechDetails label="View technical request details">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p>
                 <span className="text-ink">Method:</span>{" "}
-                <code className="font-mono">{activeRequest.method}</code>
+                <code className="break-all font-mono">{activeRequest.method}</code>
               </p>
               {activeRequest.unsignedXdr && (
-                <pre className="max-h-24 overflow-auto break-all rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
+                <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
                   {activeRequest.unsignedXdr}
                 </pre>
               )}
@@ -393,7 +396,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {actionError && (
             <div
               role="alert"
-              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container"
+              className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
             >
               {actionError}
             </div>
@@ -411,14 +414,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {Boolean(signedOutput) && (
             <div
               data-testid="turq-connect-result"
-              className="space-y-3 rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
+              className="min-w-0 space-y-3 overflow-hidden rounded-2xl bg-secondary-container p-4 text-xs text-on-secondary-container"
             >
               <div className="flex items-center gap-2 font-semibold">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 Approved &amp; Signed
               </div>
               <TechDetails label="View signed response">
-                <pre className="max-h-40 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+                <pre className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
                   {JSON.stringify(signedOutput, null, 2)}
                 </pre>
               </TechDetails>
