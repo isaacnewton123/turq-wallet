@@ -23,6 +23,9 @@ export const metadata: Metadata = {
   title: "Turq Wallet — Post-Quantum Stellar Smart Wallet",
   description:
     "Self-custodial post-quantum Stellar Soroban smart wallet secured by FIPS 204 ML-DSA-65 on Protocol 30 (CAP-0087), with Quantum Audit and scoped AI agent approvals.",
+  appleWebApp: {
+    title: "Turq Wallet",
+  },
 };
 
 export const viewport: Viewport = {
