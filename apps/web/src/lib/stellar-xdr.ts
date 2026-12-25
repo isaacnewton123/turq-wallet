@@ -715,3 +715,13 @@ export function buildClassicMigrationXdrAndCli(params: {
     cliCommand,
   };
 }
+
+/** Returns latest ledger + 60 as the auth signature expiration, falling back to 60,000 if RPC lookup fails. */
+export async function resolveExpirationLedger(rpcUrl: string): Promise<number> {
+  try {
+    const latest = await createRpcServer(rpcUrl).getLatestLedger();
+    return latest.sequence + 60;
+  } catch {
+    return 60_000;
+  }
+}

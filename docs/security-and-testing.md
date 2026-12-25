@@ -63,9 +63,9 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
   - `TurqAccount`: exercise `env.try_invoke_contract_check_auth` with real `ml_dsa` signatures; assert `Ok(())` for valid signature, `Error(Crypto, InvalidInput)` for 1-bit flipped signature, wrong key, wrong payload, or mismatched context.
   - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` blocks oversized SEP-41 `transfer` and `approve` invocations (`ExceedsMaxPerTx = #3`).
   - `TurqPulse`: verify `deposit`, `withdraw`, and `attest` fail without `TurqAccount` auth and succeed when authorized by `TurqAccount` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`).
-- **Resource Budget & Fuzzing:**
+- **Resource Budget & Property Testing:**
   - Assert Enforcing Mode CPU instructions, memory, and tx size remain well under Protocol 30 limits (`400M` CPU, `~129 KB` tx size).
-  - `cargo-fuzz` targets over `__check_auth` signature/context inputs and `TurqPulse` arithmetic bounds.
+  - `proptest` property tests cover policy caps, stroop parsing/formatting, and `turq-crypto` vault bounds.
 
 ### Layer 3: `crates/turq-server` & `crates/turq-agent-demo`
 - **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (including pending requests to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
@@ -75,7 +75,7 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
 - **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions, plus `429 Too Many Requests` enforcement on `/api/v1/accounts/deploy` and `/api/v1/accounts/{c_address}/fund`.
 
 ### Layer 4: End-to-End Browser & Live Testnet Verification
-- **Playwright E2E (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, `TurqPulse` dApp execution, classic `G...` quantum audit rendering, and Agent Approval Queue approval/rejection/freeze.
+- **Browser E2E (e2e) (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, `TurqPulse` dApp execution, classic `G...` quantum audit rendering, and Agent Approval Queue approval/rejection/freeze.
 - **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable Stellar Lab transaction hashes.
 
 ---
@@ -84,7 +84,7 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
 
 | Release Criterion ([spec.md §6](../spec.md#6-release-criteria-definition-of-done)) | Primary Implementation | Verification Evidence |
 | :--- | :--- | :--- |
-| 24-word creation, Testnet funding, real ML-DSA transfer + Stellar Lab Tx Hash | `turq-crypto`, `turq-factory`, `turq-account`, `turq-server`, `apps/web` | WASM test + Soroban Testnet settlement + Playwright E2E |
+| 24-word creation, Testnet funding, real ML-DSA transfer + Stellar Lab Tx Hash | `turq-crypto`, `turq-factory`, `turq-account`, `turq-server`, `apps/web` | WASM test + Soroban Testnet settlement + Browser E2E (e2e) |
 | Deterministic 24-word restore resolves identical ML-DSA wallet | `turq-crypto` HKDF + `TurqFactory` SHA-256 salt | Cross-target determinism unit test + E2E restore check |
 | Explore / dApps browse + live Testnet Soroban dApp call signed with ML-DSA | `TurqPulse`, `apps/web` Explore + Contract Invoker, `Turq Connect` | `turq-pulse` contract tests + Testnet dApp tx hash |
 | AI Agent / CLI connects via MCP scoped token, audits `G...`, proposes tx to queue | `turq-server` (`rmcp` + auditor), `turq-agent-demo` | Integration tests + `turq-agent-demo` CLI run |

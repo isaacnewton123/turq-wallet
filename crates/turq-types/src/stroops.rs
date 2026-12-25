@@ -75,13 +75,14 @@ impl StroopAmount {
         let whole: u128 = whole_str
             .parse()
             .map_err(|_| TypesError::InvalidStroopAmount(input.to_owned()))?;
-        let mut padded_frac = String::from(frac_str);
-        while padded_frac.len() < 7 {
-            padded_frac.push('0');
-        }
-        let frac: u128 = padded_frac
-            .parse()
-            .map_err(|_| TypesError::InvalidStroopAmount(input.to_owned()))?;
+        let frac: u128 = if frac_str.is_empty() {
+            0
+        } else {
+            let raw: u128 = frac_str
+                .parse()
+                .map_err(|_| TypesError::InvalidStroopAmount(input.to_owned()))?;
+            raw * 10_u128.pow(7 - frac_str.len() as u32)
+        };
 
         let total_u128 = whole
             .checked_mul(STROOPS_PER_UNIT as u128)
@@ -163,13 +164,13 @@ impl FromStr for StroopAmount {
 
 impl Serialize for StroopAmount {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0.to_string())
+        serializer.collect_str(&self.0)
     }
 }
 
 impl<'de> Deserialize<'de> for StroopAmount {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
+        let s = std::borrow::Cow::<'de, str>::deserialize(deserializer)?;
         s.parse::<Self>().map_err(serde::de::Error::custom)
     }
 }

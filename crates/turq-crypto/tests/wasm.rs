@@ -59,7 +59,7 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     poisoned = poisoned.replace("\"m_cost_kib\":8192", "\"m_cost_kib\":4294967295");
     assert!(turq_crypto::wasm::wasm_unlock_vault(&poisoned, "browser-pass").is_err());
 
-    // Additive browser onboarding & off-chain digest helpers.
+    // Browser onboarding and off-chain digest helpers.
     let generated_phrase =
         turq_crypto::wasm::wasm_generate_mnemonic().expect("wasm_generate_mnemonic");
     assert_eq!(generated_phrase.split_whitespace().count(), 24);

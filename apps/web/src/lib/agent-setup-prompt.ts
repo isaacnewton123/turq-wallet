@@ -32,7 +32,7 @@ export function buildAgentSetupMarkdown(params: {
     ? "If connection is refused, tell the user to start Turq Wallet locally first (`cargo run -p turq-server` and the web app if needed) and wait for their confirmation before retrying."
     : `If the health check fails or times out, verify outbound network access to \`${apiBase}\` and ask the user to confirm the Turq backend service is reachable before retrying.`;
 
-  return `# Turq Wallet — AI Assistant & MCP Automated Setup
+  return `# Turq Wallet: AI Assistant & MCP Automated Setup
 
 You are configuring **Turq Wallet**, a non-custodial, post-quantum Stellar Smart Account (CAP-0087 ML-DSA-65), so you can inspect balances, audit classic \`G...\` accounts, and propose transactions for the user's explicit browser approval.
 
@@ -131,7 +131,7 @@ curl -fsS -X POST "${apiBase}/api/v1/pairing/<pairing_id>/poll" \\
 
 Handle the response \`status\`:
 - \`PENDING\`: wait 2–3 seconds and poll again.
-- \`APPROVED\`: you will receive \`raw_token\` (\`turq_tok_...\`) and \`mcp_url\` **once** (it is immediately scrubbed from server RAM and transitions to \`CLAIMED\`). Persist it directly into your client's MCP configuration in Step 5—never echo the full \`turq_tok_...\` secret unnecessarily in chat.
+- \`APPROVED\`: you will receive \`raw_token\` (\`turq_tok_...\`) and \`mcp_url\` **once** (it is immediately scrubbed from server RAM and transitions to \`CLAIMED\`). Persist it directly into your client's MCP configuration in Step 5, and never echo the full \`turq_tok_...\` secret unnecessarily in chat.
 - \`REJECTED\`: inform the user that the pairing request was declined and stop.
 - \`EXPIRED\` or \`CLAIMED\`: tell the user and start a fresh pairing session only if they ask.
 
@@ -170,8 +170,8 @@ Merge cleanly into the existing MCP JSON config (preserve other configured serve
 ## Step 6: Verify Connection with Read-Only Preflight Tools
 
 Once configured (prompt the user to reload/restart their client if the MCP harness requires a reload to pick up new config), verify connectivity by calling:
-1. \`turq_get_wallet_overview\` — confirm the bound \`C...\` Smart Account address, deployment status, freeze status, and XLM/USDC balances.
-2. \`turq_get_policy_status\` — confirm granted scopes, \`per_tx_limit_stroops\`, and remaining 24h allowance.
+1. \`turq_get_wallet_overview\`: confirm the bound \`C...\` Smart Account address, deployment status, freeze status, and XLM/USDC balances.
+2. \`turq_get_policy_status\`: confirm granted scopes, \`per_tx_limit_stroops\`, and remaining 24h allowance.
 
 Summarize the connected \`C...\` address (truncated or full public address, NEVER private secrets), current XLM balance, and configured spending caps for the user. Setup is complete!
 `;

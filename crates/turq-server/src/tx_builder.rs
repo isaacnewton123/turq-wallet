@@ -7,9 +7,9 @@ use stellar_xdr::{
     CreateContractArgsV2, Hash, HostFunction, Int128Parts, InvokeContractArgs,
     InvokeHostFunctionOp, LedgerKey, LedgerKeyAccount, LedgerKeyContractData, Limits, Memo,
     MuxedAccount, Operation, OperationBody, Preconditions, PublicKey, ReadXdr, ScAddress, ScBytes,
-    ScString, ScSymbol, ScVal, ScVec, SequenceNumber, SorobanAuthorizedFunction,
-    SorobanCredentials, Transaction, TransactionEnvelope, TransactionExt, TransactionV1Envelope,
-    UInt128Parts, Uint256, WriteXdr,
+    ScString, ScSymbol, ScVal, ScVec, SequenceNumber, SorobanAddressCredentials,
+    SorobanAuthorizationEntry, SorobanCredentials, Transaction, TransactionEnvelope,
+    TransactionExt, TransactionV1Envelope, UInt128Parts, Uint256, WriteXdr,
 };
 use turq_crypto::TurqKeypair;
 use turq_types::{ContractCallArg, StroopAmount};
@@ -18,6 +18,26 @@ use crate::{
     error::AppError,
     xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes},
 };
+
+const MAX_ARG_DEPTH: usize = 8;
+
+/// Encodes a 32-byte Ed25519 public key as a classic `G...` StrKey.
+#[must_use]
+pub(crate) fn ed25519_strkey(bytes: [u8; 32]) -> String {
+    stellar_strkey::ed25519::PublicKey(bytes)
+        .to_string()
+        .as_str()
+        .to_owned()
+}
+
+/// Encodes a 32-byte contract hash as a Soroban `C...` StrKey.
+#[must_use]
+pub(crate) fn contract_strkey(bytes: [u8; 32]) -> String {
+    stellar_strkey::Contract(bytes)
+        .to_string()
+        .as_str()
+        .to_owned()
+}
 
 /// Encodes a classic `G...` or Soroban `C...` StrKey into `ScAddress`.
 pub fn strkey_to_sc_address(address: &str) -> Result<ScAddress, AppError> {
@@ -38,18 +58,10 @@ pub fn strkey_to_sc_address(address: &str) -> Result<ScAddress, AppError> {
 #[must_use]
 pub fn sc_address_to_strkey(address: &ScAddress) -> Option<String> {
     match address {
-        ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(bytes)))) => Some(
-            stellar_strkey::ed25519::PublicKey(*bytes)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-        ScAddress::Contract(ContractId(Hash(bytes))) => Some(
-            stellar_strkey::Contract(*bytes)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
+        ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(bytes)))) => {
+            Some(ed25519_strkey(*bytes))
+        }
+        ScAddress::Contract(ContractId(Hash(bytes))) => Some(contract_strkey(*bytes)),
         _ => None,
     }
 }
@@ -81,10 +93,7 @@ pub fn derive_sac_address(network_passphrase: &str, asset: &Asset) -> Result<Str
         .to_xdr(Limits::none())
         .map_err(|e| AppError::Internal(format!("encode SAC HashIdPreimage: {e}")))?;
     let hash = sha256_bytes(&bytes);
-    Ok(stellar_strkey::Contract(hash)
-        .to_string()
-        .as_str()
-        .to_owned())
+    Ok(contract_strkey(hash))
 }
 
 /// Parses classic `(asset_type, code, issuer)` metadata into a Stellar XDR `Asset`.
@@ -169,6 +178,15 @@ pub fn u128_to_scval(value: u128) -> ScVal {
 
 /// Encodes a typed MCP `ContractCallArg` into a Soroban `ScVal`.
 pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError> {
+    encode_contract_call_arg_depth(arg, 0)
+}
+
+fn encode_contract_call_arg_depth(arg: &ContractCallArg, depth: usize) -> Result<ScVal, AppError> {
+    if depth > MAX_ARG_DEPTH {
+        return Err(AppError::invalid_input(
+            "nested vec argument exceeds maximum allowed depth",
+        ));
+    }
     match arg.arg_type.as_str() {
         "address" => {
             let s = arg
@@ -261,9 +279,9 @@ pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError
                 .ok_or_else(|| AppError::invalid_input("vec arg requires a JSON array"))?;
             let mut items = Vec::with_capacity(arr.len());
             for item in arr {
-                let nested: ContractCallArg = serde_json::from_value(item.clone())
+                let nested: ContractCallArg = serde::Deserialize::deserialize(item)
                     .map_err(|e| AppError::invalid_input(format!("invalid nested vec arg: {e}")))?;
-                items.push(encode_contract_call_arg(&nested)?);
+                items.push(encode_contract_call_arg_depth(&nested, depth + 1)?);
             }
             let vec_m = items
                 .try_into()
@@ -525,28 +543,13 @@ pub fn sign_soroban_auth_entries(
     let mut auths = ihf.auth.to_vec();
     let mut signed_any = false;
     for entry in &mut auths {
-        let addr_matches = match &entry.credentials {
-            SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
-                c.address == signer_sc
-            }
-            SorobanCredentials::AddressWithDelegates(d) => {
-                d.address_credentials.address == signer_sc
-            }
-            SorobanCredentials::SourceAccount => false,
+        let Some(creds) = address_credentials_mut(entry) else {
+            continue;
         };
-        if !addr_matches {
+        if creds.address != signer_sc {
             continue;
         }
-
-        match &mut entry.credentials {
-            SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
-                c.signature_expiration_ledger = signature_expiration_ledger;
-            }
-            SorobanCredentials::AddressWithDelegates(d) => {
-                d.address_credentials.signature_expiration_ledger = signature_expiration_ledger;
-            }
-            SorobanCredentials::SourceAccount => {}
-        }
+        creds.signature_expiration_ledger = signature_expiration_ledger;
 
         let payload = compute_soroban_auth_payload(entry, network_id)?.ok_or_else(|| {
             AppError::Internal("unable to compute Soroban authorization payload".to_owned())
@@ -559,14 +562,8 @@ pub fn sign_soroban_auth_entries(
                 AppError::Internal("signature exceeds XDR BytesM".to_owned())
             })?));
 
-        match &mut entry.credentials {
-            SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
-                c.signature = sig_scval;
-            }
-            SorobanCredentials::AddressWithDelegates(d) => {
-                d.address_credentials.signature = sig_scval;
-            }
-            SorobanCredentials::SourceAccount => {}
+        if let Some(creds) = address_credentials_mut(entry) {
+            creds.signature = sig_scval;
         }
         signed_any = true;
     }
@@ -589,26 +586,14 @@ pub fn sign_soroban_auth_entries(
         .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))
 }
 
-/// Extracts `SorobanAuthorizedFunction` human-readable summary details if present.
-#[must_use]
-pub fn extract_first_invocation_contract_and_fn(xdr_b64: &str) -> Option<(String, String)> {
-    let env = parse_v1_envelope(xdr_b64).ok()?;
-    let op = env.tx.operations.first()?;
-    if let OperationBody::InvokeHostFunction(ihf) = &op.body {
-        if let HostFunction::InvokeContract(args) = &ihf.host_function {
-            let cid = sc_address_to_strkey(&args.contract_address)?;
-            let fn_name = String::from_utf8_lossy(args.function_name.0.as_slice()).to_string();
-            return Some((cid, fn_name));
-        }
-        if let Some(entry) = ihf.auth.first() {
-            if let SorobanAuthorizedFunction::ContractFn(args) = &entry.root_invocation.function {
-                let cid = sc_address_to_strkey(&args.contract_address)?;
-                let fn_name = String::from_utf8_lossy(args.function_name.0.as_slice()).to_string();
-                return Some((cid, fn_name));
-            }
-        }
+fn address_credentials_mut(
+    entry: &mut SorobanAuthorizationEntry,
+) -> Option<&mut SorobanAddressCredentials> {
+    match &mut entry.credentials {
+        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => Some(c),
+        SorobanCredentials::AddressWithDelegates(d) => Some(&mut d.address_credentials),
+        SorobanCredentials::SourceAccount => None,
     }
-    None
 }
 
 /// Decodes a base64 `ScVal` string.

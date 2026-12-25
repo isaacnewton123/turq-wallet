@@ -49,26 +49,26 @@ export function formatActionableError(err: unknown): string {
       case "RATE_LIMITED":
         return `${err.message}. Wait for the cooldown timer before retrying.`;
       case "ACCOUNT_NOT_DEPLOYED":
-        return "Smart Account is not deployed yet — click Deploy Smart Account on Portfolio to activate it.";
+        return "Smart Account is not deployed yet. Click Deploy Smart Account on Wallet to activate it.";
       case "WALLET_FROZEN":
-        return "Wallet is frozen — unfreeze in Settings or the top-bar Freeze control before signing.";
+        return "Wallet is paused. Select Unpause wallet in Settings or the account menu before signing.";
       case "TOKEN_REVOKED":
-        return "This approval belongs to a revoked AI agent token and can no longer be executed.";
+        return "This approval belongs to a revoked AI assistant token and can no longer be executed.";
       case "ADMIN_PROOF_REPLAYED":
-        return "Administrative signature nonce was already consumed — retry to sign a fresh proof.";
+        return "Signature nonce was already used. Retry to sign a fresh proof.";
       case "APPROVAL_SUBMISSION_IN_PROGRESS":
-        return "Approval submission is already in flight — wait for confirmation.";
+        return "Approval submission is already in progress. Wait for confirmation.";
       case "APPROVAL_NOT_PENDING":
         return "This approval request has already resolved and is no longer pending.";
       case "PAIRING_NOT_FOUND":
-        return "Pairing request was not found — ask your assistant to start a fresh connection.";
+        return "Pairing request not found. Ask your assistant to start a new connection.";
       case "PAIRING_EXPIRED":
-        return "This pairing link has expired — ask your assistant to start a fresh connection.";
+        return "This pairing link has expired. Ask your assistant to start a new connection.";
       case "PAIRING_NOT_PENDING":
         return "This pairing request has already been handled.";
       case "SIMULATION_FAILED":
       case "TX_FAILED_ONCHAIN":
-        return `${err.message}. Check your XLM balance (click Fund Testnet XLM if empty) or retry simulation.`;
+        return `${err.message}. Check your XLM balance (click Get Testnet XLM if empty) or retry simulation.`;
       default:
         return err.message;
     }

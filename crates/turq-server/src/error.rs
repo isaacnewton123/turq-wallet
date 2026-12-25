@@ -20,7 +20,7 @@ struct ErrorBody {
     message: String,
 }
 
-/// Application error type mapped deterministically to HTTP status codes without leaking internals.
+/// HTTP and domain error returned by server handlers.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     /// Structural validation error or malformed payload (`400 Bad Request`).
@@ -169,65 +169,41 @@ impl AppError {
     }
 }
 
+fn error_response(status: StatusCode, code: &'static str, message: String) -> Response {
+    (
+        status,
+        Json(ErrorEnvelope {
+            error: ErrorBody { code, message },
+        }),
+    )
+        .into_response()
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         match self {
-            Self::BadRequest { code, message } => (
-                StatusCode::BAD_REQUEST,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
-            Self::Unauthorized { code, message } => (
-                StatusCode::UNAUTHORIZED,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
-            Self::Forbidden { code, message } => (
-                StatusCode::FORBIDDEN,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
-            Self::NotFound { code, message } => (
-                StatusCode::NOT_FOUND,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
-            Self::Conflict { code, message } => (
-                StatusCode::CONFLICT,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
-            Self::Unprocessable { code, message } => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorEnvelope {
-                    error: ErrorBody { code, message },
-                }),
-            )
-                .into_response(),
+            Self::BadRequest { code, message } => {
+                error_response(StatusCode::BAD_REQUEST, code, message)
+            }
+            Self::Unauthorized { code, message } => {
+                error_response(StatusCode::UNAUTHORIZED, code, message)
+            }
+            Self::Forbidden { code, message } => {
+                error_response(StatusCode::FORBIDDEN, code, message)
+            }
+            Self::NotFound { code, message } => {
+                error_response(StatusCode::NOT_FOUND, code, message)
+            }
+            Self::Conflict { code, message } => error_response(StatusCode::CONFLICT, code, message),
+            Self::Unprocessable { code, message } => {
+                error_response(StatusCode::UNPROCESSABLE_ENTITY, code, message)
+            }
             Self::RateLimited {
                 retry_after_secs,
                 message,
             } => {
-                let mut resp = (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Json(ErrorEnvelope {
-                        error: ErrorBody {
-                            code: "RATE_LIMITED",
-                            message,
-                        },
-                    }),
-                )
-                    .into_response();
+                let mut resp =
+                    error_response(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED", message);
                 if let Ok(val) = HeaderValue::from_str(&retry_after_secs.max(1).to_string()) {
                     resp.headers_mut().insert(header::RETRY_AFTER, val);
                 }
@@ -235,29 +211,15 @@ impl IntoResponse for AppError {
             }
             Self::UpstreamRpc(detail) => {
                 tracing::warn!(error = %detail, "upstream Stellar service error");
-                (
-                    StatusCode::BAD_GATEWAY,
-                    Json(ErrorEnvelope {
-                        error: ErrorBody {
-                            code: "UPSTREAM_STELLAR_ERROR",
-                            message: detail,
-                        },
-                    }),
-                )
-                    .into_response()
+                error_response(StatusCode::BAD_GATEWAY, "UPSTREAM_STELLAR_ERROR", detail)
             }
             Self::Internal(detail) => {
                 tracing::error!(error = %detail, "internal server error");
-                (
+                error_response(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ErrorEnvelope {
-                        error: ErrorBody {
-                            code: "INTERNAL_ERROR",
-                            message: "an internal server error occurred".to_owned(),
-                        },
-                    }),
+                    "INTERNAL_ERROR",
+                    "an internal server error occurred".to_owned(),
                 )
-                    .into_response()
             }
         }
     }

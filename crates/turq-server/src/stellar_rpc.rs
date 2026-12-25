@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use stellar_xdr::{LedgerEntryData, Limits, ReadXdr, ScVal};
 use turq_types::StroopAmount;
 
@@ -236,10 +235,7 @@ impl StellarRpcClient {
     ) -> Result<Option<(i64, StroopAmount)>, AppError> {
         let key = account_ledger_key_b64(g_address)?;
         let res = self.get_ledger_entries(&[key]).await?;
-        let Some(entries) = res.entries else {
-            return Ok(None);
-        };
-        let Some(first) = entries.first() else {
+        let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
             return Ok(None);
         };
         let data = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
@@ -459,12 +455,4 @@ impl StellarRpcClient {
 
         Ok((is_frozen, max_per_tx))
     }
-}
-
-/// Computes SHA-256 hex digest of an uploaded WASM binary.
-#[must_use]
-pub fn sha256_wasm(bytes: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher.finalize().into()
 }

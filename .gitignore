@@ -17,7 +17,7 @@ pkg/
 .soroban/
 **/*.rs.bk
 
-# Node.js, Next.js & Playwright
+# Node.js, Next.js & e2e
 node_modules/
 .next/
 out/
@@ -25,8 +25,7 @@ dist/
 build/
 .turbo/
 .vercel/
-playwright-report/
-test-results/
+.e2e/
 *.tsbuildinfo
 next-env.d.ts
 

@@ -135,7 +135,7 @@ pub struct ProposeActionOutput {
     pub status: ApprovalStatus,
     /// Browser URL where the human owner can inspect and sign with ML-DSA-65.
     pub approval_url: String,
-    /// Deterministic risk flags triggered by the proposal.
+    /// Risk flags triggered by the proposal.
     pub risk_flags: Vec<RiskFlag>,
     /// RFC-3339 expiry timestamp of the unsigned request.
     pub expires_at: String,
@@ -202,9 +202,9 @@ pub struct ListRecentActivityOutput {
 /// Structured error payload returned by Turq MCP tools (`isError: true`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct McpErrorPayload {
-    /// Canonical Turq MCP error code.
+    /// Turq MCP error code.
     pub error_code: McpErrorCode,
-    /// Actionable human- and agent-readable diagnostic message.
+    /// Human- and agent-readable diagnostic message.
     pub message: String,
     /// Optional structured diagnostic details.
     #[serde(default, skip_serializing_if = "Option::is_none")]

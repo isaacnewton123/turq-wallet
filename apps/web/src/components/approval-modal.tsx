@@ -14,7 +14,7 @@ import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
-  createRpcServer,
+  resolveExpirationLedger,
   runRecordingSimulation,
   signAndEnforceEnvelope,
 } from "@/lib/stellar-xdr";
@@ -197,13 +197,7 @@ function ApprovalModalDialog({
         });
         await completeUserApproval(receipt);
       } else {
-        let expirationLedger = 60_000;
-        try {
-          const latest = await createRpcServer(rpcUrl).getLatestLedger();
-          expirationLedger = latest.sequence + 60;
-        } catch {
-          // Keep conservative fallback ledger height if direct RPC ping fails
-        }
+        const expirationLedger = await resolveExpirationLedger(rpcUrl);
 
         const enforced = await signAndEnforceEnvelope({
           rpcUrl,
@@ -274,7 +268,6 @@ function ApprovalModalDialog({
         className="max-h-[90dvh] w-full max-w-[440px] min-w-0 overflow-y-auto"
       >
         <ReviewCard
-          eyebrow={isUser ? "Wallet Review" : "Approve AI Request"}
           title={isUser ? "Review transaction" : "Approve AI request"}
           subtitle={originLabel}
           accountAddress={identity.c_address}
@@ -345,7 +338,7 @@ function ApprovalModalDialog({
               </div>
               <div className="min-w-0">
                 <span className="text-muted">Verification</span>
-                <p className="mt-0.5 font-mono text-ink">CAP-0087 · ML-DSA-65 (3,309 B)</p>
+                <p className="mt-0.5 font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</p>
               </div>
               <div className="min-w-0">
                 <span className="text-muted">Sponsored resource fee</span>

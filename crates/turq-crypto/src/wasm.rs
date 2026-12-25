@@ -2,7 +2,6 @@
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
-use zeroize::Zeroize;
 
 use crate::address::{derive_account_salt, derive_smart_account_address};
 use crate::error::CryptoError;
@@ -12,12 +11,10 @@ use crate::signing::{compute_offchain_message_digest, sign_admin_proof, verify_o
 use crate::vault::{EncryptedVault, VaultParams};
 
 #[derive(Serialize)]
-struct CreatedWalletResult {
-    mnemonic_phrase: String,
-    public_key_hex: String,
-    public_key_sha256_hex: String,
-    deploy_salt_hex: String,
-    c_address: String,
+struct CreatedWalletResult<'a> {
+    mnemonic_phrase: &'a str,
+    #[serde(flatten)]
+    identity: PublicIdentityResult,
     vault_json: String,
 }
 
@@ -27,6 +24,36 @@ struct PublicIdentityResult {
     public_key_sha256_hex: String,
     deploy_salt_hex: String,
     c_address: String,
+}
+
+impl PublicIdentityResult {
+    fn from_keypair(keypair: &TurqKeypair, c_address: String) -> Self {
+        Self {
+            public_key_hex: keypair.public_key_hex(),
+            public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
+            deploy_salt_hex: hex::encode(derive_account_salt(keypair.public_key_bytes())),
+            c_address,
+        }
+    }
+}
+
+fn decrypt_vault(
+    vault_json: &str,
+    passphrase: &str,
+) -> Result<(EncryptedVault, SecretMnemonic), JsValue> {
+    let vault: EncryptedVault =
+        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
+    Ok((vault, mnemonic))
+}
+
+fn unlock_keypair(
+    vault_json: &str,
+    passphrase: &str,
+) -> Result<(EncryptedVault, TurqKeypair), JsValue> {
+    let (vault, mnemonic) = decrypt_vault(vault_json, passphrase)?;
+    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    Ok((vault, keypair))
 }
 
 fn to_js_error(err: CryptoError) -> JsValue {
@@ -66,12 +93,7 @@ pub fn wasm_derive_public_identity(
         keypair.public_key_bytes(),
     )
     .map_err(to_js_error)?;
-    let out = PublicIdentityResult {
-        public_key_hex: keypair.public_key_hex(),
-        public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
-        deploy_salt_hex: hex::encode(derive_account_salt(keypair.public_key_bytes())),
-        c_address,
-    };
+    let out = PublicIdentityResult::from_keypair(&keypair, c_address);
     serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
@@ -113,42 +135,26 @@ pub fn wasm_import_wallet(
     let vault_json =
         serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-    let mut result = CreatedWalletResult {
-        mnemonic_phrase: mnemonic.phrase().to_owned(),
-        public_key_hex: keypair.public_key_hex(),
-        public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
-        deploy_salt_hex: hex::encode(derive_account_salt(keypair.public_key_bytes())),
-        c_address,
+    let result = CreatedWalletResult {
+        mnemonic_phrase: mnemonic.phrase(),
+        identity: PublicIdentityResult::from_keypair(&keypair, c_address),
         vault_json,
     };
-    let serialized = serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()));
-    result.mnemonic_phrase.zeroize();
-    serialized
+    serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Decrypts the encrypted vault and returns the public identity metadata without exposing the mnemonic.
 #[wasm_bindgen]
 pub fn wasm_unlock_vault(vault_json: &str, passphrase: &str) -> Result<String, JsValue> {
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
-
-    let out = PublicIdentityResult {
-        public_key_hex: keypair.public_key_hex(),
-        public_key_sha256_hex: hex::encode(keypair.public_key_sha256()),
-        deploy_salt_hex: hex::encode(derive_account_salt(keypair.public_key_bytes())),
-        c_address: vault.c_address,
-    };
+    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
+    let out = PublicIdentityResult::from_keypair(&keypair, vault.c_address);
     serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Decrypts the encrypted vault and reveals the 24-word backup phrase after passphrase verification.
 #[wasm_bindgen]
 pub fn wasm_export_mnemonic(vault_json: &str, passphrase: &str) -> Result<String, JsValue> {
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
+    let (_vault, mnemonic) = decrypt_vault(vault_json, passphrase)?;
     Ok(mnemonic.phrase().to_owned())
 }
 
@@ -163,10 +169,7 @@ pub fn wasm_sign_soroban_auth(
         signature_payload_hex,
         "expected 32-byte signature_payload hex",
     )?;
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    let (_vault, keypair) = unlock_keypair(vault_json, passphrase)?;
     let sig = keypair
         .sign_soroban_auth_payload(&payload)
         .map_err(to_js_error)?;
@@ -182,10 +185,7 @@ pub fn wasm_sign_offchain_message(
     timestamp_unix_secs: u64,
     message_utf8: &str,
 ) -> Result<String, JsValue> {
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
     let sig = keypair
         .sign_offchain_message(
             domain,
@@ -199,7 +199,6 @@ pub fn wasm_sign_offchain_message(
 
 /// Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
 #[wasm_bindgen]
-#[allow(clippy::too_many_arguments)]
 pub fn wasm_sign_admin_proof(
     vault_json: &str,
     passphrase: &str,
@@ -209,10 +208,7 @@ pub fn wasm_sign_admin_proof(
     raw_body_utf8: &str,
     nonce: &str,
 ) -> Result<String, JsValue> {
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let mnemonic = vault.decrypt_mnemonic(passphrase).map_err(to_js_error)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
     let sig = sign_admin_proof(
         &keypair,
         &vault.c_address,

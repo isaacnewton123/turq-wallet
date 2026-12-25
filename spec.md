@@ -16,8 +16,8 @@
 **Turq** is a **standalone, non-custodial, post-quantum Web Wallet on Stellar** that:
 - Feels as intuitive as Phantom or MetaMask (backed by a standard **24-word BIP-39 seed phrase**),
 - Protects assets on-chain with **native ML-DSA post-quantum signatures**,
-- Ships with a built-in **Discover / dApps Explore** directory and **dApp interaction capability** (allowing users to invoke Soroban dApps directly from their standalone Quantum Smart Account without needing a browser extension), and
-- Lets external **AI Agents connect safely via Turq MCP** using revocable, scoped permissions—never exposing the user's seed phrase or root private key.
+- Ships with a built-in **Explore** dApps directory and Soroban contract invoker (so users can call dApps directly from their Quantum Smart Account without a browser extension), and
+- Lets external **AI Agents connect safely via Turq MCP** using revocable, scoped permissions without exposing the user's seed phrase or root private key.
 
 ---
 
@@ -75,9 +75,9 @@ The following areas are intentionally left open to be designed against the lates
 ## 6. Release Criteria (Definition of Done)
 
 Turq v0.1 is ready for release when:
-- [ ] A new user can create a 24-word Turq Wallet in the browser, fund it on Testnet, and execute a real ML-DSA-verified transfer with a verifiable Stellar Lab Tx Hash.
-- [ ] Importing the same 24 words deterministically restores the exact same ML-DSA wallet.
-- [ ] Users can open **Explore / dApps** inside Turq Wallet, browse Stellar ecosystem dApps, and execute at least one real Testnet Soroban dApp / contract interaction signed with ML-DSA from their Quantum Smart Account.
-- [ ] An AI Agent (or included CLI demo script) can connect via Turq MCP using a scoped token, audit a classic `G...` address, and submit a transfer or contract-call request that appears in the Turq Wallet Approval Queue.
-- [ ] Approving the request in Turq Wallet signs with ML-DSA in the browser and settles on Stellar Testnet; revoking the token or freezing the wallet immediately blocks further agent actions.
-- [ ] A clean `git clone` builds and runs smoothly following `README.md` and `AGENTS.md`.
+- [x] A new user can create a 24-word Turq Wallet in the browser, fund it on Testnet via the server's Native XLM SAC faucet (Friendbot only funds classic `G...` accounts), and execute a real ML-DSA-verified transfer with a verifiable Stellar Lab Tx Hash.
+- [x] Importing the same 24 words deterministically restores the exact same ML-DSA wallet.
+- [x] Users can open **Explore** inside Turq Wallet, browse Stellar ecosystem dApps, and execute at least one real Testnet Soroban dApp / contract interaction signed with ML-DSA from their Quantum Smart Account.
+- [x] An AI Agent (or included CLI demo script) can connect via Turq MCP using a scoped token, audit a classic `G...` address, and submit a transfer or contract-call request that appears in the Turq Wallet Approval Queue.
+- [x] Approving the request in Turq Wallet signs with ML-DSA in the browser and settles on Stellar Testnet; revoking the token or freezing the wallet immediately blocks further agent actions.
+- [x] A clean `git clone` builds and runs cleanly following `README.md` and `AGENTS.md`.

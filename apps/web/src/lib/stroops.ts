@@ -1,5 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
-import type { ApprovalStatus, RiskFlag } from "@/lib/types";
+import type { ApprovalStatus, BalanceEntry, RiskFlag } from "@/lib/types";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 export const MAX_I128 = (1n << 127n) - 1n;
@@ -126,8 +126,25 @@ export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: 
   }
 }
 
-export function formatIntegerCompact(num: number): string {
-  return new Intl.NumberFormat("en-US").format(num);
+export function orderedWalletBalances(balances: BalanceEntry[]): BalanceEntry[] {
+  const bySac = new Map(balances.map((b) => [b.sac_address, b]));
+  return [
+    bySac.get(NATIVE_XLM_SAC_TESTNET) ?? {
+      asset: "XLM",
+      sac_address: NATIVE_XLM_SAC_TESTNET,
+      amount_stroops: "0",
+      display: "0.0000000",
+    },
+    bySac.get(USDC_SAC_TESTNET) ?? {
+      asset: "USDC",
+      sac_address: USDC_SAC_TESTNET,
+      amount_stroops: "0",
+      display: "0.0000000",
+    },
+    ...balances.filter(
+      (b) => b.sac_address !== NATIVE_XLM_SAC_TESTNET && b.sac_address !== USDC_SAC_TESTNET,
+    ),
+  ];
 }
 
 export function truncateStrKey(address: string, head = 6, tail = 6): string {
@@ -161,10 +178,6 @@ export function isValidRecipientAddress(address: string): boolean {
 
 export function stellarLabTxUrl(txHash: string): string {
   return `https://lab.stellar.org/transactions-dashboard?txHash=${encodeURIComponent(txHash)}&network=testnet`;
-}
-
-export function stellarExpertTxUrl(txHash: string): string {
-  return `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(txHash)}`;
 }
 
 export function stellarExpertContractUrl(contractId: string): string {

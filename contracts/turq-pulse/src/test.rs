@@ -38,8 +38,12 @@ fn test_env() -> Env {
     env
 }
 
+fn addr_to_strkey(addr: &Address) -> std::string::String {
+    addr.to_string().to_string()
+}
+
 fn sc_contract_address(addr: &Address) -> ScAddress {
-    let raw = Contract::from_string(&addr.to_string().to_string())
+    let raw = Contract::from_string(&addr_to_strkey(addr))
         .expect("contract StrKey")
         .0;
     ScAddress::Contract(ContractId(Hash(raw)))
@@ -133,7 +137,7 @@ fn end_to_end_unmocked_mldsa65_account_deposits_withdraws_attests_and_enforces_p
     let note = String::from_str(&env, "Post-quantum Soroban checkpoint");
     assert!(pulse.try_attest(&account_addr, &digest, &note).is_err());
 
-    // 1. Real unmocked ML-DSA-65 deposit through TurqAccount::__check_auth + SAC transfer.
+    // Deposit via SAC transfer
     let exp_ledger = env.ledger().sequence() + 60;
     let deposit_amount: i128 = 250_000_000;
     let transfer_sub = invoke_node(
@@ -173,7 +177,7 @@ fn end_to_end_unmocked_mldsa65_account_deposits_withdraws_attests_and_enforces_p
         "expected unmocked ML-DSA-65 deposit < 20M instructions, got {cpu}"
     );
 
-    // 2. Real unmocked ML-DSA-65 attestation.
+    // Attestation
     let attest_root = invoke_node(
         &env,
         &pulse_addr,
@@ -193,7 +197,7 @@ fn end_to_end_unmocked_mldsa65_account_deposits_withdraws_attests_and_enforces_p
     assert_eq!(stored.timestamp, 1_790_000_000);
     assert_eq!(pulse.get_attestation(&account_addr), Some(stored));
 
-    // 3. Real unmocked ML-DSA-65 withdrawal.
+    // Partial withdrawal
     let withdraw_amount: i128 = 100_000_000;
     let withdraw_root = invoke_node(
         &env,
@@ -214,7 +218,7 @@ fn end_to_end_unmocked_mldsa65_account_deposits_withdraws_attests_and_enforces_p
     assert_eq!(token_client.balance(&account_addr), 850_000_000);
     assert_eq!(token_client.balance(&pulse_addr), 150_000_000);
 
-    // 4. On-chain MaxPerTx blocks oversized deposit even with valid ML-DSA-65 signature.
+    // MaxPerTx blocks oversized deposit
     let acct_client = account_wasm::Client::new(&env, &account_addr);
     let set_cap_root = invoke_node(
         &env,
@@ -268,7 +272,7 @@ fn end_to_end_unmocked_mldsa65_account_deposits_withdraws_attests_and_enforces_p
         .try_deposit(&account_addr, &token_addr, &blocked_amount)
         .is_err());
 
-    // 5. On-chain Frozen blocks valid signed deposits too.
+    // Frozen account rejects deposit
     let freeze_root = invoke_node(
         &env,
         &account_addr,

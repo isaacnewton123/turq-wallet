@@ -258,7 +258,7 @@ impl TurqMcpServer {
         Ok(Json(ListDappsOutput { dapps }))
     }
 
-    /// Proposes a SEP-41 XLM or SAC token transfer into the human owner's ML-DSA-65 approval queue (never auto-broadcasts).
+    /// Queue a SEP-41 token transfer for owner ML-DSA-65 approval (never broadcasts automatically).
     #[tool(
         name = "turq_propose_transfer",
         annotations(
@@ -285,7 +285,7 @@ impl TurqMcpServer {
         Ok(Json(out))
     }
 
-    /// Proposes an external Soroban smart contract invocation into the human owner's ML-DSA-65 approval queue.
+    /// Queue a Soroban contract call for owner ML-DSA-65 approval.
     #[tool(
         name = "turq_propose_contract_call",
         annotations(
@@ -348,9 +348,10 @@ impl TurqMcpServer {
             ));
         }
 
-        let stellar_lab_url = approval.tx_hash.as_deref().map(|h| {
-            format!("https://lab.stellar.org/transactions-dashboard?txHash={h}&network=testnet")
-        });
+        let stellar_lab_url = approval
+            .tx_hash
+            .as_deref()
+            .map(crate::state::stellar_lab_tx_url);
 
         Ok(Json(GetApprovalStatusOutput {
             approval_id: approval.approval_id,
@@ -386,7 +387,13 @@ impl TurqMcpServer {
             .db
             .list_recent_activity(&token.c_address, limit)
             .await
-            .map_err(|e| McpToolError::new(McpErrorCode::InvalidInput, e.to_string()))?;
+            .map_err(|e| {
+                tracing::error!(error = %e, c_address = %token.c_address, "failed to list recent activity");
+                McpToolError::new(
+                    McpErrorCode::SimulationFailed,
+                    "failed to load recent wallet activity",
+                )
+            })?;
         Ok(Json(ListRecentActivityOutput { items }))
     }
 }
@@ -401,7 +408,7 @@ impl ServerHandler for TurqMcpServer {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(
-                "Turq MCP provides read-only Stellar Smart Account inspection, classic G... quantum audits, and policy-bounded transaction proposals. Propose tools queue PENDING_APPROVAL actions and NEVER broadcast without the human owner signing with ML-DSA-65 at approval_url.",
+                "Turq MCP provides read-only Stellar Smart Account inspection, classic G... quantum audits, and policy-bounded transaction proposals. Propose tools queue PENDING_APPROVAL actions and never broadcast without the human owner signing with ML-DSA-65 at approval_url.",
             )
     }
 }
@@ -442,21 +449,17 @@ fn extract_bearer_from_context(
     stdio_fallback: Option<&str>,
 ) -> Option<Zeroizing<String>> {
     if let Some(parts) = ctx.extensions.get::<http::request::Parts>() {
-        if let Some(header_val) = parts.headers.get(http::header::AUTHORIZATION) {
-            if let Ok(raw) = header_val.to_str() {
-                let trimmed = raw.trim();
-                if let Some(rest) = trimmed
-                    .strip_prefix("Bearer ")
-                    .or_else(|| trimmed.strip_prefix("bearer "))
-                {
-                    let token = rest.trim();
-                    if !token.is_empty() {
-                        return Some(Zeroizing::new(token.to_owned()));
-                    }
-                }
-            }
-        }
-        return None;
+        let raw = parts
+            .headers
+            .get(http::header::AUTHORIZATION)?
+            .to_str()
+            .ok()?;
+        let trimmed = raw.trim();
+        let rest = trimmed
+            .strip_prefix("Bearer ")
+            .or_else(|| trimmed.strip_prefix("bearer "))?;
+        let token = rest.trim();
+        return (!token.is_empty()).then(|| Zeroizing::new(token.to_owned()));
     }
 
     stdio_fallback

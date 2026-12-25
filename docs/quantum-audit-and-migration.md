@@ -47,7 +47,7 @@ Given any valid StrKey `G...` address:
 | **`EXPOSED_MULTISIG_ED25519`** | Multiple Ed25519 signers with `threshold > master_weight` | **High** | Multiple Ed25519 keys are exposed in ledger state; any subset meeting the threshold compromises the account under quantum attack. |
 | **`DORMANT_STRKEY_PUBLIC`** | Funded `G...` account with zero outbound txs, master weight > 0 | **Elevated** | Even without outbound signatures, Stellar `G...` addresses encode the raw 32-byte Ed25519 public key directly (unlike hash-based P2PKH). |
 | **`LOCKED_ISSUER_OR_CONTRACT_MANAGED`** | `master_weight == 0` and no Ed25519 signer combinations can meet `low`/`med`/`high` thresholds | **Info / Locked** | Account keys are disabled (e.g., locked asset issuer). Not spendable via Ed25519. |
-| **`UNFUNDED`** | Account does not exist on ledger | **Low** | No balances at risk; avoid funding for long-term quantum-safe custody—use a Turq `C...` Smart Account instead. |
+| **`UNFUNDED`** | Account does not exist on ledger | **Low** | No balances at risk; avoid funding for long-term quantum-safe custody. Use a Turq `C...` Smart Account instead. |
 
 ### Asset & Migration Readiness Flags
 
@@ -103,7 +103,7 @@ Given any valid StrKey `G...` address:
 
 ## 5. Guided Migration Flow (`G...` → Turq `C...`)
 
-`TurqAccount` (`C...`) holds balances natively inside Stellar Asset Contracts (SACs) without requiring classic trustlines. Migration follows a four-step guided wizard inside **Turq Wallet → Quantum Audit**:
+`TurqAccount` (`C...`) holds balances natively inside Stellar Asset Contracts (SACs) without requiring classic trustlines. Migration follows a four-step guided wizard inside **Turq Wallet → Upgrade**:
 
 1. **Step 1 — Inspect & Clear Blockers:** Display the audit report, highlight any `CLAWBACK_ENABLED` / `AUTH_REQUIRED` warnings, and verify `xlm_migratable_stroops > 0` (leaving at least the base reserve `xlm_reserve_stroops` on the `G...` account unless the user performs a full cleanup).
 2. **Step 2 — Ensure Target SAC Deployment:** For any classic credit asset whose SAC is not yet deployed on Testnet, Turq prompts or prepares `stellar contract asset deploy` (`InvokeHostFunction` `CreateContract` for `FromAsset`).

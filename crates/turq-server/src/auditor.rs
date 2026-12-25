@@ -2,14 +2,13 @@
 
 use std::{
     collections::HashMap,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use reqwest::StatusCode;
 use serde::Deserialize;
 use stellar_xdr::ScVal;
-use tokio::sync::Mutex;
 use turq_types::{
     classify_exposure_tier, compute_xlm_reserve_stroops, validate_g_address, AssetAuditEntry,
     AssetFlags, ClassicAuditReport, ExposureTier, StroopAmount, ThresholdsSummary,
@@ -145,13 +144,10 @@ impl ClassicAuditor {
         caller_g_address: &str,
         sac_c_address: &str,
     ) -> bool {
-        {
-            let cache = self.sac_flags_cache.lock().await;
+        if let Ok(cache) = self.sac_flags_cache.lock() {
             if let Some(entry) = cache.get(sac_c_address) {
                 if entry.fetched_at.elapsed() < Duration::from_secs(300) {
-                    return entry.flags.auth_required
-                        || entry.flags.auth_revocable
-                        || entry.flags.auth_clawback_enabled;
+                    return has_regulated_flags(entry.flags);
                 }
             }
         }
@@ -189,15 +185,8 @@ impl ClassicAuditor {
         let Ok(flags) = self.fetch_issuer_flags(&issuer).await else {
             return false;
         };
-        let mut cache = self.sac_flags_cache.lock().await;
-        cache.insert(
-            sac_c_address.to_owned(),
-            CachedIssuerFlags {
-                flags,
-                fetched_at: Instant::now(),
-            },
-        );
-        flags.auth_required || flags.auth_revocable || flags.auth_clawback_enabled
+        insert_cached_flags(&self.sac_flags_cache, sac_c_address.to_owned(), flags);
+        has_regulated_flags(flags)
     }
 
     /// Performs a full quantum-exposure and asset migration audit of `g_address`.
@@ -229,7 +218,11 @@ impl ClassicAuditor {
                 xlm_reserve_stroops: StroopAmount::ZERO,
                 xlm_migratable_stroops: StroopAmount::ZERO,
                 assets: Vec::new(),
-                recommended_action: "Account is unfunded on ledger. Create and fund a post-quantum Turq Smart Account (C...) directly instead of initializing an Ed25519 G... keypair.".to_owned(),
+                recommended_action: build_recommendation(
+                    ExposureTier::Unfunded,
+                    StroopAmount::ZERO,
+                    &[],
+                ),
             });
         }
 
@@ -306,8 +299,11 @@ impl ClassicAuditor {
                 continue;
             }
 
-            let code = bal.asset_code.clone().unwrap_or_default();
-            let issuer = bal.asset_issuer.clone().unwrap_or_default();
+            let (Some(code), Some(issuer)) =
+                (bal.asset_code.as_deref(), bal.asset_issuer.as_deref())
+            else {
+                continue;
+            };
             if code.is_empty() || issuer.is_empty() {
                 continue;
             }
@@ -321,7 +317,7 @@ impl ClassicAuditor {
                 .unwrap_or(StroopAmount::ZERO);
 
             let classic_asset =
-                classic_asset_from_parts(&bal.asset_type, Some(&code), Some(&issuer))?;
+                classic_asset_from_parts(&bal.asset_type, Some(code), Some(issuer))?;
             let sac_address = derive_sac_address(&self.network_passphrase, &classic_asset)?;
             let sac_deployed = self
                 .rpc
@@ -329,7 +325,7 @@ impl ClassicAuditor {
                 .await
                 .unwrap_or(false);
 
-            let issuer_flags = self.fetch_issuer_flags(&issuer).await.unwrap_or_default();
+            let issuer_flags = self.fetch_issuer_flags(issuer).await.unwrap_or_default();
             let trustline_authorized = bal.is_authorized.unwrap_or(true);
             let clawback =
                 bal.is_clawback_enabled.unwrap_or(false) || issuer_flags.auth_clawback_enabled;
@@ -364,20 +360,11 @@ impl ClassicAuditor {
                 StroopAmount(raw.max(0))
             };
 
-            {
-                let mut sac_cache = self.sac_flags_cache.lock().await;
-                sac_cache.insert(
-                    sac_address.clone(),
-                    CachedIssuerFlags {
-                        flags,
-                        fetched_at: Instant::now(),
-                    },
-                );
-            }
+            insert_cached_flags(&self.sac_flags_cache, sac_address.clone(), flags);
 
             assets.push(AssetAuditEntry {
-                code,
-                issuer,
+                code: code.to_owned(),
+                issuer: issuer.to_owned(),
                 sac_address,
                 sac_deployed,
                 balance_stroops,
@@ -425,9 +412,6 @@ impl ClassicAuditor {
             .send()
             .await
             .map_err(|e| AppError::UpstreamRpc(format!("Horizon tx query failed: {e}")))?;
-        if resp.status() == StatusCode::NOT_FOUND {
-            return Ok(0);
-        }
         if !resp.status().is_success() {
             return Ok(0);
         }
@@ -446,8 +430,7 @@ impl ClassicAuditor {
     }
 
     async fn fetch_issuer_flags(&self, issuer: &str) -> Result<AssetFlags, AppError> {
-        {
-            let cache = self.issuer_cache.lock().await;
+        if let Ok(cache) = self.issuer_cache.lock() {
             if let Some(entry) = cache.get(issuer) {
                 if entry.fetched_at.elapsed() < Duration::from_secs(300) {
                     return Ok(entry.flags);
@@ -476,16 +459,37 @@ impl ClassicAuditor {
             auth_clawback_enabled: acct.flags.auth_clawback_enabled,
             auth_immutable: acct.flags.auth_immutable,
         };
-        let mut cache = self.issuer_cache.lock().await;
-        cache.insert(
-            issuer.to_owned(),
-            CachedIssuerFlags {
-                flags,
-                fetched_at: Instant::now(),
-            },
-        );
+        insert_cached_flags(&self.issuer_cache, issuer.to_owned(), flags);
         Ok(flags)
     }
+}
+
+const FLAG_CACHE_TTL: Duration = Duration::from_secs(300);
+const FLAG_CACHE_MAX_ENTRIES: usize = 256;
+
+fn has_regulated_flags(flags: AssetFlags) -> bool {
+    flags.auth_required || flags.auth_revocable || flags.auth_clawback_enabled
+}
+
+fn insert_cached_flags(
+    cache: &Mutex<HashMap<String, CachedIssuerFlags>>,
+    key: String,
+    flags: AssetFlags,
+) {
+    let Ok(mut guard) = cache.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    if guard.len() >= FLAG_CACHE_MAX_ENTRIES {
+        guard.retain(|_, v| now.saturating_duration_since(v.fetched_at) < FLAG_CACHE_TTL);
+    }
+    guard.insert(
+        key,
+        CachedIssuerFlags {
+            flags,
+            fetched_at: now,
+        },
+    );
 }
 
 fn build_recommendation(
@@ -518,14 +522,14 @@ fn build_recommendation(
             xlm_migratable.format_units_7()
         ),
         ExposureTier::DormantStrkeyPublic => format!(
-            "MODERATE: Account has zero outbound transactions, though the G... StrKey already encodes the raw Ed25519 public key. Migrate {} XLM proactively to post-quantum custody.",
+            "MODERATE: Account has zero outbound transactions, though the G... StrKey already encodes the raw Ed25519 public key. Migrate {} XLM to post-quantum custody.",
             xlm_migratable.format_units_7()
         ),
         ExposureTier::LockedIssuerOrContractManaged => {
             "INFO: Account weights are locked below threshold (issuer/escrow/contract-managed); no classical Ed25519 spend key is active.".to_owned()
         }
         ExposureTier::Unfunded => {
-            "INFO: Account is unfunded; initialize a Turq Smart Account directly.".to_owned()
+            "INFO: Account is unfunded on ledger. Create and fund a Turq Smart Account (C...) directly instead of initializing an Ed25519 G... keypair.".to_owned()
         }
     }
 }

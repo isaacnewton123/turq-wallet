@@ -4,13 +4,13 @@ use sha2::{Digest, Sha256};
 use stellar_xdr::{
     AccountId, ContractId, Hash, HashIdPreimage, HashIdPreimageSorobanAuthorization,
     HashIdPreimageSorobanAuthorizationWithAddress, HostFunction, LedgerKey, Limits, OperationBody,
-    PublicKey, ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry, SorobanCredentials,
-    SorobanDelegateSignature, Transaction, TransactionEnvelope, TransactionExt,
+    PublicKey, ReadXdr, ScAddress, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+    SorobanCredentials, SorobanDelegateSignature, Transaction, TransactionEnvelope, TransactionExt,
     TransactionV1Envelope, Uint256, WriteXdr,
 };
 use turq_crypto::{verify_soroban_auth_payload, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-use crate::{db::TurqDb, error::AppError};
+use crate::{db::TurqDb, error::AppError, tx_builder::contract_strkey};
 
 const MAX_DELEGATE_DEPTH: usize = 8;
 
@@ -185,9 +185,7 @@ pub fn compute_soroban_auth_payload(
     let bytes = preimage
         .to_xdr(Limits::none())
         .map_err(|e| AppError::Internal(format!("failed to encode HashIdPreimage XDR: {e}")))?;
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    Ok(Some(hasher.finalize().into()))
+    Ok(Some(sha256_bytes(&bytes)))
 }
 
 /// Validates a signed submission against its queued unsigned approval proposal:
@@ -237,16 +235,10 @@ pub fn verify_approval_submission_xdr(
 
     let mut verified_wallet_sig = false;
     for entry in s_ihf.auth.iter() {
-        let primary_addr = match &entry.credentials {
-            SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
-                &creds.address
-            }
-            SorobanCredentials::AddressWithDelegates(delegated) => {
-                &delegated.address_credentials.address
-            }
-            SorobanCredentials::SourceAccount => continue,
+        let Some(creds) = primary_address_credentials(&entry.credentials) else {
+            continue;
         };
-        if primary_addr != &expected_sc_addr {
+        if creds.address != expected_sc_addr {
             continue;
         }
         verify_entry_ml_dsa_sig(entry, owner_ml_dsa_pk, network_id)?;
@@ -296,22 +288,14 @@ pub async fn verify_sponsored_wallet_transaction(
             let mut authenticated_wallet: Option<String> = None;
 
             for entry in ihf.auth.iter() {
-                let signer_addr = match &entry.credentials {
-                    SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
-                        &creds.address
-                    }
-                    SorobanCredentials::AddressWithDelegates(delegated) => {
-                        &delegated.address_credentials.address
-                    }
-                    SorobanCredentials::SourceAccount => continue,
+                let Some(creds) = primary_address_credentials(&entry.credentials) else {
+                    continue;
                 };
+                let signer_addr = &creds.address;
                 let ScAddress::Contract(ContractId(Hash(bytes))) = signer_addr else {
                     continue;
                 };
-                let cand_c = stellar_strkey::Contract(*bytes)
-                    .to_string()
-                    .as_str()
-                    .to_owned();
+                let cand_c = contract_strkey(*bytes);
                 let Some(wallet) = db.get_wallet(&cand_c).await? else {
                     continue;
                 };
@@ -376,10 +360,7 @@ pub async fn verify_sponsored_wallet_transaction(
                         "footprint sponsorship requires a C... Smart Account contract key",
                     ));
                 };
-                let cand_c = stellar_strkey::Contract(*bytes)
-                    .to_string()
-                    .as_str()
-                    .to_owned();
+                let cand_c = contract_strkey(*bytes);
                 if let Some(ref existing) = target_wallet {
                     if existing != &cand_c {
                         return Err(AppError::forbidden(
@@ -412,25 +393,27 @@ pub async fn verify_sponsored_wallet_transaction(
     }
 }
 
+fn primary_address_credentials(creds: &SorobanCredentials) -> Option<&SorobanAddressCredentials> {
+    match creds {
+        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => Some(c),
+        SorobanCredentials::AddressWithDelegates(d) => Some(&d.address_credentials),
+        SorobanCredentials::SourceAccount => None,
+    }
+}
+
 fn verify_entry_ml_dsa_sig(
     entry: &SorobanAuthorizationEntry,
     owner_ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
     network_id: [u8; 32],
 ) -> Result<(), AppError> {
-    let sig_val = match &entry.credentials {
-        SorobanCredentials::Address(creds) | SorobanCredentials::AddressV2(creds) => {
-            &creds.signature
-        }
-        SorobanCredentials::AddressWithDelegates(delegated) => {
-            &delegated.address_credentials.signature
-        }
-        SorobanCredentials::SourceAccount => {
-            return Err(AppError::unauthorized(
+    let sig_val = &primary_address_credentials(&entry.credentials)
+        .ok_or_else(|| {
+            AppError::unauthorized(
                 "INVALID_ML_DSA_SIGNATURE",
                 "SourceAccount credentials are not supported for ML-DSA verification",
-            ));
-        }
-    };
+            )
+        })?
+        .signature;
 
     let ScVal::Bytes(sig_bytes) = sig_val else {
         return Err(AppError::unauthorized(
@@ -462,7 +445,5 @@ fn verify_entry_ml_dsa_sig(
 /// Computes SHA-256 of arbitrary bytes.
 #[must_use]
 pub fn sha256_bytes(input: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(input);
-    hasher.finalize().into()
+    Sha256::digest(input).into()
 }

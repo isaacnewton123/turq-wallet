@@ -20,10 +20,10 @@ import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
   NATIVE_XLM_SAC_TESTNET,
-  USDC_SAC_TESTNET,
   formatFriendlyAmount,
   friendlyApprovalStatus,
   friendlyAssetMeta,
+  orderedWalletBalances,
   stellarLabTxUrl,
 } from "@/lib/stroops";
 import type { ApprovalStatus, BalanceEntry, ScopedTokenSummary } from "@/lib/types";
@@ -91,12 +91,13 @@ export function PortfolioView() {
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
   const [selectedTokenSac, setSelectedTokenSac] = useState<string | null>(null);
 
+  const cAddress = identity?.c_address;
+
   useEffect(() => {
-    const cAddr = identity?.c_address;
-    if (!cAddr) return;
+    if (!cAddress) return;
     let active = true;
     void turqApi
-      .listTokens(cAddr, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
+      .listTokens(cAddress, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
       .then((list) => {
         if (active) setTokens(list);
       })
@@ -106,40 +107,17 @@ export function PortfolioView() {
     return () => {
       active = false;
     };
-  }, [identity, approvals.length]);
+  }, [cAddress, approvals.length]);
 
   const activeAssistants = useMemo(
     () => tokens.filter((t) => !t.revoked_at),
     [tokens],
   );
 
-  const balances = useMemo<BalanceEntry[]>(() => {
-    const existing = accountInfo?.balances ?? [];
-    const bySac = new Map(existing.map((b) => [b.sac_address, b]));
-    const ordered = [
-      bySac.get(NATIVE_XLM_SAC_TESTNET) ?? {
-        asset: "XLM",
-        sac_address: NATIVE_XLM_SAC_TESTNET,
-        amount_stroops: "0",
-        display: "0.0000000",
-      },
-      bySac.get(USDC_SAC_TESTNET) ?? {
-        asset: "USDC",
-        sac_address: USDC_SAC_TESTNET,
-        amount_stroops: "0",
-        display: "0.0000000",
-      },
-    ];
-    for (const entry of existing) {
-      if (
-        entry.sac_address !== NATIVE_XLM_SAC_TESTNET &&
-        entry.sac_address !== USDC_SAC_TESTNET
-      ) {
-        ordered.push(entry);
-      }
-    }
-    return ordered;
-  }, [accountInfo?.balances]);
+  const balances = useMemo<BalanceEntry[]>(
+    () => orderedWalletBalances(accountInfo?.balances ?? []),
+    [accountInfo?.balances],
+  );
 
   const selectedToken = useMemo(
     () => balances.find((b) => b.sac_address === selectedTokenSac) ?? null,
@@ -257,7 +235,6 @@ export function PortfolioView() {
         </div>
       )}
 
-      {/* Hero Balance Stage */}
       <section
         data-tour="hero-balance"
         aria-label="Portfolio summary"
@@ -310,8 +287,8 @@ export function PortfolioView() {
 
           <p className="text-sm text-muted">
             {primaryXlmStroops === "0"
-              ? "Click Get Testnet XLM to add free test funds. Your recovery phrase stays on this device."
-              : "Self-custodial on Stellar. Your recovery phrase stays on this device."}
+              ? "Click Get Testnet XLM to add free test funds."
+              : "Self-custodial Stellar smart account."}
           </p>
         </div>
 
@@ -355,9 +332,7 @@ export function PortfolioView() {
         </div>
       </section>
 
-      {/* Clean 2-Column Asymmetric Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Primary Column: Balances & Activity */}
         <div className="min-w-0 space-y-6 lg:col-span-7">
           <article aria-labelledby="tokens-heading" className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
             <header className="flex flex-wrap items-center justify-between gap-3">
@@ -530,7 +505,6 @@ export function PortfolioView() {
           </article>
         </div>
 
-        {/* Companion Column: AI Assistants & Account Upgrade */}
         <div className="min-w-0 space-y-6 lg:col-span-5">
           <article className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
             <header className="flex items-start justify-between gap-2">

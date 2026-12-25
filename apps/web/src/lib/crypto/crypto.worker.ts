@@ -79,7 +79,7 @@ function resetAutoLockTimer() {
 
 function requireUnlocked(): UnlockedSession {
   if (!unlockedSession) {
-    throw new Error("Vault is locked — unlock with your passphrase first");
+    throw new Error("Vault is locked. Unlock with your passphrase first.");
   }
   resetAutoLockTimer();
   return unlockedSession;

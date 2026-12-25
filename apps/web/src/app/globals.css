@@ -87,12 +87,6 @@ html.dark {
   --color-danger-container: var(--error-container);
   --color-on-danger-container: var(--on-error-container);
 
-  /* Semantic aliases preserved for utility classes */
-  --color-obsidian: var(--surface);
-  --color-slate-panel: var(--surface-card);
-  --color-elevated: var(--surface-well);
-  --color-turq: var(--primary);
-
   --font-display: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;

@@ -5,7 +5,7 @@ keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude des
 icon: "bot"
 ---
 
-<Badge color="sky" icon="sparkles" size="base">Streamable HTTP + Stdio</Badge> <Badge color="success" icon="shield-check" size="base">Browser ML-DSA-65 Consent</Badge>
+<Badge color="blue" icon="sparkles" size="md">Streamable HTTP + Stdio</Badge> <Badge color="green" icon="shield-check" size="md">Browser ML-DSA-65 Consent</Badge>
 
 Turq connects AI assistants without asking for raw recovery phrases, manual JSON config editing, or autonomous transaction broadcast permissions.
 
@@ -43,7 +43,7 @@ sequenceDiagram
 ```
 
 <Check>
-  When the AI assistant calls `POST /api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned **strictly once** on `APPROVED`, immediately scrubbed from RAM, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
+  When the AI assistant calls `POST /api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned once on `APPROVED`, cleared from server memory, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
 </Check>
 
 ---

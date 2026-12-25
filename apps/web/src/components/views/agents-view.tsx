@@ -100,11 +100,13 @@ export function AgentsView() {
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
   const [tokensLoading, setTokensLoading] = useState(false);
 
+  const cAddress = identity?.c_address;
+
   const loadTokens = useCallback(async () => {
-    if (!identity?.c_address) return;
+    if (!cAddress) return;
     setTokensLoading(true);
     try {
-      const list = await turqApi.listTokens(identity.c_address, (m, p, b) =>
+      const list = await turqApi.listTokens(cAddress, (m, p, b) =>
         cryptoWorker.signAdminProof(m, p, b),
       );
       setTokens(list);
@@ -113,14 +115,13 @@ export function AgentsView() {
     } finally {
       setTokensLoading(false);
     }
-  }, [announceNotice, identity]);
+  }, [announceNotice, cAddress]);
 
   useEffect(() => {
-    const cAddr = identity?.c_address;
-    if (!cAddr) return;
+    if (!cAddress) return;
     let active = true;
     void turqApi
-      .listTokens(cAddr, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
+      .listTokens(cAddress, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
       .then((list) => {
         if (active) {
           setTokens(list);
@@ -132,7 +133,7 @@ export function AgentsView() {
     return () => {
       active = false;
     };
-  }, [announceNotice, identity]);
+  }, [announceNotice, cAddress]);
 
   if (!identity) return null;
 
@@ -313,7 +314,7 @@ export function AgentsView() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
-            AI Assistants &amp; Safety Rules
+            AI assistants &amp; safety rules
           </h1>
           <p className="mt-1 max-w-xl text-sm text-muted">
             Let AI tools check balances and propose transfers within daily limits. Nothing moves without your approval.
@@ -384,7 +385,7 @@ export function AgentsView() {
             activeTab === "new" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
           }`}
         >
-          Connect New
+          Connect new
         </button>
       </div>
 
@@ -398,7 +399,7 @@ export function AgentsView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-                <h2 className="text-lg font-semibold text-ink">Waiting for Your Approval</h2>
+                <h2 className="text-lg font-semibold text-ink">Waiting for your approval</h2>
               </div>
               <span
                 data-testid="pending-approvals-count"
@@ -491,7 +492,7 @@ export function AgentsView() {
 
           {historyApprovals.length > 0 && (
             <section className="surface-sheet min-w-0 space-y-3 p-6 sm:p-7">
-              <h2 className="text-lg font-semibold text-ink">Past AI Requests</h2>
+              <h2 className="text-lg font-semibold text-ink">Past requests</h2>
               <div className="divide-y divide-hairline text-xs">
                 {historyApprovals.map((item) => (
                   <div
@@ -530,7 +531,7 @@ export function AgentsView() {
       {activeTab === "connected" && (
         <section className="surface-sheet space-y-4 p-6 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-ink">Connected Assistants</h2>
+            <h2 className="text-lg font-semibold text-ink">Connected assistants</h2>
             <button
               type="button"
               onClick={() => void loadTokens()}
@@ -560,10 +561,12 @@ export function AgentsView() {
           ) : (
             <div className="divide-y divide-hairline">
               {tokens.map((tok) => {
-                const dailyMax = Number(tok.daily_limit_stroops || "0");
-                const dailyUsed = Number(tok.daily_spent_or_pending_stroops || "0");
+                const dailyMax = BigInt(tok.daily_limit_stroops || "0");
+                const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
                 const pct =
-                  dailyMax > 0 ? Math.min(100, Math.round((dailyUsed / dailyMax) * 100)) : 0;
+                  dailyMax > 0n
+                    ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
+                    : 0;
                 return (
                   <div
                     key={tok.token_id}
@@ -632,7 +635,7 @@ export function AgentsView() {
                   <Bot className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-lg font-semibold text-ink">One-Line AI Setup</h2>
+                  <h2 className="text-lg font-semibold text-ink">One-line AI setup</h2>
                   <p className="text-xs text-muted">
                     Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex &amp; OpenCode.
                   </p>
@@ -652,7 +655,7 @@ export function AgentsView() {
 
             <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 sm:p-5">
               <p className="text-xs text-muted">
-                Copy this single prompt into your AI assistant. It will configure Turq MCP automatically and give you a browser approval link—no JSON or key copy-pasting needed.
+                Paste this prompt into your AI assistant. It configures Turq MCP automatically and gives you a browser approval link, with no JSON or key copy-pasting.
               </p>
 
               <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -681,7 +684,7 @@ export function AgentsView() {
           </div>
 
           <TechDetails
-            label="Manual setup (advanced — create key &amp; config JSON)"
+            label="Manual setup (API key & JSON config)"
             testId="manual-agent-setup-details"
           >
             <div className="space-y-5">
@@ -793,7 +796,7 @@ export function AgentsView() {
                         type="text"
                         value={allowedRecipientsText}
                         onChange={(e) => setAllowedRecipientsText(e.target.value)}
-                        placeholder="Optional (leave blank for any)…"
+                        placeholder="Optional"
                         className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
                       />
                     </div>
@@ -807,7 +810,7 @@ export function AgentsView() {
                         type="text"
                         value={allowedContractsText}
                         onChange={(e) => setAllowedContractsText(e.target.value)}
-                        placeholder="Optional (leave blank for any)…"
+                        placeholder="Optional"
                         className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
                       />
                     </div>
@@ -832,7 +835,7 @@ export function AgentsView() {
                   <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-primary">
-                        Connection Key Created — Copy It Now
+                        Connection key created (copy it now)
                       </p>
                       <p className="text-[11px] text-muted">
                         For your safety, Turq only shows this secret key once. You can disconnect it anytime under Connected.

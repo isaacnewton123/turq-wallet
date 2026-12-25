@@ -46,15 +46,17 @@ export function OnboardingStudio() {
 
   useEffect(() => {
     let active = true;
-    void (async () => {
-      try {
-        const phrase = await cryptoWorker.generateMnemonic();
-        if (active) setGeneratedMnemonic(phrase);
-      } catch (err) {
-        if (active) setErrorMsg(formatActionableError(err));
-      }
-      await refreshHealth();
-    })();
+    void Promise.all([
+      cryptoWorker
+        .generateMnemonic()
+        .then((phrase) => {
+          if (active) setGeneratedMnemonic(phrase);
+        })
+        .catch((err) => {
+          if (active) setErrorMsg(formatActionableError(err));
+        }),
+      refreshHealth(),
+    ]);
     return () => {
       active = false;
     };
@@ -263,7 +265,7 @@ export function OnboardingStudio() {
                 </div>
 
                 <p className="text-center text-xs text-muted">
-                  Encrypted locally on this device · Sponsored Testnet fees
+                  Encrypted on this device. Testnet fees are sponsored.
                 </p>
               </div>
             )}
@@ -300,7 +302,7 @@ export function OnboardingStudio() {
                       type="password"
                       value={passphrase}
                       onChange={(e) => setPassphrase(e.target.value)}
-                      placeholder="At least 8 characters…"
+                      placeholder="At least 8 characters"
                       autoComplete="new-password"
                       required
                       className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
@@ -315,7 +317,7 @@ export function OnboardingStudio() {
                       type="password"
                       value={confirmPassphrase}
                       onChange={(e) => setConfirmPassphrase(e.target.value)}
-                      placeholder="Re-enter your password…"
+                      placeholder="Re-enter your password"
                       autoComplete="new-password"
                       required
                       className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"

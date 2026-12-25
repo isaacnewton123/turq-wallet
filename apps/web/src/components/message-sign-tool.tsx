@@ -98,7 +98,7 @@ export function MessageSignTool() {
             rows={3}
             value={msgText}
             onChange={(e) => setMsgText(e.target.value)}
-            placeholder="Write a statement or verification challenge…"
+            placeholder="Write a statement or verification challenge"
             required
             className="mt-1.5 w-full rounded-2xl border border-hairline bg-card p-3.5 text-xs text-ink placeholder:text-muted/60"
           />
@@ -121,7 +121,7 @@ export function MessageSignTool() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 font-semibold">
-              Message signed! Ready to share or verify below.
+              Message signed.
             </span>
             <button
               type="button"
@@ -149,7 +149,7 @@ export function MessageSignTool() {
         <div>
           <h3 className="text-sm font-semibold text-ink">Check a signature</h3>
           <p className="mt-0.5 text-xs text-muted">
-            Verify a signed message offline. Try changing a single letter in the message to confirm tampering is caught.
+            Verify a signed message offline against this wallet&apos;s public key.
           </p>
         </div>
 
@@ -210,8 +210,8 @@ export function MessageSignTool() {
             )}
             <span className="min-w-0 break-words [overflow-wrap:anywhere]">
               {verifyResult
-                ? "Verified — this message was genuinely signed by your wallet."
-                : "Invalid signature — the message, domain, or signature does not match."}
+                ? "Verified. Signed by this wallet."
+                : "Invalid signature. The message, domain, or signature does not match."}
             </span>
           </div>
         )}

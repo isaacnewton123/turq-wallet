@@ -27,20 +27,19 @@ export default function AgentSetupOverviewPage() {
       setTimeout(() => setCopied(false), 1800);
       announceNotice("success", "Agent setup prompt copied.", { durationMs: 2400 });
     } catch {
-      // Ignore clipboard failure
+      // clipboard unavailable
     }
   };
 
   return (
     <ReviewCard
-      eyebrow="Turq MCP Agent Setup"
       title="Connect any AI assistant in one step"
       subtitle="Paste the prompt below into Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or OpenCode."
       maxWidthClass="max-w-[520px]"
     >
       <div className="space-y-4">
         <div className="space-y-2 rounded-2xl border border-hairline bg-well p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+          <p className="text-xs font-medium text-muted">
             One-line setup prompt
           </p>
           <p

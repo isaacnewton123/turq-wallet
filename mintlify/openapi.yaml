@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Turq Wallet Relayer, Auditor & Pairing API
-  version: "1.0.0"
+  version: "0.1.0"
   summary: Non-custodial post-quantum Stellar Protocol 30 API exposed by turq-server.
   description: |
     HTTP REST and Server-Sent Events (SSE) API exposed by `turq-server` for deterministic
@@ -501,6 +501,18 @@ components:
           type: string
         updated_at:
           type: string
+    ApprovalItemResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApprovalRecord"
+        - type: object
+          properties:
+            ml_dsa_pk_hex:
+              type: string
+              nullable: true
+              description: Hex-encoded 1,952-byte ML-DSA-65 public key for the account, when registered.
+            network_passphrase:
+              type: string
+              example: Test SDF Network ; September 2015
     StartPairingRequest:
       type: object
       required: [client_name]
@@ -1036,12 +1048,32 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ApprovalRecord"
+  /api/v1/approvals/{target}/stream:
+    get:
+      operationId: streamApprovals
+      tags: [Approvals]
+      summary: Stream Approval Queue Events (SSE)
+      description: Real-time Server-Sent Events stream pushing `connected` and `approval` lifecycle events for Smart Account `target` (`c_address`).
+      parameters:
+        - name: target
+          in: path
+          required: true
+          description: Smart Account `C...` address
+          schema:
+            type: string
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
   /api/v1/approvals/item/{approval_id}:
     get:
       operationId: getApprovalItem
       tags: [Approvals]
       summary: Get Single Approval Item
-      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`.
+      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `network_passphrase`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`.
       parameters:
         - name: approval_id
           in: path
@@ -1054,7 +1086,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApprovalRecord"
+                $ref: "#/components/schemas/ApprovalItemResponse"
   /api/v1/approvals/{target}/submit:
     post:
       operationId: submitApproval

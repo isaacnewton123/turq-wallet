@@ -47,9 +47,6 @@ impl SecretMnemonic {
     pub(crate) fn to_bip39_seed(&self) -> Result<Zeroizing<[u8; 64]>, CryptoError> {
         let mnemonic = Mnemonic::parse_in(Language::English, self.0.as_str())
             .map_err(|_| CryptoError::InvalidMnemonic)?;
-        if mnemonic.word_count() != BIP39_WORD_COUNT {
-            return Err(CryptoError::InvalidMnemonic);
-        }
         Ok(Zeroizing::new(mnemonic.to_seed("")))
     }
 }

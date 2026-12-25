@@ -147,11 +147,12 @@ export function ExploreView() {
     };
   }, [announceNotice]);
 
-  const refreshPulseState = useCallback(async () => {
-    if (!resolvedPulseId || !identity?.c_address) return;
-    setPulseReadBusy(true);
-    const { rpcUrl, relayerG } = getApprovalDefaults(relayerGAddress);
-    try {
+  const activeCAddress = identity?.c_address ?? null;
+
+  const fetchPulseState = useCallback(
+    async (cAddr: string) => {
+      if (!resolvedPulseId) return null;
+      const { rpcUrl, relayerG } = getApprovalDefaults(relayerGAddress);
       const [balRes, attRes] = await Promise.all([
         readSorobanView({
           rpcUrl,
@@ -159,7 +160,7 @@ export function ExploreView() {
           contractId: resolvedPulseId,
           method: "balance_of",
           args: [
-            encodeTypedScVal("address", identity.c_address),
+            encodeTypedScVal("address", cAddr),
             encodeTypedScVal("address", NATIVE_XLM_SAC_TESTNET),
           ],
           networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
@@ -169,53 +170,43 @@ export function ExploreView() {
           sourceGAddress: relayerG,
           contractId: resolvedPulseId,
           method: "get_attestation",
-          args: [encodeTypedScVal("address", identity.c_address)],
+          args: [encodeTypedScVal("address", cAddr)],
           networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
         }),
       ]);
-      setPulseVaultBalance(typeof balRes === "string" ? balRes : String(balRes ?? "0"));
-      setPulseAttestation(
-        attRes && typeof attRes === "object" ? (attRes as Record<string, unknown>) : null,
-      );
+      return {
+        balance: typeof balRes === "string" ? balRes : String(balRes ?? "0"),
+        attestation:
+          attRes && typeof attRes === "object" ? (attRes as Record<string, unknown>) : null,
+      };
+    },
+    [relayerGAddress, resolvedPulseId],
+  );
+
+  const refreshPulseState = useCallback(async () => {
+    if (!resolvedPulseId || !activeCAddress) return;
+    setPulseReadBusy(true);
+    try {
+      const next = await fetchPulseState(activeCAddress);
+      if (next) {
+        setPulseVaultBalance(next.balance);
+        setPulseAttestation(next.attestation);
+      }
     } catch (err) {
       announceNotice("error", `Could not refresh vault status: ${formatActionableError(err)}`);
     } finally {
       setPulseReadBusy(false);
     }
-  }, [announceNotice, identity, relayerGAddress, resolvedPulseId]);
+  }, [activeCAddress, announceNotice, fetchPulseState, resolvedPulseId]);
 
   useEffect(() => {
-    const cAddr = identity?.c_address;
-    if (!resolvedPulseId || !cAddr) return;
+    if (!resolvedPulseId || !activeCAddress) return;
     let active = true;
-    const { rpcUrl, relayerG } = getApprovalDefaults(relayerGAddress);
-    void Promise.all([
-      readSorobanView({
-        rpcUrl,
-        sourceGAddress: relayerG,
-        contractId: resolvedPulseId,
-        method: "balance_of",
-        args: [
-          encodeTypedScVal("address", cAddr),
-          encodeTypedScVal("address", NATIVE_XLM_SAC_TESTNET),
-        ],
-        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-      }),
-      readSorobanView({
-        rpcUrl,
-        sourceGAddress: relayerG,
-        contractId: resolvedPulseId,
-        method: "get_attestation",
-        args: [encodeTypedScVal("address", cAddr)],
-        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-      }),
-    ])
-      .then(([balRes, attRes]) => {
-        if (!active) return;
-        setPulseVaultBalance(typeof balRes === "string" ? balRes : String(balRes ?? "0"));
-        setPulseAttestation(
-          attRes && typeof attRes === "object" ? (attRes as Record<string, unknown>) : null,
-        );
+    void fetchPulseState(activeCAddress)
+      .then((next) => {
+        if (!active || !next) return;
+        setPulseVaultBalance(next.balance);
+        setPulseAttestation(next.attestation);
       })
       .catch((err) => {
         if (active) {
@@ -225,7 +216,7 @@ export function ExploreView() {
     return () => {
       active = false;
     };
-  }, [announceNotice, identity, relayerGAddress, resolvedPulseId]);
+  }, [activeCAddress, announceNotice, fetchPulseState, resolvedPulseId]);
 
   const filteredDapps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -389,7 +380,7 @@ export function ExploreView() {
       if (fns.length === 0) {
         announceNotice(
           "info",
-          "No automatic spec published for this contract — enter method name and arguments manually.",
+          "No automatic spec published for this contract. Enter the method name and arguments manually.",
         );
       } else {
         const first = fns[0];
@@ -536,7 +527,7 @@ export function ExploreView() {
               onChange={(e) => {
                 setSearchQuery(e.target.value);
               }}
-              placeholder="Search apps by name or paste a dApp URL (e.g. app.aqua.network)…"
+              placeholder="Search apps by name or paste a dApp URL (e.g. app.aqua.network)"
               className="w-full rounded-full border border-hairline bg-well py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-muted/60"
             />
           </div>
@@ -675,7 +666,7 @@ export function ExploreView() {
                 type="text"
                 value={attestTextOrHex}
                 onChange={(e) => setAttestTextOrHex(e.target.value)}
-                placeholder="Text or digest to timestamp…"
+                placeholder="Text or digest to timestamp"
                 className="w-full rounded-xl border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
               />
               <label htmlFor="pulse-attest-note" className="sr-only">
@@ -686,7 +677,7 @@ export function ExploreView() {
                 type="text"
                 value={attestNote}
                 onChange={(e) => setAttestNote(e.target.value)}
-                placeholder="Label shown in vault…"
+                placeholder="Label shown in vault"
                 className="w-full rounded-xl border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
               />
             </div>
@@ -981,7 +972,7 @@ export function ExploreView() {
                           prev.map((row, rIdx) => (rIdx === idx ? { ...row, value: e.target.value } : row)),
                         )
                       }
-                      placeholder="Value…"
+                      placeholder="Value"
                       className="min-w-0 flex-1 rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono text-xs text-ink"
                     />
                     <button

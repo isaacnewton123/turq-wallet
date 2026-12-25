@@ -5,8 +5,8 @@ export default function AgentsPage() {
   return (
     <Suspense
       fallback={
-        <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
-          Loading AI Agents…
+        <div className="surface-sheet p-6 text-sm text-muted">
+          Loading assistants…
         </div>
       }
     >

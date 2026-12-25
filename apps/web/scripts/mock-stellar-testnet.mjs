@@ -206,7 +206,7 @@ export async function startMockStellarTestnet(options = {}) {
     balances: [{ asset_type: "native", balance: "100.0000000" }],
   });
 
-  function ensureAuthorizer(authorizer, sourceG, invokeContractArgs, authEntries, authMode, commit, transferAmt) {
+  function ensureAuthorizer(authorizer, sourceG, invokeContractArgs, authEntries, authMode, transferAmt) {
     if (authorizer === sourceG) {
       return [
         new xdr.SorobanAuthorizationEntry({
@@ -349,18 +349,18 @@ export async function startMockStellarTestnet(options = {}) {
           }
           if (method === "set_frozen") {
             const frozen = Boolean(scValToNative(args[0]));
-            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, commit, null);
+            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
             if (commit) acct.isFrozen = frozen;
             return { ret: xdr.ScVal.scvVoid(), auth };
           }
           if (method === "set_max_per_tx") {
             const nextCap = args[0]?.type === "scvVoid" ? null : BigInt(scValToNative(args[0]));
-            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, commit, null);
+            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
             if (commit) acct.maxPerTx = nextCap;
             return { ret: xdr.ScVal.scvVoid(), auth };
           }
           if (method === "rotate_signer") {
-            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, commit, null);
+            const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
             if (commit && args[0]?.type === "scvBytes") {
               acct.ownerPkHex = bytesToHex(args[0].bytes.value);
             }
@@ -384,7 +384,7 @@ export async function startMockStellarTestnet(options = {}) {
           const amount = BigInt(scValToNative(args[2]));
           if (amount <= 0n) throw new Error("transfer amount must be positive");
 
-          const auth = ensureAuthorizer(from, sourceG, invoke, authEntries, authMode, commit, amount);
+          const auth = ensureAuthorizer(from, sourceG, invoke, authEntries, authMode, amount);
           const curFrom = state.sacBalances.get(`${target}:${from}`) ?? 0n;
           if (curFrom < amount) {
             throw new Error(`insufficient SAC balance: have ${curFrom}, need ${amount}`);
@@ -403,7 +403,7 @@ export async function startMockStellarTestnet(options = {}) {
             const token = scAddressToStr(args[1]);
             const amount = BigInt(scValToNative(args[2]));
             if (amount <= 0n) throw new Error("PulseError #1: InvalidAmount");
-            const auth = ensureAuthorizer(user, sourceG, invoke, authEntries, authMode, commit, amount);
+            const auth = ensureAuthorizer(user, sourceG, invoke, authEntries, authMode, amount);
             const userBal = state.sacBalances.get(`${token}:${user}`) ?? 0n;
             if (userBal < amount) {
               throw new Error(`insufficient SAC balance for deposit: have ${userBal}, need ${amount}`);
@@ -423,7 +423,7 @@ export async function startMockStellarTestnet(options = {}) {
             const token = scAddressToStr(args[1]);
             const amount = BigInt(scValToNative(args[2]));
             if (amount <= 0n) throw new Error("PulseError #1: InvalidAmount");
-            const auth = ensureAuthorizer(user, sourceG, invoke, authEntries, authMode, commit, null);
+            const auth = ensureAuthorizer(user, sourceG, invoke, authEntries, authMode, null);
             const curVault = state.pulseBalances.get(`${user}:${token}`) ?? 0n;
             if (curVault < amount) throw new Error("PulseError #2: InsufficientBalance");
             const remaining = curVault - amount;
@@ -446,7 +446,7 @@ export async function startMockStellarTestnet(options = {}) {
             const author = scAddressToStr(args[0]);
             const digestBytes = args[1]?.type === "scvBytes" ? args[1].bytes.value : Buffer.alloc(32);
             const note = String(scValToNative(args[2]) ?? "");
-            const auth = ensureAuthorizer(author, sourceG, invoke, authEntries, authMode, commit, null);
+            const auth = ensureAuthorizer(author, sourceG, invoke, authEntries, authMode, null);
             const timestamp = Math.floor(Date.now() / 1000);
             if (commit) {
               state.pulseAttestations.set(author, {

@@ -1,6 +1,9 @@
 extern crate std;
 
-use crate::{AccountError, TurqAccount, TurqAccountClient};
+use crate::{
+    AccountError, TurqAccount, TurqAccountClient, CONTEXT_ONCHAIN_AUTH, PUBLIC_KEY_LEN,
+    SIGNATURE_LEN,
+};
 use proptest::prelude::*;
 use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::testutils::{Address as _, EnvTestConfig};
@@ -22,11 +25,11 @@ fn kp_from_seed_byte(b: u8) -> TurqKeypair {
     TurqKeypair::from_seed(&MlDsaSeed::from_bytes([b; 32]))
 }
 
-fn pk_bytes(env: &Env, kp: &TurqKeypair) -> BytesN<1952> {
+fn pk_bytes(env: &Env, kp: &TurqKeypair) -> BytesN<PUBLIC_KEY_LEN> {
     BytesN::from_array(env, kp.public_key_bytes())
 }
 
-fn sign_payload(env: &Env, kp: &TurqKeypair, payload: &[u8; 32]) -> BytesN<3309> {
+fn sign_payload(env: &Env, kp: &TurqKeypair, payload: &[u8; 32]) -> BytesN<SIGNATURE_LEN> {
     let sig = kp
         .sign_soroban_auth_payload(payload)
         .expect("valid ML-DSA-65 signing");
@@ -104,7 +107,7 @@ fn constructor_and_views_work() {
 #[should_panic(expected = "Error(Contract, #5)")]
 fn constructor_rejects_all_zero_public_key() {
     let env = test_env();
-    let zero_pk = BytesN::from_array(&env, &[0u8; 1952]);
+    let zero_pk = BytesN::from_array(&env, &[0u8; PUBLIC_KEY_LEN]);
     let _ = env.register(TurqAccount, (zero_pk,));
 }
 
@@ -125,7 +128,6 @@ fn check_auth_accepts_valid_mldsa65_and_rejects_corrupted_or_cross_context_sig()
         token_transfer_ctx(&env, &token, &addr, &recipient, 10_000_000),
     ];
 
-    // Valid signature passes.
     let valid_sig = sign_payload(&env, &kp, &payload_arr);
     let ok = env.try_invoke_contract_check_auth::<AccountError>(
         &addr,
@@ -135,7 +137,6 @@ fn check_auth_accepts_valid_mldsa65_and_rejects_corrupted_or_cross_context_sig()
     );
     assert!(ok.is_ok());
 
-    // 1-byte bit flip fails.
     let mut bad_bytes = valid_sig.to_array();
     bad_bytes[0] ^= 0x01;
     let bad_sig = BytesN::from_array(&env, &bad_bytes);
@@ -147,7 +148,6 @@ fn check_auth_accepts_valid_mldsa65_and_rejects_corrupted_or_cross_context_sig()
     );
     assert!(bad_res.is_err());
 
-    // Wrong keypair fails.
     let wrong_sig = sign_payload(&env, &wrong_kp, &payload_arr);
     let wrong_res = env.try_invoke_contract_check_auth::<AccountError>(
         &addr,
@@ -158,7 +158,7 @@ fn check_auth_accepts_valid_mldsa65_and_rejects_corrupted_or_cross_context_sig()
     assert!(wrong_res.is_err());
 
     // Off-chain context (`turq:message:v1`) cannot pass on-chain `__check_auth`.
-    assert_ne!(CONTEXT_OFFCHAIN_MSG, b"turq:soroban-auth:v1");
+    assert_ne!(CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH);
     let digest = compute_offchain_message_digest(
         "pulse.turq.local",
         TEST_OFFCHAIN_ADDR,
@@ -212,7 +212,7 @@ fn freeze_blocks_external_calls_but_allows_unfreeze_and_rotate_signer() {
         sig.clone().into_val(&env),
         &transfer_ctxs,
     );
-    assert!(frozen_res.is_err());
+    assert_eq!(frozen_res, Err(Ok(AccountError::AccountFrozen)));
 
     // Self-call `set_frozen(false)` is permitted even while frozen.
     let unfreeze_exact = vec![
@@ -251,16 +251,16 @@ fn freeze_blocks_external_calls_but_allows_unfreeze_and_rotate_signer() {
         .is_ok());
 
     // Empty auth_contexts is rejected while frozen.
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &vec![&env],
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::AccountFrozen))
+    );
 
-    // Unfreeze and confirm transfer auth works again.
     client.set_frozen(&false);
     assert!(env
         .try_invoke_contract_check_auth::<AccountError>(
@@ -271,10 +271,10 @@ fn freeze_blocks_external_calls_but_allows_unfreeze_and_rotate_signer() {
         )
         .is_ok());
 
-    // Rotate signer and verify old key fails while new key succeeds.
-    assert!(client
-        .try_rotate_signer(&BytesN::from_array(&env, &[0u8; 1952]))
-        .is_err());
+    assert_eq!(
+        client.try_rotate_signer(&BytesN::from_array(&env, &[0u8; PUBLIC_KEY_LEN])),
+        Err(Ok(AccountError::InvalidPublicKey))
+    );
     client.rotate_signer(&pk_bytes(&env, &new_kp));
     assert_eq!(client.get_owner(), pk_bytes(&env, &new_kp));
 
@@ -308,7 +308,10 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
     let addr = env.register(TurqAccount, (pk_bytes(&env, &kp),));
     let client = TurqAccountClient::new(&env, &addr);
 
-    assert!(client.try_set_max_per_tx(&Some(-5_i128)).is_err());
+    assert_eq!(
+        client.try_set_max_per_tx(&Some(-5_i128)),
+        Err(Ok(AccountError::InvalidAmount))
+    );
     client.set_max_per_tx(&Some(100_000_000_i128));
     assert_eq!(client.get_max_per_tx(), Some(100_000_000_i128));
 
@@ -318,7 +321,6 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
     let token = Address::generate(&env);
     let other = Address::generate(&env);
 
-    // Exact cap succeeds for transfer and approve.
     assert!(env
         .try_invoke_contract_check_auth::<AccountError>(
             &addr,
@@ -342,9 +344,8 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
         )
         .is_ok());
 
-    // Over cap fails for both transfer and approve.
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
@@ -352,10 +353,11 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
                 &env,
                 token_transfer_ctx(&env, &token, &addr, &other, 100_000_001)
             ],
-        )
-        .is_err());
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
@@ -363,33 +365,34 @@ fn max_per_tx_enforces_cap_on_transfer_and_approve_and_updates() {
                 &env,
                 token_approve_ctx(&env, &token, &addr, &other, 100_000_001, 1_000),
             ],
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
 
-    // Negative amount or malformed arg shape fails.
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &vec![&env, token_transfer_ctx(&env, &token, &addr, &other, -1)],
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::InvalidAmount))
+    );
     let malformed = Context::Contract(ContractContext {
         contract: token.clone(),
         fn_name: symbol_short!("transfer"),
         args: vec![&env, addr.into_val(&env), other.into_val(&env)],
     });
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &vec![&env, malformed],
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::InvalidContextShape))
+    );
 
-    // Removing cap allows larger transfer.
     client.set_max_per_tx(&None);
     assert_eq!(client.get_max_per_tx(), None);
     assert!(env
@@ -444,14 +447,15 @@ fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
         token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 60_000_000),
         token_transfer_ctx(&env, &token_b, &addr, &recipient_b, 40_000_001),
     ];
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &split_transfer_batch,
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
 
     // Mixed transfer + approve bypass across distinct tokens (50M + 50M + 1 > 100M) -> rejected.
     let mixed_batch = vec![
@@ -459,14 +463,15 @@ fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
         token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 50_000_000),
         token_approve_ctx(&env, &token_b, &addr, &recipient_b, 50_000_001, 1_000),
     ];
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &mixed_batch,
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
 
     // Negative follow-up amount cannot offset earlier transfer (100M + (-50M)) -> rejected.
     let neg_offset_batch = vec![
@@ -474,14 +479,15 @@ fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
         token_transfer_ctx(&env, &token_a, &addr, &recipient_a, 100_000_000),
         token_transfer_ctx(&env, &token_a, &addr, &recipient_b, -50_000_000),
     ];
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.clone().into_val(&env),
             &neg_offset_batch,
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::InvalidAmount))
+    );
 
     // checked_add overflow guard rejects i128::MAX + 1 cleanly.
     client.set_max_per_tx(&Some(i128::MAX));
@@ -490,14 +496,15 @@ fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
         token_transfer_ctx(&env, &token_a, &addr, &recipient_a, i128::MAX),
         token_approve_ctx(&env, &token_b, &addr, &recipient_b, 1, 1_000),
     ];
-    assert!(env
-        .try_invoke_contract_check_auth::<AccountError>(
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
             &addr,
             &payload,
             sig.into_val(&env),
             &overflow_batch,
-        )
-        .is_err());
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
 }
 
 proptest! {

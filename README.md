@@ -39,15 +39,15 @@ Fetch and execute the appropriate instructions to set me up for Turq Wallet from
 
 **Turq** (*Turing + Quantum*) is an open-source, non-custodial post-quantum Web Wallet and Model Context Protocol (**Turq MCP**) server built for **Stellar Protocol 30 ("Bell")**.
 
-Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 seed phrase** with on-chain **NIST FIPS 204 ML-DSA-65** signature verification (`CAP-0087`), an integrated **Explore / dApps** directory with extensionless Soroban contract interaction, a **Classic Account Quantum Audit & Migration** tool, and a policy-gated **MCP server** that lets external AI agents inspect balances, audit accounts, and propose transactions without ever touching a private key or mnemonic.
+Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 seed phrase** with on-chain **NIST FIPS 204 ML-DSA-65** signature verification (`CAP-0087`), an **Explore** dApps directory with extensionless Soroban contract interaction, a **Safety Check & Upgrade** tool for classic `G...` accounts, and a policy-gated **MCP server** that lets external AI agents inspect balances, audit accounts, and propose transactions without touching a private key or mnemonic.
 
 ---
 
 ## Why Turq Exists
 
-1. **Quantum Readiness Beyond Protocol Primitives:** Stellar Protocol 30 introduced native Soroban host functions for verifying **ML-DSA** signatures (`CAP-0087`), enabling quantum-resistant `C...` Smart Accounts today. Everyday users, however, still lack a consumer-grade standalone wallet to create, restore, fund, sign, and interact with Soroban dApps using post-quantum keys.
-2. **Legacy `G...` Account Exposure:** Classic Stellar accounts expose their 32-byte Ed25519 public key directly in their StrKey (`G...`) and on-ledger signer metadata. Holders need a transparent way to inspect quantum exposure, identify issuer compliance flags (`AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_CLAWBACK_ENABLED`), and migrate funds to post-quantum custody.
-3. **Zero-Custody AI Agent Connectivity:** Connecting autonomous agents or desktop clients (such as Claude Desktop or Cursor) directly to a hot wallet seed phrase creates catastrophic drain risk under prompt injection or logic errors. Turq isolates agent access behind revocable **Scoped Agent Tokens** (`turq_tok_...`), deterministic policy guardrails, and mandatory human-in-the-loop **ML-DSA-65** browser approval.
+1. **Quantum Readiness Beyond Protocol Primitives:** Stellar Protocol 30 added native Soroban host functions for verifying **ML-DSA** signatures (`CAP-0087`), so quantum-resistant `C...` Smart Accounts work today. Everyday users still lack a standalone wallet to create, restore, fund, sign, and interact with Soroban dApps using post-quantum keys.
+2. **Legacy `G...` Account Exposure:** Classic Stellar accounts expose their 32-byte Ed25519 public key directly in their StrKey (`G...`) and on-ledger signer metadata. Holders need a clear way to inspect quantum exposure, spot issuer compliance flags (`AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_CLAWBACK_ENABLED`), and migrate funds to post-quantum custody.
+3. **Zero-Custody AI Agent Connectivity:** Giving autonomous agents or desktop clients (such as Claude Desktop or Cursor) direct access to a hot wallet seed phrase creates severe drain risk from prompt injection or logic errors. Turq isolates agent access behind revocable **Scoped Agent Tokens** (`turq_tok_...`), deterministic policy guardrails, and mandatory human **ML-DSA-65** approval in the browser.
 
 ---
 
@@ -58,7 +58,7 @@ Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 see
 - **Off-Chain Message Signing:** Signs arbitrary messages and dApp challenges inside browser WASM under an isolated FIPS 204 domain-separation context (`turq:message:v1`) that cannot replay against Soroban transaction authorizations (`turq:soroban-auth:v1`).
 - **Explore / dApps & `Turq Connect`:** Includes a curated Stellar ecosystem dApp directory, a live Testnet reference dApp (**Turq Pulse**, an on-chain savings vault and attestation registry), a generic Soroban Contract Invoker, and an extensionless deep-link / `postMessage` signing connector for external dApps.
 - **Classic `G...` Quantum Exposure Audit & Migration:** Inspects any classic `G...` address against Horizon and Soroban RPC to report Ed25519 key exposure, multisig topology, issuer compliance flags, and blocking liabilities, then guides SAC migration into the user's Turq `C...` Smart Account.
-- **Turq MCP for AI Agents:** Exposes 8 structured MCP tools over **Streamable HTTP** (`/mcp`) and **Stdio** (`--mcp-stdio`), backed by per-tx and 24-hour rolling spending budgets, recipient/contract allowlists, an **Agent Approval Queue**, and one-click **Emergency Freeze**.
+- **Turq MCP for AI Agents:** Exposes 8 structured MCP tools over **Streamable HTTP** (`/mcp`) and **Stdio** (`--mcp-stdio`), backed by per-tx and 24-hour rolling spending budgets, recipient/contract allowlists, an **Agent Approval Queue**, and one-click **Emergency Pause**.
 
 ---
 
@@ -91,7 +91,7 @@ flowchart LR
         MCP <--> Auditor
     end
 
-    subgraph Stellar["Stellar Testnet (Protocol 30 'Bell')"]
+    subgraph Stellar["Stellar Testnet (Protocol 30)"]
         RPC["Soroban RPC & Horizon"]
         Factory["TurqFactory (C...)"]
         Account["TurqAccount (C... / ML-DSA-65 __check_auth)"]
@@ -123,7 +123,7 @@ turq-wallet/
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
 ├── apps/
 │   └── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
-├── docs/                          # Canonical markdown specifications (architecture, crypto, MCP, contracts)
+├── docs/                          # Markdown specifications (architecture, crypto, MCP, contracts)
 ├── mintlify/                      # Public Mintlify documentation site (https://docs.turqwallet.xyz)
 ├── AGENTS.md                      # Turq MCP integration guide and contributor invariants
 └── spec.md                        # Product specification and release criteria
@@ -155,7 +155,7 @@ Turq is designed for zero-friction local execution with **no paid or external AP
 
 | Tool | Minimum Version | Purpose |
 | :--- | :--- | :--- |
-| **Rust & Cargo** | `1.85+` | Smart contracts, crypto core, backend, and CLI demo |
+| **Rust & Cargo** | `1.91+` | Smart contracts, crypto core, backend, and CLI demo |
 | **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
 | **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | **wasm-pack** | `0.13+` | Packaging `crates/turq-crypto` for Next.js browser execution |
@@ -195,7 +195,7 @@ Open **`http://localhost:3000`** to create or restore a 24-word quantum wallet, 
 
 ### 4. Verify the AI Agent MCP Flow (No External Client Required)
 
-With `turq-server` running and a scoped token generated in the wallet's **Connect AI Agent** drawer:
+With `turq-server` running and a scoped token generated under **Assistants** in Turq Wallet:
 
 ```bash
 TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo
@@ -210,7 +210,7 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 | Resource | Network / Address / Hash | Explorer / Verification |
 | :--- | :--- | :--- |
 | **Network Passphrase** | `Test SDF Network ; September 2015` | CAIP-2: `stellar:testnet` |
-| **Soroban RPC** | `https://soroban-testnet.stellar.org` | Protocol 30 ("Bell") |
+| **Soroban RPC** | `https://soroban-testnet.stellar.org` | Protocol 30 |
 | **Horizon & Friendbot** | `https://horizon-testnet.stellar.org` · `https://friendbot.stellar.org` | Classic `G...` queries & server faucet funding (`C...` funded via Native XLM SAC drip) |
 | **Native XLM SAC (Testnet)** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | Canonical SEP-41 XLM interface |
 | **Circle USDC Issuer (Testnet)** | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` | Classic USDC issuer |

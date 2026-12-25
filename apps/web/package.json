@@ -1,5 +1,5 @@
 {
-  "name": "web",
+  "name": "turq-wallet-web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -9,8 +9,8 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run",
-    "test:e2e": "playwright test",
-    "test": "vitest run && playwright test",
+    "test:e2e": "e2e run",
+    "test": "vitest run && e2e run",
     "mock:stellar": "node scripts/mock-stellar.mjs"
   },
   "dependencies": {
@@ -22,12 +22,13 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@e2e-dev/web": "^0.17.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "e2e": "^0.26.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.2",
     "tailwindcss": "4.3.3",

@@ -63,6 +63,19 @@ pub enum ApprovalStatus {
 }
 
 impl ApprovalStatus {
+    /// Returns the SCREAMING_SNAKE_CASE wire name for this status.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PendingApproval => "PENDING_APPROVAL",
+            Self::ApprovedSettled => "APPROVED_SETTLED",
+            Self::Rejected => "REJECTED",
+            Self::Expired => "EXPIRED",
+            Self::FailedOnchain => "FAILED_ONCHAIN",
+            Self::CancelledByFreeze => "CANCELLED_BY_FREEZE",
+        }
+    }
+
     /// Returns `true` if no further state transitions are permitted.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
@@ -86,7 +99,13 @@ impl ApprovalStatus {
     }
 }
 
-/// Deterministic risk flags surfaced alongside queued proposals.
+impl std::fmt::Display for ApprovalStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Risk flags attached to queued proposals.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -273,10 +292,7 @@ pub fn validate_transfer_policy(
     }
 
     if !policy.allowed_recipients.is_empty()
-        && !policy
-            .allowed_recipients
-            .iter()
-            .any(|allowed| allowed == &input.recipient)
+        && !policy.allowed_recipients.contains(&input.recipient)
     {
         return Err(McpErrorCode::RecipientNotAllowlisted);
     }
@@ -301,10 +317,7 @@ pub fn validate_contract_call_policy(
     validate_c_address(&input.contract_id).map_err(|_| McpErrorCode::InvalidInput)?;
 
     if !policy.allowed_contracts.is_empty()
-        && !policy
-            .allowed_contracts
-            .iter()
-            .any(|allowed| allowed == &input.contract_id)
+        && !policy.allowed_contracts.contains(&input.contract_id)
     {
         return Err(McpErrorCode::ContractNotAllowlisted);
     }

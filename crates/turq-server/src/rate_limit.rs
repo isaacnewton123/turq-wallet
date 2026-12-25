@@ -160,6 +160,16 @@ impl EndpointRateLimiter {
         }
     }
 
+    fn retry_after_secs(queue: &VecDeque<Instant>, now: Instant) -> u64 {
+        queue
+            .front()
+            .map_or(60, |t| {
+                HOUR.saturating_sub(now.saturating_duration_since(*t))
+                    .as_secs()
+            })
+            .max(1)
+    }
+
     fn check_global(
         queue: &mut VecDeque<Instant>,
         limit: usize,
@@ -168,23 +178,17 @@ impl EndpointRateLimiter {
     ) -> Result<(), AppError> {
         Self::prune_window(queue, now, HOUR);
         if limit == 0 || queue.len() >= limit {
-            let retry = queue
-                .front()
-                .map_or(60, |t| {
-                    HOUR.saturating_sub(now.duration_since(*t)).as_secs()
-                })
-                .max(1);
             return Err(AppError::RateLimited {
-                retry_after_secs: retry,
+                retry_after_secs: Self::retry_after_secs(queue, now),
                 message: message.to_owned(),
             });
         }
         Ok(())
     }
 
-    fn check_keyed<K: Eq + Hash>(
+    fn check_keyed<K: Eq + Hash + std::borrow::Borrow<Q>, Q: Eq + Hash + ?Sized>(
         map: &mut HashMap<K, VecDeque<Instant>>,
-        key: &K,
+        key: &Q,
         limit: usize,
         now: Instant,
         message: &str,
@@ -202,14 +206,8 @@ impl EndpointRateLimiter {
                 return Ok(());
             }
             if queue.len() >= limit {
-                let retry = queue
-                    .front()
-                    .map_or(60, |t| {
-                        HOUR.saturating_sub(now.duration_since(*t)).as_secs()
-                    })
-                    .max(1);
                 return Err(AppError::RateLimited {
-                    retry_after_secs: retry,
+                    retry_after_secs: Self::retry_after_secs(queue, now),
                     message: message.to_owned(),
                 });
             }
@@ -339,10 +337,9 @@ impl EndpointRateLimiter {
             "per-IP transaction sponsorship rate limit exceeded",
         )?;
 
-        let wallet_key = c_address.to_owned();
         Self::check_keyed(
             &mut guard.sponsor_by_wallet,
-            &wallet_key,
+            c_address,
             self.limits.sponsor_wallet_hourly_limit,
             now,
             "per-wallet transaction sponsorship rate limit exceeded",
@@ -350,7 +347,7 @@ impl EndpointRateLimiter {
 
         guard.sponsor_global.push_back(now);
         Self::record_keyed(&mut guard.sponsor_by_ip, &ip, now);
-        Self::record_keyed(&mut guard.sponsor_by_wallet, &wallet_key, now);
+        Self::record_keyed(&mut guard.sponsor_by_wallet, &c_address.to_owned(), now);
         Ok(())
     }
 

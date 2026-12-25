@@ -36,13 +36,11 @@ pub async fn verify_admin_request(
     validate_c_address(c_address)
         .map_err(|_| AppError::unauthorized("UNAUTHORIZED", "invalid X-Turq-Address header"))?;
 
-    if let Some(expected) = expected_c_address {
-        if expected != c_address {
-            return Err(AppError::forbidden(
-                "FORBIDDEN",
-                "authenticated wallet address does not match target resource wallet",
-            ));
-        }
+    if expected_c_address.is_some_and(|exp| exp != c_address) {
+        return Err(AppError::forbidden(
+            "FORBIDDEN",
+            "authenticated wallet address does not match target resource wallet",
+        ));
     }
 
     let timestamp: u64 = header_str(headers, HEADER_TIMESTAMP)?
@@ -115,9 +113,7 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, AppErro
 }
 
 fn decode_ml_dsa_signature(encoded: &str) -> Result<[u8; ML_DSA_65_SIG_LEN], AppError> {
-    let bytes = if encoded.len() == ML_DSA_65_SIG_LEN * 2
-        && encoded.bytes().all(|b| b.is_ascii_hexdigit())
-    {
+    let bytes = if encoded.len() == ML_DSA_65_SIG_LEN * 2 {
         hex::decode(encoded)
             .map_err(|_| AppError::unauthorized("UNAUTHORIZED", "invalid hex ML-DSA signature"))?
     } else {

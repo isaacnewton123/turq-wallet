@@ -24,7 +24,7 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 
 ### Scoped Agent Token Format & Storage
 
-- **Token Format:** `turq_tok_` followed by `32` cryptographically random bytes encoded in base62 (`~189` bits of entropy).
+- **Token Format:** `turq_tok_` followed by `32` cryptographically random bytes encoded as `64` lowercase hexadecimal characters (`256` bits of entropy).
 - **Zero Plaintext Storage:** The full token is displayed **once** in the Turq Wallet UI when created. `turq-server` persists only `token_id` (`tok_...`) and `SHA-256(raw_token)` in SQLite `scoped_tokens`, comparing hashes in constant time (`subtle::ConstantTimeEq`).
 - **Scopes:**
   - `read:balances`
@@ -103,7 +103,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   }
   ```
   (`category` optional: `"all" | "defi" | "payments" | "oracles" | "rwa" | "agentic"`)
-- **Output:** Array of directory entries with `id`, `name`, `category`, `network`, `contract_id`, `live_on_testnet`, `supported_methods`, and explorer URL.
+- **Output:** `{ "dapps": [...] }` — object wrapping an array of directory entries with `id`, `name`, `category`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, and `explorer_url`.
 
 ### 3.5 `turq_propose_transfer`
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
@@ -164,7 +164,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
 - **Scope:** `read:activity`
 - **Input:** `{ "limit": 20 }`
-- **Output:** Ordered list of recent proposals, approvals, rejections, and settled transactions.
+- **Output:** `{ "items": [...] }` — ordered list of recent proposals, approvals, rejections, and settled transactions.
 
 ---
 
@@ -205,6 +205,8 @@ stateDiagram-v2
 | `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from strict `allowed_recipients` list. |
 | `CONTRACT_NOT_ALLOWLISTED` | Target contract missing from strict `allowed_contracts` list. |
 | `SIMULATION_FAILED` | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic). |
+| `ADMIN_PROOF_REPLAYED` | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window. |
+| `INVALID_INPUT` | Malformed address, argument type, or request parameter. |
 | `NOT_FOUND` | Unknown `approval_id` or unowned resource. |
 
 ---

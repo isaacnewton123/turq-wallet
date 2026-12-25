@@ -26,14 +26,16 @@ use tower_http::{
 };
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_types::{
-    validate_c_address, validate_g_address, validate_recipient_address, ApprovalKind,
-    ApprovalStatus, BalanceEntry, ClassicAuditReport, DappEntry, RiskFlag, StroopAmount,
-    TokenScope, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2,
+    validate_c_address, validate_g_address, validate_recipient_address, ApprovalStatus,
+    BalanceEntry, ClassicAuditReport, DappEntry, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET,
+    STELLAR_TESTNET_CAIP2,
 };
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::verify_admin_request,
+    auth::{
+        verify_admin_request, HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
+    },
     dapps::filter_dapps,
     db::{
         str_to_approval_status, ApprovalRecord, NewPairingSessionParams, NewScopedTokenParams,
@@ -41,7 +43,7 @@ use crate::{
     },
     error::AppError,
     mcp::build_mcp_http_service,
-    state::AppState,
+    state::{stellar_lab_tx_url, AppState},
     xdr_guard::{verify_approval_submission_xdr, verify_sponsored_wallet_transaction},
 };
 
@@ -88,7 +90,7 @@ fn resolve_client_ip(
     connect_info.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |ci| ci.0.ip())
 }
 
-/// Builds the complete Axum router exposing all 16 REST/SSE endpoints plus `/mcp`.
+/// Builds the Axum router serving the REST/SSE API and `/mcp`.
 pub fn build_router(state: Arc<AppState>) -> Router {
     let mcp_service = build_mcp_http_service(state.clone());
 
@@ -184,10 +186,10 @@ fn build_cors_layer(wallet_web_url: &str) -> CorsLayer {
         .allow_headers([
             header::CONTENT_TYPE,
             header::AUTHORIZATION,
-            header::HeaderName::from_static("x-turq-address"),
-            header::HeaderName::from_static("x-turq-timestamp"),
-            header::HeaderName::from_static("x-turq-nonce"),
-            header::HeaderName::from_static("x-turq-signature"),
+            header::HeaderName::from_static(HEADER_ADDRESS),
+            header::HeaderName::from_static(HEADER_TIMESTAMP),
+            header::HeaderName::from_static(HEADER_NONCE),
+            header::HeaderName::from_static(HEADER_SIGNATURE),
         ])
 }
 
@@ -334,18 +336,7 @@ async fn get_account_handler(
     Path(c_address): Path<String>,
 ) -> Result<Json<AccountInfoResponse>, AppError> {
     validate_c_address(&c_address)?;
-    let wallet = state.db.get_wallet(&c_address).await?;
-    let overview = state.fetch_wallet_overview(&c_address).await?;
-    let max_per_tx_stroops = if overview.deployed {
-        state
-            .rpc
-            .read_turq_account_policy(state.relayer.g_address(), &c_address)
-            .await
-            .ok()
-            .and_then(|(_, cap)| cap)
-    } else {
-        None
-    };
+    let (overview, wallet, max_per_tx_stroops) = state.fetch_account_snapshot(&c_address).await?;
 
     Ok(Json(AccountInfoResponse {
         c_address: overview.c_address,
@@ -386,10 +377,7 @@ async fn sponsor_tx_handler(
     .await?;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
-    let stellar_lab_url = format!(
-        "https://lab.stellar.org/transactions-dashboard?txHash={}&network=testnet",
-        receipt.tx_hash
-    );
+    let stellar_lab_url = stellar_lab_tx_url(&receipt.tx_hash);
     Ok(Json(SponsorTxResponse {
         tx_hash: receipt.tx_hash,
         status: "SUCCESS",
@@ -599,26 +587,10 @@ async fn approval_stream_handler(
 
 #[derive(Serialize)]
 struct ApprovalItemResponse {
-    approval_id: String,
-    c_address: String,
-    token_id: String,
-    kind: ApprovalKind,
-    status: ApprovalStatus,
-    asset_or_contract: String,
-    method: String,
-    recipient: Option<String>,
-    amount_stroops: StroopAmount,
-    args_json: serde_json::Value,
-    unsigned_xdr: String,
+    #[serde(flatten)]
+    approval: ApprovalRecord,
     ml_dsa_pk_hex: String,
     network_passphrase: String,
-    risk_flags: Vec<RiskFlag>,
-    summary: String,
-    tx_hash: Option<String>,
-    error_message: Option<String>,
-    expires_at: String,
-    created_at: String,
-    updated_at: String,
 }
 
 async fn get_approval_item_handler(
@@ -638,26 +610,9 @@ async fn get_approval_item_handler(
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "bound wallet not found"))?;
 
     Ok(Json(ApprovalItemResponse {
-        approval_id: rec.approval_id,
-        c_address: rec.c_address,
-        token_id: rec.token_id,
-        kind: rec.kind,
-        status: rec.status,
-        asset_or_contract: rec.asset_or_contract,
-        method: rec.method,
-        recipient: rec.recipient,
-        amount_stroops: rec.amount_stroops,
-        args_json: rec.args_json,
-        unsigned_xdr: rec.unsigned_xdr,
+        approval: rec,
         ml_dsa_pk_hex: wallet.ml_dsa_pk_hex,
         network_passphrase: state.config.network_passphrase.clone(),
-        risk_flags: rec.risk_flags,
-        summary: rec.summary,
-        tx_hash: rec.tx_hash,
-        error_message: rec.error_message,
-        expires_at: rec.expires_at,
-        created_at: rec.created_at,
-        updated_at: rec.updated_at,
     }))
 }
 
@@ -689,6 +644,7 @@ async fn submit_approval_handler(
     let wallet_lock = state.db.wallet_lock(&initial_rec.c_address).await;
     let _wallet_guard = wallet_lock.lock().await;
 
+    // Re-read after acquiring wallet_lock to observe concurrent freeze/revoke.
     let rec = state
         .db
         .get_approval(&approval_id)
@@ -734,10 +690,7 @@ async fn submit_approval_handler(
 
     match state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await {
         Ok(receipt) => {
-            let stellar_lab_url = format!(
-                "https://lab.stellar.org/transactions-dashboard?txHash={}&network=testnet",
-                receipt.tx_hash
-            );
+            let stellar_lab_url = stellar_lab_tx_url(&receipt.tx_hash);
             let updated = state
                 .db
                 .transition_approval(
@@ -1079,17 +1032,23 @@ async fn approve_pairing_handler(
     )
     .await?;
 
-    let existing = state
-        .db
-        .get_pairing_session(&pairing_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
-
-    let chosen_label = req
+    let chosen_label = match req
         .label
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| existing.client_name.chars().take(64).collect());
+    {
+        Some(label) => label,
+        None => {
+            let existing = state
+                .db
+                .get_pairing_session(&pairing_id)
+                .await?
+                .ok_or_else(|| {
+                    AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found")
+                })?;
+            existing.client_name.chars().take(64).collect()
+        }
+    };
 
     let (raw_token, token_hash_hex) = generate_scoped_bearer_token()?;
     let (pairing, token) = state
@@ -1164,6 +1123,20 @@ struct PollPairingResponse {
     expires_at: String,
 }
 
+impl PollPairingResponse {
+    fn with_status(status: PairingStatus, expires_at: String) -> Self {
+        Self {
+            status,
+            raw_token: None,
+            token: None,
+            c_address: None,
+            mcp_url: None,
+            rejection_reason: None,
+            expires_at,
+        }
+    }
+}
+
 async fn poll_pairing_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1182,15 +1155,9 @@ async fn poll_pairing_handler(
         .await?;
 
     let resp = match outcome {
-        PairingClaimOutcome::Pending { expires_at } => PollPairingResponse {
-            status: PairingStatus::Pending,
-            raw_token: None,
-            token: None,
-            c_address: None,
-            mcp_url: None,
-            rejection_reason: None,
-            expires_at,
-        },
+        PairingClaimOutcome::Pending { expires_at } => {
+            PollPairingResponse::with_status(PairingStatus::Pending, expires_at)
+        }
         PairingClaimOutcome::Approved {
             raw_token,
             token,
@@ -1205,33 +1172,16 @@ async fn poll_pairing_handler(
             rejection_reason: None,
             expires_at,
         },
-        PairingClaimOutcome::Claimed { expires_at } => PollPairingResponse {
-            status: PairingStatus::Claimed,
-            raw_token: None,
-            token: None,
-            c_address: None,
-            mcp_url: None,
-            rejection_reason: None,
-            expires_at,
-        },
+        PairingClaimOutcome::Claimed { expires_at } => {
+            PollPairingResponse::with_status(PairingStatus::Claimed, expires_at)
+        }
         PairingClaimOutcome::Rejected { reason, expires_at } => PollPairingResponse {
-            status: PairingStatus::Rejected,
-            raw_token: None,
-            token: None,
-            c_address: None,
-            mcp_url: None,
             rejection_reason: reason,
-            expires_at,
+            ..PollPairingResponse::with_status(PairingStatus::Rejected, expires_at)
         },
-        PairingClaimOutcome::Expired { expires_at } => PollPairingResponse {
-            status: PairingStatus::Expired,
-            raw_token: None,
-            token: None,
-            c_address: None,
-            mcp_url: None,
-            rejection_reason: None,
-            expires_at,
-        },
+        PairingClaimOutcome::Expired { expires_at } => {
+            PollPairingResponse::with_status(PairingStatus::Expired, expires_at)
+        }
     };
     Ok(Json(resp))
 }
@@ -1280,9 +1230,7 @@ fn generate_pairing_secrets() -> Result<(String, Zeroizing<String>, String), App
         AppError::Internal(format!("CSPRNG failed generating pairing poll secret: {e}"))
     })?;
     let poll_secret = Zeroizing::new(hex::encode(*secret_bytes));
-    let mut hasher = Sha256::new();
-    hasher.update(poll_secret.as_bytes());
-    let poll_secret_hash = hex::encode(hasher.finalize());
+    let poll_secret_hash = hex::encode(Sha256::digest(poll_secret.as_bytes()));
 
     Ok((user_code, poll_secret, poll_secret_hash))
 }
@@ -1290,9 +1238,15 @@ fn generate_pairing_secrets() -> Result<(String, Zeroizing<String>, String), App
 fn decode_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
     let bytes = hex::decode(hex_str.trim())
         .map_err(|_| AppError::invalid_input("ml_dsa_public_key_hex must be valid hex"))?;
-    bytes.try_into().map_err(|_| {
+    let arr: [u8; ML_DSA_65_PK_LEN] = bytes.try_into().map_err(|_| {
         AppError::invalid_input("ml_dsa_public_key_hex must decode to exactly 1,952 bytes")
-    })
+    })?;
+    if arr.iter().all(|&b| b == 0) {
+        return Err(AppError::invalid_input(
+            "ML-DSA-65 public key must not be all zeros",
+        ));
+    }
+    Ok(arr)
 }
 
 fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppError> {
@@ -1301,9 +1255,7 @@ fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppErro
         .map_err(|e| AppError::Internal(format!("CSPRNG failed generating scoped token: {e}")))?;
     let secret_hex = Zeroizing::new(hex::encode(*secret));
     let raw_token = Zeroizing::new(format!("turq_tok_{}", secret_hex.as_str()));
-    let mut hasher = Sha256::new();
-    hasher.update(raw_token.as_bytes());
-    let hash_hex = hex::encode(hasher.finalize());
+    let hash_hex = hex::encode(Sha256::digest(raw_token.as_bytes()));
     Ok((raw_token, hash_hex))
 }
 

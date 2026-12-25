@@ -86,10 +86,10 @@ External web dApps can request connections and signatures from Turq Wallet witho
 
 | Method | Request Payload | Response Payload |
 | :--- | :--- | :--- |
-| `turq:connect` | `{ origin, appName, network: "stellar:testnet" }` | `{ cAddress, mlDsaPublicKeyHash, network }` |
-| `turq:sign_auth_entry` | `{ origin, preimageXdr, networkPassphrase, summary? }` | `{ signatureHex, publicKeyHex, context: "turq:soroban-auth:v1" }` |
-| `turq:sign_transaction` | `{ origin, unsignedXdr, networkPassphrase }` | `{ txHash, signedXdr }` (signed auth entries + relayed if requested) |
-| `turq:sign_message` | `{ origin, message }` | `{ signatureHex, digestHex, timestamp, context: "turq:message:v1" }` |
+| `turq:connect` | `{ origin, appName, network: "stellar:testnet" }` | `{ cAddress, publicKeyHex, network }` |
+| `turq:sign_auth_entry` | `{ origin, preimageXdr, networkPassphrase, summary? }` | `{ cAddress, payloadHex, signatureHex }` |
+| `turq:sign_transaction` | `{ origin, unsignedXdr, networkPassphrase }` | `{ cAddress, signedXdr, minResourceFeeStroops }` |
+| `turq:sign_message` | `{ origin, message }` | `{ signatureHex, digestHex, timestamp, cAddress, publicKeyHex, context, domain, message }` |
 
 ### 4.2 Deep-Link Flow (`/connect` and `/sign`)
 
@@ -132,3 +132,4 @@ export async function requestTurqConnection(walletUrl = "http://localhost:3000")
 - Turq Wallet **rejects** `<iframe>` embedding (`X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`) to prevent clickjacking.
 - Turq Wallet binds every `postMessage` session to `event.origin` (never using wildcard `"*"` target origins) and displays the verified origin prominently above the **Approve & Sign (ML-DSA)** button.
 - `callback` URLs must use `https:` (or `http://localhost` / `http://127.0.0.1` for local development) and never `javascript:` or `data:` schemes.
+- Deep-link requests pass `?request=<base64url(JSON)>&callback=<https_url>` to `/connect` or `/sign`.

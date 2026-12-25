@@ -96,7 +96,7 @@ pub struct ClassicAuditReport {
     pub xlm_migratable_stroops: StroopAmount,
     /// Non-native credit assets held by the account.
     pub assets: Vec<AssetAuditEntry>,
-    /// Actionable migration recommendation.
+    /// Recommended next step for migration.
     pub recommended_action: String,
 }
 
@@ -148,6 +148,6 @@ pub fn compute_xlm_reserve_stroops(
 ) -> StroopAmount {
     let entries = 2_i128 + i128::from(subentry_count) + i128::from(num_sponsoring)
         - i128::from(num_sponsored);
-    let clamped = if entries > 0 { entries } else { 0 };
+    let clamped = entries.max(0);
     StroopAmount(clamped.saturating_mul(STROOPS_PER_UNIT / 2))
 }

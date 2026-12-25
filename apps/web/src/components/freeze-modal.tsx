@@ -117,7 +117,7 @@ function FreezeModalDialog({
         await refreshWalletState();
         announceNotice(
           "info",
-          `Wallet paused — cancelled ${res.cancelled_approvals} waiting AI request(s).`,
+          `Wallet paused. Cancelled ${res.cancelled_approvals} pending AI request(s).`,
         );
       } else {
         await turqApi.freezeWallet(
@@ -153,7 +153,6 @@ function FreezeModalDialog({
         className="max-h-[90dvh] w-full max-w-[440px] min-w-0 overflow-y-auto"
       >
         <ReviewCard
-          eyebrow="Emergency Safety Switch"
           title={targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
           subtitle="Control outgoing transfers and AI assistant access."
           accountAddress={identity.c_address}
@@ -181,7 +180,7 @@ function FreezeModalDialog({
           <ReviewWarningBox
             title={
               targetFreezeState
-                ? "Immediate wallet freeze"
+                ? "Outgoing activity stops immediately"
                 : "Restore normal wallet activity"
             }
           >

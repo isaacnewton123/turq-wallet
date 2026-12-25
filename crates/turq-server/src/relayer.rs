@@ -3,7 +3,6 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use ed25519_dalek::{Signer, SigningKey};
-use sha2::{Digest, Sha256};
 use stellar_xdr::{
     ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
     HashIdPreimageContractId, Limits, Memo, OperationBody, Preconditions, ReadXdr, ScBytes, ScVal,
@@ -19,11 +18,11 @@ use crate::{
     config::ServerConfig,
     db::TurqDb,
     error::AppError,
-    stellar_rpc::{sha256_wasm, StellarRpcClient},
+    stellar_rpc::StellarRpcClient,
     tx_builder::{
         build_create_contract_envelope_b64, build_create_contract_v2_envelope_b64,
-        build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, i128_to_scval,
-        strkey_to_sc_address,
+        build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, contract_strkey,
+        ed25519_strkey, i128_to_scval, strkey_to_sc_address,
     },
     xdr_guard::{parse_v1_envelope, sha256_bytes, validate_sponsored_xdr},
 };
@@ -79,10 +78,7 @@ impl Relayer {
         let secret_bytes = load_or_create_relayer_key(&config.relayer_key_path).await?;
         let signing_key = SigningKey::from_bytes(&secret_bytes);
         let public_key_bytes = signing_key.verifying_key().to_bytes();
-        let relayer_g_address = stellar_strkey::ed25519::PublicKey(public_key_bytes)
-            .to_string()
-            .as_str()
-            .to_owned();
+        let relayer_g_address = ed25519_strkey(public_key_bytes);
         let network_id = sha256_bytes(config.network_passphrase.as_bytes());
 
         Ok(Self {
@@ -133,50 +129,22 @@ impl Relayer {
         &self,
     ) -> Result<(String, Option<String>), AppError> {
         let pulse_wasm_path = self.config.wasm_artifacts_dir.join("turq_pulse.wasm");
-
-        if let Some(pinned_factory) = &self.config.factory_contract_id {
-            if !self.rpc.is_contract_deployed(pinned_factory).await? {
-                return Err(AppError::UpstreamRpc(format!(
-                    "configured TURQ_FACTORY_CONTRACT_ID ({pinned_factory}) is not deployed on the target Stellar RPC"
-                )));
-            }
-            if let Some(pinned_pulse) = &self.config.pulse_contract_id {
-                return Ok((pinned_factory.clone(), Some(pinned_pulse.clone())));
-            }
-            if let Some(cached_pulse) = self.db.get_meta("pulse_contract_id").await? {
-                if self.rpc.is_contract_deployed(&cached_pulse).await? {
-                    return Ok((pinned_factory.clone(), Some(cached_pulse)));
-                }
-            } else if !pulse_wasm_path.exists() {
-                return Ok((pinned_factory.clone(), None));
-            }
-        } else {
-            let factory_ready = match self.db.get_meta("factory_contract_id").await? {
-                Some(fid) if self.rpc.is_contract_deployed(&fid).await? => Some(fid),
-                _ => None,
-            };
-            if let Some(fid) = factory_ready {
-                if let Some(pinned_pulse) = &self.config.pulse_contract_id {
-                    return Ok((fid, Some(pinned_pulse.clone())));
-                }
-                match self.db.get_meta("pulse_contract_id").await? {
-                    Some(pid) if self.rpc.is_contract_deployed(&pid).await? => {
-                        return Ok((fid, Some(pid)));
-                    }
-                    None if !pulse_wasm_path.exists() => return Ok((fid, None)),
-                    _ => {}
-                }
-            }
+        if let Some(resolved) = self
+            .resolve_deployed_contracts(pulse_wasm_path.exists())
+            .await?
+        {
+            return Ok(resolved);
         }
 
         let _guard = self.contract_bootstrap_mutex.lock().await;
+        if let Some(resolved) = self
+            .resolve_deployed_contracts(pulse_wasm_path.exists())
+            .await?
+        {
+            return Ok(resolved);
+        }
 
         let factory_id = if let Some(pinned_factory) = &self.config.factory_contract_id {
-            if !self.rpc.is_contract_deployed(pinned_factory).await? {
-                return Err(AppError::UpstreamRpc(format!(
-                    "configured TURQ_FACTORY_CONTRACT_ID ({pinned_factory}) is not deployed on the target Stellar RPC"
-                )));
-            }
             pinned_factory.clone()
         } else {
             let cached_factory = match self.db.get_meta("factory_contract_id").await? {
@@ -206,7 +174,7 @@ impl Relayer {
                 let acct_wasm = tokio::fs::read(&acct_wasm_path).await.map_err(|e| {
                     AppError::Internal(format!("failed to read {}: {e}", acct_wasm_path.display()))
                 })?;
-                let acct_hash = sha256_wasm(&acct_wasm);
+                let acct_hash = sha256_bytes(&acct_wasm);
                 self.upload_wasm_bytes(acct_wasm).await?;
 
                 let factory_wasm = tokio::fs::read(&factory_wasm_path).await.map_err(|e| {
@@ -215,7 +183,7 @@ impl Relayer {
                         factory_wasm_path.display()
                     ))
                 })?;
-                let factory_hash = sha256_wasm(&factory_wasm);
+                let factory_hash = sha256_bytes(&factory_wasm);
                 self.upload_wasm_bytes(factory_wasm).await?;
 
                 let factory_salt = sha256_bytes(b"turq:bootstrap:factory:v1");
@@ -252,7 +220,7 @@ impl Relayer {
                 let pulse_wasm = tokio::fs::read(&pulse_wasm_path).await.map_err(|e| {
                     AppError::Internal(format!("failed to read {}: {e}", pulse_wasm_path.display()))
                 })?;
-                let pulse_hash = sha256_wasm(&pulse_wasm);
+                let pulse_hash = sha256_bytes(&pulse_wasm);
                 self.upload_wasm_bytes(pulse_wasm).await?;
                 let pulse_salt = sha256_bytes(b"turq:bootstrap:pulse:v1");
                 let id = self.create_contract(pulse_salt, pulse_hash).await?;
@@ -264,6 +232,39 @@ impl Relayer {
         };
 
         Ok((factory_id, pulse_id))
+    }
+
+    async fn resolve_deployed_contracts(
+        &self,
+        pulse_wasm_exists: bool,
+    ) -> Result<Option<(String, Option<String>)>, AppError> {
+        let factory_id = if let Some(pinned_factory) = &self.config.factory_contract_id {
+            if !self.rpc.is_contract_deployed(pinned_factory).await? {
+                return Err(AppError::UpstreamRpc(format!(
+                    "configured TURQ_FACTORY_CONTRACT_ID ({pinned_factory}) is not deployed on the target Stellar RPC"
+                )));
+            }
+            pinned_factory.clone()
+        } else {
+            let Some(fid) = self.db.get_meta("factory_contract_id").await? else {
+                return Ok(None);
+            };
+            if !self.rpc.is_contract_deployed(&fid).await? {
+                return Ok(None);
+            }
+            fid
+        };
+
+        if let Some(pinned_pulse) = &self.config.pulse_contract_id {
+            return Ok(Some((factory_id, Some(pinned_pulse.clone()))));
+        }
+        match self.db.get_meta("pulse_contract_id").await? {
+            Some(pid) if self.rpc.is_contract_deployed(&pid).await? => {
+                Ok(Some((factory_id, Some(pid))))
+            }
+            None if !pulse_wasm_exists => Ok(Some((factory_id, None))),
+            _ => Ok(None),
+        }
     }
 
     async fn ensure_funded_locked(&self) -> Result<(i64, StroopAmount), AppError> {
@@ -294,7 +295,7 @@ impl Relayer {
         self.ensure_funded_locked().await
     }
 
-    /// Ensures the relayer G... account is funded and returns its current balance + sequence.
+    /// Returns the relayer `G...` account's current sequence number and balance, if funded.
     pub async fn relayer_status(&self) -> Result<Option<(i64, StroopAmount)>, AppError> {
         self.rpc
             .get_account_seq_and_balance(&self.relayer_g_address)
@@ -329,29 +330,12 @@ impl Relayer {
             return Err(McpErrorCode::SimulationFailed);
         }
 
-        let mut auths = Vec::new();
-        if let Some(results) = sim.results {
-            if let Some(first) = results.into_iter().next() {
-                for auth_b64 in first.auth {
-                    let entry =
-                        SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
-                            .map_err(|_| McpErrorCode::SimulationFailed)?;
-                    auths.push(entry);
-                }
-            }
-        }
-
         let mut env =
             parse_v1_envelope(&initial_b64).map_err(|_| McpErrorCode::SimulationFailed)?;
-        let mut ops = env.tx.operations.to_vec();
-        if let Some(op) = ops.first_mut() {
-            if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
-                ihf.auth = auths
-                    .try_into()
-                    .map_err(|_| McpErrorCode::SimulationFailed)?;
-            }
+        if let Some(first) = sim.results.and_then(|r| r.into_iter().next()) {
+            attach_recorded_auth(&mut env, first.auth)
+                .map_err(|_| McpErrorCode::SimulationFailed)?;
         }
-        env.tx.operations = ops.try_into().map_err(|_| McpErrorCode::SimulationFailed)?;
 
         if let Some(tx_data_b64) = sim.transaction_data {
             let data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
@@ -541,13 +525,8 @@ impl Relayer {
         let encoded = preimage
             .to_xdr(Limits::none())
             .map_err(|e| AppError::Internal(format!("encode contract preimage: {e}")))?;
-        let mut hasher = Sha256::new();
-        hasher.update(encoded);
-        let hash: [u8; 32] = hasher.finalize().into();
-        Ok(stellar_strkey::Contract(hash)
-            .to_string()
-            .as_str()
-            .to_owned())
+        let hash = sha256_bytes(&encoded);
+        Ok(contract_strkey(hash))
     }
 
     async fn submit_validated_xdr_internal(
@@ -581,9 +560,13 @@ impl Relayer {
             Some("record")
         };
 
-        let prep_b64 = TransactionEnvelope::Tx(env.clone())
+        let tx_env = TransactionEnvelope::Tx(env);
+        let prep_b64 = tx_env
             .to_xdr_base64(Limits::none())
             .map_err(|e| AppError::Internal(format!("encode tx for simulation: {e}")))?;
+        let TransactionEnvelope::Tx(mut env) = tx_env else {
+            unreachable!("just constructed TransactionEnvelope::Tx");
+        };
         let sim = self
             .rpc
             .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
@@ -597,29 +580,8 @@ impl Relayer {
         }
 
         if !enforce_existing_auth {
-            if let Some(results) = sim.results {
-                if let Some(first) = results.into_iter().next() {
-                    let mut auths = Vec::with_capacity(first.auth.len());
-                    for auth_b64 in first.auth {
-                        let entry =
-                            SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
-                                .map_err(|e| {
-                                AppError::UpstreamRpc(format!("invalid auth XDR from RPC: {e}"))
-                            })?;
-                        auths.push(entry);
-                    }
-                    let mut ops = env.tx.operations.to_vec();
-                    if let Some(op) = ops.first_mut() {
-                        if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
-                            ihf.auth = auths.try_into().map_err(|_| {
-                                AppError::Internal("auth entries exceed XDR VecM".into())
-                            })?;
-                        }
-                    }
-                    env.tx.operations = ops
-                        .try_into()
-                        .map_err(|_| AppError::Internal("ops exceed XDR VecM".into()))?;
-                }
+            if let Some(first) = sim.results.and_then(|r| r.into_iter().next()) {
+                attach_recorded_auth(&mut env, first.auth)?;
             }
         }
 
@@ -738,6 +700,30 @@ impl Relayer {
             ))),
         }
     }
+}
+
+fn attach_recorded_auth(
+    env: &mut stellar_xdr::TransactionV1Envelope,
+    recorded_auth: Vec<String>,
+) -> Result<(), AppError> {
+    let mut auths = Vec::with_capacity(recorded_auth.len());
+    for auth_b64 in recorded_auth {
+        let entry = SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
+            .map_err(|e| AppError::UpstreamRpc(format!("invalid auth XDR from RPC: {e}")))?;
+        auths.push(entry);
+    }
+    let mut ops = env.tx.operations.to_vec();
+    if let Some(op) = ops.first_mut() {
+        if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
+            ihf.auth = auths
+                .try_into()
+                .map_err(|_| AppError::Internal("auth entries exceed XDR VecM".into()))?;
+        }
+    }
+    env.tx.operations = ops
+        .try_into()
+        .map_err(|_| AppError::Internal("ops exceed XDR VecM".into()))?;
+    Ok(())
 }
 
 async fn enforce_owner_only_permissions(path: &Path) -> Result<(), AppError> {

@@ -2,7 +2,7 @@ extern crate std;
 
 use crate::{FactoryError, TurqFactory, TurqFactoryClient};
 use soroban_sdk::testutils::{EnvTestConfig, Ledger as _};
-use soroban_sdk::{Bytes, BytesN, Env};
+use soroban_sdk::{Address, Bytes, BytesN, Env};
 use std::string::ToString;
 use turq_crypto::{derive_smart_account_address, MlDsaSeed, TurqKeypair};
 
@@ -26,8 +26,17 @@ fn test_env() -> Env {
     env
 }
 
+fn addr_to_strkey(addr: &Address) -> std::string::String {
+    // soroban_sdk::Address::to_string returns soroban_sdk::String, which Display-converts to std::string::String.
+    addr.to_string().to_string()
+}
+
 #[test]
 fn counterfactual_address_matches_turq_crypto_and_deploys_idempotently() {
+    assert_eq!(
+        crate::ACCOUNT_SALT_DOMAIN,
+        turq_crypto::address::ACCOUNT_SALT_DOMAIN
+    );
     let env = test_env();
     env.mock_all_auths();
 
@@ -42,12 +51,12 @@ fn counterfactual_address_matches_turq_crypto_and_deploys_idempotently() {
 
     let predicted = factory.get_account_address(&pk);
     let crypto_predicted = derive_smart_account_address(
-        &factory_addr.to_string().to_string(),
+        &addr_to_strkey(&factory_addr),
         TESTNET_PASSPHRASE,
         kp.public_key_bytes(),
     )
     .expect("valid counterfactual StrKey");
-    assert_eq!(predicted.to_string().to_string(), crypto_predicted);
+    assert_eq!(addr_to_strkey(&predicted), crypto_predicted);
 
     let deployed = factory.deploy_account(&pk);
     assert_eq!(deployed, predicted);

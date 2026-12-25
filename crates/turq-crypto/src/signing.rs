@@ -8,10 +8,10 @@ use subtle::ConstantTimeEq;
 use crate::error::CryptoError;
 use crate::keys::{TurqKeypair, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-/// FIPS 204 context string strictly reserved for Soroban `TurqAccount::__check_auth`.
+/// FIPS 204 context string reserved for Soroban `TurqAccount::__check_auth`.
 pub const CONTEXT_ONCHAIN_AUTH: &[u8] = b"turq:soroban-auth:v1";
 
-/// FIPS 204 context string strictly reserved for off-chain messages and admin proofs.
+/// FIPS 204 context string reserved for off-chain messages and admin proofs.
 pub const CONTEXT_OFFCHAIN_MSG: &[u8] = b"turq:message:v1";
 
 /// Domain label used inside browser-to-server administrative proofs.
@@ -23,20 +23,28 @@ pub const ADMIN_PROOF_MAX_SKEW_SECS: u64 = 60;
 const OFFCHAIN_MSG_PREFIX: &[u8] = b"Turq Signed Message:\n";
 
 impl TurqKeypair {
-    /// Signs a 32-byte Soroban `signature_payload` under `CONTEXT_ONCHAIN_AUTH`.
-    pub fn sign_soroban_auth_payload(
+    fn sign_with_context(
         &self,
-        signature_payload: &[u8; 32],
+        message: &[u8],
+        context: &[u8],
     ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
         let sk = Self::expand_signing_key(self.seed());
         let sig = sk
             .expanded_key()
-            .sign_deterministic(signature_payload, CONTEXT_ONCHAIN_AUTH)
+            .sign_deterministic(message, context)
             .map_err(|_| CryptoError::SigningFailed)?;
         let encoded = sig.encode();
         let mut out = [0u8; ML_DSA_65_SIG_LEN];
         out.copy_from_slice(encoded.as_slice());
         Ok(out)
+    }
+
+    /// Signs a 32-byte Soroban `signature_payload` under `CONTEXT_ONCHAIN_AUTH`.
+    pub fn sign_soroban_auth_payload(
+        &self,
+        signature_payload: &[u8; 32],
+    ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
+        self.sign_with_context(signature_payload, CONTEXT_ONCHAIN_AUTH)
     }
 
     /// Signs a domain-bound off-chain message digest under `CONTEXT_OFFCHAIN_MSG`.
@@ -49,15 +57,7 @@ impl TurqKeypair {
     ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
         let digest =
             compute_offchain_message_digest(domain, c_address, timestamp_unix_secs, payload)?;
-        let sk = Self::expand_signing_key(self.seed());
-        let sig = sk
-            .expanded_key()
-            .sign_deterministic(&digest, CONTEXT_OFFCHAIN_MSG)
-            .map_err(|_| CryptoError::SigningFailed)?;
-        let encoded = sig.encode();
-        let mut out = [0u8; ML_DSA_65_SIG_LEN];
-        out.copy_from_slice(encoded.as_slice());
-        Ok(out)
+        self.sign_with_context(&digest, CONTEXT_OFFCHAIN_MSG)
     }
 }
 
@@ -158,9 +158,7 @@ pub fn build_admin_proof_payload(
         return Err(CryptoError::InvalidProof("invalid admin proof nonce"));
     }
 
-    let mut body_hasher = Sha256::new();
-    body_hasher.update(raw_body);
-    let body_hash_hex = hex::encode(body_hasher.finalize());
+    let body_hash_hex = hex::encode(Sha256::digest(raw_body));
 
     let canonical = format!(
         "{}\n{}\n{}\n{}",
@@ -188,7 +186,10 @@ pub fn sign_admin_proof(
 }
 
 /// Verifies an HTTP administrative proof including the `<= 60s` timestamp window.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "admin proof verification binds all HTTP request components explicitly"
+)]
 pub fn verify_admin_proof(
     public_key: &[u8; ML_DSA_65_PK_LEN],
     c_address: &str,
@@ -218,9 +219,7 @@ pub fn verify_admin_proof(
 /// Computes the SHA-256 hash stored for a `turq_tok_...` scoped agent bearer token.
 #[must_use]
 pub fn hash_scoped_token(raw_token: &str) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(raw_token.as_bytes());
-    hasher.finalize().into()
+    Sha256::digest(raw_token.as_bytes()).into()
 }
 
 /// Compares a raw `turq_tok_...` token against a stored SHA-256 hash in constant time.

@@ -1,19 +1,20 @@
 #![no_std]
 #![deny(unsafe_code)]
 
-//! Deterministic factory for deploying post-quantum [`TurqAccount`] contracts.
+//! Deterministic factory for deploying post-quantum `TurqAccount` contracts.
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, Address, Bytes, BytesN,
     ContractExecutable, Env,
 };
 
-const ACCOUNT_SALT_DOMAIN: &[u8] = b"turq:account:v1";
+pub const ACCOUNT_SALT_DOMAIN: &[u8] = b"turq:account:v1";
 const PUBLIC_KEY_LEN: usize = 1952;
-const BUMP_THRESHOLD: u32 = 3 * 17_280;
-const BUMP_TO: u32 = 14 * 17_280;
+const LEDGERS_PER_DAY: u32 = 17_280;
+const BUMP_THRESHOLD: u32 = 3 * LEDGERS_PER_DAY;
+const BUMP_TO: u32 = 14 * LEDGERS_PER_DAY;
 
-/// Persistent/instance storage keys for [`TurqFactory`].
+/// Instance storage keys for [`TurqFactory`].
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
@@ -32,7 +33,7 @@ pub enum FactoryError {
     NotInitialized = 2,
 }
 
-/// Event emitted when a new [`TurqAccount`] instance is deployed.
+/// Event emitted when a new `TurqAccount` instance is deployed.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountDeployed {
@@ -80,12 +81,8 @@ impl TurqFactory {
             return Ok(account);
         }
 
-        let deployed =
-            deployer.deploy_contract(ContractExecutable::Wasm(wasm_hash), (public_key.clone(),));
-        let public_key_hash: BytesN<32> = env
-            .crypto()
-            .sha256(&Bytes::from_slice(&env, &public_key.to_array()))
-            .into();
+        let public_key_hash: BytesN<32> = env.crypto().sha256(&public_key.to_bytes()).into();
+        let deployed = deployer.deploy_contract(ContractExecutable::Wasm(wasm_hash), (public_key,));
         AccountDeployed {
             account: deployed.clone(),
             public_key_hash,
@@ -114,7 +111,7 @@ impl TurqFactory {
 
 fn compute_salt(env: &Env, public_key: &BytesN<PUBLIC_KEY_LEN>) -> BytesN<32> {
     let mut data = Bytes::from_slice(env, ACCOUNT_SALT_DOMAIN);
-    data.append(&Bytes::from_slice(env, &public_key.to_array()));
+    data.append(&public_key.to_bytes());
     env.crypto().sha256(&data).into()
 }
 

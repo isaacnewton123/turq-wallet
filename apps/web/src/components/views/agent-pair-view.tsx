@@ -112,7 +112,6 @@ export function AgentPairView() {
   if (loadError || !session) {
     return (
       <ReviewCard
-        eyebrow="Sign in with Turq"
         title="Connection link unavailable"
         maxWidthClass="max-w-[460px]"
       >
@@ -208,7 +207,6 @@ export function AgentPairView() {
 
   return (
     <ReviewCard
-      eyebrow="Sign in with Turq"
       title={`${session.client_name} wants to connect to your wallet`}
       subtitle="Choose permissions and spending limits below before authorizing access."
       accountAddress={identity.c_address}
@@ -254,9 +252,8 @@ export function AgentPairView() {
         </ReviewWarningBox>
       )}
 
-      {/* Structured Permissions Summary matching .template/approve_ai_request_tablet_dark.html */}
       <div className="space-y-2">
-        <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <p className="px-1 text-xs font-medium text-muted">
           Permissions requested
         </p>
         <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">

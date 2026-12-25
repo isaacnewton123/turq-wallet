@@ -323,7 +323,7 @@ export function SettingsView() {
       <section className="surface-sheet space-y-4 p-6 sm:p-7">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-ink">View Recovery Phrase</h2>
+          <h2 className="text-base font-semibold text-ink">View recovery phrase</h2>
         </div>
 
         {revealedMnemonic ? (
@@ -350,7 +350,7 @@ export function SettingsView() {
               type="password"
               value={revealPassphrase}
               onChange={(e) => setRevealPassphrase(e.target.value)}
-              placeholder="Enter password to view your 24 words…"
+              placeholder="Enter password to view your 24 words"
               required
               className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink sm:flex-1"
             />
@@ -385,7 +385,7 @@ export function SettingsView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-ink">
               <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-              Two-Stage Post-Quantum Architecture
+              Two-stage post-quantum architecture
             </span>
             <span className="font-mono">WASM v{wasmVersion}</span>
           </div>
@@ -444,7 +444,7 @@ export function SettingsView() {
             onSubmit={(e) => void handleRotateSigner(e)}
             className="space-y-3 rounded-2xl bg-card p-4"
           >
-            <p className="font-semibold text-ink">Rotate ML-DSA-65 Signing Key</p>
+            <p className="font-semibold text-ink">Rotate ML-DSA-65 signing key</p>
             <label htmlFor="rotate-pk-hex" className="sr-only">
               Replacement 1952-byte ML-DSA-65 public key hex
             </label>
@@ -453,7 +453,7 @@ export function SettingsView() {
               type="text"
               value={rotatePkHex}
               onChange={(e) => setRotatePkHex(e.target.value)}
-              placeholder="3,904 hex chars (1,952 bytes)…"
+              placeholder="3,904 hex chars (1,952 bytes)"
               className="w-full rounded-xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
             />
             <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">

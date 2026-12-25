@@ -114,15 +114,9 @@ fn env_non_empty(key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn env_parse_u64(key: &str, default: u64) -> u64 {
+fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
     env_non_empty(key)
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(default)
-}
-
-fn env_parse_usize(key: &str, default: usize) -> usize {
-    env_non_empty(key)
-        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|v| v.parse::<T>().ok())
         .unwrap_or(default)
 }
 
@@ -133,7 +127,7 @@ fn env_parse_bool(key: &str, default: bool) -> bool {
 }
 
 impl ServerConfig {
-    /// Loads server configuration from process environment variables with safe local defaults.
+    /// Loads configuration from environment variables, falling back to [`Default`].
     #[must_use]
     pub fn from_env() -> Self {
         let defaults = Self::default();
@@ -182,56 +176,53 @@ impl ServerConfig {
                 .map(PathBuf::from)
                 .unwrap_or(defaults.wasm_artifacts_dir),
             faucet_drip_stroops: faucet_drip,
-            max_resource_fee_stroops: env_parse_u64(
+            max_resource_fee_stroops: env_parse(
                 "TURQ_MAX_RESOURCE_FEE_STROOPS",
                 defaults.max_resource_fee_stroops,
             ),
-            max_inclusion_fee_stroops: env_parse_u64(
+            max_inclusion_fee_stroops: env_parse(
                 "TURQ_MAX_INCLUSION_FEE_STROOPS",
                 defaults.max_inclusion_fee_stroops,
             ),
-            deploy_ip_hourly_limit: env_parse_usize(
+            deploy_ip_hourly_limit: env_parse(
                 "TURQ_DEPLOY_IP_HOURLY_LIMIT",
                 defaults.deploy_ip_hourly_limit,
             ),
-            deploy_global_hourly_limit: env_parse_usize(
+            deploy_global_hourly_limit: env_parse(
                 "TURQ_DEPLOY_GLOBAL_HOURLY_LIMIT",
                 defaults.deploy_global_hourly_limit,
             ),
-            fund_cooldown_secs: env_parse_u64(
-                "TURQ_FUND_COOLDOWN_SECS",
-                defaults.fund_cooldown_secs,
-            ),
-            fund_ip_hourly_limit: env_parse_usize(
+            fund_cooldown_secs: env_parse("TURQ_FUND_COOLDOWN_SECS", defaults.fund_cooldown_secs),
+            fund_ip_hourly_limit: env_parse(
                 "TURQ_FUND_IP_HOURLY_LIMIT",
                 defaults.fund_ip_hourly_limit,
             ),
-            fund_global_hourly_limit: env_parse_usize(
+            fund_global_hourly_limit: env_parse(
                 "TURQ_FUND_GLOBAL_HOURLY_LIMIT",
                 defaults.fund_global_hourly_limit,
             ),
-            sponsor_ip_hourly_limit: env_parse_usize(
+            sponsor_ip_hourly_limit: env_parse(
                 "TURQ_SPONSOR_IP_HOURLY_LIMIT",
                 defaults.sponsor_ip_hourly_limit,
             ),
-            sponsor_wallet_hourly_limit: env_parse_usize(
+            sponsor_wallet_hourly_limit: env_parse(
                 "TURQ_SPONSOR_WALLET_HOURLY_LIMIT",
                 defaults.sponsor_wallet_hourly_limit,
             ),
-            sponsor_global_hourly_limit: env_parse_usize(
+            sponsor_global_hourly_limit: env_parse(
                 "TURQ_SPONSOR_GLOBAL_HOURLY_LIMIT",
                 defaults.sponsor_global_hourly_limit,
             ),
-            pairing_ip_hourly_limit: env_parse_usize(
+            pairing_ip_hourly_limit: env_parse(
                 "TURQ_PAIRING_IP_HOURLY_LIMIT",
                 defaults.pairing_ip_hourly_limit,
             ),
-            pairing_global_hourly_limit: env_parse_usize(
+            pairing_global_hourly_limit: env_parse(
                 "TURQ_PAIRING_GLOBAL_HOURLY_LIMIT",
                 defaults.pairing_global_hourly_limit,
             ),
             mcp_allowed_hosts,
-            approval_ttl_secs: env_parse_u64("TURQ_APPROVAL_TTL_SECS", defaults.approval_ttl_secs),
+            approval_ttl_secs: env_parse("TURQ_APPROVAL_TTL_SECS", defaults.approval_ttl_secs),
         }
     }
 }

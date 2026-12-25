@@ -33,7 +33,6 @@ stellar-xdr.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-tokio-util.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -43,10 +42,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-http-body-util.workspace = true
-proptest.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest", "reqwest-native-tls", "transport-async-rw"] }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 tempfile.workspace = true
-tower.workspace = true
 turq-agent-demo = { path = "../turq-agent-demo" }

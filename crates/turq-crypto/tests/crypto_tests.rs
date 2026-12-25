@@ -286,7 +286,7 @@ proptest! {
 }
 
 #[test]
-fn fips_204_rfc9881_mldsa65_known_answer_vector() {
+fn mldsa65_deterministic_known_answer_vector() {
     let seed = MlDsaSeed::from_bytes(core::array::from_fn(|i| i as u8));
     let kp = TurqKeypair::from_seed(&seed);
     assert_eq!(

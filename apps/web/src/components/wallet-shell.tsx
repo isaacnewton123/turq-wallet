@@ -116,7 +116,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-surface text-ink">
-      {/* Sticky Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/" className="shrink-0">
@@ -160,7 +159,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {/* Main Workspace */}
       <main
         id="main-workspace"
         className="mx-auto flex w-full min-w-0 max-w-[960px] flex-1 flex-col gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
@@ -204,7 +202,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         <div className="w-full min-w-0">{children}</div>
       </main>
 
-      {/* Mobile & Tablet Fixed Bottom Dock (matches desktop 5 routes) */}
       <nav
         aria-label="Mobile wallet navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"

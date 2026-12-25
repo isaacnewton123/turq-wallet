@@ -8,8 +8,9 @@ use soroban_sdk::{
     Env, String,
 };
 
-const BUMP_THRESHOLD: u32 = 3 * 17_280;
-const BUMP_TO: u32 = 14 * 17_280;
+const LEDGERS_PER_DAY: u32 = 17_280;
+const BUMP_THRESHOLD: u32 = 3 * LEDGERS_PER_DAY;
+const BUMP_TO: u32 = 14 * LEDGERS_PER_DAY;
 const MAX_NOTE_BYTES: u32 = 128;
 
 /// Persistent storage keys for [`TurqPulse`].
@@ -34,12 +35,12 @@ pub struct Attestation {
     pub timestamp: u64,
 }
 
-/// Error codes returned by [`TurqPulse`].
+/// Errors returned by [`TurqPulse`].
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum PulseError {
-    /// Deposit or withdrawal amount must be strictly positive (`> 0`).
+    /// Amount must be positive (`> 0`).
     InvalidAmount = 1,
     /// Withdrawal exceeds the caller's deposited vault balance.
     InsufficientBalance = 2,
@@ -49,48 +50,34 @@ pub enum PulseError {
     NoteTooLong = 4,
 }
 
-/// Event emitted on vault deposits.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Deposited {
-    /// Account depositing tokens.
     #[topic]
     pub user: Address,
-    /// SEP-41 token contract address.
     #[topic]
     pub token: Address,
-    /// Amount deposited in stroops.
     pub amount: i128,
-    /// Updated vault balance after deposit.
     pub new_balance: i128,
 }
 
-/// Event emitted on vault withdrawals.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Withdrawn {
-    /// Account withdrawing tokens.
     #[topic]
     pub user: Address,
-    /// SEP-41 token contract address.
     #[topic]
     pub token: Address,
-    /// Amount withdrawn in stroops.
     pub amount: i128,
-    /// Remaining vault balance after withdrawal.
     pub remaining_balance: i128,
 }
 
-/// Event emitted on post-quantum attestations.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Attested {
-    /// Account that authorized the attestation.
     #[topic]
     pub author: Address,
-    /// Attested 32-byte digest.
     pub digest: BytesN<32>,
-    /// Ledger timestamp of the attestation.
     pub timestamp: u64,
 }
 
@@ -119,10 +106,7 @@ impl TurqPulse {
         token::Client::new(&env, &token).transfer(&user, env.current_contract_address(), &amount);
 
         env.storage().persistent().set(&key, &new_balance);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
-        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
+        bump_persistent_and_instance(&env, &key);
 
         Deposited {
             user,
@@ -155,13 +139,11 @@ impl TurqPulse {
 
         if remaining_balance == 0 {
             env.storage().persistent().remove(&key);
+            env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
         } else {
             env.storage().persistent().set(&key, &remaining_balance);
-            env.storage()
-                .persistent()
-                .extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
+            bump_persistent_and_instance(&env, &key);
         }
-        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
 
         token::Client::new(&env, &token).transfer(&env.current_contract_address(), &user, &amount);
 
@@ -203,10 +185,7 @@ impl TurqPulse {
         };
         let key = DataKey::Attestation(author.clone());
         env.storage().persistent().set(&key, &record);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
-        env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
+        bump_persistent_and_instance(&env, &key);
 
         Attested {
             author,
@@ -223,6 +202,13 @@ impl TurqPulse {
             .persistent()
             .get(&DataKey::Attestation(author))
     }
+}
+
+fn bump_persistent_and_instance(env: &Env, key: &DataKey) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, BUMP_THRESHOLD, BUMP_TO);
+    env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
 }
 
 #[cfg(test)]

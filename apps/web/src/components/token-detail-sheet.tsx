@@ -94,7 +94,7 @@ function TokenDetailDialog({
       setTimeout(() => setCopiedContract(false), 1800);
       announceNotice("success", "Token contract address copied.", { durationMs: 2400 });
     } catch {
-      // Ignore clipboard failures
+      // Clipboard API can fail in restricted browser contexts.
     }
   };
 

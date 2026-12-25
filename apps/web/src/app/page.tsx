@@ -5,8 +5,8 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
-          Loading Portfolio…
+        <div className="surface-sheet p-6 text-sm text-muted">
+          Loading wallet…
         </div>
       }
     >

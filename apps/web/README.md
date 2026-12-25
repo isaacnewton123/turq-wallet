@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Turq Web Wallet (`apps/web`)
 
-## Getting Started
+Next.js App Router frontend for Turq Wallet. Runs all BIP-39, HKDF-SHA256, ML-DSA-65, and Argon2id/AES-256-GCM cryptography inside a browser Web Worker via `src/lib/wasm`.
 
-First, run the development server:
+## Prerequisites
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- Node.js 22+ and `pnpm` 12+
+- Compiled browser WASM package in `src/lib/wasm` (built from `crates/turq-crypto` with `wasm-pack`):
+  ```bash
+  wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+  ```
+
+## Environment Variables
+
+Configure via `.env.local` (defaults point to local `turq-server` and Stellar Testnet):
+
+```env
+NEXT_PUBLIC_TURQ_API_URL=http://127.0.0.1:4000
+NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Scripts
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Command | Description |
+| :--- | :--- |
+| `pnpm dev` | Start dev server on `http://localhost:3000` |
+| `pnpm build` | Build production Next.js bundle |
+| `pnpm lint` | Run ESLint |
+| `pnpm typecheck` | Run `next typegen` and `tsc --noEmit` |
+| `pnpm test:unit` | Run Vitest unit & WASM tests |
+| `pnpm test:e2e` | Run `e2e` suite against port `3100` (starts mock Stellar Testnet + `turq-server` binary via `e2e.config.ts`) |
+| `pnpm mock:stellar` | Start standalone offline mock Stellar Testnet RPC/Horizon/Friendbot server |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+For production-mode E2E (matching CI, zero external keys required):
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+pnpm build
+E2E_USE_PROD_BUILD=1 pnpm test:e2e
+```

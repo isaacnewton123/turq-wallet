@@ -19,7 +19,7 @@ async fn main() {
 
     let is_stdio = std::env::args().any(|arg| arg == "--mcp-stdio");
     let config = ServerConfig::from_env();
-    let state = match AppState::initialize(config.clone()).await {
+    let state = match AppState::initialize(config).await {
         Ok(s) => s,
         Err(err) => {
             tracing::error!(error = %err, "failed to initialize turq-server state");
@@ -28,8 +28,8 @@ async fn main() {
     };
 
     if is_stdio {
-        let token = match std::env::var("TURQ_AGENT_TOKEN") {
-            Ok(v) if !v.trim().is_empty() => Zeroizing::new(v.trim().to_owned()),
+        let token = match std::env::var("TURQ_AGENT_TOKEN").map(Zeroizing::new) {
+            Ok(v) if !v.trim().is_empty() => v,
             _ => {
                 tracing::error!("TURQ_AGENT_TOKEN is required when launching with --mcp-stdio");
                 std::process::exit(1);
@@ -42,7 +42,7 @@ async fn main() {
         return;
     }
 
-    if config.friendbot_url.is_some() {
+    if state.config.friendbot_url.is_some() {
         match state.relayer.ensure_funded().await {
             Ok((_, balance)) => {
                 tracing::info!(
@@ -61,16 +61,16 @@ async fn main() {
         }
     }
 
-    let listener = match tokio::net::TcpListener::bind(&config.bind_addr).await {
+    let listener = match tokio::net::TcpListener::bind(&state.config.bind_addr).await {
         Ok(l) => l,
         Err(err) => {
-            tracing::error!(addr = %config.bind_addr, error = %err, "failed to bind TCP listener");
+            tracing::error!(addr = %state.config.bind_addr, error = %err, "failed to bind TCP listener");
             std::process::exit(1);
         }
     };
 
     tracing::info!(
-        addr = %config.bind_addr,
+        addr = %state.config.bind_addr,
         relayer = %state.relayer.g_address(),
         "turq-server listening (REST/SSE + Streamable HTTP /mcp)"
     );

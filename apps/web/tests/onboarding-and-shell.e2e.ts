@@ -1,0 +1,203 @@
+import { NATIVE_XLM_SAC_TESTNET } from "../scripts/mock-stellar-testnet.mjs";
+import {
+  credentials,
+  createWallet,
+  describe,
+  expect,
+  navigatePrimary,
+  openAccountMenu,
+  test,
+} from "./support/fixtures";
+
+describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () => {
+  test("funds a new wallet from the faucet and shows a fixed receipt toast", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen, { fund: false });
+
+    await screen.getByRole("button", "Get Testnet XLM").tap();
+
+    const faucetToast = screen
+      .getByTestId("toast-success")
+      .filter({ hasText: "Added 100.00 Testnet XLM" });
+    await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText("100.00");
+    await expect(faucetToast).toBeVisible();
+    await expect(faucetToast.getByRole("link", "View receipt")).toHaveAttribute(
+      "href",
+      /txHash=[0-9a-f]{64}&network=testnet/,
+    );
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const el = document.querySelector('[data-testid="toast-viewport"]');
+          return el ? getComputedStyle(el).position : "";
+        }),
+      )
+      .toBe("fixed");
+  });
+
+  test("advances through steps in the interactive welcome tour", async ({ app, screen }) => {
+    await createWallet(app, screen, { startTour: true });
+    const tourCard = screen.getByTestId("wallet-tour-card");
+    await tourCard.filter({ hasText: "Step 1 of 5" }).waitFor();
+
+    await tourCard.getByRole("button", "Next").tap();
+
+    await expect(tourCard).toContainText("Step 2 of 5");
+  });
+
+  test("uses flat dark-mode surfaces and pointer cursors by default", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen);
+
+    await expect(browser).toHaveClass(browser.locator("html"), /\bdark\b/);
+    await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
+      "src",
+      /dark-mode-logo\.png/,
+    );
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const header = document.querySelector("header");
+          const rootDiv = header?.parentElement;
+          const sendLink = document.querySelector('a[data-tour="action-send"]');
+          const faucetBtn = document.querySelector('button[data-tour="action-faucet"]');
+          const tokenRow = document.querySelector('[data-testid^="balance-card-"]');
+          return {
+            primaryVar: getComputedStyle(document.documentElement)
+              .getPropertyValue("--primary")
+              .trim()
+              .toLowerCase(),
+            rootBgImage: rootDiv ? getComputedStyle(rootDiv).backgroundImage : "",
+            headerBackdrop: header ? getComputedStyle(header).backdropFilter : "",
+            sendCursor: sendLink ? getComputedStyle(sendLink).cursor : "",
+            faucetCursor: faucetBtn ? getComputedStyle(faucetBtn).cursor : "",
+            tokenRowCursor: tokenRow ? getComputedStyle(tokenRow).cursor : "",
+          };
+        }),
+      )
+      .toEqual({
+        primaryVar: "#38bdf8",
+        rootBgImage: "none",
+        headerBackdrop: "none",
+        sendCursor: "pointer",
+        faucetCursor: "pointer",
+        tokenRowCursor: "pointer",
+      });
+  });
+
+  test("switches from dark mode to light mode via the account menu", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen);
+    await openAccountMenu(screen);
+
+    await screen.getByTestId("menu-theme-toggle").tap();
+
+    await expect(browser.locator("html")).not.toHaveAttribute("class", /\bdark\b/);
+    await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
+      "src",
+      /light-mode-logo\.png/,
+    );
+    await expect
+      .poll(() =>
+        browser.evaluate(() =>
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--primary")
+            .trim()
+            .toLowerCase(),
+        ),
+      )
+      .toBe("#0284c7");
+  });
+
+  test("displays the smart account QR code and address in the receive modal", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const { cAddress } = await createWallet(app, screen);
+    await openAccountMenu(screen);
+
+    await screen.getByTestId("menu-receive-qr").tap();
+
+    await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
+    await expect(browser.locator('[data-testid="receive-qr-svg"] svg')).toBeVisible();
+    await expect(screen.getByTestId("receive-address-text")).toHaveText(cAddress);
+  });
+
+  test("opens the token detail sheet with balance and contract address", async ({
+    app,
+    screen,
+  }) => {
+    await createWallet(app, screen);
+
+    await screen.getByTestId(`balance-card-${NATIVE_XLM_SAC_TESTNET}`).tap();
+
+    await expect(screen.getByTestId("token-detail-sheet")).toBeVisible();
+    await expect(screen.getByTestId("token-detail-balance")).toContainText("100.00");
+    await expect(screen.getByTestId("token-detail-contract-address")).toHaveText(
+      NATIVE_XLM_SAC_TESTNET,
+    );
+  });
+
+  test("renders the 5-tab mobile navigation dock without horizontal overflow", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen);
+
+    await browser.setViewport({ width: 390, height: 844 });
+
+    const mobileNav = screen.getByRole("navigation", "Mobile wallet navigation");
+    await expect(mobileNav).toBeVisible();
+    await expect(mobileNav.getByRole("link", "Upgrade")).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      )
+      .toBe(true);
+  });
+
+  test("deterministically restores the same smart account and balance after wiping the vault", async ({
+    app,
+    screen,
+  }) => {
+    const { cAddress, phrase } = await createWallet(app, screen);
+    const restoredPassword = credentials.user("restoredVault").password;
+
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-settings-link").tap();
+    await screen.getByRole("button", "Remove wallet").tap();
+    await screen.getByTestId("confirm-wipe-vault-btn").tap();
+
+    await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();
+    await screen.getByRole("button", "I already have a recovery phrase").tap();
+    await screen.getByRole("heading", "Import your wallet").waitFor();
+    await screen.getByLabel("24-word recovery phrase").fill(phrase);
+    await screen.getByText("Valid 24-word recovery phrase", { exact: false }).waitFor();
+    await screen.getByRole("button", "Continue").tap();
+
+    await screen.getByRole("heading", "Create a password for this device").waitFor();
+    await screen.getByLabel("Password").fill(restoredPassword);
+    await screen.getByLabel("Confirm password").fill(restoredPassword);
+    await screen.getByRole("button", "Import wallet").tap();
+
+    await screen.getByRole("heading", "Wallet restored").waitFor();
+    const readyAddress = screen.getByTestId("ready-c-address");
+    await readyAddress.filter({ hasText: cAddress }).waitFor();
+    await screen.getByTestId("open-wallet-btn").tap();
+    await screen.getByRole("heading", "Settings & Security").waitFor();
+    await navigatePrimary(screen, "Wallet");
+
+    await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText("100.00");
+  });
+});

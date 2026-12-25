@@ -7,12 +7,12 @@ import { formatActionableError } from "@/lib/api-client";
 import { encodeTypedScVal } from "@/lib/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
-  USDC_SAC_TESTNET,
   formatFriendlyAmount,
   formatStroopsToUnits7,
   friendlyAssetMeta,
   isValidCAddress,
   isValidRecipientAddress,
+  orderedWalletBalances,
   parseUnits7ToStroops,
 } from "@/lib/stroops";
 import type { BalanceEntry, RiskFlag } from "@/lib/types";
@@ -46,33 +46,11 @@ export function SendSignView() {
   const [amountInput, setAmountInput] = useState("");
   const [memoNote, setMemoNote] = useState("");
 
-  const tokenOptions = useMemo<BalanceEntry[]>(() => {
-    const existing = accountInfo?.balances ?? [];
-    const bySac = new Map(existing.map((b) => [b.sac_address, b]));
-    const list: BalanceEntry[] = [
-      bySac.get(NATIVE_XLM_SAC_TESTNET) ?? {
-        asset: "XLM",
-        sac_address: NATIVE_XLM_SAC_TESTNET,
-        amount_stroops: "0",
-        display: "0.0000000",
-      },
-      bySac.get(USDC_SAC_TESTNET) ?? {
-        asset: "USDC",
-        sac_address: USDC_SAC_TESTNET,
-        amount_stroops: "0",
-        display: "0.0000000",
-      },
-    ];
-    for (const entry of existing) {
-      if (
-        entry.sac_address !== NATIVE_XLM_SAC_TESTNET &&
-        entry.sac_address !== USDC_SAC_TESTNET
-      ) {
-        list.push(entry);
-      }
-    }
-    return list;
-  }, [accountInfo?.balances]);
+  const accountBalances = accountInfo?.balances;
+  const tokenOptions = useMemo<BalanceEntry[]>(
+    () => orderedWalletBalances(accountBalances ?? []),
+    [accountBalances],
+  );
 
   const activeChoice = useMemo<string | null>(() => {
     if (selectedChoice !== null) return selectedChoice;
@@ -110,19 +88,18 @@ export function SendSignView() {
       : friendlyAssetMeta(selectedSac || NATIVE_XLM_SAC_TESTNET);
 
   const trimmedSearch = tokenSearch.trim();
-  const filteredTokens = useMemo(() => {
-    const q = tokenSearch.trim().toLowerCase();
-    if (!q) return tokenOptions;
-    return tokenOptions.filter((entry) => {
-      const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
-      return (
-        meta.symbol.toLowerCase().includes(q) ||
-        meta.name.toLowerCase().includes(q) ||
-        entry.asset.toLowerCase().includes(q) ||
-        entry.sac_address.toLowerCase().includes(q)
-      );
-    });
-  }, [tokenOptions, tokenSearch]);
+  const q = trimmedSearch.toLowerCase();
+  const filteredTokens = !q
+    ? tokenOptions
+    : tokenOptions.filter((entry) => {
+        const meta = friendlyAssetMeta(entry.sac_address, entry.asset);
+        return (
+          meta.symbol.toLowerCase().includes(q) ||
+          meta.name.toLowerCase().includes(q) ||
+          entry.asset.toLowerCase().includes(q) ||
+          entry.sac_address.toLowerCase().includes(q)
+        );
+      });
 
   const searchMatchesCustomCAddress =
     filteredTokens.length === 0 && isValidCAddress(trimmedSearch);
@@ -229,8 +206,8 @@ export function SendSignView() {
         <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">Send crypto</h1>
         <p className="mt-1 text-xs text-muted">
           {isStepForm
-            ? "Zero Testnet gas fees · Signed safely on this device"
-            : "Choose a token to send · Zero Testnet gas fees"}
+            ? "Zero Testnet gas fees. Signed locally on this device."
+            : "Choose a token to send. Zero Testnet gas fees."}
         </p>
       </div>
 
@@ -253,7 +230,7 @@ export function SendSignView() {
               type="text"
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
-              placeholder="Search by name, symbol, or C… address…"
+              placeholder="Search by name, symbol, or C… address"
               spellCheck={false}
               className="w-full min-w-0 rounded-2xl border border-hairline bg-well py-2.5 pl-10 pr-9 text-sm text-ink placeholder:text-muted/60"
             />
@@ -411,7 +388,7 @@ export function SendSignView() {
                 type="text"
                 value={recipient}
                 onChange={(e) => setRecipient(e.target.value)}
-                placeholder="Paste G… or C… Stellar address…"
+                placeholder="Paste G… or C… Stellar address"
                 spellCheck={false}
                 required
                 className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60"
@@ -464,7 +441,7 @@ export function SendSignView() {
                 type="text"
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
-                placeholder="What is this payment for?…"
+                placeholder="What is this payment for?"
                 className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
               />
             </div>

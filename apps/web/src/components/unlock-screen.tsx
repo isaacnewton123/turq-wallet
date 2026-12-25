@@ -72,7 +72,7 @@ export function UnlockScreen() {
                 type="password"
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Enter password…"
+                placeholder="Enter password"
                 autoComplete="current-password"
                 autoFocus
                 required

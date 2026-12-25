@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-//! Canonical domain models, stroop accounting, policy guardrails, MCP schemas,
-//! and classic account quantum audit types shared across Turq components.
+//! Shared domain types, stroop accounting, policy rules, MCP schemas,
+//! and classic account audit types.
 
 pub mod audit;
 pub mod constants;

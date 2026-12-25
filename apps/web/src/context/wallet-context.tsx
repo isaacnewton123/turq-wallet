@@ -87,14 +87,11 @@ interface WalletContextValue {
   approvals: ApprovalRecord[];
   pendingCount: number;
   localActivity: LocalActivityItem[];
-  toasts: ToastMessage[];
   modalTarget: ApprovalModalTarget | null;
   freezeModalOpen: boolean;
   receiveModalOpen: boolean;
   onboardingCompletePending: boolean;
   tourOpen: boolean;
-  dismissToast: (id: string) => void;
-  clearToasts: () => void;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   refreshHealth: () => Promise<HealthResponse | null>;
   refreshWalletState: () => Promise<void>;
@@ -190,10 +187,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => removeToast(prev, id));
   }, []);
 
-  const clearToasts = useCallback(() => {
-    setToasts([]);
-  }, []);
-
   const refreshHealth = useCallback(async (): Promise<HealthResponse | null> => {
     try {
       const h = await turqApi.getHealth();
@@ -226,7 +219,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (identity?.c_address) {
       await refreshWalletData(identity.c_address);
     } else if (!h) {
-      announceNotice("error", "Unable to reach turq-server — check that backend is running on port 4000.");
+      announceNotice("error", "Unable to reach turq-server. Check that the backend is running on port 4000.");
     }
   }, [announceNotice, identity, refreshHealth, refreshWalletData]);
 
@@ -248,9 +241,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setIdentity(snapRes.value.identity);
         setAutoLockMinutesState(snapRes.value.autoLockMinutes);
         setWasmVersion(snapRes.value.wasmVersion);
-        if (snapRes.value.status === "unlocked" && snapRes.value.identity?.c_address) {
-          await refreshWalletData(snapRes.value.identity.c_address);
-        }
       } else {
         setStatus("no_vault");
       }
@@ -260,7 +250,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubAutoLock();
     };
-  }, [announceNotice, refreshHealth, refreshWalletData]);
+  }, [announceNotice, refreshHealth]);
 
   const activeCAddress = identity?.c_address ?? null;
 
@@ -306,19 +296,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const pulseContractId = health?.pulse_contract_id ?? null;
   const relayerGAddress = health?.relayer_address ?? null;
 
-  const unlock = useCallback(
-    async (passphrase: string) => {
-      const snap = await cryptoWorker.unlockVault(passphrase);
-      setStatus(snap.status);
-      setIdentity(snap.identity);
-      setAutoLockMinutesState(snap.autoLockMinutes);
-      setWasmVersion(snap.wasmVersion);
-      if (snap.identity?.c_address) {
-        await refreshWalletData(snap.identity.c_address);
-      }
-    },
-    [refreshWalletData],
-  );
+  const unlock = useCallback(async (passphrase: string) => {
+    const snap = await cryptoWorker.unlockVault(passphrase);
+    setStatus(snap.status);
+    setIdentity(snap.identity);
+    setAutoLockMinutesState(snap.autoLockMinutes);
+    setWasmVersion(snap.wasmVersion);
+  }, []);
 
   const lock = useCallback(async () => {
     const snap = await cryptoWorker.lockVault();
@@ -358,7 +342,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         currentHealth = await refreshHealth();
       }
       if (!currentHealth) {
-        throw new Error("Could not reach the Turq server — verify the backend is running.");
+        throw new Error("Could not reach the Turq server. Verify the backend is running.");
       }
       const resolvedFactory =
         currentHealth.factory_contract_id ??
@@ -595,50 +579,90 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [approvals],
   );
 
-  const value: WalletContextValue = {
-    status,
-    identity,
-    autoLockMinutes,
-    wasmVersion,
-    health,
-    factoryContractId,
-    pulseContractId,
-    relayerGAddress,
-    accountInfo,
-    approvals,
-    pendingCount,
-    localActivity,
-    toasts,
-    modalTarget,
-    freezeModalOpen,
-    receiveModalOpen,
-    onboardingCompletePending,
-    tourOpen,
-    dismissToast,
-    clearToasts,
-    announceNotice,
-    refreshHealth,
-    refreshWalletState,
-    unlock,
-    lock,
-    wipeVault,
-    setAutoLockMinutes,
-    createOrRestoreAndDeploy,
-    finishOnboarding,
-    startTour,
-    closeTour,
-    openReceiveModal,
-    closeReceiveModal,
-    fundFromFaucet,
-    deployCurrentAccount,
-    requestTxApproval,
-    openAgentApprovalModal,
-    closeApprovalModal,
-    completeUserApproval,
-    completeAgentApproval,
-    openFreezeModal,
-    closeFreezeModal,
-  };
+  const value = useMemo<WalletContextValue>(
+    () => ({
+      status,
+      identity,
+      autoLockMinutes,
+      wasmVersion,
+      health,
+      factoryContractId,
+      pulseContractId,
+      relayerGAddress,
+      accountInfo,
+      approvals,
+      pendingCount,
+      localActivity,
+      modalTarget,
+      freezeModalOpen,
+      receiveModalOpen,
+      onboardingCompletePending,
+      tourOpen,
+      announceNotice,
+      refreshHealth,
+      refreshWalletState,
+      unlock,
+      lock,
+      wipeVault,
+      setAutoLockMinutes,
+      createOrRestoreAndDeploy,
+      finishOnboarding,
+      startTour,
+      closeTour,
+      openReceiveModal,
+      closeReceiveModal,
+      fundFromFaucet,
+      deployCurrentAccount,
+      requestTxApproval,
+      openAgentApprovalModal,
+      closeApprovalModal,
+      completeUserApproval,
+      completeAgentApproval,
+      openFreezeModal,
+      closeFreezeModal,
+    }),
+    [
+      accountInfo,
+      announceNotice,
+      approvals,
+      autoLockMinutes,
+      closeApprovalModal,
+      closeFreezeModal,
+      closeReceiveModal,
+      closeTour,
+      completeAgentApproval,
+      completeUserApproval,
+      createOrRestoreAndDeploy,
+      deployCurrentAccount,
+      factoryContractId,
+      finishOnboarding,
+      freezeModalOpen,
+      fundFromFaucet,
+      health,
+      identity,
+      localActivity,
+      lock,
+      modalTarget,
+      onboardingCompletePending,
+      openAgentApprovalModal,
+      openFreezeModal,
+      openReceiveModal,
+      pendingCount,
+      pulseContractId,
+      receiveModalOpen,
+      refreshHealth,
+      refreshWalletState,
+      relayerGAddress,
+      requestTxApproval,
+      setAutoLockMinutes,
+      startTour,
+      status,
+      tourOpen,
+      unlock,
+      wasmVersion,
+      wipeVault,
+    ],
+  );
 
   return (
     <WalletContext.Provider value={value}>

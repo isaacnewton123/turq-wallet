@@ -13,9 +13,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "turq-pulse".to_owned(),
             name: "TurqPulse".to_owned(),
             category: DappCategory::Defi,
-            tagline:
-                "Live Testnet post-quantum savings vault & ML-DSA-65 attestation reference dApp."
-                    .to_owned(),
+            tagline: "Testnet savings vault and on-chain digest attestation contract.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: pulse_contract_id.map(ToOwned::to_owned),
             live_on_testnet: pulse_contract_id.is_some(),
@@ -181,7 +179,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "soroswap".to_owned(),
             name: "Soroswap".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Decentralized AMM & liquidity router on Soroban.".to_owned(),
+            tagline: "AMM and liquidity router on Soroban.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -193,7 +191,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "blend-protocol".to_owned(),
             name: "Blend Protocol".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Autonomous Soroban lending & isolated backstop pools.".to_owned(),
+            tagline: "Isolated lending pools with backstop modules on Soroban.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -205,7 +203,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "trustless-work".to_owned(),
             name: "Trustless Work".to_owned(),
             category: DappCategory::Payments,
-            tagline: "Milestone-based programmable Soroban escrow rails.".to_owned(),
+            tagline: "Milestone escrow contracts on Soroban.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -217,7 +215,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "reflector-network".to_owned(),
             name: "Reflector Network".to_owned(),
             category: DappCategory::Oracles,
-            tagline: "Cross-ecosystem Soroban decentralized price feeds.".to_owned(),
+            tagline: "Price oracle feeds for Soroban contracts.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -229,8 +227,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "stellar-x402-mpp".to_owned(),
             name: "Stellar x402 & MPP".to_owned(),
             category: DappCategory::Agentic,
-            tagline: "Machine-to-machine HTTP 402 & payment-channel settlements on Stellar."
-                .to_owned(),
+            tagline: "HTTP 402 and payment-channel settlement protocols on Stellar.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -246,24 +243,27 @@ pub fn filter_dapps(
     pulse_contract_id: Option<&str>,
     category: Option<&str>,
 ) -> Result<Vec<DappEntry>, McpErrorCode> {
-    let entries = build_dapps_directory(pulse_contract_id);
     let Some(raw) = category.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(entries);
+        return Ok(build_dapps_directory(pulse_contract_id));
     };
-    let lower = raw.to_ascii_lowercase();
-    if lower == "all" {
-        return Ok(entries);
+    if raw.eq_ignore_ascii_case("all") {
+        return Ok(build_dapps_directory(pulse_contract_id));
     }
 
-    let wanted = match lower.as_str() {
-        "defi" => DappCategory::Defi,
-        "payments" => DappCategory::Payments,
-        "oracles" => DappCategory::Oracles,
-        "rwa" => DappCategory::Rwa,
-        "agentic" => DappCategory::Agentic,
-        _ => return Err(McpErrorCode::InvalidInput),
+    let wanted = if raw.eq_ignore_ascii_case("defi") {
+        DappCategory::Defi
+    } else if raw.eq_ignore_ascii_case("payments") {
+        DappCategory::Payments
+    } else if raw.eq_ignore_ascii_case("oracles") {
+        DappCategory::Oracles
+    } else if raw.eq_ignore_ascii_case("rwa") {
+        DappCategory::Rwa
+    } else if raw.eq_ignore_ascii_case("agentic") {
+        DappCategory::Agentic
+    } else {
+        return Err(McpErrorCode::InvalidInput);
     };
-    Ok(entries
+    Ok(build_dapps_directory(pulse_contract_id)
         .into_iter()
         .filter(|entry| entry.category == wanted)
         .collect())
@@ -272,7 +272,6 @@ pub fn filter_dapps(
 /// Returns `true` if `contract_id` matches a verified contract in Turq's curated directory.
 #[must_use]
 pub fn is_verified_contract(pulse_contract_id: Option<&str>, contract_id: &str) -> bool {
-    build_dapps_directory(pulse_contract_id)
-        .into_iter()
-        .any(|d| d.verified && d.contract_id.as_deref() == Some(contract_id))
+    matches!(contract_id, NATIVE_XLM_SAC_TESTNET | USDC_SAC_TESTNET)
+        || pulse_contract_id == Some(contract_id)
 }

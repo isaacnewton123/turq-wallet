@@ -122,6 +122,10 @@ impl EncryptedVault {
         c_address: &str,
         params: VaultParams,
     ) -> Result<Self, CryptoError> {
+        params.validate()?;
+        if passphrase.is_empty() {
+            return Err(CryptoError::EmptyPassphrase);
+        }
         Contract::from_string(c_address).map_err(|_| CryptoError::InvalidAddress)?;
         let keypair = TurqKeypair::from_mnemonic(mnemonic)?;
         let ml_dsa_pk_hex = keypair.public_key_hex();
@@ -163,6 +167,9 @@ impl EncryptedVault {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
         self.params.validate()?;
+        if passphrase.is_empty() {
+            return Err(CryptoError::EmptyPassphrase);
+        }
         Contract::from_string(&self.c_address).map_err(|_| CryptoError::InvalidAddress)?;
 
         let salt = BASE64
@@ -171,21 +178,16 @@ impl EncryptedVault {
         if salt.len() != SALT_LEN {
             return Err(CryptoError::VaultCryptoFailed);
         }
-        let nonce_bytes = BASE64
+        let nonce_arr: [u8; NONCE_LEN] = BASE64
             .decode(&self.nonce_b64)
-            .map_err(|_| CryptoError::VaultCryptoFailed)?;
-        if nonce_bytes.len() != NONCE_LEN {
-            return Err(CryptoError::VaultCryptoFailed);
-        }
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .ok_or(CryptoError::VaultCryptoFailed)?;
         let ciphertext = BASE64
             .decode(&self.ciphertext_b64)
             .map_err(|_| CryptoError::VaultCryptoFailed)?;
 
         let kek = self.params.derive_kek(passphrase, &salt)?;
-        let nonce_arr: [u8; NONCE_LEN] = nonce_bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| CryptoError::VaultCryptoFailed)?;
         let cipher =
             Aes256Gcm::new_from_slice(&*kek).map_err(|_| CryptoError::VaultCryptoFailed)?;
         let aad = build_aad(

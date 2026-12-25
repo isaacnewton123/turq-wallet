@@ -29,7 +29,7 @@ pub const ML_DSA_65_SIG_LEN: usize = 3309;
 pub struct MlDsaSeed(Zeroizing<[u8; ML_DSA_65_SEED_LEN]>);
 
 impl MlDsaSeed {
-    /// Wraps an explicit 32-byte seed and wipes the caller's stack copy.
+    /// Wraps a 32-byte ML-DSA-65 seed in a zeroizing buffer.
     #[must_use]
     pub fn from_bytes(mut bytes: [u8; ML_DSA_65_SEED_LEN]) -> Self {
         let wrapped = Zeroizing::new(bytes);
@@ -60,7 +60,7 @@ impl fmt::Debug for MlDsaSeed {
     }
 }
 
-/// Ephemeral ML-DSA-65 keypair whose secret seed and expanded key zeroize on drop.
+/// ML-DSA-65 keypair holding a zeroizing 32-byte seed and encoded public key.
 #[derive(ZeroizeOnDrop)]
 pub struct TurqKeypair {
     seed: MlDsaSeed,
@@ -72,20 +72,21 @@ impl TurqKeypair {
     /// Derives an ML-DSA-65 keypair deterministically from a 24-word mnemonic.
     pub fn from_mnemonic(mnemonic: &SecretMnemonic) -> Result<Self, CryptoError> {
         let seed = MlDsaSeed::from_mnemonic(mnemonic)?;
-        Ok(Self::from_seed(&seed))
+        Ok(Self::from_owned_seed(seed))
     }
 
     /// Derives an ML-DSA-65 keypair deterministically from a 32-byte ML-DSA seed `ξ`.
     #[must_use]
     pub fn from_seed(seed: &MlDsaSeed) -> Self {
-        let sk = Self::expand_signing_key(seed);
+        Self::from_owned_seed(seed.clone())
+    }
+
+    fn from_owned_seed(seed: MlDsaSeed) -> Self {
+        let sk = Self::expand_signing_key(&seed);
         let encoded_vk = sk.verifying_key().encode();
         let mut public_key = [0u8; ML_DSA_65_PK_LEN];
         public_key.copy_from_slice(encoded_vk.as_slice());
-        Self {
-            seed: seed.clone(),
-            public_key,
-        }
+        Self { seed, public_key }
     }
 
     pub(crate) fn expand_signing_key(seed: &MlDsaSeed) -> SigningKey<MlDsa65> {
@@ -106,15 +107,13 @@ impl TurqKeypair {
     /// Returns the lowercase hex encoding (3,904 characters) of the public key.
     #[must_use]
     pub fn public_key_hex(&self) -> String {
-        hex::encode(self.public_key)
+        hex::encode(self.public_key.as_slice())
     }
 
     /// Returns the SHA-256 commitment of the 1,952-byte public key.
     #[must_use]
     pub fn public_key_sha256(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(self.public_key);
-        hasher.finalize().into()
+        Sha256::digest(self.public_key.as_slice()).into()
     }
 }
 

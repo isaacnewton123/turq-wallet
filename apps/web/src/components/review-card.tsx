@@ -9,7 +9,6 @@ import { truncateStrKey } from "@/lib/stroops";
 import { useWallet } from "@/context/wallet-context";
 
 interface ReviewCardProps {
-  eyebrow?: string;
   title: string;
   subtitle?: string;
   accountAddress?: string | null;
@@ -23,7 +22,6 @@ interface ReviewCardProps {
 }
 
 export function ReviewCard({
-  eyebrow,
   title,
   subtitle,
   accountAddress,
@@ -53,12 +51,7 @@ export function ReviewCard({
 
       <header className="flex flex-col items-center text-center">
         <BrandLogo size={32} showWordmark={false} />
-        {eyebrow && (
-          <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
-            {eyebrow}
-          </p>
-        )}
-        <h1 className="mt-2 text-xl font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:text-[22px]">
+        <h1 className="mt-3 text-xl font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:text-[22px]">
           {title}
         </h1>
         {subtitle && (
@@ -275,7 +268,6 @@ export function ReviewInlineGateCard({
   if (status === "no_vault") {
     return (
       <ReviewCard
-        eyebrow="Turq Wallet"
         title="Set up your wallet first"
         subtitle={noVaultSubtitle}
       >
@@ -292,7 +284,6 @@ export function ReviewInlineGateCard({
   if (status === "locked") {
     return (
       <ReviewCard
-        eyebrow="Turq Wallet"
         title="Unlock your wallet"
         subtitle={contextSubtitle}
       >

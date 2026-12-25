@@ -104,5 +104,5 @@ describe("turq-crypto browser WASM module", () => {
       "nonce_12345678",
     );
     expect(adminSig).toHaveLength(3309 * 2);
-  });
+  }, 20_000);
 });

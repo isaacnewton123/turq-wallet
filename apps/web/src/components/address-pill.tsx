@@ -22,7 +22,7 @@ export function AddressPill({ address, labelPrefix = "Address", className = "" }
       setTimeout(() => setCopied(false), 1800);
       announceNotice("success", `${labelPrefix} copied.`, { durationMs: 2400 });
     } catch {
-      // Clipboard blocked in non-secure fallback contexts
+      // Clipboard API can fail in restricted browser contexts.
     }
   };
 

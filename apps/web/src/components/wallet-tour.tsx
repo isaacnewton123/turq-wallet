@@ -27,7 +27,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="action-send"]',
     title: "Send tokens for free",
     description:
-      "Transfer XLM or USDC without worrying about network gas fees—Testnet fees are sponsored for you.",
+      "Transfer XLM or USDC with sponsored Testnet network fees.",
   },
   {
     selector: '[data-tour="nav-explore"]',
@@ -39,7 +39,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="nav-agents"]',
     title: "AI assistants & safety",
     description:
-      "Let AI tools like Claude Desktop propose actions with strict daily limits—every transaction still waits for your approval.",
+      "Let AI tools like Claude Desktop propose actions within daily limits. Every transaction waits for your approval.",
   },
 ];
 

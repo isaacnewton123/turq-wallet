@@ -9,7 +9,7 @@ export default function ApproveItemPage() {
   return (
     <Suspense
       fallback={
-        <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
+        <div className="surface-sheet p-6 text-sm text-muted">
           Loading approval details…
         </div>
       }

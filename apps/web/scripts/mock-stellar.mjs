@@ -1,4 +1,4 @@
-import { startMockStellarTestnet } from "../e2e/mock-stellar-testnet.mjs";
+import { startMockStellarTestnet } from "./mock-stellar-testnet.mjs";
 
 const port = Number(process.env.MOCK_STELLAR_PORT ?? 18000);
 const host = process.env.MOCK_STELLAR_HOST ?? "127.0.0.1";

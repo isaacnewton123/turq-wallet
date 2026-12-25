@@ -1,7 +1,6 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "maple",
-  "version": 2,
   "name": "Turq Wallet",
   "description": "Non-custodial post-quantum Stellar Protocol 30 Smart Account wallet (CAP-0087 ML-DSA-65) and scoped AI agent MCP gateway.",
   "appearance": {
@@ -31,7 +30,7 @@
   },
   "favicon": "/favicon.png",
   "banner": {
-    "content": "Live on Stellar Testnet Protocol 30 — Verified on-chain ML-DSA-65 Smart Account proofs. [View Contracts](/testnet-contracts)",
+    "content": "Live on Stellar Testnet Protocol 30: Verified on-chain ML-DSA-65 Smart Account proofs. [View Contracts](/testnet-contracts)",
     "dismissible": true,
     "type": "info",
     "color": {

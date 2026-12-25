@@ -32,22 +32,22 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
   switch (tier) {
     case "EXPOSED_ACTIVE_ED25519":
       return {
-        title: "Recommend upgrading — signing key is visible on Stellar",
+        title: "Recommend upgrading: signing key is visible on Stellar",
         style: "border-danger/30 bg-danger-container text-on-danger-container",
       };
     case "EXPOSED_MULTISIG_ED25519":
       return {
-        title: "Recommend upgrading — multisig keys are visible on Stellar",
+        title: "Recommend upgrading: multisig keys are visible on Stellar",
         style: "border-danger/30 bg-danger-container text-on-danger-container",
       };
     case "DORMANT_STRKEY_PUBLIC":
       return {
-        title: "Low immediate risk — account has never signed outbound transactions",
+        title: "Low immediate risk: account has never signed outbound transactions",
         style: "border-caution/30 bg-container text-caution",
       };
     case "LOCKED_ISSUER_OR_CONTRACT_MANAGED":
       return {
-        title: "Locked — classic signing key is disabled",
+        title: "Locked: classic signing key is disabled",
         style: "border-primary/25 bg-secondary-container text-on-secondary-container",
       };
     case "UNFUNDED":
@@ -81,6 +81,12 @@ export function AuditView() {
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
 
+  const applyAuditReport = useCallback((res: ClassicAuditReport) => {
+    setReport(res);
+    setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
+    setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
+  }, []);
+
   const runAudit = useCallback(
     async (targetG: string) => {
       const clean = targetG.trim();
@@ -90,17 +96,14 @@ export function AuditView() {
       }
       setLoading(true);
       try {
-        const res = await turqApi.auditClassicAccount(clean);
-        setReport(res);
-        setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-        setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
+        applyAuditReport(await turqApi.auditClassicAccount(clean));
       } catch (err) {
         announceNotice("error", formatActionableError(err));
       } finally {
         setLoading(false);
       }
     },
-    [announceNotice],
+    [announceNotice, applyAuditReport],
   );
 
   useEffect(() => {
@@ -109,11 +112,7 @@ export function AuditView() {
     void turqApi
       .auditClassicAccount(initialQueryG.trim())
       .then((res) => {
-        if (active) {
-          setReport(res);
-          setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-          setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
-        }
+        if (active) applyAuditReport(res);
       })
       .catch((err) => {
         if (active) announceNotice("error", formatActionableError(err));
@@ -121,7 +120,7 @@ export function AuditView() {
     return () => {
       active = false;
     };
-  }, [announceNotice, initialQueryG]);
+  }, [announceNotice, applyAuditReport, initialQueryG]);
 
   const selectedMaxStroops = useMemo(() => {
     if (!report) return "0";
@@ -164,7 +163,7 @@ export function AuditView() {
         announceNotice("success", "CLI command copied.", { durationMs: 2400 });
       }
     } catch {
-      // Ignore clipboard failure
+      // Clipboard API can fail in restricted browser contexts.
     }
   };
 
@@ -175,7 +174,7 @@ export function AuditView() {
           Safety Check &amp; Upgrade
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Check whether an older Stellar <code className="font-mono text-primary">G…</code> address is exposed and build a safe transfer plan into your Turq wallet—you never need to paste your secret key here.
+          Check whether an older Stellar <code className="font-mono text-primary">G…</code> address is exposed and build a safe transfer plan into your Turq wallet. You never need to paste your secret key here.
         </p>
       </div>
 
@@ -196,7 +195,7 @@ export function AuditView() {
               type="text"
               value={gAddressInput}
               onChange={(e) => setGAddressInput(e.target.value)}
-              placeholder="Paste G… address to check…"
+              placeholder="Paste G… address to check"
               spellCheck={false}
               className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60 sm:flex-1"
             />
@@ -389,7 +388,7 @@ export function AuditView() {
             </div>
 
             <p className="text-xs leading-relaxed text-muted">
-              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own terminal—no secret key ever enters this app.
+              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own terminal. No secret key ever enters this app.
             </p>
 
             <div className="space-y-4">
@@ -445,7 +444,7 @@ export function AuditView() {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="migrate-amount-units" className="text-xs font-medium text-ink">
-                    2. Amount to move → {truncateStrKey(identity.c_address, 5, 5)}
+                    2. Amount to move to {truncateStrKey(identity.c_address, 5, 5)}
                   </label>
                   <button
                     type="button"

@@ -1,8 +1,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-//! Turq backend server (`turq-server`): SQLite persistence, replay-protected ML-DSA-65
-//! admin proof verification, Testnet fee-payer relayer & faucet, classic `G...` quantum auditor,
-//! REST/SSE API, and the 8-tool Turq MCP Server (Streamable HTTP & Stdio).
+//! Turq HTTP/SSE API, Testnet fee-payer relayer, classic account auditor, and MCP server.
 
 pub mod auditor;
 pub mod auth;

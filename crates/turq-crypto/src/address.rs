@@ -6,7 +6,8 @@ use stellar_strkey::Contract;
 use crate::error::CryptoError;
 use crate::keys::ML_DSA_65_PK_LEN;
 
-const ACCOUNT_SALT_DOMAIN: &[u8] = b"turq:account:v1";
+/// Domain prefix mixed into the deterministic `TurqFactory` deployment salt.
+pub const ACCOUNT_SALT_DOMAIN: &[u8] = b"turq:account:v1";
 
 // Stellar XDR discriminant constants for HashIdPreimage::ContractId
 const ENVELOPE_TYPE_CONTRACT_ID: u32 = 8;
@@ -36,9 +37,7 @@ pub fn derive_smart_account_address(
         Contract::from_string(factory_c_address).map_err(|_| CryptoError::InvalidAddress)?;
     let salt = derive_account_salt(public_key);
 
-    let mut net_hasher = Sha256::new();
-    net_hasher.update(network_passphrase.as_bytes());
-    let network_id: [u8; 32] = net_hasher.finalize().into();
+    let network_id: [u8; 32] = Sha256::digest(network_passphrase.as_bytes()).into();
 
     // XDR serialization of HashIdPreimage::ContractId:
     // - EnvelopeType (4 bytes BE): 8 (ENVELOPE_TYPE_CONTRACT_ID)

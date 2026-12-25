@@ -11,7 +11,7 @@ Turq connects post-quantum `C...` Smart Accounts cleanly to any Stellar Asset Co
 
 `TurqPulse` is deployed live on Stellar Testnet at `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` and serves two verifiable workflows directly inside **Explore**:
 
-- **Quantum Savings Vault:** `deposit(user, token, amount)` transfers SEP-41 tokens into the `TurqPulse` vault, and `withdraw(user, token, amount)` returns them—each routed through `TurqAccount::__check_auth`.
+- **Quantum Savings Vault:** `deposit(user, token, amount)` transfers SEP-41 tokens into the `TurqPulse` vault, and `withdraw(user, token, amount)` returns them, each routed through `TurqAccount::__check_auth`.
 - **Post-Quantum Attestation Registry:** `attest(author, digest, note)` commits an arbitrary 32-byte digest and UTF-8 note (up to 128 bytes) tagged with ledger timestamp.
 
 ## Generic Soroban Contract Invoker
@@ -20,14 +20,14 @@ From **Explore → Custom Contract**, users can paste any Testnet `C...` contrac
 
 ## Extensionless `Turq Connect`
 
-Because post-quantum wallets should not force users to install platform-specific browser extensions, external web dApps integrate with Turq Wallet via standard deep links and `window.opener.postMessage` flows:
+Because post-quantum wallets should not force users to install platform-specific browser extensions, external web dApps integrate with Turq Wallet via deep links (`?request=<base64url(JSON)>&callback=<https_url>`) and `window.postMessage` JSON-RPC 2.0 flows:
 
 <Steps>
   <Step title="Connect Identity (/connect)">
-    Open `https://app.turqwallet.xyz/connect?origin=<dapp_origin>&challenge=<challenge>` (as a popup or redirect) to request the user's `C...` Smart Account address and an optional ML-DSA-65 domain-bound ownership signature under `turq:message:v1`.
+    Open `https://app.turqwallet.xyz/connect?request=<base64url(JSON)>&callback=<https_url>` (or send `turq:connect` via `window.postMessage`) to request the user's `C...` Smart Account address, `publicKeyHex`, and `network`.
   </Step>
-  <Step title="Sign Transaction or Message (/sign)">
-    Open `https://app.turqwallet.xyz/sign?origin=<dapp_origin>&message=<utf8>` or pass an assembled transaction envelope XDR for **Wallet Review** consent.
+  <Step title="Sign Transaction, Auth Entry, or Message (/sign)">
+    Open `https://app.turqwallet.xyz/sign?request=<base64url(JSON)>&callback=<https_url>` (or send `turq:sign_message`, `turq:sign_auth_entry`, or `turq:sign_transaction` via `window.postMessage`) for **Wallet Review** consent.
   </Step>
   <Step title="Verify Off-Chain Challenge">
     Verify returned signatures against the account's `1,952`-byte ML-DSA-65 public key using FIPS 204 context `b"turq:message:v1"`.

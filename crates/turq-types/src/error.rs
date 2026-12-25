@@ -18,7 +18,7 @@ pub enum TypesError {
     #[error("invalid stroop amount: {0}")]
     InvalidStroopAmount(String),
 
-    /// Amount was zero or negative where strictly positive stroops are required.
+    /// Amount was zero or negative where a positive value is required.
     #[error("stroop amount must be positive")]
     NonPositiveAmount,
 

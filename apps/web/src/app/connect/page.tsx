@@ -5,8 +5,8 @@ export default function ConnectPage() {
   return (
     <Suspense
       fallback={
-        <div className="rounded-xl border border-hairline bg-slate-panel p-6 text-sm text-muted">
-          Loading Turq Connect…
+        <div className="surface-sheet p-6 text-sm text-muted">
+          Loading connection request…
         </div>
       }
     >

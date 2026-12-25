@@ -25,4 +25,4 @@ Classic assets cannot always be moved blindly without understanding issuer flags
 
 - **`AUTH_CLAWBACK_ENABLED` / `AUTH_REVOCABLE` / `AUTH_REQUIRED`:** Turq surfaces issuer flags per held asset. Regulated assets requiring issuer authorization may remain bound to an authorized `G...` trustline or require issuer approval for a `C...` balance.
 - **Native Minimum Reserve (`base_reserve`):** Classic `G...` accounts must retain minimum XLM reserves for existing subentries (`signers`, `trustlines`, `offers`, `data`), unless closing out the account via Stellar `AccountMerge` once subentries are cleared.
-- **Non-Custodial Export:** Turq never asks you to paste your classic `G...` secret key (`S...`) onto the server. Review migration steps in **Upgrade**, or export an unsigned classic payment / SAC transfer XDR in **Advanced export** to sign safely in your legacy wallet.
+- **Non-Custodial Export:** Turq never asks you to paste your classic `G...` secret key (`S...`) onto the server. Review migration steps in **Upgrade**, or export an unsigned transfer XDR in **Advanced export** to sign safely in Stellar Lab or your own terminal.

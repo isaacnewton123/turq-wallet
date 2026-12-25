@@ -13,12 +13,12 @@ use rmcp::{
     },
     ServiceExt,
 };
-use serde::de::DeserializeOwned;
+use serde::{de::DeserializeOwned, Serialize};
 use turq_types::{
-    ApprovalStatus, AuditClassicAccountInput, ClassicAuditReport, GetApprovalStatusInput,
-    GetApprovalStatusOutput, GetPolicyStatusOutput, GetWalletOverviewOutput, ListDappsInput,
-    ListDappsOutput, ListRecentActivityInput, ListRecentActivityOutput, McpErrorPayload,
-    ProposeActionOutput, ProposeTransferInput, StroopAmount, NATIVE_XLM_SAC_TESTNET,
+    AuditClassicAccountInput, ClassicAuditReport, GetApprovalStatusInput, GetApprovalStatusOutput,
+    GetPolicyStatusOutput, GetWalletOverviewOutput, ListDappsInput, ListDappsOutput,
+    ListRecentActivityInput, ListRecentActivityOutput, McpErrorPayload, ProposeActionOutput,
+    ProposeTransferInput, StroopAmount, NATIVE_XLM_SAC_TESTNET,
 };
 use zeroize::Zeroizing;
 
@@ -87,7 +87,7 @@ impl DemoConfig {
         mcp_url: impl Into<String>,
         agent_token: impl Into<String>,
     ) -> Result<Self, DemoError> {
-        let raw_tok = agent_token.into();
+        let raw_tok = Zeroizing::new(agent_token.into());
         let trimmed = raw_tok.trim();
         let normalized = trimmed
             .strip_prefix("Bearer ")
@@ -130,11 +130,14 @@ impl DemoConfig {
 
         let mcp_url =
             non_empty_env("TURQ_MCP_URL").unwrap_or_else(|| "http://127.0.0.1:4000/mcp".to_owned());
-        let token = non_empty_env("TURQ_AGENT_TOKEN").ok_or_else(|| {
-            DemoError::Config("TURQ_AGENT_TOKEN environment variable is required".to_owned())
-        })?;
+        let token = get_env("TURQ_AGENT_TOKEN")
+            .map(Zeroizing::new)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| {
+                DemoError::Config("TURQ_AGENT_TOKEN environment variable is required".to_owned())
+            })?;
 
-        let mut cfg = Self::new(mcp_url, token)?;
+        let mut cfg = Self::new(mcp_url, token.as_str())?;
         if let Some(rec) = non_empty_env("TURQ_DEMO_RECIPIENT") {
             cfg.recipient = rec;
         }
@@ -222,7 +225,7 @@ pub struct DemoRunSummary {
     pub activity_count: usize,
 }
 
-/// Executes the full `AGENTS.md` Turq MCP playbook against a live Streamable HTTP server.
+/// Runs the end-to-end MCP verification workflow against a Streamable HTTP server.
 pub async fn run_demo_flow(
     config: &DemoConfig,
     out: &mut dyn Write,
@@ -245,11 +248,10 @@ pub async fn run_demo_flow(
         tools.len()
     )?;
 
-    // Step 1: Preflight wallet overview & policy status.
     let overview: GetWalletOverviewOutput =
-        call_typed_tool(&client, "turq_get_wallet_overview", None).await?;
+        call_typed_tool(&client, "turq_get_wallet_overview", Option::<&()>::None).await?;
     let policy: GetPolicyStatusOutput =
-        call_typed_tool(&client, "turq_get_policy_status", None).await?;
+        call_typed_tool(&client, "turq_get_policy_status", Option::<&()>::None).await?;
 
     writeln!(
         out,
@@ -264,31 +266,28 @@ pub async fn run_demo_flow(
         policy.daily_remaining_stroops.format_units_7()
     )?;
 
-    // Step 2: Inspect curated dApps directory.
     let dapps: ListDappsOutput = call_typed_tool(
         &client,
         "turq_list_dapps",
-        Some(to_json_object(&ListDappsInput {
+        Some(&ListDappsInput {
             category: Some("all".to_owned()),
-        })?),
+        }),
     )
     .await?;
 
-    // Step 3: Classic G... quantum audit before interacting or migrating.
     let audit_target = config.audit_g_address.as_deref().or_else(|| {
-        if config.recipient.starts_with('G') {
-            Some(config.recipient.as_str())
-        } else {
-            None
-        }
+        config
+            .recipient
+            .starts_with('G')
+            .then_some(config.recipient.as_str())
     });
     let audit_report = if let Some(g_addr) = audit_target {
         let report: ClassicAuditReport = call_typed_tool(
             &client,
             "turq_audit_classic_account",
-            Some(to_json_object(&AuditClassicAccountInput {
+            Some(&AuditClassicAccountInput {
                 g_address: g_addr.to_owned(),
-            })?),
+            }),
         )
         .await?;
         writeln!(
@@ -304,16 +303,15 @@ pub async fn run_demo_flow(
         None
     };
 
-    // Step 4: Propose transfer (queues PENDING_APPROVAL, never auto-broadcasts).
     let proposal: ProposeActionOutput = call_typed_tool(
         &client,
         "turq_propose_transfer",
-        Some(to_json_object(&ProposeTransferInput {
+        Some(&ProposeTransferInput {
             recipient: config.recipient.clone(),
             asset_sac: config.asset_sac.clone(),
             amount_stroops: config.amount_stroops,
             memo: config.memo.clone(),
-        })?),
+        }),
     )
     .await?;
 
@@ -321,33 +319,32 @@ pub async fn run_demo_flow(
         out,
         "Queued Proposal {} [{}]: {} | risk_flags={:?}\nApprove with ML-DSA-65 at: {}",
         proposal.approval_id,
-        format_status(proposal.status),
+        proposal.status.as_str(),
         proposal.summary,
         proposal.risk_flags,
         proposal.approval_url
     )?;
     out.flush()?;
 
-    // Step 5: Poll until terminal state if requested.
     let final_status = if config.wait_for_approval {
         let deadline = tokio::time::Instant::now() + config.poll_timeout;
         loop {
             let status: GetApprovalStatusOutput = call_typed_tool(
                 &client,
                 "turq_get_approval_status",
-                Some(to_json_object(&GetApprovalStatusInput {
+                Some(&GetApprovalStatusInput {
                     approval_id: proposal.approval_id.clone(),
-                })?),
+                }),
             )
             .await?;
 
             if status.status.is_terminal() {
                 writeln!(
                     out,
-                    "Terminal Approval Status: {} | tx_hash={:?} | stellar_lab={:?}",
-                    format_status(status.status),
-                    status.tx_hash,
-                    status.stellar_lab_url
+                    "Terminal Approval Status: {} | tx_hash={} | stellar_lab={}",
+                    status.status.as_str(),
+                    status.tx_hash.as_deref().unwrap_or("none"),
+                    status.stellar_lab_url.as_deref().unwrap_or("none")
                 )?;
                 break Some(status);
             }
@@ -365,9 +362,7 @@ pub async fn run_demo_flow(
     let activity: ListRecentActivityOutput = call_typed_tool(
         &client,
         "turq_list_recent_activity",
-        Some(to_json_object(&ListRecentActivityInput {
-            limit: Some(10),
-        })?),
+        Some(&ListRecentActivityInput { limit: Some(10) }),
     )
     .await?;
 
@@ -386,11 +381,11 @@ pub async fn run_demo_flow(
 async fn call_typed_tool<T: DeserializeOwned>(
     client: &rmcp::service::RunningService<rmcp::RoleClient, ()>,
     name: &'static str,
-    arguments: Option<JsonObject>,
+    arguments: Option<&impl Serialize>,
 ) -> Result<T, DemoError> {
     let mut params = CallToolRequestParams::new(name);
     if let Some(args) = arguments {
-        params = params.with_arguments(args);
+        params = params.with_arguments(to_json_object(args)?);
     }
 
     let result: CallToolResult = client
@@ -414,7 +409,7 @@ fn decode_call_tool_result<T: DeserializeOwned>(
     tool_name: &str,
 ) -> Result<T, DemoError> {
     if let Some(val) = &result.structured_content {
-        return serde_json::from_value(val.clone()).map_err(|e| {
+        return T::deserialize(val).map_err(|e| {
             DemoError::Decode(format!(
                 "failed to decode {tool_name} structured output: {e}"
             ))
@@ -430,7 +425,7 @@ fn decode_call_tool_result<T: DeserializeOwned>(
         .map_err(|e| DemoError::Decode(format!("failed to decode {tool_name} JSON text: {e}")))
 }
 
-fn to_json_object<T: serde::Serialize>(val: &T) -> Result<JsonObject, DemoError> {
+fn to_json_object<T: Serialize>(val: &T) -> Result<JsonObject, DemoError> {
     match serde_json::to_value(val)
         .map_err(|e| DemoError::Decode(format!("serialize tool input: {e}")))?
     {
@@ -441,20 +436,10 @@ fn to_json_object<T: serde::Serialize>(val: &T) -> Result<JsonObject, DemoError>
     }
 }
 
-fn format_status(status: ApprovalStatus) -> &'static str {
-    match status {
-        ApprovalStatus::PendingApproval => "PENDING_APPROVAL",
-        ApprovalStatus::ApprovedSettled => "APPROVED_SETTLED",
-        ApprovalStatus::Rejected => "REJECTED",
-        ApprovalStatus::Expired => "EXPIRED",
-        ApprovalStatus::FailedOnchain => "FAILED_ONCHAIN",
-        ApprovalStatus::CancelledByFreeze => "CANCELLED_BY_FREEZE",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use turq_types::ApprovalStatus;
 
     use super::*;
 
@@ -570,22 +555,13 @@ mod tests {
 
     #[test]
     fn format_status_maps_all_approval_variants() {
+        assert_eq!(ApprovalStatus::PendingApproval.as_str(), "PENDING_APPROVAL");
+        assert_eq!(ApprovalStatus::ApprovedSettled.as_str(), "APPROVED_SETTLED");
+        assert_eq!(ApprovalStatus::Rejected.as_str(), "REJECTED");
+        assert_eq!(ApprovalStatus::Expired.as_str(), "EXPIRED");
+        assert_eq!(ApprovalStatus::FailedOnchain.as_str(), "FAILED_ONCHAIN");
         assert_eq!(
-            format_status(ApprovalStatus::PendingApproval),
-            "PENDING_APPROVAL"
-        );
-        assert_eq!(
-            format_status(ApprovalStatus::ApprovedSettled),
-            "APPROVED_SETTLED"
-        );
-        assert_eq!(format_status(ApprovalStatus::Rejected), "REJECTED");
-        assert_eq!(format_status(ApprovalStatus::Expired), "EXPIRED");
-        assert_eq!(
-            format_status(ApprovalStatus::FailedOnchain),
-            "FAILED_ONCHAIN"
-        );
-        assert_eq!(
-            format_status(ApprovalStatus::CancelledByFreeze),
+            ApprovalStatus::CancelledByFreeze.as_str(),
             "CANCELLED_BY_FREEZE"
         );
     }

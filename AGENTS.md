@@ -14,14 +14,14 @@ Turq lets AI agents (such as Claude Desktop, Cursor, or custom autonomous agents
 
 - **Zero Key Custody:** The MCP server (`turq-server`) holds zero mnemonics and zero ML-DSA signing keys.
 - **Revocable Scoped Tokens (`turq_tok_...`):** Every agent receives a dedicated bearer token bound to a single `C...` Smart Account, explicit permission scopes, per-transaction and rolling 24-hour XLM/token stroop caps, optional recipient/contract allowlists, and an expiration timestamp.
-- **Human-in-the-Loop ML-DSA Approval:** State-changing proposals (`turq_propose_transfer`, `turq_propose_contract_call`) never broadcast automatically. They create a `PENDING_APPROVAL` record and return an **Approval Link** (`approval_url`). Execution occurs only after the human owner reviews the summary and risk flags in **Turq Wallet** and signs with **ML-DSA-65** in their browser.
-- **Instant Kill Switches:** Revoking the scoped token or activating **Emergency Freeze** immediately blocks all MCP proposals and rejects any pending unsigned approvals.
+- **Human-in-the-Loop ML-DSA Approval:** State-changing proposals (`turq_propose_transfer`, `turq_propose_contract_call`) never broadcast automatically. They create a `PENDING_APPROVAL` record and return an **Approval Link** (`approval_url`). Execution happens only after the human owner reviews the summary and risk flags in **Turq Wallet** and signs with **ML-DSA-65** in the browser.
+- **Instant Kill Switches:** Revoking the scoped token or activating **Emergency Pause** immediately blocks all MCP proposals and cancels any pending unsigned approvals.
 
 ---
 
 ### Quick Pairing Configuration
 
-Generate a **Scoped Agent Token** inside **Turq Wallet → Connect AI Agent**, then configure your MCP client using either **Streamable HTTP** (recommended when `turq-server` is running) or **Stdio**.
+Generate a **Scoped Agent Token** inside **Turq Wallet → Assistants**, then configure your MCP client using either **Streamable HTTP** (recommended when `turq-server` is running) or **Stdio**.
 
 #### Option A: Streamable HTTP (Claude Desktop / Cursor / Remote-Capable MCP Clients)
 
@@ -112,10 +112,10 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic `C...` deployment from `SHA-256("turq:account:v1" \|\| pk)` |
 | `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | Live Testnet savings vault and post-quantum attestation reference dApp |
 | `crates/turq-crypto` | Rust (native + `wasm32-unknown-unknown`) | BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-256-GCM vault, `zeroize` |
-| `crates/turq-types` | Rust | Canonical policy, audit, error, and approval domain models |
+| `crates/turq-types` | Rust | Shared policy, audit, error, and approval domain models |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
-| `apps/web` | TypeScript (Next.js App Router) | Standalone dark-mode consumer Web Wallet and `turq-crypto` WASM UI |
+| `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
 
 ### Non-Negotiable Cryptographic & Security Invariants
 
@@ -160,3 +160,5 @@ cd mintlify && mint validate && mint broken-links
 ```
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).
+
+End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one.

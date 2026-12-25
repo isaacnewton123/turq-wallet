@@ -12,8 +12,8 @@ Turq separates account identity from cryptographic implementation using determin
 `TurqFactory` computes each account's deployment salt deterministically from its 1,952-byte ML-DSA-65 public key:
 
 ```rust
-let mut data = Bytes::from_slice(&env, b"turq:account:v1");
-data.append(&Bytes::from_slice(&env, &public_key.to_array()));
+let mut data = Bytes::from_slice(&env, ACCOUNT_SALT_DOMAIN);
+data.append(&public_key.to_bytes());
 let salt: BytesN<32> = env.crypto().sha256(&data).into();
 ```
 

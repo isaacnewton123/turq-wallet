@@ -5,7 +5,7 @@ keywords: ["fips 204", "ml-dsa-65", "bip-39", "hkdf", "argon2id", "zeroize", "ca
 icon: "lock"
 ---
 
-Classical Stellar accounts rely on **Ed25519**, whose security depends on the Elliptic Curve Discrete Logarithm Problem (ECDLP) vulnerable to Shor's algorithm on future fault-tolerant quantum computers. **Stellar Protocol 30 ("Bell")** enacted **CAP-0087**, adding native Soroban host verification for **NIST FIPS 204 ML-DSA** signatures.
+Classical Stellar accounts rely on **Ed25519**, whose security depends on the Elliptic Curve Discrete Logarithm Problem (ECDLP) vulnerable to Shor's algorithm on future fault-tolerant quantum computers. **Stellar Protocol 30** enacted **CAP-0087**, adding native Soroban host verification for **NIST FIPS 204 ML-DSA** signatures.
 
 ## ML-DSA-65 Parameter Choice
 
@@ -39,9 +39,9 @@ Every Turq Smart Account address derives deterministically from a **24-word Engl
         Deterministic C... Smart Account via TurqFactory
 ```
 
-## Strict FIPS 204 Context Separation
+## FIPS 204 Context Separation
 
-`verify_sig_ml_dsa_65` enforces an exact byte match between signing and verification context strings (`ctx`). Turq uses **two strictly disjoint contexts**:
+`verify_sig_ml_dsa_65` enforces an exact byte match between signing and verification context strings (`ctx`). Turq uses **two separate contexts**:
 
 <Tabs>
   <Tab title="On-Chain Auth (turq:soroban-auth:v1)">
@@ -65,6 +65,6 @@ Every Turq Smart Account address derives deterministically from a **24-word Engl
 When a user sets a local vault password in Turq Wallet:
 
 1. A fresh 16-byte random salt and 12-byte AES-GCM nonce are sampled from Web Crypto CSPRNG.
-2. **Argon2id** (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte Key Encryption Key (`KEK`). Deserialization strictly clamps `VaultParams` (`m` in `8 MiB..=256 MiB`, `t` in `1..=16`, `p` in `1..=4`) to prevent memory/CPU DoS on tampered vault exports.
+2. **Argon2id** (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte Key Encryption Key (`KEK`). Deserialization clamps `VaultParams` (`m` in `8 MiB..=256 MiB`, `t` in `1..=16`, `p` in `1..=4`) to prevent memory/CPU DoS on tampered vault exports.
 3. **AES-256-GCM** encrypts the mnemonic with public identity metadata bound as Authenticated Associated Data (AAD).
 4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop` inside the isolated Web Worker (`apps/web/src/lib/crypto/crypto.worker.ts`) and are scrubbed immediately after every unlock or signature.

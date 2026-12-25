@@ -63,7 +63,7 @@ export function AccountMenu() {
       setTimeout(() => setCopied(false), 1800);
       announceNotice("success", "Wallet address copied.", { durationMs: 2400 });
     } catch {
-      // Clipboard blocked in restricted contexts
+      // Clipboard API can fail in restricted browser contexts.
     }
   };
 

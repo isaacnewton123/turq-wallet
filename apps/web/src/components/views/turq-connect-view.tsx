@@ -17,7 +17,7 @@ import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import { createRpcServer, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
+import { resolveExpirationLedger, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
 import {
   buildCallbackResultUrl,
@@ -235,13 +235,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             throw new Error("Missing unsignedXdr in request");
           }
           const rpcUrl = getStellarRpcUrl();
-          let expLedger = 60_000;
-          try {
-            const latest = await createRpcServer(rpcUrl).getLatestLedger();
-            expLedger = latest.sequence + 60;
-          } catch {
-            // Use fallback expiration if RPC query unavailable
-          }
+          const expLedger = await resolveExpirationLedger(rpcUrl);
           const enforced = await signAndEnforceEnvelope({
             rpcUrl,
             assembledXdrB64: unsignedXdr,
@@ -295,7 +289,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   return (
     <ReviewCard
-      eyebrow="Wallet Review"
       title={activeRequest ? copy.title : "App Connection Request"}
       subtitle={
         activeRequest
@@ -365,7 +358,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               </p>
               <p>
                 <span className="text-ink">Signature:</span>{" "}
-                <span className="font-mono text-ink">CAP-0087 · ML-DSA-65</span>
+                <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
               </p>
               {activeRequest.unsignedXdr && (
                 <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">

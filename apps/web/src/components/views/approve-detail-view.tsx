@@ -17,7 +17,7 @@ import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import { createRpcServer, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
+import { resolveExpirationLedger, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
@@ -78,13 +78,7 @@ export function ApproveDetailView() {
 
     try {
       const rpcUrl = getStellarRpcUrl();
-      let expirationLedger = 60_000;
-      try {
-        const latest = await createRpcServer(rpcUrl).getLatestLedger();
-        expirationLedger = latest.sequence + 60;
-      } catch {
-        // Fallback ledger expiration when RPC latest-ledger lookup is unavailable
-      }
+      const expirationLedger = await resolveExpirationLedger(rpcUrl);
 
       const enforced = await signAndEnforceEnvelope({
         rpcUrl,
@@ -147,14 +141,14 @@ export function ApproveDetailView() {
 
   if (loadError || !item) {
     return (
-      <ReviewCard eyebrow="Approve AI Request" title="Request unavailable" maxWidthClass="max-w-[460px]">
+      <ReviewCard title="Request unavailable" maxWidthClass="max-w-[460px]">
         <ReviewErrorBox>{loadError ?? "Approval request not found."}</ReviewErrorBox>
         <Link
           href="/agents"
           className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-well px-5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to AI Agents
+          Back to AI Assistants
         </Link>
       </ReviewCard>
     );
@@ -172,7 +166,7 @@ export function ApproveDetailView() {
           className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to AI Agents
+          Back to AI Assistants
         </Link>
 
         <span
@@ -190,7 +184,6 @@ export function ApproveDetailView() {
       </div>
 
       <ReviewCard
-        eyebrow="Approve AI Request"
         title="Approve AI assistant action"
         subtitle="Check the summary and details below before signing with ML-DSA-65."
         accountAddress={identity.c_address}
@@ -271,7 +264,7 @@ export function ApproveDetailView() {
             </p>
             <p>
               <span className="text-ink">Verification:</span>{" "}
-              <span className="font-mono text-ink">CAP-0087 · ML-DSA-65 (3,309 B)</span>
+              <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
             </p>
             <pre className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-3 font-mono text-[11px] text-ink">
               {JSON.stringify(item.args_json, null, 2)}

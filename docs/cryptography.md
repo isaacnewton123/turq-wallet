@@ -57,15 +57,15 @@ Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address
 - **Entropy Length:** Exactly `32 bytes` (`256 bits`) yielding `24 words`. (12-word / 128-bit phrases are rejected to preserve post-quantum preimage resistance against Grover's algorithm).
 - **HKDF Salt:** `"turq-wallet-stellar-mldsa65-v1"` (`30` ASCII bytes).
 - **HKDF Info Path:** `"m/turq/65'/148'/0'"` (`18` ASCII bytes, encoding algorithm `65'`, Stellar SLIP-0044 coin type `148'`, and account index `0'`).
-- **Deterministic Salt:** `SHA-256(b"turq:account:v1" || pk_1952)` passed to `TurqFactory` (`env.deployer().with_address(factory_id, salt)`).
+- **Deterministic Salt:** `SHA-256(b"turq:account:v1" || pk_1952)` passed to `TurqFactory` (`env.deployer().with_current_contract(salt)`).
 
 ---
 
-## 3. Canonical Signing Payloads & FIPS 204 Context Separation
+## 3. Signing Payloads & FIPS 204 Context Separation
 
 NIST FIPS 204 Pure ML-DSA accepts a domain-separation **context string** `ctx` (`0..=255` bytes). As documented in Stellar's CAP-0087 specification, the VM host function `verify_sig_ml_dsa_65` (exposed in `soroban-sdk` 30 as `env.crypto().ml_dsa_65_verify(public_key, message, signature, context)`) enforces an exact byte-for-byte match between signer `ctx` and verifier `ctx`.
 
-Turq defines **two strictly disjoint contexts** so no signature can ever cross protocols:
+Turq defines **two separate contexts** so a signature from one protocol cannot replay in the other:
 
 ### 3.1 On-Chain Soroban Authorization (`CONTEXT_ONCHAIN_AUTH`)
 
@@ -143,7 +143,7 @@ Browser JavaScript/WASM JIT runtimes do not provide hardware-enforced constant-t
 
 Stellar's Quantum Preparedness Plan rolls out in three stages:
 
-1. **Stage 1 (Live in Protocol 30 "Bell" / CAP-0087):** Smart contract accounts (`C...`) verify `ML-DSA-44/65/87` natively inside `__check_auth`.
+1. **Stage 1 (Live in Protocol 30 / CAP-0087):** Smart contract accounts (`C...`) verify `ML-DSA-44/65/87` natively inside `__check_auth`.
 2. **Stage 2 (Planned):** Classic `G...` accounts gain native post-quantum signers without changing addresses.
 3. **Stage 3 (Future):** Deprecation of Ed25519 transaction authorization network-wide.
 

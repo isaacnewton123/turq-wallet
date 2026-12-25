@@ -466,9 +466,9 @@ type EphemeralTokenMap = Arc<std::sync::Mutex<HashMap<String, (Zeroizing<String>
 #[derive(Clone, Debug)]
 pub struct TurqDb {
     pool: SqlitePool,
-    wallet_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    wallet_locks: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
-    /// Strictly RAM-only storage for newly approved `turq_tok_...` until single-use agent poll claim.
+    /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
 }
 
@@ -511,7 +511,7 @@ impl TurqDb {
 
         let db = Self {
             pool,
-            wallet_locks: Arc::new(Mutex::new(HashMap::new())),
+            wallet_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
         };
@@ -532,7 +532,10 @@ impl TurqDb {
 
     /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
     pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
-        let mut map = self.wallet_locks.lock().await;
+        let mut map = self
+            .wallet_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.entry(c_address.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
@@ -672,7 +675,7 @@ impl TurqDb {
         }
     }
 
-    /// Issues a new scoped agent bearer token and persists ONLY its SHA-256 hash.
+    /// Issues a new scoped agent bearer token and persists its SHA-256 hash.
     pub async fn create_scoped_token(
         &self,
         params: NewScopedTokenParams,
@@ -807,36 +810,54 @@ impl TurqDb {
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let token_id: String = row.try_get("token_id")?;
-            let daily_used = self.compute_rolling_24h_used(&token_id, now).await?;
-            let scopes: Vec<TokenScope> =
-                serde_json::from_str(&row.try_get::<String, _>("scopes_json")?)
-                    .map_err(|e| AppError::Internal(format!("corrupt scopes_json: {e}")))?;
-            let per_tx: StroopAmount = row.try_get::<String, _>("per_tx_limit_stroop")?.parse()?;
-            let daily: StroopAmount = row.try_get::<String, _>("daily_limit_stroop")?.parse()?;
-            let allowed_recipients: Vec<String> =
-                serde_json::from_str(&row.try_get::<String, _>("allowed_recipients")?)
-                    .map_err(|e| AppError::Internal(format!("corrupt allowed_recipients: {e}")))?;
-            let allowed_contracts: Vec<String> =
-                serde_json::from_str(&row.try_get::<String, _>("allowed_contracts")?)
-                    .map_err(|e| AppError::Internal(format!("corrupt allowed_contracts: {e}")))?;
-
-            out.push(ScopedTokenSummary {
-                token_id,
-                c_address: row.try_get("c_address")?,
-                label: row.try_get("label")?,
-                scopes,
-                per_tx_limit_stroops: per_tx,
-                daily_limit_stroops: daily,
-                daily_spent_or_pending_stroops: daily_used,
-                allowed_recipients,
-                allowed_contracts,
-                expires_at: row.try_get("expires_at")?,
-                revoked_at: row.try_get("revoked_at")?,
-                created_at: row.try_get("created_at")?,
-            });
+            out.push(self.decode_token_summary(row, now).await?);
         }
         Ok(out)
+    }
+
+    async fn decode_token_summary(
+        &self,
+        row: sqlx::sqlite::SqliteRow,
+        now: DateTime<Utc>,
+    ) -> Result<ScopedTokenSummary, AppError> {
+        let token_id: String = row.try_get("token_id")?;
+        let daily_used = self.compute_rolling_24h_used(&token_id, now).await?;
+        let decoded = decode_token_policy(&row)?;
+        Ok(ScopedTokenSummary {
+            token_id,
+            c_address: row.try_get("c_address")?,
+            label: row.try_get("label")?,
+            scopes: decoded.scopes,
+            per_tx_limit_stroops: decoded.per_tx,
+            daily_limit_stroops: decoded.daily,
+            daily_spent_or_pending_stroops: daily_used,
+            allowed_recipients: decoded.allowed_recipients,
+            allowed_contracts: decoded.allowed_contracts,
+            expires_at: row.try_get("expires_at")?,
+            revoked_at: row.try_get("revoked_at")?,
+            created_at: row.try_get("created_at")?,
+        })
+    }
+
+    async fn get_token_summary(
+        &self,
+        token_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<ScopedTokenSummary>, AppError> {
+        let row = sqlx::query(
+            "SELECT token_id, c_address, label, scopes_json, per_tx_limit_stroop,
+                    daily_limit_stroop, allowed_recipients, allowed_contracts,
+                    expires_at, revoked_at, created_at
+             FROM scoped_tokens
+             WHERE token_id = ?",
+        )
+        .bind(token_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(r) => Ok(Some(self.decode_token_summary(r, now).await?)),
+            None => Ok(None),
+        }
     }
 
     /// Authenticates a raw `turq_tok_...` bearer token against stored SHA-256 hashes.
@@ -880,31 +901,7 @@ impl TurqDb {
             return Err(McpErrorCode::Unauthorized);
         }
 
-        let scopes: Vec<TokenScope> = serde_json::from_str(
-            &row.try_get::<String, _>("scopes_json")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
-        let per_tx: StroopAmount = row
-            .try_get::<String, _>("per_tx_limit_stroop")
-            .map_err(|_| McpErrorCode::Unauthorized)?
-            .parse()
-            .map_err(|_| McpErrorCode::Unauthorized)?;
-        let daily: StroopAmount = row
-            .try_get::<String, _>("daily_limit_stroop")
-            .map_err(|_| McpErrorCode::Unauthorized)?
-            .parse()
-            .map_err(|_| McpErrorCode::Unauthorized)?;
-        let allowed_recipients: Vec<String> = serde_json::from_str(
-            &row.try_get::<String, _>("allowed_recipients")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
-        let allowed_contracts: Vec<String> = serde_json::from_str(
-            &row.try_get::<String, _>("allowed_contracts")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let decoded = decode_token_policy(&row).map_err(|_| McpErrorCode::Unauthorized)?;
 
         Ok(AuthenticatedToken {
             token_id: row
@@ -916,11 +913,11 @@ impl TurqDb {
             label: row
                 .try_get("label")
                 .map_err(|_| McpErrorCode::Unauthorized)?,
-            scopes,
-            per_tx_limit_stroops: per_tx,
-            daily_limit_stroops: daily,
-            allowed_recipients,
-            allowed_contracts,
+            scopes: decoded.scopes,
+            per_tx_limit_stroops: decoded.per_tx,
+            daily_limit_stroops: decoded.daily,
+            allowed_recipients: decoded.allowed_recipients,
+            allowed_contracts: decoded.allowed_contracts,
             expires_at: row
                 .try_get("expires_at")
                 .map_err(|_| McpErrorCode::Unauthorized)?,
@@ -988,31 +985,7 @@ impl TurqDb {
             .expire_stale_approvals_for_wallet(&c_address, now)
             .await;
 
-        let scopes: Vec<TokenScope> = serde_json::from_str(
-            &row.try_get::<String, _>("scopes_json")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
-        let per_tx: StroopAmount = row
-            .try_get::<String, _>("per_tx_limit_stroop")
-            .map_err(|_| McpErrorCode::Unauthorized)?
-            .parse()
-            .map_err(|_| McpErrorCode::Unauthorized)?;
-        let daily: StroopAmount = row
-            .try_get::<String, _>("daily_limit_stroop")
-            .map_err(|_| McpErrorCode::Unauthorized)?
-            .parse()
-            .map_err(|_| McpErrorCode::Unauthorized)?;
-        let allowed_recipients: Vec<String> = serde_json::from_str(
-            &row.try_get::<String, _>("allowed_recipients")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
-        let allowed_contracts: Vec<String> = serde_json::from_str(
-            &row.try_get::<String, _>("allowed_contracts")
-                .map_err(|_| McpErrorCode::Unauthorized)?,
-        )
-        .map_err(|_| McpErrorCode::Unauthorized)?;
+        let decoded = decode_token_policy(&row).map_err(|_| McpErrorCode::Unauthorized)?;
         let expires_at: String = row
             .try_get("expires_at")
             .map_err(|_| McpErrorCode::Unauthorized)?;
@@ -1032,12 +1005,12 @@ impl TurqDb {
             is_frozen,
             is_revoked: revoked_at.is_some(),
             is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
-            scopes,
-            per_tx_limit_stroops: per_tx,
-            daily_limit_stroops: daily,
+            scopes: decoded.scopes,
+            per_tx_limit_stroops: decoded.per_tx,
+            daily_limit_stroops: decoded.daily,
             daily_spent_or_pending_stroops: daily_used,
-            allowed_recipients,
-            allowed_contracts,
+            allowed_recipients: decoded.allowed_recipients,
+            allowed_contracts: decoded.allowed_contracts,
         })
     }
 
@@ -1566,6 +1539,15 @@ impl TurqDb {
         };
 
         let mut rec = Self::row_to_pairing_session(row)?;
+        self.expire_pairing_if_stale(&mut rec, now).await?;
+        Ok(Some(rec))
+    }
+
+    async fn expire_pairing_if_stale(
+        &self,
+        rec: &mut PairingSessionPublic,
+        now: DateTime<Utc>,
+    ) -> Result<(), AppError> {
         if matches!(rec.status, PairingStatus::Pending | PairingStatus::Approved)
             && parse_rfc3339(&rec.expires_at).is_none_or(|exp| now >= exp)
         {
@@ -1576,16 +1558,16 @@ impl TurqDb {
                  WHERE pairing_id = ? AND status IN ('PENDING', 'APPROVED')",
             )
             .bind(&now_str)
-            .bind(pairing_id)
+            .bind(&rec.pairing_id)
             .execute(&self.pool)
             .await?;
             if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
-                guard.remove(pairing_id);
+                guard.remove(&rec.pairing_id);
             }
             rec.status = PairingStatus::Expired;
             rec.updated_at = now_str;
         }
-        Ok(Some(rec))
+        Ok(())
     }
 
     /// Approves a pending pairing session, issues a scoped token, and stages `raw_token` in RAM for single-use pickup.
@@ -1614,7 +1596,7 @@ impl TurqDb {
             other => {
                 return Err(AppError::conflict(
                     "PAIRING_NOT_PENDING",
-                    format!("pairing session is already {other:?}"),
+                    format!("pairing session is already {}", pairing_status_str(other)),
                 ));
             }
         }
@@ -1716,7 +1698,7 @@ impl TurqDb {
             other => {
                 return Err(AppError::conflict(
                     "PAIRING_NOT_PENDING",
-                    format!("pairing session is already {other:?}"),
+                    format!("pairing session is already {}", pairing_status_str(other)),
                 ));
             }
         }
@@ -1785,24 +1767,7 @@ impl TurqDb {
         }
 
         let mut rec = Self::row_to_pairing_session(row)?;
-        if matches!(rec.status, PairingStatus::Pending | PairingStatus::Approved)
-            && parse_rfc3339(&rec.expires_at).is_none_or(|exp| now >= exp)
-        {
-            let now_str = format_rfc3339(now);
-            sqlx::query(
-                "UPDATE pairing_sessions
-                 SET status = 'EXPIRED', updated_at = ?
-                 WHERE pairing_id = ? AND status IN ('PENDING', 'APPROVED')",
-            )
-            .bind(&now_str)
-            .bind(pairing_id)
-            .execute(&self.pool)
-            .await?;
-            if let Ok(mut guard) = self.ephemeral_pairing_tokens.lock() {
-                guard.remove(pairing_id);
-            }
-            rec.status = PairingStatus::Expired;
-        }
+        self.expire_pairing_if_stale(&mut rec, now).await?;
 
         match rec.status {
             PairingStatus::Pending => Ok(PairingClaimOutcome::Pending {
@@ -1852,10 +1817,9 @@ impl TurqDb {
                         "approved pairing session missing c_address or token_id".to_owned(),
                     ));
                 };
-                let tokens = self.list_tokens_for_wallet(&c_address).await?;
-                let token = tokens
-                    .into_iter()
-                    .find(|t| t.token_id == token_id)
+                let token = self
+                    .get_token_summary(&token_id, now)
+                    .await?
                     .ok_or_else(|| {
                         AppError::Internal("issued token missing for approved pairing".to_owned())
                     })?;
@@ -1877,6 +1841,7 @@ impl TurqDb {
                 .bind(token_id)
                 .fetch_optional(&self.pool)
                 .await?;
+        // Fail closed when the token row is missing.
         Ok(revoked_at.is_none_or(|opt| opt.is_some()))
     }
 
@@ -2112,15 +2077,47 @@ fn str_to_approval_kind(raw: &str) -> Result<ApprovalKind, AppError> {
     }
 }
 
-fn approval_status_to_str(status: ApprovalStatus) -> &'static str {
+struct DecodedTokenPolicy {
+    scopes: Vec<TokenScope>,
+    per_tx: StroopAmount,
+    daily: StroopAmount,
+    allowed_recipients: Vec<String>,
+    allowed_contracts: Vec<String>,
+}
+
+fn decode_token_policy(row: &sqlx::sqlite::SqliteRow) -> Result<DecodedTokenPolicy, AppError> {
+    let scopes: Vec<TokenScope> =
+        serde_json::from_str(&row.try_get::<String, _>("scopes_json")?)
+            .map_err(|e| AppError::Internal(format!("corrupt scopes_json: {e}")))?;
+    let per_tx: StroopAmount = row.try_get::<String, _>("per_tx_limit_stroop")?.parse()?;
+    let daily: StroopAmount = row.try_get::<String, _>("daily_limit_stroop")?.parse()?;
+    let allowed_recipients: Vec<String> =
+        serde_json::from_str(&row.try_get::<String, _>("allowed_recipients")?)
+            .map_err(|e| AppError::Internal(format!("corrupt allowed_recipients: {e}")))?;
+    let allowed_contracts: Vec<String> =
+        serde_json::from_str(&row.try_get::<String, _>("allowed_contracts")?)
+            .map_err(|e| AppError::Internal(format!("corrupt allowed_contracts: {e}")))?;
+    Ok(DecodedTokenPolicy {
+        scopes,
+        per_tx,
+        daily,
+        allowed_recipients,
+        allowed_contracts,
+    })
+}
+
+fn pairing_status_str(status: PairingStatus) -> &'static str {
     match status {
-        ApprovalStatus::PendingApproval => "PENDING_APPROVAL",
-        ApprovalStatus::ApprovedSettled => "APPROVED_SETTLED",
-        ApprovalStatus::Rejected => "REJECTED",
-        ApprovalStatus::Expired => "EXPIRED",
-        ApprovalStatus::FailedOnchain => "FAILED_ONCHAIN",
-        ApprovalStatus::CancelledByFreeze => "CANCELLED_BY_FREEZE",
+        PairingStatus::Pending => "PENDING",
+        PairingStatus::Approved => "APPROVED",
+        PairingStatus::Claimed => "CLAIMED",
+        PairingStatus::Rejected => "REJECTED",
+        PairingStatus::Expired => "EXPIRED",
     }
+}
+
+fn approval_status_to_str(status: ApprovalStatus) -> &'static str {
+    status.as_str()
 }
 
 /// Parses an approval status query string (`PENDING_APPROVAL`, etc.).

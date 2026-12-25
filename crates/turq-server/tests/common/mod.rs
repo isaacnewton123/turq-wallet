@@ -13,7 +13,7 @@ use std::{
 
 use axum::{
     extract::{Path as AxumPath, Query, State as AxumState},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::IntoResponse,
     routing::{get, post},
     Json, Router,
@@ -59,8 +59,6 @@ pub struct MockSmartAccount {
 pub struct SettledMockTx {
     pub hash: String,
     pub ledger: u32,
-    pub source_g: String,
-    pub seq_num: i64,
 }
 
 pub struct MockLedgerState {
@@ -68,7 +66,6 @@ pub struct MockLedgerState {
     pub network_id: [u8; 32],
     pub ledger_seq: u32,
     pub simulated_min_resource_fee: u64,
-    pub force_fail_enforce_msg: Option<String>,
     pub next_nonce: i64,
     pub classic_accounts: HashMap<String, MockClassicAccount>,
     pub uploaded_wasms: HashSet<[u8; 32]>,
@@ -93,7 +90,6 @@ impl Default for MockLedgerState {
             network_id: sha256_bytes(STELLAR_TESTNET_PASSPHRASE.as_bytes()),
             ledger_seq: 50_000,
             simulated_min_resource_fee: 450_000,
-            force_fail_enforce_msg: None,
             next_nonce: 100,
             classic_accounts: HashMap::new(),
             uploaded_wasms: HashSet::new(),
@@ -121,10 +117,6 @@ pub struct MockStellarControl {
 impl MockStellarControl {
     pub async fn set_min_resource_fee(&self, fee: u64) {
         self.ledger.lock().await.simulated_min_resource_fee = fee;
-    }
-
-    pub async fn set_force_fail_enforce(&self, msg: Option<String>) {
-        self.ledger.lock().await.force_fail_enforce_msg = msg;
     }
 
     pub async fn set_sac_balance(&self, sac: &str, holder: &str, stroops: i128) {
@@ -162,22 +154,6 @@ impl MockStellarControl {
             .horizon_accounts
             .insert(g_address.to_owned(), account_json);
         guard.horizon_txs.insert(g_address.to_owned(), txs);
-    }
-
-    pub async fn set_smart_account_frozen(&self, c_address: &str, frozen: bool) {
-        if let Some(acct) = self.ledger.lock().await.smart_accounts.get_mut(c_address) {
-            acct.is_frozen = frozen;
-        }
-    }
-
-    pub async fn settled_transactions(&self) -> Vec<SettledMockTx> {
-        self.ledger
-            .lock()
-            .await
-            .settled_txs
-            .values()
-            .cloned()
-            .collect()
     }
 }
 
@@ -546,15 +522,6 @@ async fn handle_simulate_tx(
             }))
         }
         OperationBody::InvokeHostFunction(ihf) => {
-            if matches!(auth_mode, Some("enforce")) {
-                if let Some(ref forced_err) = state.force_fail_enforce_msg {
-                    return Ok(json!({
-                        "latestLedger": state.ledger_seq,
-                        "error": forced_err
-                    }));
-                }
-            }
-
             let source_g = muxed_to_g(&v1.tx.source_account);
             match execute_or_sim_host_fn(
                 &mut state,
@@ -679,8 +646,6 @@ async fn handle_send_tx(
         SettledMockTx {
             hash: tx_hash_hex.clone(),
             ledger: settled_ledger,
-            source_g,
-            seq_num: v1.tx.seq_num.0,
         },
     );
 
@@ -1097,17 +1062,4 @@ pub fn apply_headers(
         req = req.header(k, v);
     }
     req
-}
-
-pub fn parse_headers_map(headers: &[(String, String)]) -> HeaderMap {
-    let mut map = HeaderMap::new();
-    for (k, v) in headers {
-        if let (Ok(name), Ok(val)) = (
-            http::HeaderName::from_bytes(k.as_bytes()),
-            http::HeaderValue::from_str(v),
-        ) {
-            map.insert(name, val);
-        }
-    }
-    map
 }

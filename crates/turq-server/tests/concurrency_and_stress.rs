@@ -8,10 +8,7 @@ use std::sync::Arc;
 use futures::future::join_all;
 use rmcp::{model::CallToolRequestParams, ServiceExt};
 use serde_json::{json, Value};
-use turq_server::tx_builder::{
-    build_invoke_contract_envelope_b64, i128_to_scval, sign_soroban_auth_entries,
-    strkey_to_sc_address,
-};
+use turq_server::tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address};
 use turq_types::{
     McpErrorCode, McpErrorPayload, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
 };
@@ -71,8 +68,7 @@ async fn twenty_five_parallel_split_bypass_proposals_enforce_exact_daily_cap() {
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned();
     let mcp_url = format!("{}/mcp", harness.base_url);
 
-    // Launch 25 concurrent MCP tasks each requesting 20 XLM (200_000_000 stroops).
-    // Exactly 5 MUST succeed (= 100 XLM total), and 20 MUST fail with POLICY_LIMIT_EXCEEDED!
+    // 25 concurrent requests of 20 XLM each: 5 fit within the 100 XLM daily cap, 20 fail.
     let mut handles = Vec::with_capacity(25);
     for idx in 0..25u32 {
         let url = mcp_url.clone();
@@ -166,7 +162,7 @@ async fn ten_concurrent_sponsored_submissions_serialize_sequences_without_tx_bad
         .unwrap()
         .unwrap();
 
-    // Prepare 10 independent Recording Mode transactions, sign each with ML-DSA-65, and sponsor all 10 concurrently!
+    // Prepare 10 Recording Mode transactions, sign each with ML-DSA-65, and sponsor concurrently.
     let mut signed_xdrs = Vec::with_capacity(10);
     for _ in 0..10 {
         let (unsigned_xdr, _) = harness
@@ -230,9 +226,6 @@ async fn ten_concurrent_sponsored_submissions_serialize_sequences_without_tx_bad
         seq_before + 10,
         "relayer mutex must produce strictly sequential nonces"
     );
-
-    // Unused helper check clean
-    let _ = build_invoke_contract_envelope_b64;
 }
 
 #[tokio::test]

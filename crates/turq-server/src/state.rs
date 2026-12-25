@@ -86,6 +86,22 @@ impl AppState {
         &self,
         c_address: &str,
     ) -> Result<GetWalletOverviewOutput, AppError> {
+        let (overview, _, _) = self.fetch_account_snapshot(c_address).await?;
+        Ok(overview)
+    }
+
+    /// Fetches wallet overview, local wallet record, and on-chain `max_per_tx` in a single pass.
+    pub(crate) async fn fetch_account_snapshot(
+        &self,
+        c_address: &str,
+    ) -> Result<
+        (
+            GetWalletOverviewOutput,
+            Option<crate::db::WalletRecord>,
+            Option<StroopAmount>,
+        ),
+        AppError,
+    > {
         let wallet = self.db.get_wallet(c_address).await?;
         let deployed = self
             .rpc
@@ -94,14 +110,16 @@ impl AppState {
             .unwrap_or(false);
 
         let mut is_frozen = wallet.as_ref().is_some_and(|w| w.is_frozen);
+        let mut max_per_tx = None;
         let mut balances = Vec::new();
         if deployed {
-            if let Ok((chain_frozen, _)) = self
+            if let Ok((chain_frozen, chain_max)) = self
                 .rpc
                 .read_turq_account_policy(self.relayer.g_address(), c_address)
                 .await
             {
                 is_frozen = is_frozen || chain_frozen;
+                max_per_tx = chain_max;
             }
 
             if let Ok(xlm_bal) = self
@@ -133,13 +151,14 @@ impl AppState {
             }
         }
 
-        Ok(GetWalletOverviewOutput {
+        let overview = GetWalletOverviewOutput {
             c_address: c_address.to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             deployed,
             is_frozen,
             balances,
-        })
+        };
+        Ok((overview, wallet, max_per_tx))
     }
 
     /// Evaluates policy, simulates in Recording Mode, and queues a transfer approval under per-wallet lock.
@@ -282,7 +301,7 @@ impl AppState {
             ));
         }
 
-        // Prevent AI agents from proposing self-admin calls (rotate_signer, set_max_per_tx, set_frozen, upgrade) on the Smart Account itself.
+        // Reject proposals targeting the Smart Account's own admin methods.
         if input.contract_id == token.c_address {
             return Err((
                 McpErrorCode::ContractNotAllowlisted,
@@ -304,7 +323,7 @@ impl AppState {
             encoded_args.push(val);
         }
 
-        // If calling SEP-41 transfer/approve via generic contract_call, bind the effective value to max(estimated, arg[2]) to prevent budget bypass.
+        // Bind value for SEP-41 transfer/approve/deposit to max(estimated, arg[2]).
         let mut effective_value = input.estimated_value_stroops;
         if matches!(input.method.as_str(), "transfer" | "approve" | "deposit") {
             if let Some(arg_amt) = encoded_args.get(2).and_then(scval_to_i128) {
@@ -357,6 +376,8 @@ impl AppState {
             input
                 .reason
                 .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
                 .map(|r| format!(" ({r})"))
                 .unwrap_or_default()
         );
@@ -412,6 +433,10 @@ impl AppState {
             self.config.wallet_web_url.trim_end_matches('/')
         )
     }
+}
+
+pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
+    format!("https://lab.stellar.org/transactions-dashboard?txHash={tx_hash}&network=testnet")
 }
 
 fn short_addr(addr: &str) -> String {
