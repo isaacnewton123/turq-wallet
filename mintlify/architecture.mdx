@@ -65,11 +65,11 @@ flowchart TB
 | :--- | :--- | :--- |
 | `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`) | Post-quantum `CustomAccountInterface::__check_auth`, `MaxPerTx` enforcement, `set_frozen`, `rotate_signer`, `upgrade` |
 | `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic contract deployment from `SHA-256("turq:account:v1" \|\| pk)` |
-| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | Testnet reference dApp (SEP-41 savings vault + attestation registry) |
+| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | On-chain SEP-41 savings vault and post-quantum attestation contract |
 | `crates/turq-crypto` | Rust (Native + WebAssembly) | BIP-39 24-word mnemonic, HKDF-SHA256, ML-DSA-65, Argon2id/AES-GCM vault, `zeroize` |
 | `crates/turq-types` | Rust | Shared domain types, stroop arithmetic (`i128`), error codes, and risk flags |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer/faucet, classic `G...` auditor, SQLite queue, pairing, REST/SSE & MCP server |
-| `crates/turq-agent-demo` | Rust CLI | Standalone verification client exercising MCP end-to-end |
+| `crates/turq-agent-demo` | Rust CLI | Command-line MCP client for end-to-end verification |
 | `apps/web` | Next.js 16 (TypeScript) | Non-custodial browser wallet UI, Web Worker WASM signer, `/agent-setup/prompt.md`, `/pair/[id]` |
 
 ## Two-Pass Soroban Simulation

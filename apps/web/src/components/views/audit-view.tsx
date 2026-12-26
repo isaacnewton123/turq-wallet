@@ -211,7 +211,7 @@ export function AuditView() {
         </form>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted">Try a Testnet sample:</span>
+          <span className="text-muted">Quick check:</span>
           {relayerGAddress && (
             <button
               type="button"

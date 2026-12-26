@@ -138,9 +138,9 @@ A critical Protocol 30 implementation detail is the distinction between **Record
 
 ---
 
-## 5. `TurqPulse` Reference dApp Contract (`contracts/turq-pulse`)
+## 5. `TurqPulse` Vault & Attestation Contract (`contracts/turq-pulse`)
 
-To guarantee that Turq Wallet's **Explore / dApps** tab executes a genuine, verifiable Soroban dApp interaction on Testnet out of the box, `contracts/turq-pulse` provides two composable features that exercise `caller.require_auth()`:
+`contracts/turq-pulse` implements two on-chain workflows authorized via `Address::require_auth()`:
 
 1. **Quantum Savings Vault:**
    - `deposit(env: Env, user: Address, token: Address, amount: i128) -> Result<i128, PulseError>` — Calls `user.require_auth()`, validates `amount > 0`, invokes `TokenClient::new(&env, &token).transfer(&user, &current_contract, &amount)`, updates `persistent()` balance `Balance(user, token)`, extends TTL, and emits `Deposited`.

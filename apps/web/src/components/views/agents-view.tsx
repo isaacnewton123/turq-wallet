@@ -870,7 +870,7 @@ export function AgentsView() {
                           [
                             ["http", "Claude / Cursor Config"],
                             ["stdio", "Local Stdio Config"],
-                            ["cli", "Terminal Demo"],
+                            ["cli", "CLI Client"],
                           ] as const
                         ).map(([id, text]) => (
                           <button

@@ -11,14 +11,14 @@ In Stellar Protocol 30, every Soroban protocol that authorizes user actions via 
 Because Turq ships as a **standalone Web Wallet** (requiring no browser extension), it provides three complementary ways to interact with Soroban dApps:
 
 1. **Curated Explore / dApps Directory:** Discover Stellar ecosystem protocols categorized across DeFi, Payments, RWA, Oracles, and Agentic/x402 infrastructure.
-2. **Built-In Live Testnet dApp (`TurqPulse`) & Generic Contract Invoker:** Execute live Soroban invocations directly from the wallet UI with simulation previews and ML-DSA-65 signing.
+2. **Built-In Vault & Attestations (`TurqPulse`) & Generic Contract Invoker:** Execute live Soroban invocations directly from the wallet UI with simulation previews and ML-DSA-65 signing.
 3. **`Turq Connect` External Signing Connector:** A zero-extension URL deep-link and `window.postMessage` handshake allowing third-party web dApps to request ML-DSA-65 transaction or message signatures from Turq Wallet.
 
 ---
 
 ## 2. Explore / dApps Directory Schema
 
-The directory is served by `GET /api/v1/dapps` (and exposed to agents via `turq_list_dapps`). Each entry separates **live executable Testnet contracts** (invocable directly in-app) from **ecosystem reference protocols** (linking to documentation, explorer contracts, and ABI descriptors):
+The directory is served by `GET /api/v1/dapps` (and exposed to agents via `turq_list_dapps`). Each entry distinguishes **in-app executable contracts** from **curated ecosystem protocols** (linking to documentation, explorer contracts, and ABI descriptors):
 
 | Category | Featured Ecosystem Protocols | Live Testnet In-Wallet Actions |
 | :--- | :--- | :--- |

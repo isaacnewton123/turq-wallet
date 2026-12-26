@@ -239,12 +239,12 @@ export function ExploreView() {
     [dapps],
   );
 
-  const demoConnectHref = useMemo(() => {
+  const connectPreviewHref = useMemo(() => {
     const payload = encodeConnectPayload({
       method: "turq:sign_message",
-      appName: "Turq Demo App",
+      appName: "Turq Connect",
       message: "Confirm session with Turq Connect on Stellar Testnet",
-      summary: "Sign login proof for Turq Demo App",
+      summary: "Sign login proof with Turq Connect",
     });
     return `/sign?request=${encodeURIComponent(payload)}`;
   }, []);
@@ -793,13 +793,13 @@ export function ExploreView() {
         <div className="min-w-0 space-y-5 border-t border-hairline p-6">
           <div className="flex min-w-0 flex-col gap-3 rounded-2xl bg-well p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-ink">Extensionless Turq Connect Demo</p>
+              <p className="text-xs font-semibold text-ink">Turq Connect</p>
               <p className="mt-0.5 text-xs text-muted">
-                Test how external apps request wallet approval without installing a browser extension.
+                Preview how external apps request wallet approval without a browser extension.
               </p>
             </div>
             <Link
-              href={demoConnectHref}
+              href={connectPreviewHref}
               className="inline-flex shrink-0 items-center gap-2 rounded-full bg-secondary-container px-4 py-2 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
             >
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />

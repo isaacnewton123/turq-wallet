@@ -37,7 +37,7 @@ Fetch and execute the appropriate instructions to set me up for Turq Wallet from
 
 ---
 
-**Turq** (*Turing + Quantum*) is an open-source, non-custodial post-quantum Web Wallet and Model Context Protocol (**Turq MCP**) server built for **Stellar Protocol 30 ("Bell")**.
+**Turq** is a non-custodial post-quantum Web Wallet and Model Context Protocol (**Turq MCP**) server built for **Stellar Protocol 30**.
 
 Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 seed phrase** with on-chain **NIST FIPS 204 ML-DSA-65** signature verification (`CAP-0087`), an **Explore** dApps directory with extensionless Soroban contract interaction, a **Safety Check & Upgrade** tool for classic `G...` accounts, and a policy-gated **MCP server** that lets external AI agents inspect balances, audit accounts, and propose transactions without touching a private key or mnemonic.
 
@@ -56,7 +56,7 @@ Turq pairs a standalone browser wallet backed by a standard **24-word BIP-39 see
 - **Deterministic 24-Word BIP-39 → ML-DSA-65 Smart Accounts:** Generates 256-bit entropy client-side in Rust/WASM, derives an `ML-DSA-65` keypair via HKDF-SHA256 (`m/turq/65'/148'/0'`), and deploys a deterministic `C...` Soroban account via `TurqFactory`. Restoring the same 24 words on any machine resolves the exact same `C...` address.
 - **Native On-Chain Post-Quantum Authorization:** Every transfer, Soroban contract call, signer rotation, and freeze state change is authorized on-chain inside `TurqAccount::__check_auth` via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify` wrapper (backed by the Protocol 30 `CAP-0087` `verify_sig_ml_dsa_65` host function).
 - **Off-Chain Message Signing:** Signs arbitrary messages and dApp challenges inside browser WASM under an isolated FIPS 204 domain-separation context (`turq:message:v1`) that cannot replay against Soroban transaction authorizations (`turq:soroban-auth:v1`).
-- **Explore / dApps & `Turq Connect`:** Includes a curated Stellar ecosystem dApp directory, a live Testnet reference dApp (**Turq Pulse**, an on-chain savings vault and attestation registry), a generic Soroban Contract Invoker, and an extensionless deep-link / `postMessage` signing connector for external dApps.
+- **Explore / dApps & `Turq Connect`:** Includes a curated Stellar ecosystem dApp directory, **Turq Pulse** (an on-chain savings vault and attestation contract), a generic Soroban Contract Invoker, and an extensionless deep-link / `postMessage` signing connector for external dApps.
 - **Classic `G...` Quantum Exposure Audit & Migration:** Inspects any classic `G...` address against Horizon and Soroban RPC to report Ed25519 key exposure, multisig topology, issuer compliance flags, and blocking liabilities, then guides SAC migration into the user's Turq `C...` Smart Account.
 - **Turq MCP for AI Agents:** Exposes 8 structured MCP tools over **Streamable HTTP** (`/mcp`) and **Stdio** (`--mcp-stdio`), backed by per-tx and 24-hour rolling spending budgets, recipient/contract allowlists, an **Agent Approval Queue**, and one-click **Emergency Pause**.
 
@@ -115,7 +115,7 @@ turq-wallet/
 ├── contracts/
 │   ├── turq-account/              # Soroban ML-DSA-65 CustomAccountInterface contract
 │   ├── turq-factory/              # Deterministic salt-based account deployer
-│   └── turq-pulse/                # Live Testnet reference vault & attestation dApp
+│   └── turq-pulse/                # On-chain savings vault & post-quantum attestation contract
 ├── crates/
 │   ├── turq-crypto/               # Pure-Rust BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-GCM (native + WASM)
 │   ├── turq-types/                # Shared domain types, policy schemas, and risk flags
@@ -155,7 +155,7 @@ Turq is designed for zero-friction local execution with **no paid or external AP
 
 | Tool | Minimum Version | Purpose |
 | :--- | :--- | :--- |
-| **Rust & Cargo** | `1.91+` | Smart contracts, crypto core, backend, and CLI demo |
+| **Rust & Cargo** | `1.91+` | Smart contracts, crypto core, backend, and CLI client |
 | **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
 | **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | **wasm-pack** | `0.13+` | Packaging `crates/turq-crypto` for Next.js browser execution |
@@ -217,8 +217,8 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 | **Circle USDC SAC (Testnet)** | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | Canonical SEP-41 USDC contract |
 | **`TurqFactory` Contract** | `CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5) · `turq_factory.wasm` SHA-256: `c5c54c383a49552e3a902ed63c1a6e236d98af6f078be19d7d109d133b65410e` (`4,145 B`) |
 | **`TurqAccount` WASM Hash** | `df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/ca653200ab0d4416309dddb9af88e71acb4374ba6658f4f7ae2d9af53bb3064c) (`11,832 B`) |
-| **`TurqPulse` Reference dApp** | `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT) · `turq_pulse.wasm` SHA-256: `ec0afe8b237b8467b6fb3220cfaa568ff22a4e873d34ddbc41261622e5582bef` (`6,512 B`) |
-| **Live Sample `TurqAccount`** | `CASMTE763QWYTWDXRU6V5LV6GVMXTQCEYEWSJY5CCNDTPIB3XRKKQOFP` | [Deploy Tx](https://stellar.expert/explorer/testnet/tx/74b1c0735cf9d855c2348356f20f98fbac8554660dfcbacecc8c00089d64d741) (Ledger `6312712`) |
+| **`TurqPulse` Contract** | `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT) · `turq_pulse.wasm` SHA-256: `ec0afe8b237b8467b6fb3220cfaa568ff22a4e873d34ddbc41261622e5582bef` (`6,512 B`) |
+| **Deployed `TurqAccount`** | `CASMTE763QWYTWDXRU6V5LV6GVMXTQCEYEWSJY5CCNDTPIB3XRKKQOFP` | [Deploy Tx](https://stellar.expert/explorer/testnet/tx/74b1c0735cf9d855c2348356f20f98fbac8554660dfcbacecc8c00089d64d741) (Ledger `6312712`) |
 | **ML-DSA-65 Proof: XLM Transfer** | `044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb` | `2.5 XLM` (`CAP-0087` `__check_auth`, Ledger `6312714`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb&network=testnet) |
 | **ML-DSA-65 Proof: `TurqPulse::attest`** | `d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c` | On-chain PQ attestation (Ledger `6312715`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c) · [Stellar Lab](https://lab.stellar.org/transactions-dashboard?txHash=d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c&network=testnet) |
 

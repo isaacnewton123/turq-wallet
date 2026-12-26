@@ -1,7 +1,7 @@
 #![no_std]
 #![deny(unsafe_code)]
 
-//! Reference Testnet savings vault and post-quantum attestation dApp for Turq.
+//! On-chain savings vault and post-quantum attestation contract for Turq.
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
@@ -81,7 +81,7 @@ pub struct Attested {
     pub timestamp: u64,
 }
 
-/// Reference Soroban vault and attestation contract for Turq.
+/// Soroban savings vault and post-quantum attestation contract for Turq.
 #[contract]
 pub struct TurqPulse;
 

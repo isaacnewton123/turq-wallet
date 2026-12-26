@@ -110,7 +110,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | :--- | :--- | :--- |
 | `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`) | Post-quantum `CustomAccountInterface` verifying ML-DSA-65 via Protocol 30 (`CAP-0087`) |
 | `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic `C...` deployment from `SHA-256("turq:account:v1" \|\| pk)` |
-| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | Live Testnet savings vault and post-quantum attestation reference dApp |
+| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | On-chain savings vault and post-quantum attestation contract |
 | `crates/turq-crypto` | Rust (native + `wasm32-unknown-unknown`) | BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-256-GCM vault, `zeroize` |
 | `crates/turq-types` | Rust | Shared policy, audit, error, and approval domain models |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |

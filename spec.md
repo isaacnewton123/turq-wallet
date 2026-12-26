@@ -1,6 +1,6 @@
 # SPEC.md — Turq (Post-Quantum Web Wallet + MCP for AI Agents on Stellar)
 
-> **Product Name:** **Turq** (*Turing + Quantum*) — **Turq Wallet** & **Turq MCP**  
+> **Product:** **Turq Wallet** & **Turq MCP**  
 > **Document Scope:** Defines the **problem, user journeys, hard constraints, and release criteria** without prescribing rigid implementation details, leaving architecture, crate selection, and UI design open to the cleanest technical solution against Stellar Protocol 30.
 
 ---
@@ -9,7 +9,7 @@
 
 ### Why Now
 1. **Post-Quantum Urgency:** Industry-wide cryptographic migration guidance (including NIST FIPS 204 standardization and accelerated enterprise PQC timelines) has pushed crypto holders and teams to seek practical quantum-resistant self-custody today rather than waiting until classical keys are compromised.
-2. **Protocol Ready, Consumer UX Missing:** Stellar Protocol 30 ("Bell") introduced native **ML-DSA (NIST FIPS 204)** post-quantum signature verification for Soroban smart accounts (CAP-87). Despite protocol-level readiness, everyday users still lack a clean, Phantom/MetaMask-caliber wallet experience to create a post-quantum wallet, explore and interact with Stellar dApps, check if their classic address is exposed, and migrate safely.
+2. **Protocol Ready, Consumer UX Missing:** Stellar Protocol 30 introduced native **ML-DSA (NIST FIPS 204)** post-quantum signature verification for Soroban smart accounts (CAP-87). Despite protocol-level readiness, everyday users still lack a clean, Phantom/MetaMask-caliber wallet experience to create a post-quantum wallet, explore and interact with Stellar dApps, check if their classic address is exposed, and migrate safely.
 3. **AI Agents Cannot Safely Hold Root Keys:** AI agents (Claude Desktop, Cursor, autonomous trading and payment agents) increasingly interact with on-chain wallets via **Model Context Protocol (MCP)**. Handing an AI agent a raw seed phrase or unconstrained key creates severe drain risk from prompt injection or model errors.
 
 ### What Turq Solves
@@ -26,7 +26,7 @@
 1. **Real Execution:** Everything runs cleanly from a fresh clone and executes real, verifiable transactions on Stellar Testnet (no mocked signatures or simulated chain state).
 2. **Complete Consumer Experience:** Goes beyond a bare contract vault by delivering a cohesive standalone wallet with onboarding, transfers, message signing, dApps Explore, and a classic-account quantum audit.
 3. **Practical Everyday Utility:** Useful both for crypto holders migrating to quantum-safe self-custody and for developers connecting AI agents to Stellar safely.
-4. **Trustworthy Open-Source Codebase:** Clean, modular, readable code that other developers can audit, fork, and build on.
+4. **Auditable Codebase:** Clean, modular, readable code built for security review and long-term maintenance.
 
 ---
 
@@ -68,7 +68,7 @@ The following areas are intentionally left open to be designed against the lates
 - Design of the **Explore / dApps** directory, live Testnet dApp interaction flow, and external dApp signing connector.
 - MCP tool schemas, persistence layer for pending approvals and scoped tokens, and Testnet relayer implementation.
 - Visual identity, layout, and micro-interactions of the Turq Wallet UI.
-- Developer-ready `README.md` (clear architecture, setup, "How to run", deployed Testnet Contract ID & sample Tx Hashes) and `AGENTS.md` (how AI agents connect and interact with Turq MCP).
+- Developer-ready `README.md` (clear architecture, setup, "How to run", deployed Testnet Contract ID & verified Tx Hashes) and `AGENTS.md` (how AI agents connect and interact with Turq MCP).
 
 ---
 
@@ -78,6 +78,6 @@ Turq v0.1 is ready for release when:
 - [x] A new user can create a 24-word Turq Wallet in the browser, fund it on Testnet via the server's Native XLM SAC faucet (Friendbot only funds classic `G...` accounts), and execute a real ML-DSA-verified transfer with a verifiable Stellar Lab Tx Hash.
 - [x] Importing the same 24 words deterministically restores the exact same ML-DSA wallet.
 - [x] Users can open **Explore** inside Turq Wallet, browse Stellar ecosystem dApps, and execute at least one real Testnet Soroban dApp / contract interaction signed with ML-DSA from their Quantum Smart Account.
-- [x] An AI Agent (or included CLI demo script) can connect via Turq MCP using a scoped token, audit a classic `G...` address, and submit a transfer or contract-call request that appears in the Turq Wallet Approval Queue.
+- [x] An AI Agent (or included CLI client) can connect via Turq MCP using a scoped token, audit a classic `G...` address, and submit a transfer or contract-call request that appears in the Turq Wallet Approval Queue.
 - [x] Approving the request in Turq Wallet signs with ML-DSA in the browser and settles on Stellar Testnet; revoking the token or freezing the wallet immediately blocks further agent actions.
 - [x] A clean `git clone` builds and runs cleanly following `README.md` and `AGENTS.md`.

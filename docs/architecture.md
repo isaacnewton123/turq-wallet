@@ -77,11 +77,11 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | `contracts/turq-account` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Implements `CustomAccountInterface::__check_auth` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`), on-chain freeze lock, per-tx spend cap, signer rotation, and gated WASM upgrades. |
 | `contracts/turq-factory` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Deterministic account deployer computing `salt = SHA-256("turq:account:v1" \|\| pk)` so every 24-word phrase maps to a unique `C...` address. |
-| `contracts/turq-pulse` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Reference Testnet dApp combining a SEP-41 XLM savings vault (`deposit` / `withdraw`) and post-quantum attestation registry (`attest`). |
+| `contracts/turq-pulse` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | On-chain Soroban contract combining a SEP-41 XLM savings vault (`deposit` / `withdraw`) and post-quantum attestation registry (`attest`). |
 | `crates/turq-crypto` | Rust Library + `cdylib` WASM | `bip39`, `hkdf`, `sha2`, `ml-dsa`, `argon2`, `aes-gcm`, `zeroize`, `wasm-bindgen` | Deterministic key derivation, FIPS 204 signing/verification, domain-bound message hashing, and encrypted browser vault serialization. |
 | `crates/turq-types` | Rust Shared Types | `serde`, `schemars`, `thiserror` | Shared structs for wallet status, scoped tokens, policy limits, risk flags, approval states, and quantum audit reports. |
 | `crates/turq-server` | Rust Async Service | `tokio`, `axum`, `rmcp`, `sqlx` (SQLite), `reqwest`, `ed25519-dalek` | Hosts REST/SSE endpoints, `/mcp` Streamable HTTP & `--mcp-stdio`, SQLite persistence, classic `G...` auditor, and Testnet fee-payer relayer. |
-| `crates/turq-agent-demo` | Rust CLI Binary | `rmcp` (client), `tokio`, `reqwest` | Zero-API-key terminal verification harness executing the full MCP pairing, audit, proposal, approval polling, and revocation flow. |
+| `crates/turq-agent-demo` | Rust CLI Binary | `rmcp` (client), `tokio`, `reqwest` | Command-line MCP client executing the full pairing, audit, proposal, approval polling, and revocation flow. |
 | `apps/web` | Next.js App Router (TS) | `next`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone consumer Web Wallet (dark & light themes) hosting the WASM signer, Explore/dApps hub, Quantum Audit wizard, and Agent Approval Queue. |
 
 ---
