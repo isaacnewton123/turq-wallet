@@ -116,6 +116,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
 | `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
+| `apps/extension` | TypeScript (WXT + React + Vite) | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider |
 
 ### Non-Negotiable Cryptographic & Security Invariants
 

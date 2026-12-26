@@ -1,0 +1,49 @@
+{
+  "name": "turq-wallet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Post-quantum Stellar wallet with local ML-DSA-65 signing, classic account safety checks, and scoped AI assistant approvals.",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:brave": "wxt -b brave",
+    "dev:edge": "wxt -b edge",
+    "dev:opera": "wxt -b opera",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:brave": "wxt build -b brave",
+    "build:edge": "wxt build -b edge",
+    "build:opera": "wxt build -b opera",
+    "build:firefox": "wxt build -b firefox",
+    "build:all": "bun run build && bun run build:brave && bun run build:edge && bun run build:opera && bun run build:firefox",
+    "zip": "wxt zip",
+    "zip:brave": "wxt zip -b brave",
+    "zip:edge": "wxt zip -b edge",
+    "zip:opera": "wxt zip -b opera",
+    "zip:firefox": "wxt zip -b firefox",
+    "zip:all": "bun run zip && bun run zip:brave && bun run zip:edge && bun run zip:opera && bun run zip:firefox",
+    "compile": "wxt prepare && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node scripts/verify-extension-e2e.mjs",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "lucide-react": "^1.93.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@wxt-dev/module-react": "^1.1.5",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "web-ext": "^10.5.0",
+    "wxt": "^0.21.3"
+  }
+}

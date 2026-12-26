@@ -122,7 +122,8 @@ turq-wallet/
 │   ├── turq-server/               # Axum REST/SSE API, Testnet fee-payer relayer, auditor, and rmcp MCP server
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
 ├── apps/
-│   └── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
+│   ├── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
+│   └── extension/                 # Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox)
 ├── docs/                          # Markdown specifications (architecture, crypto, MCP, contracts)
 ├── mintlify/                      # Public Mintlify documentation site (https://docs.turqwallet.xyz)
 ├── AGENTS.md                      # Turq MCP integration guide and contributor invariants
