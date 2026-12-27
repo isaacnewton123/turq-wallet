@@ -1,6 +1,5 @@
 import {
   AlertOctagon,
-  ChevronDown,
   Eye,
   EyeOff,
   Globe,
@@ -13,7 +12,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
-import { MessageSignTool } from "@/components/message-sign-tool";
 import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
@@ -538,20 +536,6 @@ export function SettingsView() {
           </form>
         )}
       </section>
-
-      {/* Message Signing */}
-      <details className="surface-sheet group w-full min-w-0 max-w-full">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm font-semibold text-ink sm:p-5 [&::-webkit-details-marker]:hidden">
-          <span>Developer &amp; message signing tools</span>
-          <ChevronDown
-            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="min-w-0 border-t border-hairline p-4 sm:p-6">
-          <MessageSignTool />
-        </div>
-      </details>
 
       {/* Advanced Cryptography */}
       <TechDetails label="Advanced cryptography & key settings">

@@ -731,3 +731,45 @@ export async function resolveExpirationLedger(rpcUrl: string): Promise<number> {
     return 60_000;
   }
 }
+
+export interface InspectedSorobanTx {
+  contractId: string | null;
+  method: string | null;
+  argCount: number;
+  operationType: string | null;
+}
+
+/** Extracts target contract ID, method name, and argument count from a base64 Soroban TransactionEnvelope. */
+export function inspectSorobanTransactionXdr(
+  unsignedXdrB64: string,
+): InspectedSorobanTx {
+  try {
+    const env = xdr.TransactionEnvelope.fromXDR(unsignedXdrB64, "base64");
+    if (env.type !== "envelopeTypeTx") {
+      return { contractId: null, method: null, argCount: 0, operationType: env.type };
+    }
+    const op = env.v1.tx.operations[0];
+    if (!op) {
+      return { contractId: null, method: null, argCount: 0, operationType: null };
+    }
+    if (op.body.type !== "invokeHostFunction") {
+      return { contractId: null, method: null, argCount: 0, operationType: op.body.type };
+    }
+    const hostFn = op.body.invokeHostFunctionOp.hostFunction;
+    if (hostFn.type !== "hostFunctionTypeInvokeContract") {
+      return {
+        contractId: null,
+        method: hostFn.type,
+        argCount: 0,
+        operationType: op.body.type,
+      };
+    }
+    const invoke = hostFn.invokeContract;
+    const contractId = Address.fromScAddress(invoke.contractAddress).toString();
+    const method = invoke.functionName.toString();
+    const argCount = invoke.args.length;
+    return { contractId, method, argCount, operationType: op.body.type };
+  } catch {
+    return { contractId: null, method: null, argCount: 0, operationType: null };
+  }
+}

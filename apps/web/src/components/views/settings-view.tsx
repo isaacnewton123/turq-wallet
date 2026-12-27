@@ -2,7 +2,6 @@
 
 import {
   AlertOctagon,
-  ChevronDown,
   Eye,
   EyeOff,
   HelpCircle,
@@ -15,7 +14,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddressPill } from "@/components/address-pill";
-import { MessageSignTool } from "@/components/message-sign-tool";
 import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
@@ -364,20 +362,6 @@ export function SettingsView() {
           </form>
         )}
       </section>
-
-      {/* Collapsible Message Signing & Verification Tool */}
-      <details className="surface-sheet group w-full min-w-0 max-w-full">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-6 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
-          <span>Developer &amp; message signing tools</span>
-          <ChevronDown
-            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="min-w-0 border-t border-hairline p-6">
-          <MessageSignTool />
-        </div>
-      </details>
 
       {/* Collapsible Advanced Cryptography & Key Rotation */}
       <TechDetails label="Advanced cryptography & key settings">

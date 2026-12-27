@@ -1,18 +1,11 @@
 "use client";
 
-import {
-  CheckCircle2,
-  ChevronDown,
-  Eye,
-  Lock,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
-  ReviewCard,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewTwoButtonFooter,
@@ -20,10 +13,7 @@ import {
 } from "@/components/review-card";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import {
-  formatFriendlyAmount,
-  parseUnits7ToStroops,
-} from "@/lib/stroops";
+import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
 import type { PairingSessionPublic, TokenScope } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 
@@ -45,6 +35,7 @@ const EXPIRATION_OPTIONS = [
 ] as const;
 
 export function AgentPairView() {
+  const router = useRouter();
   const params = useParams<{ pairingId: string }>();
   const searchParams = useSearchParams();
   const pairingId = params?.pairingId ?? "";
@@ -57,7 +48,6 @@ export function AgentPairView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Editable safety guardrails initialized from server session
   const [label, setLabel] = useState("");
   const [scopes, setScopes] = useState<TokenScope[]>([]);
   const [perTxXlm, setPerTxXlm] = useState("25");
@@ -92,43 +82,59 @@ export function AgentPairView() {
 
   if (status !== "unlocked" || !identity) {
     return (
-      <ReviewInlineGateCard
-        status={status}
-        contextSubtitle="Unlock your wallet to review and approve this AI assistant connection."
-        noVaultSubtitle="Create or import a Turq wallet before connecting AI assistants."
-        loadingText="Loading pairing request…"
-      />
+      <FullReviewScaffold
+        headerLabel="Sign in with Turq"
+        title="Unlock to connect assistant"
+        subtitle="Unlock your wallet to review and approve this AI assistant connection."
+      >
+        <ReviewInlineGateCard
+          status={status}
+          contextSubtitle="Unlock your wallet to review and approve this AI assistant connection."
+          noVaultSubtitle="Create or import a Turq wallet before connecting AI assistants."
+          loadingText="Loading pairing request…"
+        />
+      </FullReviewScaffold>
     );
   }
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
-        Loading assistant connection request…
-      </div>
+      <FullReviewScaffold
+        headerLabel="Sign in with Turq"
+        title="Loading request…"
+        accountAddress={identity.c_address}
+        onBack={() => router.push("/agents")}
+      >
+        <div className="rounded-2xl border border-hairline bg-well p-6 text-center text-xs text-muted">
+          Loading assistant connection request…
+        </div>
+      </FullReviewScaffold>
     );
   }
 
   if (loadError || !session) {
     return (
-      <ReviewCard
+      <FullReviewScaffold
+        headerLabel="Sign in with Turq"
         title="Connection link unavailable"
-        maxWidthClass="max-w-[460px]"
+        accountAddress={identity.c_address}
+        onBack={() => router.push("/agents")}
+        footer={
+          <Link
+            href="/agents"
+            className="inline-flex h-11 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            Back to AI Assistants
+          </Link>
+        }
       >
         <ReviewErrorBox>{loadError ?? "Pairing session not found."}</ReviewErrorBox>
-        <Link
-          href="/agents"
-          className="inline-flex h-11 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-        >
-          Back to AI Assistants
-        </Link>
-      </ReviewCard>
+      </FullReviewScaffold>
     );
   }
 
   const codeMismatch =
-    Boolean(urlCode) &&
-    urlCode.toUpperCase() !== session.user_code.toUpperCase();
+    Boolean(urlCode) && urlCode.toUpperCase() !== session.user_code.toUpperCase();
   const isPending = session.status === "PENDING";
   const isApproved = session.status === "APPROVED" || session.status === "CLAIMED";
   const hasProposeScope =
@@ -206,11 +212,14 @@ export function AgentPairView() {
   };
 
   return (
-    <ReviewCard
+    <FullReviewScaffold
+      headerLabel="Sign in with Turq"
       title={`${session.client_name} wants to connect to your wallet`}
       subtitle="Choose permissions and spending limits below before authorizing access."
       accountAddress={identity.c_address}
-      maxWidthClass="max-w-[460px]"
+      onBack={() => router.push("/agents")}
+      backLabel="Back to AI Assistants"
+      backDisabled={busy}
       footer={
         isPending ? (
           <ReviewTwoButtonFooter
@@ -226,14 +235,13 @@ export function AgentPairView() {
         ) : (
           <Link
             href="/agents"
-            className="inline-flex h-11 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+            className="inline-flex h-11 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high"
           >
             Go to AI Assistants
           </Link>
         )
       }
     >
-      {/* Confirmation code badge */}
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-4 py-3 text-xs">
         <span className="text-muted">Confirmation code</span>
         <span
@@ -253,9 +261,7 @@ export function AgentPairView() {
       )}
 
       <div className="space-y-2">
-        <p className="px-1 text-xs font-medium text-muted">
-          Permissions requested
-        </p>
+        <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
         <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
           <div className="flex items-start gap-3 p-4">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
@@ -275,9 +281,7 @@ export function AgentPairView() {
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink">
-                {hasProposeScope
-                  ? "Propose actions for your approval"
-                  : "Read-only assistant session"}
+                {hasProposeScope ? "Propose actions for your approval" : "Read-only assistant session"}
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {hasProposeScope
@@ -301,7 +305,6 @@ export function AgentPairView() {
         </div>
       </div>
 
-      {/* Expandable Guardrail Details & Customization */}
       <details className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well">
         <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container [&::-webkit-details-marker]:hidden">
           <span>View Details &amp; Limits</span>
@@ -454,6 +457,6 @@ export function AgentPairView() {
           Ask {session.client_name} to start a fresh Turq pairing session.
         </ReviewErrorBox>
       )}
-    </ReviewCard>
+    </FullReviewScaffold>
   );
 }

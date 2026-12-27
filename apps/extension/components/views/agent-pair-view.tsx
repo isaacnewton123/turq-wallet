@@ -1,15 +1,7 @@
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronDown,
-  Eye,
-  Lock,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
-  ReviewCard,
   ReviewErrorBox,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
@@ -90,24 +82,38 @@ export function AgentPairView() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-xs text-muted">
-        Loading assistant connection request…
-      </div>
+      <FullReviewScaffold
+        headerLabel="Sign in with Turq"
+        title="Loading request…"
+        accountAddress={identity.c_address}
+        onBack={() => push("/agents")}
+      >
+        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted">
+          Loading assistant connection request…
+        </div>
+      </FullReviewScaffold>
     );
   }
 
   if (loadError || !session) {
     return (
-      <ReviewCard title="Connection link unavailable" maxWidthClass="max-w-[460px]">
+      <FullReviewScaffold
+        headerLabel="Sign in with Turq"
+        title="Connection link unavailable"
+        accountAddress={identity.c_address}
+        onBack={() => push("/agents")}
+        footer={
+          <button
+            type="button"
+            onClick={() => push("/agents")}
+            className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            Back to AI Assistants
+          </button>
+        }
+      >
         <ReviewErrorBox>{loadError ?? "Pairing session not found."}</ReviewErrorBox>
-        <button
-          type="button"
-          onClick={() => push("/agents")}
-          className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-        >
-          Back to AI Assistants
-        </button>
-      </ReviewCard>
+      </FullReviewScaffold>
     );
   }
 
@@ -190,257 +196,249 @@ export function AgentPairView() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[460px] space-y-3">
-      <button
-        type="button"
-        onClick={() => push("/agents")}
-        className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-        Back to AI Assistants
-      </button>
-
-      <ReviewCard
-        title={`${session.client_name} wants to connect to your wallet`}
-        subtitle="Choose permissions and spending limits below before authorizing access."
-        accountAddress={identity.c_address}
-        maxWidthClass="max-w-[460px]"
-        footer={
-          isPending ? (
-            <ReviewTwoButtonFooter
-              cancelLabel="Cancel"
-              onCancel={() => void handleReject()}
-              confirmLabel={busy ? "Signing…" : "Allow & Sign In"}
-              onConfirm={() => void handleApprove()}
-              cancelDisabled={busy}
-              confirmDisabled={busy}
-              cancelTestId="pair-reject-btn"
-              confirmTestId="pair-approve-btn"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => push("/agents")}
-              className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high"
-            >
-              Go to AI Assistants
-            </button>
-          )
-        }
-      >
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs">
-          <span className="text-muted">Confirmation code</span>
-          <span
-            data-testid="pair-user-code"
-            translate="no"
-            className="rounded-lg border border-hairline bg-card px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-primary"
+    <FullReviewScaffold
+      headerLabel="Sign in with Turq"
+      title={`${session.client_name} wants to connect to your wallet`}
+      subtitle="Choose permissions and spending limits below before authorizing access."
+      accountAddress={identity.c_address}
+      onBack={() => push("/agents")}
+      backLabel="Back to AI Assistants"
+      backDisabled={busy}
+      footer={
+        isPending ? (
+          <ReviewTwoButtonFooter
+            cancelLabel="Cancel"
+            onCancel={() => void handleReject()}
+            confirmLabel={busy ? "Signing…" : "Allow & Sign In"}
+            onConfirm={() => void handleApprove()}
+            cancelDisabled={busy}
+            confirmDisabled={busy}
+            cancelTestId="pair-reject-btn"
+            confirmTestId="pair-approve-btn"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => push("/agents")}
+            className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high"
           >
-            {session.user_code}
-          </span>
-        </div>
+            Go to AI Assistants
+          </button>
+        )
+      }
+    >
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs">
+        <span className="text-muted">Confirmation code</span>
+        <span
+          data-testid="pair-user-code"
+          translate="no"
+          className="rounded-lg border border-hairline bg-card px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-primary"
+        >
+          {session.user_code}
+        </span>
+      </div>
 
-        {codeMismatch && (
-          <ReviewWarningBox title="Confirmation code mismatch">
-            This link included code <code className="font-mono">{urlCode}</code>, which differs from{" "}
-            <code className="font-mono">{session.user_code}</code>. Only continue if you started this pairing yourself.
-          </ReviewWarningBox>
-        )}
+      {codeMismatch && (
+        <ReviewWarningBox title="Confirmation code mismatch">
+          This link included code <code className="font-mono">{urlCode}</code>, which differs from{" "}
+          <code className="font-mono">{session.user_code}</code>. Only continue if you started this pairing yourself.
+        </ReviewWarningBox>
+      )}
 
-        <div className="space-y-2">
-          <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
-          <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
-            <div className="flex items-start gap-2.5 p-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">See your balances and activity</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                  Read-only access to token balances, audit checks, and transaction status.
-                </p>
-              </div>
+      <div className="space-y-2">
+        <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
+        <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
+          <div className="flex items-start gap-2.5 p-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-
-            <div className="flex items-start gap-2.5 p-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">
-                  {hasProposeScope ? "Propose actions for your approval" : "Read-only session"}
-                </p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                  {hasProposeScope
-                    ? "Any transfer or app action waits for your explicit ML-DSA-65 signature."
-                    : "This assistant can inspect state but cannot propose outgoing transactions."}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5 p-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">Your recovery words stay private</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                  Your 24-word seed phrase and ML-DSA-65 private key never leave this browser.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <details className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-container [&::-webkit-details-marker]:hidden">
-            <span>View Details &amp; Limits</span>
-            <ChevronDown
-              className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
-              aria-hidden="true"
-            />
-          </summary>
-          <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Daily Limit</span>
-                <span className="font-mono font-semibold tabular-nums text-ink">
-                  {dailyXlm || "0"} XLM
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Per-request Limit</span>
-                <span className="font-mono font-semibold tabular-nums text-ink">
-                  {perTxXlm || "0"} XLM
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">Network</span>
-                <span className="font-medium text-ink">Stellar Testnet</span>
-              </div>
-            </div>
-
-            {isPending && (
-              <div className="space-y-3 border-t border-hairline pt-3">
-                <div>
-                  <label htmlFor="pair-label-input" className="block text-[11px] font-medium text-ink">
-                    Assistant label
-                  </label>
-                  <input
-                    id="pair-label-input"
-                    type="text"
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label htmlFor="pair-pertx-input" className="block text-[11px] font-medium text-ink">
-                      Max per request (XLM)
-                    </label>
-                    <input
-                      id="pair-pertx-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={perTxXlm}
-                      onChange={(e) => setPerTxXlm(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="pair-daily-input" className="block text-[11px] font-medium text-ink">
-                      Daily limit (XLM)
-                    </label>
-                    <input
-                      id="pair-daily-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={dailyXlm}
-                      onChange={(e) => setDailyXlm(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block text-[11px] font-medium text-ink">Expires after</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {EXPIRATION_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.seconds}
-                        type="button"
-                        onClick={() => setTtlSeconds(opt.seconds)}
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                          ttlSeconds === opt.seconds
-                            ? "bg-tab-active text-ink"
-                            : "border border-hairline bg-card text-muted hover:text-ink"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block text-[11px] font-medium text-ink">Granted scopes</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_SCOPES.map((item) => (
-                      <label
-                        key={item.scope}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={scopes.includes(item.scope)}
-                          onChange={() => toggleScope(item.scope)}
-                          className="h-3 w-3 accent-[var(--primary)]"
-                        />
-                        {item.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </details>
-
-        {isApproved && (
-          <div
-            data-testid="pair-approved-banner"
-            className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
-              <p className="text-[11px] opacity-90">
-                {session.status === "CLAIMED"
-                  ? "Your assistant has retrieved its scoped connection key."
-                  : "Your assistant is picking up its scoped connection key now."}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink">See your balances and activity</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Read-only access to token balances, audit checks, and transaction status.
               </p>
             </div>
           </div>
-        )}
 
-        {session.status === "REJECTED" && (
-          <div
-            role="status"
-            data-testid="pair-rejected-banner"
-            className="flex items-start gap-2 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
-          >
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Connection declined. Nothing was authorized.</span>
+          <div className="flex items-start gap-2.5 p-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink">
+                {hasProposeScope ? "Propose actions for your approval" : "Read-only session"}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                {hasProposeScope
+                  ? "Any transfer or app action waits for your explicit ML-DSA-65 signature."
+                  : "This assistant can inspect state but cannot propose outgoing transactions."}
+              </p>
+            </div>
           </div>
-        )}
 
-        {session.status === "EXPIRED" && (
-          <ReviewErrorBox title="Connection link expired">
-            Ask {session.client_name} to start a fresh Turq pairing session.
-          </ReviewErrorBox>
-        )}
-      </ReviewCard>
-    </div>
+          <div className="flex items-start gap-2.5 p-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ink">Your recovery words stay private</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                Your 24-word seed phrase and ML-DSA-65 private key never leave this browser.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-container [&::-webkit-details-marker]:hidden">
+          <span>View Details &amp; Limits</span>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Daily Limit</span>
+              <span className="font-mono font-semibold tabular-nums text-ink">
+                {dailyXlm || "0"} XLM
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Per-request Limit</span>
+              <span className="font-mono font-semibold tabular-nums text-ink">
+                {perTxXlm || "0"} XLM
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Network</span>
+              <span className="font-medium text-ink">Stellar Testnet</span>
+            </div>
+          </div>
+
+          {isPending && (
+            <div className="space-y-3 border-t border-hairline pt-3">
+              <div>
+                <label htmlFor="pair-label-input" className="block text-[11px] font-medium text-ink">
+                  Assistant label
+                </label>
+                <input
+                  id="pair-label-input"
+                  type="text"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="pair-pertx-input" className="block text-[11px] font-medium text-ink">
+                    Max per request (XLM)
+                  </label>
+                  <input
+                    id="pair-pertx-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={perTxXlm}
+                    onChange={(e) => setPerTxXlm(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pair-daily-input" className="block text-[11px] font-medium text-ink">
+                    Daily limit (XLM)
+                  </label>
+                  <input
+                    id="pair-daily-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={dailyXlm}
+                    onChange={(e) => setDailyXlm(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-ink">Expires after</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXPIRATION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => setTtlSeconds(opt.seconds)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        ttlSeconds === opt.seconds
+                          ? "bg-tab-active text-ink"
+                          : "border border-hairline bg-card text-muted hover:text-ink"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-ink">Granted scopes</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_SCOPES.map((item) => (
+                    <label
+                      key={item.scope}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={scopes.includes(item.scope)}
+                        onChange={() => toggleScope(item.scope)}
+                        className="h-3 w-3 accent-[var(--primary)]"
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
+
+      {isApproved && (
+        <div
+          data-testid="pair-approved-banner"
+          className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
+            <p className="text-[11px] opacity-90">
+              {session.status === "CLAIMED"
+                ? "Your assistant has retrieved its scoped connection key."
+                : "Your assistant is picking up its scoped connection key now."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {session.status === "REJECTED" && (
+        <div
+          role="status"
+          data-testid="pair-rejected-banner"
+          className="flex items-start gap-2 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
+        >
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Connection declined. Nothing was authorized.</span>
+        </div>
+      )}
+
+      {session.status === "EXPIRED" && (
+        <ReviewErrorBox title="Connection link expired">
+          Ask {session.client_name} to start a fresh Turq pairing session.
+        </ReviewErrorBox>
+      )}
+    </FullReviewScaffold>
   );
 }

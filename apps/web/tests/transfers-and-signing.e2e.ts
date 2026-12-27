@@ -10,9 +10,10 @@ import {
   navigatePrimary,
   openAccountMenu,
   test,
+  unlockIfPrompted,
 } from "./support/fixtures";
 
-describe("transfers and message signing", { tags: ["transfers", "signing"] }, () => {
+describe("transfers and full-view signing", { tags: ["transfers", "signing"] }, () => {
   test("opens the transfer form directly when deep-linking from the token detail sheet", async ({
     app,
     screen,
@@ -37,7 +38,7 @@ describe("transfers and message signing", { tags: ["transfers", "signing"] }, ()
     await expect(screen.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`)).toBeHidden();
   });
 
-  test("applies the 25% preset and settles an ML-DSA-65 sponsored XLM transfer", async ({
+  test("applies the 25% preset and settles an ML-DSA-65 sponsored XLM transfer in full-view", async ({
     app,
     screen,
   }) => {
@@ -54,12 +55,12 @@ describe("transfers and message signing", { tags: ["transfers", "signing"] }, ()
     await screen.getByLabel("Amount (XLM)").fill("12.5");
     await screen.getByRole("button", "Review transfer").tap();
 
-    const dialog = screen.getByRole("dialog");
-    await dialog.waitFor();
-    await dialog.getByText("View technical details", { exact: false }).tap();
-    await dialog.getByText(/CAP-0087.*ML-DSA-65/i).waitFor();
+    const reviewScreen = screen.getByTestId("full-approval-screen");
+    await reviewScreen.waitFor();
+    await reviewScreen.getByText("View technical details", { exact: false }).tap();
+    await reviewScreen.getByText(/CAP-0087.*ML-DSA-65/i).waitFor();
     await screen.getByTestId("approval-confirm-btn").tap();
-    await dialog.waitFor({ state: "hidden" });
+    await reviewScreen.waitFor({ state: "hidden" });
 
     const transferToast = screen
       .getByTestId("toast-success")
@@ -75,40 +76,31 @@ describe("transfers and message signing", { tags: ["transfers", "signing"] }, ()
     );
   });
 
-  test("signs an off-chain message and verifies the ML-DSA-65 signature", async ({
-    app,
-    screen,
-  }) => {
+  test("removes developer message signing tools from Settings", async ({ app, screen }) => {
     await createWallet(app, screen);
     await openAccountMenu(screen);
     await screen.getByTestId("menu-settings-link").tap();
-    await screen.getByText("Developer & message signing tools", { exact: false }).tap();
 
-    await screen.getByLabel("Message to sign").fill("Authenticate post-quantum session #9");
-    await screen.getByRole("button", "Sign message").tap();
-    await screen.getByTestId("signed-message-bundle").waitFor();
-    await screen.getByRole("button", "Verify signature").tap();
-
-    await expect(screen.getByTestId("signed-message-bundle")).toBeVisible();
-    await expect(screen.getByTestId("verify-message-result")).toContainText("Verified");
+    await expect(screen.getByRole("heading", "Settings & Security")).toBeVisible();
+    await expect(screen.getByText("Developer & message signing tools")).toHaveCount(0);
   });
 
-  test("rejects a tampered message payload during signature verification", async ({
-    app,
-    screen,
-  }) => {
+  test("declines an external message signing request without signing", async ({ app, screen }) => {
     await createWallet(app, screen);
-    await openAccountMenu(screen);
-    await screen.getByTestId("menu-settings-link").tap();
-    await screen.getByText("Developer & message signing tools", { exact: false }).tap();
+    const reqParam = Buffer.from(
+      JSON.stringify({
+        method: "turq:sign_message",
+        appName: "TurqPulse",
+        origin: "https://pulse.turqwallet.xyz",
+        message: "Authenticate post-quantum session #9",
+      }),
+      "utf8",
+    ).toString("base64url");
 
-    await screen.getByLabel("Message to sign").fill("Authenticate post-quantum session #9");
-    await screen.getByRole("button", "Sign message").tap();
-    await screen.getByTestId("signed-message-bundle").waitFor();
+    await app.open(`/sign?request=${encodeURIComponent(reqParam)}`);
+    await unlockIfPrompted(screen);
+    await screen.getByRole("button", "Reject").tap();
 
-    await screen.getByLabel("Message").fill("Tampered message payload");
-    await screen.getByRole("button", "Verify signature").tap();
-
-    await expect(screen.getByTestId("verify-message-result")).toContainText("Invalid signature");
+    await expect(screen.getByTestId("turq-connect-rejected")).toContainText("Declined");
   });
 });

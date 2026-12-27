@@ -70,6 +70,9 @@ pub struct DappEntry {
     pub verified: bool,
     /// Explorer or documentation URL.
     pub explorer_url: String,
+    /// Live web application URL, if the dApp has a standalone frontend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_url: Option<String>,
     /// Interactive methods exposed in-wallet or to MCP agents.
     pub methods: Vec<DappMethodSpec>,
 }

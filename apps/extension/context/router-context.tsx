@@ -8,8 +8,7 @@ export type RoutePath =
   | "/audit"
   | "/settings"
   | "/pair"
-  | "/approve"
-  | "/connect-preview";
+  | "/approve";
 
 export interface ParsedRoute {
   pathname: RoutePath;
@@ -26,7 +25,6 @@ const VALID_PATHS = new Set<string>([
   "/settings",
   "/pair",
   "/approve",
-  "/connect-preview",
 ]);
 
 function parseHash(rawHash: string): ParsedRoute {

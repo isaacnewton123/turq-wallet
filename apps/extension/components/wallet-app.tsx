@@ -7,7 +7,6 @@ import { ExploreView } from "@/components/views/explore-view";
 import { PortfolioView } from "@/components/views/portfolio-view";
 import { SendSignView } from "@/components/views/send-sign-view";
 import { SettingsView } from "@/components/views/settings-view";
-import { TurqConnectPreview } from "@/components/views/turq-connect-preview";
 import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-context";
 import { WalletProvider } from "@/context/wallet-context";
 import type { ExtensionSurface } from "@/lib/types";
@@ -30,8 +29,6 @@ function ActiveRouteView() {
       return <AgentPairView />;
     case "/approve":
       return <ApproveDetailView />;
-    case "/connect-preview":
-      return <TurqConnectPreview />;
     case "/":
     default:
       return <PortfolioView />;

@@ -7,6 +7,24 @@ icon: "history"
 
 <Update
   label="2026-12-27"
+  description="v0.1.1: Standalone TurqPulse dApp & Full-View Approvals"
+  tags={["TurqPulse", "Extension", "UX"]}
+  rss={{
+    title: "v0.1.1: Standalone TurqPulse dApp & Full-View Approvals",
+    description: "Launched pulse.turqwallet.xyz, replaced overlay approval modals with dedicated full-view screens, and moved developer integration tools to the documentation.",
+    date: "2026-12-27"
+  }}
+>
+  Shipped Turq Wallet `v0.1.1` with standalone dApp separation and full-view confirmation screens:
+
+  - **Standalone TurqPulse (`https://pulse.turqwallet.xyz`):** Separated the Protocol 30 savings vault (XLM & USDC) and SHA-256 attestation registry into its own live application connecting through `window.turq` or Turq Web Wallet popups.
+  - **Full-View Approval Screens:** Replaced overlay modals for transactions, message signatures, dApp connections, pause actions, and AI assistant approvals with dedicated full-screen views and sticky action bars across both web and browser extensions.
+  - **Consumer-Focused Wallet UI:** Removed in-wallet preview cards, custom contract drawers, and sandbox message-signing widgets. Complete `window.turq`, Soroban invocation, and popup signing examples now live in [dApp Integration & TurqPulse](/dapp-integration).
+  - **Extension `v0.1.1`:** Bumped extension manifest and provider version to `0.1.1` across Chrome, Brave, Edge, Opera, and Firefox with decoded Soroban contract/method inspection on approval screens.
+</Update>
+
+<Update
+  label="2026-12-27"
   description="v0.1.0: Multi-Browser Extension & Production Rollout"
   tags={["Extension", "Web Wallet", "Production"]}
   rss={{
@@ -67,7 +85,7 @@ icon: "history"
     date: "2026-12-16"
   }}
 >
-  Implemented `crates/turq-server` and `crates/turq-agent-demo`:
+  Implemented `crates/turq-server` and the Streamable HTTP MCP gateway:
 
   - Built hardened Soroban fee sponsorship (`xdr_guard`) preventing relayer auth spoofing and capping resource/inclusion fees.
   - Implemented all 8 `TurqMcpServer` tools over Streamable HTTP (`/mcp`) and Stdio (`--mcp-stdio`) with `i128` stroop budgets and SSE approval streaming.

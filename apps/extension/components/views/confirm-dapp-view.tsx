@@ -1,9 +1,8 @@
 import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { BrandLogo } from "@/components/brand-logo";
+import { useEffect, useMemo, useState } from "react";
+import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
-  ReviewCard,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
@@ -12,7 +11,6 @@ import {
   ReviewWarningBox,
 } from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -21,8 +19,13 @@ import {
   resolvePendingDappRequest,
 } from "@/lib/extension-bridge";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import { bytesToHex, resolveExpirationLedger, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+import {
+  bytesToHex,
+  inspectSorobanTransactionXdr,
+  resolveExpirationLedger,
+  signAndEnforceEnvelope,
+} from "@/lib/stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
 import type { PendingDappApproval } from "@/lib/types";
 
 function getCopyForRequest(req: PendingDappApproval) {
@@ -30,6 +33,7 @@ function getCopyForRequest(req: PendingDappApproval) {
   switch (req.method) {
     case "turq:sign_message":
       return {
+        headerLabel: "Signature Request",
         title: `Sign message for ${appLabel}`,
         subtitle: `${req.origin} wants you to sign an off-chain message`,
         warningTitle: "Review the message before signing",
@@ -38,6 +42,7 @@ function getCopyForRequest(req: PendingDappApproval) {
       };
     case "turq:sign_auth_entry":
       return {
+        headerLabel: "Authorization Request",
         title: "Approve token or contract action",
         subtitle: `${req.origin} wants your ML-DSA-65 authorization`,
         warningTitle: "Verify the requested permission",
@@ -46,15 +51,17 @@ function getCopyForRequest(req: PendingDappApproval) {
       };
     case "turq:sign_transaction":
       return {
+        headerLabel: "Transaction Review",
         title: `Review transaction from ${appLabel}`,
         subtitle: `${req.origin} wants you to approve and sign a transaction`,
         warningTitle: "Check the details before signing",
-        warningBody: "Confirm the website and transaction summary before continuing.",
+        warningBody: "Confirm the website, contract, and method before continuing.",
         confirmLabel: "Approve & Sign",
       };
     case "turq:connect":
     default:
       return {
+        headerLabel: "App Connection",
         title: `Connect wallet to ${appLabel}`,
         subtitle: `${req.origin} wants to view your wallet address`,
         warningTitle: "Only connect to websites you trust",
@@ -103,6 +110,11 @@ export function ConfirmDappView() {
       active = false;
     };
   }, [reqId]);
+
+  const inspectedTx = useMemo(() => {
+    if (!request?.params.unsignedXdr) return null;
+    return inspectSorobanTransactionXdr(request.params.unsignedXdr);
+  }, [request]);
 
   const handleReject = async () => {
     if (!request || busy) return;
@@ -195,107 +207,136 @@ export function ConfirmDappView() {
     }
   };
 
+  if (loading) {
+    return (
+      <FullReviewScaffold headerLabel="Wallet Review" title="Loading request…">
+        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted">
+          Preparing approval details…
+        </div>
+      </FullReviewScaffold>
+    );
+  }
+
+  if (errorMsg || !request) {
+    return (
+      <FullReviewScaffold
+        headerLabel="Wallet Review"
+        title="Request unavailable"
+        footer={
+          <button
+            type="button"
+            onClick={() => window.close()}
+            className="h-11 w-full rounded-full bg-well text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            Close window
+          </button>
+        }
+      >
+        <ReviewErrorBox>{errorMsg ?? "Approval request not found."}</ReviewErrorBox>
+      </FullReviewScaffold>
+    );
+  }
+
+  if (status !== "unlocked" || !identity) {
+    return (
+      <FullReviewScaffold headerLabel="Wallet Review" title="Unlock your wallet">
+        <ReviewInlineGateCard
+          status={status}
+          contextSubtitle={`Unlock your wallet to review this request from ${request.origin}.`}
+          noVaultSubtitle="Set up your Turq wallet before approving website requests."
+        />
+      </FullReviewScaffold>
+    );
+  }
+
+  if (doneText) {
+    return (
+      <FullReviewScaffold
+        headerLabel="Wallet Review"
+        title={doneText}
+        subtitle="You can return to the website tab."
+        accountAddress={identity.c_address}
+      >
+        <div className="flex items-center justify-center gap-2 rounded-2xl bg-secondary-container p-4 text-xs font-semibold text-on-secondary-container">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          <span>{doneText}</span>
+        </div>
+      </FullReviewScaffold>
+    );
+  }
+
+  const copy = getCopyForRequest(request);
+
   return (
-    <div className="flex min-h-screen flex-col bg-surface text-ink">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-hairline px-4">
-        <BrandLogo size={24} subtitle="Wallet Review" />
-        <ThemeToggle />
-      </header>
+    <FullReviewScaffold
+      headerLabel={copy.headerLabel}
+      title={copy.title}
+      subtitle={copy.subtitle}
+      accountAddress={identity.c_address}
+      footer={
+        <ReviewTwoButtonFooter
+          cancelLabel="Reject"
+          onCancel={() => void handleReject()}
+          confirmLabel={busy ? "Signing…" : copy.confirmLabel}
+          onConfirm={() => void handleApprove()}
+          cancelDisabled={busy}
+          confirmDisabled={busy}
+          confirmTestId="dapp-confirm-approve-btn"
+        />
+      }
+    >
+      <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
 
-      <main className="flex flex-1 items-center justify-center p-4">
-        {loading ? (
-          <div className="surface-sheet px-5 py-4 text-xs text-muted">Loading request…</div>
-        ) : errorMsg || !request ? (
-          <ReviewCard title="Request unavailable">
-            <ReviewErrorBox>{errorMsg ?? "Approval request not found."}</ReviewErrorBox>
-            <button
-              type="button"
-              onClick={() => window.close()}
-              className="h-10 w-full rounded-full bg-well text-xs font-semibold text-ink hover:bg-container-high"
-            >
-              Close window
-            </button>
-          </ReviewCard>
-        ) : status !== "unlocked" || !identity ? (
-          <ReviewInlineGateCard
-            status={status}
-            contextSubtitle={`Unlock your wallet to review this request from ${request.origin}.`}
-            noVaultSubtitle="Set up your Turq wallet before approving website requests."
+      <ReviewSummaryWell>
+        <ReviewRow
+          label="Website"
+          value={request.origin}
+          valueClassName="text-primary"
+          breakAll
+          testId="dapp-confirm-origin"
+        />
+        {inspectedTx?.contractId && (
+          <ReviewRow
+            label="Contract"
+            value={truncateStrKey(inspectedTx.contractId, 6, 5)}
+            mono
           />
-        ) : doneText ? (
-          <ReviewCard title={doneText} subtitle="You can return to the website tab.">
-            <div className="flex items-center justify-center gap-2 rounded-2xl bg-secondary-container p-4 text-xs font-semibold text-on-secondary-container">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              <span>{doneText}</span>
-            </div>
-          </ReviewCard>
-        ) : (
-          (() => {
-            const copy = getCopyForRequest(request);
-            return (
-              <ReviewCard
-                title={copy.title}
-                subtitle={copy.subtitle}
-                accountAddress={identity.c_address}
-                footer={
-                  <ReviewTwoButtonFooter
-                    cancelLabel="Reject"
-                    onCancel={() => void handleReject()}
-                    confirmLabel={busy ? "Signing…" : copy.confirmLabel}
-                    onConfirm={() => void handleApprove()}
-                    cancelDisabled={busy}
-                    confirmDisabled={busy}
-                    confirmTestId="dapp-confirm-approve-btn"
-                  />
-                }
-              >
-                <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
-
-                <ReviewSummaryWell>
-                  <ReviewRow
-                    label="Website"
-                    value={request.origin}
-                    valueClassName="text-primary"
-                    breakAll
-                    testId="dapp-confirm-origin"
-                  />
-                  {request.params.summary && (
-                    <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
-                      {request.params.summary}
-                    </p>
-                  )}
-                  {request.params.message && (
-                    <div className="min-w-0 py-2.5">
-                      <span className="text-muted">Message</span>
-                      <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
-                        {request.params.message}
-                      </pre>
-                    </div>
-                  )}
-                </ReviewSummaryWell>
-
-                <TechDetails label="View Details">
-                  <div className="min-w-0 space-y-1.5">
-                    <p>
-                      <span className="text-ink">Method:</span>{" "}
-                      <code className="break-all font-mono">{request.method}</code>
-                    </p>
-                    <p>
-                      <span className="text-ink">Signature:</span>{" "}
-                      <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
-                    </p>
-                    {request.params.unsignedXdr && (
-                      <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted">
-                        {request.params.unsignedXdr}
-                      </pre>
-                    )}
-                  </div>
-                </TechDetails>
-              </ReviewCard>
-            );
-          })()
         )}
-      </main>
-    </div>
+        {inspectedTx?.method && (
+          <ReviewRow label="Method" value={inspectedTx.method} mono />
+        )}
+        {request.params.summary && (
+          <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
+            {request.params.summary}
+          </p>
+        )}
+        {request.params.message && (
+          <div className="min-w-0 py-2.5">
+            <span className="text-muted">Message</span>
+            <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+              {request.params.message}
+            </pre>
+          </div>
+        )}
+      </ReviewSummaryWell>
+
+      <TechDetails label="View Details">
+        <div className="min-w-0 space-y-1.5">
+          <p>
+            <span className="text-ink">Method:</span>{" "}
+            <code className="break-all font-mono">{request.method}</code>
+          </p>
+          <p>
+            <span className="text-ink">Signature:</span>{" "}
+            <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
+          </p>
+          {request.params.unsignedXdr && (
+            <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted">
+              {request.params.unsignedXdr}
+            </pre>
+          )}
+        </div>
+      </TechDetails>
+    </FullReviewScaffold>
   );
 }

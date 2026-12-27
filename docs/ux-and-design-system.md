@@ -59,7 +59,7 @@ Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-con
 
 1. **Wallet (`/`):** Balance summary, **Get Testnet XLM** (Native XLM SAC faucet drip), **Coins / Savings** tabs, token detail sheet, recent activity, AI assistant status card, and classic account upgrade prompt.
 2. **Send (`/send`):** Two-step token selector and transfer form with percent presets (`25%`, `50%`, `75%`, `Max`) and optional memo note.
-3. **Explore (`/explore`):** Curated Stellar dApps directory, **Turq Pulse Vault & Notes** console, and collapsible developer contract invoker.
+3. **Explore (`/explore`):** Featured **TurqPulse** card launching [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz) plus the curated Stellar dApps directory.
 4. **Assistants (`/agents`):** Scoped token creation, one-click prompt copy, manual MCP config snippet, live SSE request queue, and connected assistant management.
 5. **Upgrade (`/audit`):** Classic `G...` exposure scanner, issuer compliance flags, and non-custodial Stellar Lab / CLI transfer builder.
 6. **Settings (`/settings`):** Appearance toggle, welcome tour replay, auto-lock timer, emergency pause, on-chain per-transaction spending limit, recovery phrase export, message signing tool, key rotation, and browser wallet removal.
@@ -73,9 +73,9 @@ Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-con
 - Generates a 24-word BIP-39 phrase in `turq-crypto` WASM (or accepts an imported 24-word phrase), encrypts it in IndexedDB with Argon2id + AES-256-GCM, and deploys the deterministic `TurqAccount` via `TurqFactory`.
 - Optional interactive welcome tour runs on first arrival.
 
-### Flow B: `ReviewCard` & ML-DSA-65 Approval Modal
+### Flow B: Full-View Approval Screens (`FullReviewScaffold`)
 
-All confirmation surfaces (`/approve/[approvalId]`, `/connect`, `/sign`, `/pair/[sessionId]`, and the in-app `ApprovalModal`) share the `ReviewCard` component for consistent header, origin, action details, risk flags, and action buttons:
+All confirmation surfaces (in-wallet transactions, emergency pause, `/approve/[approvalId]`, `/pair/[sessionId]`, `/connect`, `/sign`, and extension `confirm.html`) render in a dedicated full-viewport screen with primary navigation hidden and a sticky bottom action footer.
 
 - Displays exact recipient/contract, method, human-readable balance delta, risk flags, and fee sponsorship note (`0 XLM from user`).
 - Runs Recording Mode simulation to extract auth entries, signs with ML-DSA-65 (`3,309` bytes, `CAP-0087`) in the Web Worker, and runs Enforcing Mode simulation before relaying.

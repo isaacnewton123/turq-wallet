@@ -428,17 +428,20 @@ export function PortfolioView() {
             ) : (
               <div className="space-y-3 rounded-2xl bg-well p-4">
                 <div>
-                  <p className="text-sm font-semibold text-ink">Turq Pulse Savings Vault</p>
+                  <p className="text-sm font-semibold text-ink">TurqPulse Savings Vault</p>
                   <p className="mt-1 text-xs leading-relaxed text-muted">
-                    Set aside Testnet XLM in a personal vault and store permanent verified notes on Stellar.
+                    Deposit XLM or USDC into a post-quantum savings vault and anchor SHA-256 attestations on Stellar Protocol 30.
                   </p>
                 </div>
-                <ExtLink
-                  href="/explore"
-                  className="inline-flex h-9 w-full items-center justify-center rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                <a
+                  href="https://pulse.turqwallet.xyz"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                 >
-                  Open Turq Pulse Vault
-                </ExtLink>
+                  Open TurqPulse
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
               </div>
             )}
           </article>

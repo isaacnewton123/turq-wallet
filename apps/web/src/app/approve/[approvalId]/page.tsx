@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { ApproveDetailView } from "@/components/views/approve-detail-view";
 
 export function generateStaticParams() {
-  return [{ approvalId: "apr_preview" }];
+  return [{ approvalId: "apr_0" }];
 }
 
 export default function ApproveItemPage() {

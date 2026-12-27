@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-400-normal.woff2") format("woff2");
+}
+
+:root {
+  --surface: #f4f7fa;
+  --card: #ffffff;
+  --well: #ebf0f5;
+  --container-high: #e0e8f0;
+  --hairline: #d6e0ea;
+  --ink: #0f172a;
+  --muted: #516173;
+  --primary: #0284c7;
+  --on-primary: #ffffff;
+  --secondary-container: #e0f2fe;
+  --on-secondary-container: #075985;
+  --accent: #059669;
+  --success: #047857;
+  --caution: #b45309;
+  --danger: #b91c1c;
+  --danger-container: #fee2e2;
+  --on-danger-container: #991b1b;
+  --tab-active: #ffffff;
+}
+
+.dark {
+  --surface: #0a0e14;
+  --card: #10161f;
+  --well: #161e29;
+  --container-high: #1e2836;
+  --hairline: #222e3d;
+  --ink: #eef3f7;
+  --muted: #8fa3b8;
+  --primary: #38bdf8;
+  --on-primary: #062133;
+  --secondary-container: #0c2c42;
+  --on-secondary-container: #7dd3fc;
+  --accent: #34d399;
+  --success: #34d399;
+  --caution: #f59e0b;
+  --danger: #f87171;
+  --danger-container: #38181b;
+  --on-danger-container: #fecaca;
+  --tab-active: #1d2735;
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-well: var(--well);
+  --color-container-high: var(--container-high);
+  --color-hairline: var(--hairline);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-caution: var(--caution);
+  --color-danger: var(--danger);
+  --color-danger-container: var(--danger-container);
+  --color-on-danger-container: var(--on-danger-container);
+  --color-tab-active: var(--tab-active);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+.pulse-sheet {
+  border-radius: 1.5rem;
+  border: 1px solid var(--hairline);
+  background-color: var(--card);
+}

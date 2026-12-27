@@ -30,7 +30,6 @@ import {
   stellarLabTxUrl,
 } from "@/lib/stroops";
 import type {
-  ApprovalRecord,
   CreateTokenResponse,
   ScopedTokenSummary,
   TokenScope,
@@ -83,7 +82,6 @@ export function AgentsView() {
     identity,
     accountInfo,
     approvals,
-    openAgentApprovalModal,
     openFreezeModal,
     refreshWalletState,
     announceNotice,
@@ -276,20 +274,6 @@ export function AgentsView() {
     }
   };
 
-  const handleRejectQueueItem = async (approval: ApprovalRecord) => {
-    try {
-      await turqApi.rejectApproval(
-        approval.approval_id,
-        "Declined by wallet owner",
-        (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
-      );
-      announceNotice("info", "Request declined.");
-      await refreshWalletState();
-    } catch (err) {
-      announceNotice("error", formatActionableError(err));
-    }
-  };
-
   const mcpHttpUrl = `${getTurqApiBaseUrl()}/mcp`;
   const rpcUrl = getStellarRpcUrl();
   const activeBearer = issuedToken?.raw_token ?? "turq_tok_REPLACE_WITH_SCOPED_TOKEN";
@@ -327,7 +311,7 @@ export function AgentsView() {
     2,
   );
 
-  const cliCommand = `TURQ_AGENT_TOKEN="${activeBearer}" TURQ_MCP_URL="${mcpHttpUrl}" cargo run -p turq-agent-demo`;
+  const cliCommand = `claude mcp add --transport http turq-wallet ${mcpHttpUrl} --header "Authorization: Bearer ${activeBearer}"`;
 
   return (
     <div className={`mx-auto w-full min-w-0 max-w-4xl ${isCompact ? "space-y-4" : "space-y-6"}`}>
@@ -466,21 +450,13 @@ export function AgentsView() {
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void openAgentApprovalModal(item)}
+                        <ExtLink
+                          href={`/approve?id=${encodeURIComponent(item.approval_id)}`}
                           className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                          Approve &amp; Sign
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRejectQueueItem(item)}
-                          className="h-9 rounded-full bg-card px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                        >
-                          Decline
-                        </button>
+                          Review &amp; Approve
+                        </ExtLink>
                       </div>
                     </article>
                   );
@@ -822,9 +798,9 @@ export function AgentsView() {
                       <div className="inline-flex flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full">
                         {(
                           [
-                            ["http", "Claude / Cursor Config"],
+                            ["http", "Claude / Cursor JSON"],
                             ["stdio", "Local Stdio Config"],
-                            ["cli", "CLI Client"],
+                            ["cli", "Claude Code CLI"],
                           ] as const
                         ).map(([id, text]) => (
                           <button

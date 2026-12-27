@@ -1,46 +1,195 @@
 ---
 title: "dApp Integration & TurqPulse"
-description: "Explore Soroban dApps, invoke arbitrary contracts with ML-DSA-65, and connect with window.turq or Turq Connect."
-keywords: ["turq-pulse", "dapps", "turq connect", "soroban", "contract invoker"]
+description: "Integrate Turq Wallet into any Stellar Protocol 30 dApp with window.turq, custom Soroban invocations, web popup signing, and ML-DSA-65 proof verification."
+keywords: ["turq-pulse", "dapps", "window.turq", "soroban", "developer guide", "ml-dsa-65"]
 icon: "blocks"
 ---
 
-Turq connects post-quantum `C...` Smart Accounts cleanly to any Stellar Asset Contract (SAC) or Soroban smart contract relying on standard `Address::require_auth()`.
+Turq Wallet keeps the consumer wallet interface focused on balances, transfers, AI approvals, and account upgrades. All developer integration tools, provider APIs, and Soroban contract invocation patterns live here.
 
-## TurqPulse Vault & Attestations
+## Live Reference dApp: TurqPulse
 
-`TurqPulse` is deployed live on Stellar Testnet at `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` and serves two verifiable workflows directly inside **Explore**:
+[TurqPulse](https://pulse.turqwallet.xyz) is a standalone Stellar Protocol 30 application backed by contract `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`:
 
-- **Quantum Savings Vault:** `deposit(user, token, amount)` transfers SEP-41 tokens into the `TurqPulse` vault, and `withdraw(user, token, amount)` returns them, each routed through `TurqAccount::__check_auth`.
-- **Post-Quantum Attestation Registry:** `attest(author, digest, note)` commits an arbitrary 32-byte digest and UTF-8 note (up to 128 bytes) tagged with ledger timestamp.
+- **Savings Vault (XLM & USDC):** Calls `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` through `TurqAccount::__check_auth`.
+- **SHA-256 Attestation Registry:** Computes file or text digests locally in the browser, calls `attest(author, digest, note)`, and verifies records publicly via `get_attestation(author)`.
 
-## Generic Soroban Contract Invoker
+TurqPulse connects primarily through the `window.turq` browser extension provider and falls back to the hosted web wallet at `https://app.turqwallet.xyz` when the extension is absent.
 
-From **Explore → Custom Contract**, users can paste any Testnet `C...` contract ID, pick a method and typed arguments (`address`, `i128`, `u128`, `i64`, `u64`, `i32`, `u32`, `bool`, `symbol`, `string`, `bytesN32`, `bytes`, `vec`), preview the **Recording Mode** and **Enforcing Mode** simulations, sign with ML-DSA-65 inside **Wallet Review**, and inspect the settled ledger transaction.
+## 1. Browser Extension Provider (`window.turq`)
 
-## Browser Extension Provider (`window.turq`)
-
-The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`:
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`.
 
 ```ts
-const account = await window.turq.connect();
-const proof = await window.turq.signMessage("Sign in to Example App");
+export interface TurqProvider {
+  isTurq: true;
+  isPostQuantum: true;
+  algorithm: "ML-DSA-65";
+  version: string;
+  connect(options?: { appName?: string; onlyIfTrusted?: boolean }): Promise<{
+    cAddress: string;
+    publicKeyHex: string;
+    network: string;
+  }>;
+  disconnect(): Promise<{ disconnected: boolean }>;
+  isConnected(): Promise<{ connected: boolean }>;
+  getAccount(): Promise<{ cAddress: string; publicKeyHex: string; network: string } | null>;
+  getNetwork(): Promise<{ network: string; networkPassphrase: string }>;
+  signMessage(
+    message: string,
+    options?: { appName?: string; summary?: string },
+  ): Promise<{
+    signatureHex: string;
+    digestHex: string;
+    timestamp: number;
+    cAddress: string;
+    publicKeyHex: string;
+    context: string;
+    domain: string;
+    message: string;
+  }>;
+  signAuthEntry(
+    preimageXdr: string,
+    options?: { appName?: string; summary?: string },
+  ): Promise<{ cAddress: string; payloadHex: string; signatureHex: string }>;
+  signTransaction(
+    unsignedXdr: string,
+    options?: { networkPassphrase?: string; appName?: string; summary?: string },
+  ): Promise<{ cAddress: string; signedXdr: string; minResourceFeeStroops: string }>;
+  on(event: "accountsChanged" | "disconnect", listener: (payload: unknown) => void): void;
+  off(event: "accountsChanged" | "disconnect", listener: (payload: unknown) => void): void;
+}
 ```
 
-Supported methods include `connect`, `disconnect`, `isConnected`, `getAccount`, `getNetwork`, `signMessage`, `signAuthEntry`, `signTransaction`, `request`, `on`, and `off`.
+### Connecting and Listening for Events
 
-## `Turq Connect` (Web Deep-Link & `postMessage`)
+```ts
+const account = await window.turq.connect({ appName: "Example App" });
+console.log(account.cAddress); // C... Smart Account address
 
-Web dApps can also connect to the hosted web wallet at `https://app.turqwallet.xyz` via deep links (`?request=<base64url(JSON)>&callback=<https_url>`) and `window.postMessage` JSON-RPC 2.0 flows:
+window.turq.on("accountsChanged", (payload) => {
+  console.log("Active account updated:", payload);
+});
 
-<Steps>
-  <Step title="Connect Identity (/connect)">
-    Open `https://app.turqwallet.xyz/connect?request=<base64url(JSON)>&callback=<https_url>` (or send `turq:connect` via `window.postMessage`) to request the user's `C...` Smart Account address, `publicKeyHex`, and `network`.
-  </Step>
-  <Step title="Sign Transaction, Auth Entry, or Message (/sign)">
-    Open `https://app.turqwallet.xyz/sign?request=<base64url(JSON)>&callback=<https_url>` (or send `turq:sign_message`, `turq:sign_auth_entry`, or `turq:sign_transaction` via `window.postMessage`) for **Wallet Review** consent.
-  </Step>
-  <Step title="Verify Off-Chain Challenge">
-    Verify returned signatures against the account's `1,952`-byte ML-DSA-65 public key using FIPS 204 context `b"turq:message:v1"`.
-  </Step>
-</Steps>
+window.turq.on("disconnect", () => {
+  console.log("Site disconnected in Turq Wallet");
+});
+```
+
+## 2. Invoking Any Custom Soroban Contract
+
+Any Soroban contract that relies on `Address::require_auth()` accepts `TurqAccount` (`C...`) addresses natively. Build a single-operation `InvokeHostFunction` transaction, run Recording Mode simulation against Soroban RPC, ask Turq Wallet to sign the authorization entries with ML-DSA-65, and submit via the sponsored relayer:
+
+```ts
+import {
+  Address,
+  Contract,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  xdr,
+} from "@stellar/stellar-sdk";
+
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const API_URL = "https://api.turqwallet.xyz";
+const PASSPHRASE = "Test SDF Network ; September 2015";
+
+export async function depositToPulse(userCAddress: string, tokenSac: string, stroops: bigint) {
+  const health = await fetch(`${API_URL}/api/v1/health`).then((r) => r.json());
+  const server = new rpc.Server(RPC_URL);
+  const feePayer = await server.getAccount(health.relayer_address);
+
+  const tx = new TransactionBuilder(feePayer, {
+    fee: "100",
+    networkPassphrase: PASSPHRASE,
+  })
+    .addOperation(
+      new Contract(health.pulse_contract_id).call(
+        "deposit",
+        Address.fromString(userCAddress).toScVal(),
+        Address.fromString(tokenSac).toScVal(),
+        nativeToScVal(stroops, { type: "i128" }),
+      ),
+    )
+    .setTimeout(180)
+    .build();
+
+  // 1. Recording Mode simulation captures exact SorobanAuthorizationEntry preimages
+  const sim = await fetch(RPC_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR(), authMode: "record" },
+    }),
+  }).then((r) => r.json());
+
+  const env = xdr.TransactionEnvelope.fromXDR(tx.toXDR(), "base64");
+  // Assemble sim.result.results[0].auth, sim.result.transactionData, and sim.result.minResourceFee
+  // into a fresh TransactionEnvelope (see apps/pulse/src/lib/pulse-chain.ts).
+  const unsignedXdr = env.toXDR("base64");
+
+  // 2. Ask Turq Wallet to sign with ML-DSA-65 and enforce resource metering
+  const { signedXdr } = await window.turq!.signTransaction(unsignedXdr, {
+    appName: "TurqPulse",
+    networkPassphrase: PASSPHRASE,
+    summary: "Deposit tokens into TurqPulse vault",
+  });
+
+  // 3. Submit through the fee-sponsoring relayer
+  return fetch(`${API_URL}/api/v1/tx/sponsor`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ signed_xdr: signedXdr }),
+  }).then((r) => r.json());
+}
+```
+
+## 3. Web Wallet Popup & Deep-Link Fallback
+
+When `window.turq` is not installed, open `https://app.turqwallet.xyz/connect` or `https://app.turqwallet.xyz/sign` in a popup window using JSON-RPC 2.0 `window.postMessage` with strict origin validation. The popup emits `{ type: "turq:ready" }` when loaded so the caller can send its request immediately:
+
+```ts
+export function openTurqWebWallet<T>(
+  route: "/connect" | "/sign",
+  method: "turq:connect" | "turq:sign_message" | "turq:sign_transaction",
+  params: Record<string, unknown>,
+  walletUrl = "https://app.turqwallet.xyz",
+): Promise<T> {
+  const targetOrigin = new URL(walletUrl).origin;
+  const popup = window.open(`${walletUrl}${route}`, "turq-wallet", "width=460,height=720");
+  if (!popup) throw new Error("Popup blocked");
+
+  const id = crypto.randomUUID();
+  return new Promise<T>((resolve, reject) => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== targetOrigin || event.source !== popup) return;
+      if (event.data?.type === "turq:ready") {
+        popup.postMessage({ jsonrpc: "2.0", id, method, params }, targetOrigin);
+        return;
+      }
+      if (event.data?.jsonrpc === "2.0" && event.data?.id === id) {
+        window.removeEventListener("message", onMessage);
+        popup.close();
+        if (event.data.error) reject(new Error(event.data.error.message));
+        else resolve(event.data.result as T);
+      }
+    };
+    window.addEventListener("message", onMessage);
+  });
+}
+```
+
+For redirect-based integrations, pass `?request=<base64url(JSON)>&callback=<https_url>`. Turq Wallet validates that `callback` uses `https:` (or `http://localhost` / `http://127.0.0.1`) and returns signed results in the URL fragment (`#turq_result=<base64url>`) so signatures never appear in server logs.
+
+## 4. Verifying Off-Chain `ML-DSA-65` Message Signatures
+
+`window.turq.signMessage` (and `/sign` web popups) sign under the domain-separated FIPS 204 context `b"turq:message:v1"` so off-chain proofs cannot replay as Soroban transaction authorizations (`b"turq:soroban-auth:v1"`):
+
+```text
+SHA-256("Turq Signed Message\n" || domain || "\n" || cAddress || "\n" || timestamp || "\n" || message)
+```
+
+Verify the returned `signatureHex` (`3,309` bytes) against `publicKeyHex` (`1,952` bytes) using FIPS 204 `ML-DSA-65` with context string `b"turq:message:v1"`, and confirm that `domain` matches your expected origin and `timestamp` is recent.

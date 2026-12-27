@@ -33,7 +33,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="nav-explore"]',
     title: "Explore apps & savings",
     description:
-      "Try Turq Pulse to save XLM or store verified notes on Stellar, and launch connected apps safely.",
+      "Launch verified Stellar dApps like TurqPulse to save XLM or USDC and anchor notes on-chain.",
   },
   {
     selector: '[data-tour="nav-agents"]',

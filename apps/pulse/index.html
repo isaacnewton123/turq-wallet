@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TurqPulse | Post-Quantum Savings Vault &amp; Attestations</title>
+    <meta
+      name="description"
+      content="Non-custodial savings vault and SHA-256 attestation registry on Stellar Protocol 30, secured by ML-DSA-65 Smart Accounts."
+    />
+    <meta property="og:title" content="TurqPulse | Post-Quantum Savings Vault & Attestations" />
+    <meta
+      property="og:description"
+      content="Deposit and withdraw XLM or USDC and record timestamped SHA-256 attestations directly on Stellar Protocol 30 with Turq Wallet."
+    />
+    <meta property="og:url" content="https://pulse.turqwallet.xyz" />
+    <link rel="icon" href="/icon0.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-icon.png" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("turq_pulse_theme");
+          if (saved === "light") {
+            document.documentElement.classList.remove("dark");
+          } else {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

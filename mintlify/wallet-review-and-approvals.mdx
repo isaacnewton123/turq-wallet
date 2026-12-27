@@ -5,13 +5,13 @@ keywords: ["wallet review", "approve ai request", "approval queue", "sse", "risk
 icon: "scan-check"
 ---
 
-Every state-changing action, off-chain challenge, or AI agent request routes through Turq's unified review flow without auto-signing or auto-broadcasting.
+Every state-changing action, off-chain signature, dApp connection, pause toggle, or AI agent request opens in a dedicated full-screen approval view (navigation bars hidden, pinned action footer) without auto-signing or auto-broadcasting.
 
-## Two Contexts, One High-Trust Pattern
+## Two Contexts, One Full-Screen Review Pattern
 
 <Columns cols={2}>
   <Card title="Wallet Review" icon="shield-check">
-    Used for direct user actions initiated inside Turq Wallet or via `Turq Connect`: token transfers, Soroban contract invocations, account deployment/rotation/freeze toggles, and off-chain message signatures.
+    Used for direct user actions initiated inside Turq Wallet or by external dApps via `window.turq` and `/connect` or `/sign`: token transfers, contract transactions, account deployment/rotation/pause toggles, and off-chain message signatures.
   </Card>
   <Card title="Approve AI Request" icon="bot">
     Used when an external assistant initiates browser pairing (`/pair/[pairingId]`) or proposes a transaction via MCP (`/approve/[approvalId]`). Displays assistant identity, policy budget consumption, and automated risk flags.

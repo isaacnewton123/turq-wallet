@@ -13,7 +13,8 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "turq-pulse".to_owned(),
             name: "TurqPulse".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Testnet savings vault and on-chain digest attestation contract.".to_owned(),
+            tagline: "Post-quantum SEP-41 savings vault and on-chain SHA-256 attestation registry."
+                .to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: pulse_contract_id.map(ToOwned::to_owned),
             live_on_testnet: pulse_contract_id.is_some(),
@@ -21,6 +22,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             explorer_url: pulse_contract_id
                 .map(|id| format!("https://stellar.expert/explorer/testnet/contract/{id}"))
                 .unwrap_or_else(|| "https://stellar.expert/explorer/testnet".to_owned()),
+            app_url: Some("https://pulse.turqwallet.xyz".to_owned()),
             methods: vec![
                 DappMethodSpec {
                     name: "attest".to_owned(),
@@ -122,6 +124,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             explorer_url: format!(
                 "https://stellar.expert/explorer/testnet/contract/{NATIVE_XLM_SAC_TESTNET}"
             ),
+            app_url: None,
             methods: vec![
                 DappMethodSpec {
                     name: "transfer".to_owned(),
@@ -169,6 +172,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             explorer_url: format!(
                 "https://stellar.expert/explorer/testnet/contract/{USDC_SAC_TESTNET}"
             ),
+            app_url: None,
             methods: vec![DappMethodSpec {
                 name: "transfer".to_owned(),
                 description: "Transfer Testnet USDC via SEP-41.".to_owned(),
@@ -185,6 +189,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             live_on_testnet: false,
             verified: true,
             explorer_url: "https://soroswap.finance".to_owned(),
+            app_url: Some("https://soroswap.finance".to_owned()),
             methods: vec![],
         },
         DappEntry {
@@ -197,6 +202,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             live_on_testnet: false,
             verified: true,
             explorer_url: "https://blend.capital".to_owned(),
+            app_url: Some("https://blend.capital".to_owned()),
             methods: vec![],
         },
         DappEntry {
@@ -209,6 +215,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             live_on_testnet: false,
             verified: true,
             explorer_url: "https://www.trustlesswork.com".to_owned(),
+            app_url: Some("https://www.trustlesswork.com".to_owned()),
             methods: vec![],
         },
         DappEntry {
@@ -221,6 +228,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             live_on_testnet: false,
             verified: true,
             explorer_url: "https://reflector.network".to_owned(),
+            app_url: Some("https://reflector.network".to_owned()),
             methods: vec![],
         },
         DappEntry {
@@ -233,6 +241,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             live_on_testnet: false,
             verified: true,
             explorer_url: "https://developers.stellar.org".to_owned(),
+            app_url: None,
             methods: vec![],
         },
     ]

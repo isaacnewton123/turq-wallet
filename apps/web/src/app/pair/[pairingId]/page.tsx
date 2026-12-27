@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { AgentPairView } from "@/components/views/agent-pair-view";
 
 export function generateStaticParams() {
-  return [{ pairingId: "pair_preview" }];
+  return [{ pairingId: "pair_0" }];
 }
 
 export default function PairAgentPage() {

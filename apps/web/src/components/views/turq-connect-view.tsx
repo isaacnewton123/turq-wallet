@@ -2,10 +2,11 @@
 
 import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
-  ReviewCard,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
@@ -17,8 +18,12 @@ import { TechDetails } from "@/components/tech-details";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import { resolveExpirationLedger, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+import {
+  inspectSorobanTransactionXdr,
+  resolveExpirationLedger,
+  signAndEnforceEnvelope,
+} from "@/lib/stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -40,6 +45,7 @@ function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: 
   switch (req?.method) {
     case "turq:sign_message":
       return {
+        headerLabel: "Signature Request",
         title: `Sign message for ${appLabel}`,
         subtitle: `${requestingOrigin} wants you to sign an off-chain message`,
         warningTitle: "Review the message before signing",
@@ -48,6 +54,7 @@ function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: 
       };
     case "turq:sign_auth_entry":
       return {
+        headerLabel: "Authorization Request",
         title: "Approve token or contract action",
         subtitle: `${requestingOrigin} wants your ML-DSA-65 authorization`,
         warningTitle: "Verify the requested permission",
@@ -56,15 +63,17 @@ function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: 
       };
     case "turq:sign_transaction":
       return {
+        headerLabel: "Transaction Review",
         title: `Review transaction from ${appLabel}`,
         subtitle: `${requestingOrigin} wants you to approve and sign a transaction`,
-        warningTitle: "Check the summary before signing",
-        warningBody: "Verify the app identity and action summary before confirming.",
+        warningTitle: "Check the details before signing",
+        warningBody: "Verify the app identity, contract, and method before confirming.",
         confirmLabel: "Approve & Sign",
       };
     case "turq:connect":
     default:
       return {
+        headerLabel: "App Connection",
         title: `Connect wallet to ${appLabel}`,
         subtitle: `${requestingOrigin} wants to view your wallet address`,
         warningTitle: "Only connect to websites you trust",
@@ -92,16 +101,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     parseError: string | null;
   }>(() => {
     if (!requestParam) {
-      if (defaultMode === "connect") {
-        return {
-          payload: {
-            method: "turq:connect",
-            appName: "External Stellar App",
-            summary: "Share your Turq wallet address with this app.",
-          },
-          parseError: null,
-        };
-      }
       return { payload: null, parseError: null };
     }
     try {
@@ -109,7 +108,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     } catch (err) {
       return { payload: null, parseError: formatActionableError(err) };
     }
-  }, [defaultMode, requestParam]);
+  }, [requestParam]);
 
   const callbackValidation = useMemo<{
     safeUrl: string | null;
@@ -122,6 +121,33 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       return { safeUrl: null, blockedError: formatActionableError(err) };
     }
   }, [callbackParam]);
+
+  // Announce readiness to opener window when launched from a real external dApp popup
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.opener) return;
+    let targetOrigin: string | null = null;
+    if (urlParsed.payload?.origin) {
+      try {
+        targetOrigin = new URL(urlParsed.payload.origin).origin;
+      } catch {
+        targetOrigin = null;
+      }
+    }
+    if (!targetOrigin && document.referrer) {
+      try {
+        targetOrigin = new URL(document.referrer).origin;
+      } catch {
+        targetOrigin = null;
+      }
+    }
+    if (targetOrigin && targetOrigin !== "null") {
+      try {
+        (window.opener as WindowProxy).postMessage({ type: "turq:ready" }, targetOrigin);
+      } catch {
+        // Opener may have closed
+      }
+    }
+  }, [urlParsed.payload?.origin]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -170,7 +196,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     callbackValidation.safeUrl ??
     activeRequest?.origin ??
     activeRequest?.appName ??
-    "Direct App Link";
+    "External App";
+
+  const inspectedTx = useMemo(() => {
+    if (!activeRequest?.unsignedXdr) return null;
+    return inspectSorobanTransactionXdr(activeRequest.unsignedXdr);
+  }, [activeRequest]);
 
   const handleReject = () => {
     setRejected(true);
@@ -179,7 +210,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         {
           jsonrpc: "2.0",
           id: postMsgReq.rpcId,
-          error: { code: 4001, message: "User declined request in Turq Connect" },
+          error: { code: 4001, message: "Request declined in Turq Wallet." },
         },
         postMsgReq.origin,
       );
@@ -202,11 +233,17 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         }
         case "turq:sign_message": {
           const msg = activeRequest.message ?? "";
-          let domain = activeRequest.appName ?? "turq.local";
+          let domain = activeRequest.appName ?? "turqwallet.xyz";
           if (postMsgReq?.origin) {
             domain = postMsgReq.origin;
           } else if (callbackValidation.safeUrl) {
             domain = new URL(callbackValidation.safeUrl).origin;
+          } else if (activeRequest.origin) {
+            try {
+              domain = new URL(activeRequest.origin).origin;
+            } catch {
+              domain = activeRequest.origin;
+            }
           }
           result = await cryptoWorker.signOffchainMessage(domain, msg);
           break;
@@ -276,27 +313,64 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   if (status !== "unlocked" || !identity) {
     return (
-      <ReviewInlineGateCard
-        status={status}
-        contextSubtitle="Unlock your wallet to review and approve this app request."
-        noVaultSubtitle="Create or import a Turq wallet before connecting to external apps."
-        loadingText="Loading Turq Wallet Review…"
-      />
+      <FullReviewScaffold
+        headerLabel={defaultMode === "connect" ? "App Connection" : "Signature Request"}
+        title="Unlock to continue"
+        subtitle="Unlock your wallet to review and approve this app request."
+      >
+        <ReviewInlineGateCard
+          status={status}
+          contextSubtitle="Unlock your wallet to review and approve this app request."
+          noVaultSubtitle="Create or import a Turq wallet before connecting to external apps."
+          loadingText="Loading Turq Wallet Review…"
+        />
+      </FullReviewScaffold>
     );
   }
 
   const copy = getReviewCopy(activeRequest, requestingOrigin);
 
+  if (!activeRequest && !urlParsed.parseError) {
+    return (
+      <FullReviewScaffold
+        headerLabel={defaultMode === "connect" ? "App Connection" : "Signature Request"}
+        title="Waiting for an app request"
+        subtitle="Open a Stellar app such as TurqPulse and click Connect Wallet to start a real signing session."
+        accountAddress={identity.c_address}
+        testId="connect-waiting-state"
+        footer={
+          <div className="grid grid-cols-2 gap-3">
+            <Link
+              href="/"
+              className="inline-flex h-11 items-center justify-center rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink hover:bg-container-high"
+            >
+              Back to Wallet
+            </Link>
+            <a
+              href="https://pulse.turqwallet.xyz"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-11 items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90"
+            >
+              Open TurqPulse
+            </a>
+          </div>
+        }
+      >
+        <div className="rounded-2xl border border-hairline bg-well p-4 text-xs leading-relaxed text-muted">
+          This screen activates when a website opens a connection or signing request via{" "}
+          <code className="font-mono text-ink">window.postMessage</code> or a signed deep link.
+        </div>
+      </FullReviewScaffold>
+    );
+  }
+
   return (
-    <ReviewCard
-      title={activeRequest ? copy.title : "App Connection Request"}
-      subtitle={
-        activeRequest
-          ? copy.subtitle
-          : "Waiting for a request from an external Stellar app."
-      }
+    <FullReviewScaffold
+      headerLabel={copy.headerLabel}
+      title={activeRequest ? copy.title : "Invalid request"}
+      subtitle={activeRequest ? copy.subtitle : undefined}
       accountAddress={identity.c_address}
-      maxWidthClass="max-w-[440px]"
       footer={
         activeRequest && !signedOutput && !rejected ? (
           <ReviewTwoButtonFooter
@@ -322,9 +396,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       {activeRequest && (
         <>
           {!callbackValidation.blockedError && !signedOutput && !rejected && (
-            <ReviewWarningBox title={copy.warningTitle}>
-              {copy.warningBody}
-            </ReviewWarningBox>
+            <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
           )}
 
           <ReviewSummaryWell>
@@ -335,6 +407,16 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               breakAll
               testId="connect-origin"
             />
+            {inspectedTx?.contractId && (
+              <ReviewRow
+                label="Contract"
+                value={truncateStrKey(inspectedTx.contractId, 6, 5)}
+                mono
+              />
+            )}
+            {inspectedTx?.method && (
+              <ReviewRow label="Method" value={inspectedTx.method} mono />
+            )}
             {activeRequest.summary && (
               <p className="py-3 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
                 {activeRequest.summary}
@@ -371,6 +453,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {rejected && (
             <div
               role="status"
+              data-testid="turq-connect-rejected"
               className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
             >
               Declined. Nothing was signed.
@@ -403,6 +486,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           )}
         </>
       )}
-    </ReviewCard>
+    </FullReviewScaffold>
   );
 }

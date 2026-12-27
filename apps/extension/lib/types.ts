@@ -145,6 +145,7 @@ export interface DappEntry {
   live_on_testnet: boolean;
   verified: boolean;
   explorer_url: string;
+  app_url?: string | null;
   methods: DappMethodSpec[];
 }
 

@@ -202,8 +202,12 @@
             "href": "https://app.turqwallet.xyz"
           },
           {
+            "label": "TurqPulse dApp",
+            "href": "https://pulse.turqwallet.xyz"
+          },
+          {
             "label": "Browser Extension",
-            "href": "https://github.com/isaacnewton123/turq-wallet/releases"
+            "href": "https://github.com/isaacnewton123/turq-wallet/releases/latest"
           },
           {
             "label": "Agent Auto-Setup Prompt",

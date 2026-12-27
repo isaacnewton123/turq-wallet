@@ -11,7 +11,7 @@ Get started immediately in the browser on **Stellar Testnet (Protocol 30)** or r
 
 <Steps>
   <Step title="Open Turq Wallet or Install the Extension">
-    Visit [https://app.turqwallet.xyz](https://app.turqwallet.xyz) in any modern desktop or mobile browser, or install the Turq Wallet extension for **Chrome, Brave, Edge, Opera, and Firefox** from [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases) (see [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension) for step-by-step install instructions).
+    Visit [https://app.turqwallet.xyz](https://app.turqwallet.xyz) in any modern desktop or mobile browser, or install the Turq Wallet extension (`v0.1.1`) for **Chrome, Brave, Edge, Opera, and Firefox** from [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) (see [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension) for step-by-step install instructions).
   </Step>
   <Step title="Create & Encrypt Your 24-Word Vault">
     Select **Create Quantum Wallet**, choose a strong local unlock passphrase (used strictly inside your device to derive your Argon2id + AES-256-GCM vault encryption key), and safely record your 24 BIP-39 recovery words.
@@ -20,7 +20,7 @@ Get started immediately in the browser on **Stellar Testnet (Protocol 30)** or r
     Turq deterministically computes and deploys your `C...` Smart Account through `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`). Click **Get Testnet XLM** from **Wallet** to receive `100 XLM` (`1,000,000,000` stroops) via the rate-limited Native XLM SAC faucet.
   </Step>
   <Step title="Sign Your First ML-DSA-65 Transaction">
-    Send XLM or invoke `TurqPulse::attest` from **Explore**. Review the summary in the **Wallet Review** modal and click **Approve & Sign**. Your isolated Web Worker signs the Soroban auth preimage with ML-DSA-65 and settles it on Protocol 30.
+    Send XLM from **Send**, or open [TurqPulse](https://pulse.turqwallet.xyz) from **Explore** to deposit into the vault or anchor a SHA-256 attestation. Review the summary on the dedicated full-screen approval view and click **Approve & Sign**. Your isolated Web Worker signs the Soroban auth preimage with ML-DSA-65 and settles it on Protocol 30.
   </Step>
   <Step title="Optional: Connect Your AI Assistant in One Line">
     Copy this prompt into Claude, Cursor, Windsurf, Codex, or OpenCode to pair the assistant with custom spending caps:
@@ -79,11 +79,12 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     ```
     Open `http://localhost:3000`.
   </Tab>
-  <Tab title="4. Verify Agent CLI">
-    Generate a scoped token (`turq_tok_...`) in the **Assistants** tab and run the headless verifier:
+  <Tab title="4. Connect an MCP Client">
+    Generate a scoped token (`turq_tok_...`) in the **Assistants** tab and connect any MCP client:
 
-    ```bash Run turq-agent-demo
-    TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo
+    ```bash Connect Claude Code
+    claude mcp add --transport http turq-wallet http://127.0.0.1:4000/mcp \
+      --header "Authorization: Bearer turq_tok_..."
     ```
   </Tab>
 </Tabs>

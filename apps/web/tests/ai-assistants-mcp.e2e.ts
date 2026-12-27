@@ -59,7 +59,7 @@ describe("ai assistants and mcp approvals", { tags: ["mcp", "approvals"] }, () =
 
     const card = screen.getByTestId(`pending-approval-${propData.approval_id}`);
     await card.waitFor();
-    await card.getByRole("link", "Details").tap();
+    await card.getByRole("link", "Review & Approve").tap();
     await screen
       .getByTestId("approval-detail-status")
       .filter({ hasText: /^Waiting for approval$/ })
@@ -130,9 +130,9 @@ describe("ai assistants and mcp approvals", { tags: ["mcp", "approvals"] }, () =
     await screen.getByTestId(`pending-approval-${propData1.approval_id}`).waitFor();
 
     await screen.getByRole("button", "Pause wallet").tap();
-    await screen.getByRole("dialog").waitFor();
-    await screen.getByRole("button", "Pause wallet now").tap();
-    await screen.getByRole("dialog").waitFor({ state: "hidden" });
+    await screen.getByTestId("full-pause-screen").waitFor();
+    await screen.getByTestId("pause-confirm-btn").tap();
+    await screen.getByTestId("full-pause-screen").waitFor({ state: "hidden" });
 
     const blockedRes = await mcpJsonRpc(mcpUrl, rawToken, sessionId, {
       jsonrpc: "2.0",

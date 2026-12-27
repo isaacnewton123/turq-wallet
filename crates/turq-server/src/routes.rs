@@ -177,6 +177,7 @@ fn is_allowed_cors_origin(origin: &str, config: &crate::config::ServerConfig) ->
         || matches!(
             normalized,
             "https://app.turqwallet.xyz"
+                | "https://pulse.turqwallet.xyz"
                 | "https://turqwallet.xyz"
                 | "https://www.turqwallet.xyz"
                 | "http://localhost"
@@ -1355,6 +1356,7 @@ mod tests {
             &cfg
         ));
         assert!(is_allowed_cors_origin("https://app.turqwallet.xyz", &cfg));
+        assert!(is_allowed_cors_origin("https://pulse.turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin("https://turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin("https://www.turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin(

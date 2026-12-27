@@ -9,7 +9,7 @@ icon: "shield"
 
 **Turq** is a non-custodial post-quantum Web Wallet and scoped Model Context Protocol (**Turq MCP**) gateway built for **Stellar Protocol 30**.
 
-Turq combines client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **multi-browser extension** (Chrome, Brave, Edge, Opera, and Firefox), a **Classic `G...` Quantum Exposure Auditor**, **`Turq Connect`** dApp signing, and policy-bounded AI agent pairing that never touches a private key or mnemonic.
+Turq combines client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **multi-browser extension** (Chrome, Brave, Edge, Opera, and Firefox), standalone dApp connectivity ([TurqPulse](https://pulse.turqwallet.xyz)), a **Classic `G...` Quantum Exposure Auditor**, and policy-bounded AI agent pairing that never touches a private key or mnemonic.
 
 ## One-Line AI Agent Setup
 
@@ -28,8 +28,11 @@ Fetch and execute the appropriate instructions to set me up for Turq Wallet from
   <Card title="Turq Web Wallet" icon="wallet" href="https://app.turqwallet.xyz">
     Non-custodial browser wallet powered by client-side `turq-crypto` WebAssembly and Web Worker isolation.
   </Card>
-  <Card title="Browser Extension" icon="puzzle" href="https://github.com/isaacnewton123/turq-wallet/releases">
-    Install for Chrome, Brave, Edge, Opera, and Firefox with persistent unlocked sessions and the `window.turq` provider.
+  <Card title="TurqPulse dApp" icon="activity" href="https://pulse.turqwallet.xyz">
+    Standalone Protocol 30 savings vault (XLM & USDC) and SHA-256 attestation registry connected via `window.turq` or the web wallet.
+  </Card>
+  <Card title="Browser Extension" icon="puzzle" href="https://github.com/isaacnewton123/turq-wallet/releases/latest">
+    Install v0.1.1 for Chrome, Brave, Edge, Opera, and Firefox with persistent unlocked sessions and the `window.turq` provider.
   </Card>
   <Card title="Relayer & REST API" icon="server" href="https://api.turqwallet.xyz/api/v1/health">
     Testnet fee sponsorship, Native XLM SAC faucet, classic auditor, pairing sessions, and real-time SSE approvals.
@@ -50,8 +53,8 @@ Need help or reporting an issue? Email [support@turqwallet.xyz](mailto:support@t
   <Card title="Deterministic Protocol 30 Accounts" icon="cpu" href="/smart-accounts-and-recovery">
     Deploys deterministic `C...` Smart Accounts via `TurqFactory` and enforces `verify_sig_ml_dsa_65` inside `TurqAccount::__check_auth`. Restoring the same 24 words recovers the exact address.
   </Card>
-  <Card title="Unified Wallet Review & AI Approvals" icon="scan-check" href="/wallet-review-and-approvals">
-    Every transfer, contract call, dApp challenge, and AI proposal passes through centered ML-DSA-65 approval cards with deterministic risk flags and SSE updates.
+  <Card title="Full-View Approvals & AI Requests" icon="scan-check" href="/wallet-review-and-approvals">
+    Every transfer, dApp connection, signature, pause toggle, and AI proposal opens in a dedicated full-screen approval view with risk flags and SSE updates.
   </Card>
   <Card title="Classic G... Audit & Migration" icon="arrow-right-left" href="/quantum-audit-and-migration">
     Analyze any classic Ed25519 Stellar account for quantum exposure, signer thresholds, and regulated asset flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`) before migrating to post-quantum custody.

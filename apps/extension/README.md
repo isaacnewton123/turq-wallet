@@ -14,9 +14,10 @@ Self-custodial post-quantum Stellar Smart Account wallet for **Chrome, Brave, Ed
 
 ## Download & Install
 
-Pre-built archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
+Pre-built `v0.1.1` archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
 
 - Web Wallet: [https://app.turqwallet.xyz](https://app.turqwallet.xyz)
+- TurqPulse dApp: [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz)
 - Docs: [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz)
 - Support: [support@turqwallet.xyz](mailto:support@turqwallet.xyz)
 

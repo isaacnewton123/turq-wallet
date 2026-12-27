@@ -9,6 +9,7 @@ import {
   extractWalletAuthPayloads,
   getAddressCreds,
   injectWalletAuthSignatures,
+  inspectSorobanTransactionXdr,
 } from "@/lib/stellar-xdr";
 import { NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
 
@@ -148,5 +149,11 @@ describe("Soroban Protocol 30 XDR builders & Two-Pass Auth injection", () => {
     expect(plan.cliCommand).toContain("stellar contract invoke");
     expect(plan.cliCommand).toContain(NATIVE_XLM_SAC_TESTNET);
     expect(plan.cliCommand).toContain(WALLET_C);
+
+    const inspected = inspectSorobanTransactionXdr(plan.unsignedXdrB64);
+    expect(inspected.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
+    expect(inspected.method).toBe("transfer");
+    expect(inspected.argCount).toBe(3);
+    expect(inspected.operationType).toBe("invokeHostFunction");
   });
 });
