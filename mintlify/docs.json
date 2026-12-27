@@ -110,8 +110,10 @@
     "organization": {
       "id": "https://app.turqwallet.xyz/#organization",
       "name": "Turq Wallet",
-      "url": "https://app.turqwallet.xyz",
+      "url": "https://turqwallet.xyz",
       "sameAs": [
+        "https://turqwallet.xyz",
+        "https://app.turqwallet.xyz",
         "https://github.com/isaacnewton123/turq-wallet"
       ]
     }
@@ -192,8 +194,16 @@
         "header": "Product",
         "items": [
           {
+            "label": "Turq Website",
+            "href": "https://turqwallet.xyz"
+          },
+          {
             "label": "Turq Web Wallet",
             "href": "https://app.turqwallet.xyz"
+          },
+          {
+            "label": "Browser Extension",
+            "href": "https://github.com/isaacnewton123/turq-wallet/releases"
           },
           {
             "label": "Agent Auto-Setup Prompt",
@@ -202,6 +212,10 @@
           {
             "label": "Relayer Health Check",
             "href": "https://api.turqwallet.xyz/api/v1/health"
+          },
+          {
+            "label": "Support",
+            "href": "mailto:support@turqwallet.xyz"
           }
         ]
       },

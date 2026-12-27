@@ -9,7 +9,7 @@ icon: "shield"
 
 **Turq** is a non-custodial post-quantum Web Wallet and scoped Model Context Protocol (**Turq MCP**) gateway built for **Stellar Protocol 30**.
 
-Turq combines client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **Classic `G...` Quantum Exposure Auditor**, extensionless **`Turq Connect`** dApp signing, and policy-bounded AI agent pairing that never touches a private key or mnemonic.
+Turq combines client-side **24-word BIP-39 → ML-DSA-65** key custody in Rust WebAssembly with native on-chain Soroban `CAP-0087` signature verification, a **multi-browser extension** (Chrome, Brave, Edge, Opera, and Firefox), a **Classic `G...` Quantum Exposure Auditor**, **`Turq Connect`** dApp signing, and policy-bounded AI agent pairing that never touches a private key or mnemonic.
 
 ## One-Line AI Agent Setup
 
@@ -28,16 +28,18 @@ Fetch and execute the appropriate instructions to set me up for Turq Wallet from
   <Card title="Turq Web Wallet" icon="wallet" href="https://app.turqwallet.xyz">
     Non-custodial browser wallet powered by client-side `turq-crypto` WebAssembly and Web Worker isolation.
   </Card>
+  <Card title="Browser Extension" icon="puzzle" href="https://github.com/isaacnewton123/turq-wallet/releases">
+    Install for Chrome, Brave, Edge, Opera, and Firefox with persistent unlocked sessions and the `window.turq` provider.
+  </Card>
   <Card title="Relayer & REST API" icon="server" href="https://api.turqwallet.xyz/api/v1/health">
     Testnet fee sponsorship, Native XLM SAC faucet, classic auditor, pairing sessions, and real-time SSE approvals.
   </Card>
   <Card title="Turq MCP Gateway" icon="bot" href="/agent-mcp-setup">
     Streamable HTTP MCP server at `https://api.turqwallet.xyz/mcp` with rolling 24-hour budgets and kill switches.
   </Card>
-  <Card title="Interactive REST Playground" icon="terminal" href="/api-reference/endpoints/health/get-health">
-    Try Turq endpoints directly from the docs with schema inspection and multi-language snippets.
-  </Card>
 </Columns>
+
+Need help or reporting an issue? Email [support@turqwallet.xyz](mailto:support@turqwallet.xyz) or visit [turqwallet.xyz](https://turqwallet.xyz).
 
 ## Core Pillars
 

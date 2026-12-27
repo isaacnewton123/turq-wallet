@@ -1,6 +1,6 @@
 ---
 title: "dApp Integration & TurqPulse"
-description: "Explore Soroban dApps, invoke arbitrary contracts with ML-DSA-65, or integrate extensionless Turq Connect."
+description: "Explore Soroban dApps, invoke arbitrary contracts with ML-DSA-65, and connect with window.turq or Turq Connect."
 keywords: ["turq-pulse", "dapps", "turq connect", "soroban", "contract invoker"]
 icon: "blocks"
 ---
@@ -18,9 +18,20 @@ Turq connects post-quantum `C...` Smart Accounts cleanly to any Stellar Asset Co
 
 From **Explore → Custom Contract**, users can paste any Testnet `C...` contract ID, pick a method and typed arguments (`address`, `i128`, `u128`, `i64`, `u64`, `i32`, `u32`, `bool`, `symbol`, `string`, `bytesN32`, `bytes`, `vec`), preview the **Recording Mode** and **Enforcing Mode** simulations, sign with ML-DSA-65 inside **Wallet Review**, and inspect the settled ledger transaction.
 
-## Extensionless `Turq Connect`
+## Browser Extension Provider (`window.turq`)
 
-Because post-quantum wallets should not force users to install platform-specific browser extensions, external web dApps integrate with Turq Wallet via deep links (`?request=<base64url(JSON)>&callback=<https_url>`) and `window.postMessage` JSON-RPC 2.0 flows:
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`:
+
+```ts
+const account = await window.turq.connect();
+const proof = await window.turq.signMessage("Sign in to Example App");
+```
+
+Supported methods include `connect`, `disconnect`, `isConnected`, `getAccount`, `getNetwork`, `signMessage`, `signAuthEntry`, `signTransaction`, `request`, `on`, and `off`.
+
+## `Turq Connect` (Web Deep-Link & `postMessage`)
+
+Web dApps can also connect to the hosted web wallet at `https://app.turqwallet.xyz` via deep links (`?request=<base64url(JSON)>&callback=<https_url>`) and `window.postMessage` JSON-RPC 2.0 flows:
 
 <Steps>
   <Step title="Connect Identity (/connect)">

@@ -18,6 +18,8 @@ pub struct ServerConfig {
     pub relayer_key_path: PathBuf,
     /// Public web wallet base URL used to build `approval_url` links and CORS origin rules.
     pub wallet_web_url: String,
+    /// Additional allowed browser CORS origins parsed from `TURQ_CORS_ORIGINS`.
+    pub cors_origins: Vec<String>,
     /// Optional public base URL for `turq-server` (used to advertise canonical `/mcp` URLs behind proxies).
     pub public_api_url: Option<String>,
     /// Whether to trust `CF-Connecting-IP` / `X-Forwarded-For` proxy headers for per-IP rate limits.
@@ -75,6 +77,7 @@ impl Default for ServerConfig {
             db_path: "./data/turq.db".to_owned(),
             relayer_key_path: PathBuf::from("./data/relayer.key"),
             wallet_web_url: "http://localhost:3000".to_owned(),
+            cors_origins: Vec::new(),
             public_api_url: None,
             trust_proxy_headers: false,
             network_passphrase: STELLAR_TESTNET_PASSPHRASE.to_owned(),
@@ -152,6 +155,16 @@ impl ServerConfig {
             })
             .unwrap_or(defaults.mcp_allowed_hosts);
 
+        let cors_origins = env_non_empty("TURQ_CORS_ORIGINS")
+            .map(|raw| {
+                raw.split(',')
+                    .map(|s| s.trim().trim_end_matches('/'))
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+
         Self {
             bind_addr: env_non_empty("TURQ_BIND_ADDR").unwrap_or(defaults.bind_addr),
             db_path: env_non_empty("TURQ_DB_PATH").unwrap_or(defaults.db_path),
@@ -159,6 +172,7 @@ impl ServerConfig {
                 .map(PathBuf::from)
                 .unwrap_or(defaults.relayer_key_path),
             wallet_web_url: env_non_empty("TURQ_WALLET_WEB_URL").unwrap_or(defaults.wallet_web_url),
+            cors_origins,
             public_api_url: env_non_empty("TURQ_PUBLIC_API_URL"),
             trust_proxy_headers: env_parse_bool(
                 "TURQ_TRUST_PROXY_HEADERS",

@@ -12,6 +12,14 @@ Self-custodial post-quantum Stellar Smart Account wallet for **Chrome, Brave, Ed
 - **Classic Account Upgrade:** Inspect older `G…` addresses for Ed25519 exposure and build unsigned migration transfers into your `C…` Smart Account.
 - **Connected Sites & Custom Endpoints:** Manage trusted origins and switch API / Soroban RPC endpoints right from Settings.
 
+## Download & Install
+
+Pre-built archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
+
+- Web Wallet: [https://app.turqwallet.xyz](https://app.turqwallet.xyz)
+- Docs: [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz)
+- Support: [support@turqwallet.xyz](mailto:support@turqwallet.xyz)
+
 ## Development & Packaging
 
 Use `bun` in `apps/extension`:
@@ -72,3 +80,4 @@ Supported methods: `connect`, `disconnect`, `isConnected`, `getAccount`, `getNet
 - Your 24-word mnemonic and ML-DSA-65 signing key stay inside local browser storage encrypted with Argon2id + AES-256-GCM.
 - Unlocked session passphrases exist only in ephemeral `browser.storage.session` / background RAM and never persist to disk.
 - Every dApp request and AI assistant proposal requires explicit user confirmation.
+- Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Network & endpoints**.

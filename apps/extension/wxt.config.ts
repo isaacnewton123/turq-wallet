@@ -36,6 +36,7 @@ export default defineConfig({
       "http://127.0.0.1/*",
       "http://localhost/*",
       "https://api.turqwallet.xyz/*",
+      "https://turq-api.duckdns.org/*",
       "https://soroban-testnet.stellar.org/*",
       "https://horizon-testnet.stellar.org/*",
     ],

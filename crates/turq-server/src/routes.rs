@@ -94,7 +94,7 @@ fn resolve_client_ip(
 pub fn build_router(state: Arc<AppState>) -> Router {
     let mcp_service = build_mcp_http_service(state.clone());
 
-    let cors = build_cors_layer(&state.config.wallet_web_url);
+    let cors = build_cors_layer(&state.config);
 
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
@@ -169,19 +169,51 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(TraceLayer::new_for_http())
 }
 
-fn build_cors_layer(wallet_web_url: &str) -> CorsLayer {
-    let mut origins: Vec<HeaderValue> = vec![
-        HeaderValue::from_static("http://localhost:3000"),
-        HeaderValue::from_static("http://127.0.0.1:3000"),
-    ];
-    if let Ok(val) = HeaderValue::from_str(wallet_web_url.trim_end_matches('/')) {
-        if !origins.contains(&val) {
-            origins.push(val);
-        }
+fn is_allowed_cors_origin(origin: &str, config: &crate::config::ServerConfig) -> bool {
+    let normalized = origin.trim_end_matches('/');
+    let wallet_origin = config.wallet_web_url.trim_end_matches('/');
+
+    if normalized == wallet_origin
+        || matches!(
+            normalized,
+            "https://app.turqwallet.xyz"
+                | "https://turqwallet.xyz"
+                | "https://www.turqwallet.xyz"
+                | "http://localhost"
+                | "http://127.0.0.1"
+        )
+        || config
+            .cors_origins
+            .iter()
+            .any(|allowed| allowed.trim_end_matches('/') == normalized)
+    {
+        return true;
     }
 
+    if normalized.starts_with("http://localhost:") || normalized.starts_with("http://127.0.0.1:") {
+        return true;
+    }
+
+    if let Some(ext_id) = normalized.strip_prefix("chrome-extension://") {
+        return !ext_id.is_empty() && !ext_id.contains('/');
+    }
+    if let Some(ext_id) = normalized.strip_prefix("moz-extension://") {
+        return !ext_id.is_empty() && !ext_id.contains('/');
+    }
+
+    false
+}
+
+fn build_cors_layer(config: &crate::config::ServerConfig) -> CorsLayer {
+    let cfg = config.clone();
+
     CorsLayer::new()
-        .allow_origin(AllowOrigin::list(origins))
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            origin
+                .to_str()
+                .ok()
+                .is_some_and(|raw| is_allowed_cors_origin(raw, &cfg))
+        }))
         .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
         .allow_headers([
             header::CONTENT_TYPE,
@@ -1305,5 +1337,41 @@ mod tests {
             derive_mcp_url(&headers, &cfg),
             "https://api.turqwallet.xyz/mcp"
         );
+    }
+
+    #[test]
+    fn cors_allows_production_extensions_and_rejects_untrusted_origins() {
+        let cfg = crate::config::ServerConfig {
+            cors_origins: vec!["https://staging.turqwallet.xyz".to_owned()],
+            ..Default::default()
+        };
+
+        assert!(is_allowed_cors_origin(
+            "chrome-extension://fofjgpnaklcgblpbjjbpnegacnkffefm",
+            &cfg
+        ));
+        assert!(is_allowed_cors_origin(
+            "moz-extension://12345678-1234-1234-1234-1234567890ab",
+            &cfg
+        ));
+        assert!(is_allowed_cors_origin("https://app.turqwallet.xyz", &cfg));
+        assert!(is_allowed_cors_origin("https://turqwallet.xyz", &cfg));
+        assert!(is_allowed_cors_origin("https://www.turqwallet.xyz", &cfg));
+        assert!(is_allowed_cors_origin(
+            "https://staging.turqwallet.xyz",
+            &cfg
+        ));
+        assert!(is_allowed_cors_origin("http://127.0.0.1:4100", &cfg));
+        assert!(is_allowed_cors_origin("http://localhost:3100", &cfg));
+
+        assert!(!is_allowed_cors_origin(
+            "https://untrusted.example.org",
+            &cfg
+        ));
+        assert!(!is_allowed_cors_origin("chrome-extension://", &cfg));
+        assert!(!is_allowed_cors_origin(
+            "chrome-extension://abc/evil.html",
+            &cfg
+        ));
     }
 }

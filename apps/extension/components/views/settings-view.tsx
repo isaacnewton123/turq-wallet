@@ -318,22 +318,22 @@ export function SettingsView() {
           <button
             type="button"
             onClick={() => {
-              setApiUrlInput(DEFAULT_LOCAL_API_URL);
-              setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
-            }}
-            className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
-          >
-            Local (127.0.0.1:4000)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setApiUrlInput(DEFAULT_PROD_API_URL);
               setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
             }}
             className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
           >
             Stellar Testnet (api.turqwallet.xyz)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setApiUrlInput(DEFAULT_LOCAL_API_URL);
+              setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
+            }}
+            className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+          >
+            Local (127.0.0.1:4000)
           </button>
         </div>
 
@@ -646,6 +646,35 @@ export function SettingsView() {
           </form>
         </div>
       </TechDetails>
+
+      {/* Help & Support */}
+      <section className={`surface-sheet space-y-3 ${isCompact ? "p-4" : "p-6"}`}>
+        <h2 className="text-sm font-semibold text-ink sm:text-base">Help &amp; support</h2>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="https://turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            turqwallet.xyz
+          </a>
+          <a
+            href="https://docs.turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            Documentation
+          </a>
+          <a
+            href="mailto:support@turqwallet.xyz"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-container-high"
+          >
+            support@turqwallet.xyz
+          </a>
+        </div>
+      </section>
 
       {/* Remove Wallet */}
       <section className={`surface-sheet border-danger/30 ${isCompact ? "p-4" : "p-6"}`}>

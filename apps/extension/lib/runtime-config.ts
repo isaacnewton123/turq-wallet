@@ -1,5 +1,5 @@
 import {
-  DEFAULT_LOCAL_API_URL,
+  DEFAULT_PROD_API_URL,
   DEFAULT_TESTNET_RPC_URL,
   DEFAULT_WEB_APP_URL,
 } from "@/lib/stroops";
@@ -14,7 +14,7 @@ declare global {
 }
 
 export const DEFAULT_ENDPOINTS: RuntimeEndpointConfig = {
-  apiUrl: DEFAULT_LOCAL_API_URL,
+  apiUrl: DEFAULT_PROD_API_URL,
   rpcUrl: DEFAULT_TESTNET_RPC_URL,
   webAppUrl: DEFAULT_WEB_APP_URL,
 };

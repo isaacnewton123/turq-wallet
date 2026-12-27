@@ -78,9 +78,9 @@ From **Explore → Custom Contract Call**, a user or developer can paste any Tes
 
 ---
 
-## 4. `Turq Connect`: Extensionless External dApp Protocol
+## 4. `Turq Connect` & Browser Extension (`window.turq`)
 
-External web dApps can request connections and signatures from Turq Wallet without a browser extension using either **Popup `postMessage`** or **URL Deep-Link Redirects**.
+External web dApps can request connections and signatures from Turq Wallet either through the injected `window.turq` provider in the **Turq Wallet browser extension** (Chrome, Brave, Edge, Opera, and Firefox) or directly against `https://app.turqwallet.xyz` using **Popup `postMessage`** or **URL Deep-Link Redirects**.
 
 ### 4.1 Supported Methods
 

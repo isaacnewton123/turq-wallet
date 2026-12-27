@@ -476,6 +476,48 @@ export function SettingsView() {
         </div>
       </TechDetails>
 
+      {/* Help & Support */}
+      <section className="surface-sheet space-y-3 p-6 sm:p-7">
+        <div>
+          <h2 className="text-base font-semibold text-ink">Help &amp; support</h2>
+          <p className="mt-0.5 text-xs text-muted">
+            Get the browser extension, read documentation, or reach the Turq support team.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="https://turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          >
+            turqwallet.xyz
+          </a>
+          <a
+            href="https://turqwallet.xyz/#extension"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          >
+            Browser extension
+          </a>
+          <a
+            href="https://docs.turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          >
+            Documentation
+          </a>
+          <a
+            href="mailto:support@turqwallet.xyz"
+            className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+          >
+            support@turqwallet.xyz
+          </a>
+        </div>
+      </section>
+
       {/* Remove Wallet from This Browser */}
       <section className="surface-sheet border-danger/30 p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
