@@ -174,7 +174,7 @@
             ]
           },
           {
-            "group": "Interactive REST Playground",
+            "group": "REST Endpoints",
             "openapi": {
               "source": "openapi.yaml",
               "directory": "api-reference/endpoints",
@@ -204,10 +204,6 @@
           {
             "label": "TurqPulse dApp",
             "href": "https://pulse.turqwallet.xyz"
-          },
-          {
-            "label": "Developer Playground",
-            "href": "https://playground.turqwallet.xyz"
           },
           {
             "label": "Browser Extension",
@@ -256,8 +252,8 @@
             "href": "/mcp-tools-reference"
           },
           {
-            "label": "Playground",
-            "href": "https://playground.turqwallet.xyz"
+            "label": "dApp Integration",
+            "href": "/dapp-integration"
           },
           {
             "label": "Agent Skill File",

@@ -18,7 +18,6 @@ Pre-built `v0.1.2` archives for **Chrome, Brave, Edge, Opera, and Firefox** are 
 
 - Web Wallet: [https://app.turqwallet.xyz](https://app.turqwallet.xyz)
 - TurqPulse dApp: [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz)
-- Developer Playground: [https://playground.turqwallet.xyz](https://playground.turqwallet.xyz)
 - Docs: [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz)
 - Support: [support@turqwallet.xyz](mailto:support@turqwallet.xyz)
 

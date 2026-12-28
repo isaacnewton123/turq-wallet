@@ -10,7 +10,6 @@ Briefly describe what this pull request changes and why.
 - [ ] `apps/web` (web wallet)
 - [ ] `apps/extension` (browser extension)
 - [ ] `apps/pulse` (TurqPulse savings app)
-- [ ] `apps/playground` (developer playground)
 - [ ] `docs/` / `mintlify/` (documentation)
 
 ## Verification

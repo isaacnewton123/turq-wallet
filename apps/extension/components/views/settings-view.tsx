@@ -638,14 +638,6 @@ export function SettingsView() {
             Documentation
           </a>
           <a
-            href="https://playground.turqwallet.xyz"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
-          >
-            Developer playground
-          </a>
-          <a
             href="mailto:support@turqwallet.xyz"
             className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-container-high"
           >

@@ -14,7 +14,7 @@ The consumer Turq Wallet UI focuses strictly on balances, transfers, AI assistan
 
 Inside Turq Wallet's **Explore** view, TurqPulse is listed as a featured live dApp card linking directly to `https://pulse.turqwallet.xyz`.
 
-Developers testing `window.turq` can use the standalone **[Developer Playground](https://playground.turqwallet.xyz)** (`apps/playground`) outside the main wallet.
+Developers testing `window.turq` can run live connect, message signing, transaction signing, and disconnect flows directly inline at [docs.turqwallet.xyz/dapp-integration](https://docs.turqwallet.xyz/dapp-integration).
 
 ---
 

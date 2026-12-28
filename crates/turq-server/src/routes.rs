@@ -104,6 +104,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(fund_account_handler),
         )
         .route("/api/v1/accounts/{c_address}", get(get_account_handler))
+        .route("/api/v1/tx/prepare", post(prepare_tx_handler))
         .route("/api/v1/tx/sponsor", post(sponsor_tx_handler))
         .route("/api/v1/audit/{g_address}", get(audit_account_handler))
         .route("/api/v1/dapps", get(list_dapps_handler))
@@ -178,7 +179,7 @@ fn is_allowed_cors_origin(origin: &str, config: &crate::config::ServerConfig) ->
             normalized,
             "https://app.turqwallet.xyz"
                 | "https://pulse.turqwallet.xyz"
-                | "https://playground.turqwallet.xyz"
+                | "https://docs.turqwallet.xyz"
                 | "https://turqwallet.xyz"
                 | "https://www.turqwallet.xyz"
                 | "http://localhost"
@@ -380,6 +381,52 @@ async fn get_account_handler(
         ml_dsa_public_key_hex: wallet.map(|w| w.ml_dsa_pk_hex),
         max_per_tx_stroops,
         balances: overview.balances,
+    }))
+}
+
+#[derive(Deserialize)]
+struct PrepareTxRequest {
+    contract_id: String,
+    method: String,
+    #[serde(default)]
+    args: Vec<turq_types::ContractCallArg>,
+}
+
+#[derive(Serialize)]
+struct PrepareTxResponse {
+    unsigned_tx_xdr: String,
+    latest_ledger: u32,
+}
+
+async fn prepare_tx_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<PrepareTxRequest>,
+) -> Result<Json<PrepareTxResponse>, AppError> {
+    validate_c_address(&req.contract_id)?;
+    let method = req.method.trim();
+    if method.is_empty() || method.len() > 32 {
+        return Err(AppError::invalid_input(
+            "method must be 1 to 32 ASCII characters",
+        ));
+    }
+    if req.args.len() > 16 {
+        return Err(AppError::invalid_input(
+            "contract call exceeds 16 arguments",
+        ));
+    }
+    let mut encoded_args = Vec::with_capacity(req.args.len());
+    for arg in &req.args {
+        encoded_args.push(crate::tx_builder::encode_contract_call_arg(arg)?);
+    }
+    let (unsigned_tx_xdr, latest_ledger) = state
+        .relayer
+        .prepare_recording_proposal_xdr(&req.contract_id, method, encoded_args)
+        .await
+        .map_err(|code| AppError::from_mcp(code, "Soroban Recording Mode simulation failed"))?;
+    crate::xdr_guard::validate_sponsored_xdr(&unsigned_tx_xdr, &state.relayer.public_key_bytes())?;
+    Ok(Json(PrepareTxResponse {
+        unsigned_tx_xdr,
+        latest_ledger,
     }))
 }
 
@@ -1359,7 +1406,8 @@ mod tests {
         ));
         assert!(is_allowed_cors_origin("https://app.turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin("https://pulse.turqwallet.xyz", &cfg));
-        assert!(is_allowed_cors_origin(
+        assert!(is_allowed_cors_origin("https://docs.turqwallet.xyz", &cfg));
+        assert!(!is_allowed_cors_origin(
             "https://playground.turqwallet.xyz",
             &cfg
         ));

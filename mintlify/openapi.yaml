@@ -211,6 +211,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BalanceEntry"
+    ContractCallArg:
+      type: object
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          description: Soroban argument type (address, i128, u128, i64, u64, i32, u32, bool, symbol, string, bytesN32, bytes, void, vec).
+          example: address
+        value:
+          description: JSON-encoded argument value.
+    PrepareTxRequest:
+      type: object
+      required: [contract_id, method]
+      properties:
+        contract_id:
+          type: string
+          description: Target Soroban contract ID (`C...`).
+        method:
+          type: string
+          description: Contract method symbol (1 to 32 ASCII characters).
+        args:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/ContractCallArg"
+    PrepareTxResponse:
+      type: object
+      required: [unsigned_tx_xdr, latest_ledger]
+      properties:
+        unsigned_tx_xdr:
+          type: string
+          description: Base64 Soroban TransactionEnvelope assembled in Recording Mode for client ML-DSA-65 signing.
+        latest_ledger:
+          type: integer
     SponsorTxRequest:
       type: object
       required: [signed_tx_xdr]
@@ -753,6 +787,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccountInfoResponse"
+  /api/v1/tx/prepare:
+    post:
+      operationId: prepareTx
+      tags: [Transactions]
+      summary: Prepare Unsigned Soroban Transaction
+      description: Runs stateless Recording Mode simulation for a single Soroban contract call and validates the assembled unsigned envelope for client-side ML-DSA-65 signing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrepareTxRequest"
+      responses:
+        "200":
+          description: Unsigned transaction envelope ready to sign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrepareTxResponse"
   /api/v1/tx/sponsor:
     post:
       operationId: sponsorTx

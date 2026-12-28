@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible bug in Turq Wallet, the browser extension, TurqPulse, or the developer playground.
+description: Report a reproducible bug in Turq Wallet, the browser extension, TurqPulse, or the documentation.
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -15,7 +15,6 @@ body:
         - Web Wallet (app.turqwallet.xyz)
         - Browser Extension (Chrome / Brave / Edge / Opera / Firefox)
         - TurqPulse Savings Vault (pulse.turqwallet.xyz)
-        - Developer Playground (playground.turqwallet.xyz)
         - Relayer / MCP Server (turq-server)
         - Soroban Contracts
         - Documentation (docs.turqwallet.xyz)

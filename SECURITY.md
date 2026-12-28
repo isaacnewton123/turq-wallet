@@ -13,7 +13,7 @@ Do not open a public GitHub issue for security vulnerabilities.
 
 Email **[support@turqwallet.xyz](mailto:support@turqwallet.xyz)** with:
 
-- Affected component (contract, relayer, MCP server, web wallet, extension, TurqPulse, or playground)
+- Affected component (contract, relayer, MCP server, web wallet, extension, or TurqPulse)
 - Clear reproduction steps or proof of concept
 - Potential impact and any suggested remediation
 

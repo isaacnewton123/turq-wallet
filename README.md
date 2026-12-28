@@ -27,7 +27,6 @@
 | **Web Wallet (`apps/web`)** | [`https://app.turqwallet.xyz`](https://app.turqwallet.xyz) | Client-side BIP-39 / ML-DSA-65 WASM Web Worker wallet |
 | **Browser Extension (`apps/extension`)** | [GitHub Releases (`v0.1.2`)](https://github.com/isaacnewton123/turq-wallet/releases/latest) | Chrome, Brave, Edge, Opera, and Firefox packages |
 | **TurqPulse dApp (`apps/pulse`)** | [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz) | Standalone Protocol 30 XLM and USDC savings vault |
-| **Developer Playground (`apps/playground`)** | [`https://playground.turqwallet.xyz`](https://playground.turqwallet.xyz) | Standalone `window.turq` extension testing app |
 | **Relayer, Auditor & API (`turq-server`)** | [`https://api.turqwallet.xyz`](https://api.turqwallet.xyz) | Testnet fee sponsorship, XLM SAC faucet, SSE queue & pairing |
 | **Turq MCP (Streamable HTTP)** | `https://api.turqwallet.xyz/mcp` | Policy-gated 8-tool MCP server (`Authorization: Bearer turq_tok_...`) |
 | **AI Assistant One-Line Setup** | [`https://app.turqwallet.xyz/agent-setup/prompt.md`](https://app.turqwallet.xyz/agent-setup/prompt.md) | Automated browser consent pairing for Claude, Cursor, Codex & OpenCode |
@@ -60,7 +59,7 @@ Turq pairs a web wallet and multi-browser extension backed by a standard **24-wo
 - **Deterministic 24-Word BIP-39 → ML-DSA-65 Smart Accounts:** Generates 256-bit entropy client-side in Rust/WASM, derives an `ML-DSA-65` keypair via HKDF-SHA256 (`m/turq/65'/148'/0'`), and deploys a deterministic `C...` Soroban account via `TurqFactory`. Restoring the same 24 words on any machine resolves the exact same `C...` address.
 - **Native On-Chain Post-Quantum Authorization:** Every transfer, Soroban contract call, signer rotation, and freeze state change is authorized on-chain inside `TurqAccount::__check_auth` via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify` wrapper (backed by the Protocol 30 `CAP-0087` `verify_sig_ml_dsa_65` host function).
 - **Off-Chain Message Signing:** Signs arbitrary messages and dApp challenges inside browser WASM under an isolated FIPS 204 domain-separation context (`turq:message:v1`) that cannot replay against Soroban transaction authorizations (`turq:soroban-auth:v1`).
-- **Explore / dApps & Standalone TurqPulse:** Features curated Stellar ecosystem apps including **[TurqPulse](https://pulse.turqwallet.xyz)** (XLM and USDC savings vault) connecting via `window.turq` in the browser extension or web wallet popups. Developer SDK guides and the live **[Developer Playground](https://playground.turqwallet.xyz)** sit in [`docs.turqwallet.xyz/dapp-integration`](https://docs.turqwallet.xyz/dapp-integration).
+- **Explore / dApps & Standalone TurqPulse:** Features curated Stellar ecosystem apps including **[TurqPulse](https://pulse.turqwallet.xyz)** (XLM and USDC savings vault) connecting via `window.turq` in the browser extension or web wallet popups. Developer SDK guides with inline live `window.turq` controls sit in [`docs.turqwallet.xyz/dapp-integration`](https://docs.turqwallet.xyz/dapp-integration).
 - **Classic `G...` Quantum Exposure Audit & Migration:** Inspects any classic `G...` address against Horizon and Soroban RPC to report Ed25519 key exposure, multisig topology, issuer compliance flags, and blocking liabilities, then guides SAC migration into the user's Turq `C...` Smart Account.
 - **Turq MCP for AI Agents:** Exposes 8 structured MCP tools over **Streamable HTTP** (`/mcp`) and **Stdio** (`--mcp-stdio`), backed by per-tx and 24-hour rolling spending budgets, recipient/contract allowlists, an **Agent Approval Queue**, and one-click **Emergency Pause**.
 
@@ -128,8 +127,7 @@ turq-wallet/
 ├── apps/
 │   ├── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
 │   ├── extension/                 # Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox)
-│   ├── pulse/                     # Standalone TurqPulse savings vault app
-│   └── playground/                # Standalone window.turq developer playground
+│   └── pulse/                     # Standalone TurqPulse savings vault app
 ├── docs/                          # Markdown specifications (architecture, crypto, MCP, contracts)
 ├── mintlify/                      # Public Mintlify documentation site (https://docs.turqwallet.xyz)
 ├── AGENTS.md                      # Turq MCP integration guide and contributor invariants

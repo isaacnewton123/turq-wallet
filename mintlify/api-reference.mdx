@@ -7,9 +7,9 @@ icon: "code"
 
 <Badge color="blue" icon="globe" size="md">Production: https://api.turqwallet.xyz</Badge> <Badge color="gray" icon="laptop" size="md">Local: http://127.0.0.1:4000</Badge>
 
-Explore Turq Wallet's REST/SSE endpoints interactively using the **Interactive REST Playground** in the sidebar, or download the full [OpenAPI 3.1.0 Specification](/openapi.yaml).
+Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** in the sidebar, or download the full [OpenAPI 3.1.0 Specification](/openapi.yaml).
 
-<Card title="Launch Interactive API Playground" icon="play" href="/api-reference/endpoints/health/get-health">
+<Card title="Explore REST Endpoints" icon="play" href="/api-reference/endpoints/health/get-health">
   Test live Stellar Testnet read endpoints such as `/api/v1/health`, `/api/v1/accounts/{c_address}`, and `/api/v1/audit/{g_address}` directly in your browser.
 </Card>
 
@@ -34,6 +34,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
 | `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
+| `POST /api/v1/tx/prepare` | Public (stateless simulation) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR, runs Enforcing simulation, sponsors fee, submits to RPC |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata |

@@ -26,7 +26,6 @@ wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../a
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `apps/playground`: Standalone `window.turq` developer playground (`https://playground.turqwallet.xyz`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
@@ -39,13 +38,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-For web, extension, pulse, and playground changes:
+For web, extension, and pulse changes:
 
 ```bash
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && bun run compile && bun run test && bun run build:all && bun run test:e2e
 cd apps/pulse && bun run typecheck && bun run test && bun run build
-cd apps/playground && bun run typecheck && bun run test && bun run build
 ```
 
 ## Security Rules
