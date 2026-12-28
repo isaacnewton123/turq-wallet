@@ -52,6 +52,7 @@ export type ApprovalModalTarget =
       riskFlags?: RiskFlag[];
       activityKind?: LocalActivityItem["kind"];
       activityAmountStroops?: string;
+      activitySymbol?: string;
       resolve: (res: SponsorTxResponse | null) => void;
     }
   | {
@@ -70,6 +71,7 @@ export interface UserApprovalInput {
   riskFlags?: RiskFlag[];
   activityKind?: LocalActivityItem["kind"];
   activityAmountStroops?: string;
+  activitySymbol?: string;
 }
 
 export type { AnnounceNoticeOptions, ToastKind, ToastMessage };
@@ -546,6 +548,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           tx_hash: receipt.tx_hash,
           status: "APPROVED_SETTLED",
           amount_stroops: cur.activityAmountStroops ?? "0",
+          symbol: cur.activitySymbol,
           kind: cur.activityKind ?? "transfer",
           created_at: new Date().toISOString(),
         });

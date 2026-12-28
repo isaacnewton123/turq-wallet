@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: mailto:support@turqwallet.xyz?subject=Turq%20Wallet%20Security%20Report
+    about: Report vulnerabilities privately to support@turqwallet.xyz.
+  - name: Documentation
+    url: https://docs.turqwallet.xyz
+    about: Read setup guides, MCP documentation, and contract references.
+  - name: Support
+    url: mailto:support@turqwallet.xyz
+    about: Contact the Turq Wallet team directly.

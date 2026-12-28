@@ -15,9 +15,8 @@ import {
   USDC_SAC_TESTNET,
   getStellarRpcUrl,
   getTurqApiUrl,
-  stellarLabTxUrl,
+  stellarExpertTxUrl,
 } from "./constants";
-import { bytesToHex, hexToBytes } from "./format";
 
 export interface PulseHealthInfo {
   pulseContractId: string;
@@ -25,12 +24,6 @@ export interface PulseHealthInfo {
   latestLedger: number | null;
   protocolVersion: number | null;
   rpcHealthy: boolean;
-}
-
-export interface AttestationRecord {
-  digestHex: string;
-  note: string;
-  timestamp: number;
 }
 
 export interface PulseBalances {
@@ -44,7 +37,7 @@ export interface SponsorResult {
   txHash: string;
   ledger: number;
   feeStroops: number;
-  stellarLabUrl: string;
+  explorerUrl: string;
 }
 
 function createRpcServer(): rpc.Server {
@@ -82,27 +75,6 @@ function toBigIntValue(val: unknown): bigint {
   if (typeof val === "number") return BigInt(Math.trunc(val));
   if (typeof val === "string" && /^-?\d+$/.test(val.trim())) return BigInt(val.trim());
   return 0n;
-}
-
-function decodeAttestationValue(raw: unknown): AttestationRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const obj = raw as {
-    digest?: Uint8Array | number[] | string;
-    note?: string;
-    timestamp?: bigint | number | string;
-  };
-  let digestHex = "";
-  if (typeof obj.digest === "string") {
-    digestHex = obj.digest.replace(/^0x/i, "").toLowerCase();
-  } else if (obj.digest instanceof Uint8Array || Array.isArray(obj.digest)) {
-    digestHex = bytesToHex(obj.digest instanceof Uint8Array ? obj.digest : Uint8Array.from(obj.digest));
-  }
-  if (!digestHex) return null;
-  return {
-    digestHex,
-    note: typeof obj.note === "string" ? obj.note : "",
-    timestamp: Number(obj.timestamp ?? 0),
-  };
 }
 
 async function simulateRead(
@@ -165,23 +137,6 @@ export async function fetchAllBalances(params: {
   };
 }
 
-export async function fetchAttestation(params: {
-  authorAddress: string;
-  pulseContractId: string;
-  relayerAddress: string;
-}): Promise<AttestationRecord | null> {
-  const server = createRpcServer();
-  const authorSc = Address.fromString(params.authorAddress).toScVal();
-  const raw = await simulateRead(
-    server,
-    params.relayerAddress,
-    params.pulseContractId,
-    "get_attestation",
-    [authorSc],
-  );
-  return decodeAttestationValue(raw);
-}
-
 interface RawSimResponse {
   result?: {
     error?: string;
@@ -195,7 +150,7 @@ interface RawSimResponse {
 export async function buildSimulatedCallXdr(params: {
   relayerAddress: string;
   pulseContractId: string;
-  method: "deposit" | "withdraw" | "attest";
+  method: "deposit" | "withdraw";
   args: xdr.ScVal[];
 }): Promise<string> {
   const server = createRpcServer();
@@ -297,39 +252,36 @@ export function buildVaultArgs(params: {
   ];
 }
 
-export function buildAttestArgs(params: {
-  authorCAddress: string;
-  digestHex: string;
-  note: string;
-}): xdr.ScVal[] {
-  return [
-    Address.fromString(params.authorCAddress).toScVal(),
-    xdr.ScVal.scvBytes(hexToBytes(params.digestHex)),
-    nativeToScVal(params.note, { type: "string" }),
-  ];
-}
-
 export async function submitSponsoredTx(signedXdr: string): Promise<SponsorResult> {
   const res = await fetch(`${getTurqApiUrl()}/api/v1/tx/sponsor`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ signed_xdr: signedXdr }),
+    body: JSON.stringify({ signed_tx_xdr: signedXdr }),
   });
-  const body = (await res.json().catch(() => ({}))) as {
+  const rawText = await res.text();
+  let body: {
     tx_hash?: string;
     ledger?: number;
     fee_stroops?: number;
-    stellar_lab_url?: string;
     error?: { message?: string };
     message?: string;
-  };
+  } = {};
+  if (rawText) {
+    try {
+      body = JSON.parse(rawText) as typeof body;
+    } catch {
+      body = { message: rawText };
+    }
+  }
   if (!res.ok || !body.tx_hash) {
-    throw new Error(body.error?.message || body.message || `Broadcast failed (${res.status}).`);
+    throw new Error(
+      body.error?.message || body.message || `Broadcast failed (HTTP ${res.status}).`,
+    );
   }
   return {
     txHash: body.tx_hash,
     ledger: body.ledger ?? 0,
     feeStroops: body.fee_stroops ?? 0,
-    stellarLabUrl: body.stellar_lab_url || stellarLabTxUrl(body.tx_hash),
+    explorerUrl: stellarExpertTxUrl(body.tx_hash),
   };
 }

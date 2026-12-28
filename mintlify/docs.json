@@ -206,6 +206,10 @@
             "href": "https://pulse.turqwallet.xyz"
           },
           {
+            "label": "Developer Playground",
+            "href": "https://playground.turqwallet.xyz"
+          },
+          {
             "label": "Browser Extension",
             "href": "https://github.com/isaacnewton123/turq-wallet/releases/latest"
           },
@@ -250,6 +254,10 @@
           {
             "label": "MCP Tools Reference",
             "href": "/mcp-tools-reference"
+          },
+          {
+            "label": "Playground",
+            "href": "https://playground.turqwallet.xyz"
           },
           {
             "label": "Agent Skill File",

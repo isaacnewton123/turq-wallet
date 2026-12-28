@@ -178,6 +178,7 @@ fn is_allowed_cors_origin(origin: &str, config: &crate::config::ServerConfig) ->
             normalized,
             "https://app.turqwallet.xyz"
                 | "https://pulse.turqwallet.xyz"
+                | "https://playground.turqwallet.xyz"
                 | "https://turqwallet.xyz"
                 | "https://www.turqwallet.xyz"
                 | "http://localhost"
@@ -384,6 +385,7 @@ async fn get_account_handler(
 
 #[derive(Deserialize)]
 struct SponsorTxRequest {
+    #[serde(alias = "signed_xdr")]
     signed_tx_xdr: String,
 }
 
@@ -1357,6 +1359,10 @@ mod tests {
         ));
         assert!(is_allowed_cors_origin("https://app.turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin("https://pulse.turqwallet.xyz", &cfg));
+        assert!(is_allowed_cors_origin(
+            "https://playground.turqwallet.xyz",
+            &cfg
+        ));
         assert!(is_allowed_cors_origin("https://turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin("https://www.turqwallet.xyz", &cfg));
         assert!(is_allowed_cors_origin(

@@ -294,14 +294,14 @@ export function AgentsView() {
   const cliCommand = `claude mcp add --transport http turq-wallet ${mcpHttpUrl} --header "Authorization: Bearer ${activeBearer}"`;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[680px] space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
-            AI assistants &amp; safety rules
+            AI Assistants
           </h1>
           <p className="mt-1 max-w-xl text-sm text-muted">
-            Let AI tools check balances and propose transfers within daily limits. Nothing moves without your approval.
+            Scoped access with daily limits. Nothing moves without your approval.
           </p>
         </div>
 

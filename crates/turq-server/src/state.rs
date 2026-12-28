@@ -436,7 +436,7 @@ impl AppState {
 }
 
 pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
-    format!("https://lab.stellar.org/transactions-dashboard?txHash={tx_hash}&network=testnet")
+    format!("https://stellar.expert/explorer/testnet/tx/{tx_hash}")
 }
 
 fn short_addr(addr: &str) -> String {

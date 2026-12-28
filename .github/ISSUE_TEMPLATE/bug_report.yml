@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a reproducible bug in Turq Wallet, the browser extension, TurqPulse, or the developer playground.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste a 24-word recovery phrase, private key, or active agent token into an issue. For security vulnerabilities, email **support@turqwallet.xyz** instead of opening a public issue.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected surface
+      options:
+        - Web Wallet (app.turqwallet.xyz)
+        - Browser Extension (Chrome / Brave / Edge / Opera / Firefox)
+        - TurqPulse Savings Vault (pulse.turqwallet.xyz)
+        - Developer Playground (playground.turqwallet.xyz)
+        - Relayer / MCP Server (turq-server)
+        - Soroban Contracts
+        - Documentation (docs.turqwallet.xyz)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or browser
+      placeholder: "e.g. Extension v0.1.2 on Chrome 138"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps needed to hit the issue.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and logs
+      description: Include any console error, HTTP status, or Stellar Testnet transaction hash.

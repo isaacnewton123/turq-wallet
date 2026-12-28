@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddressPill } from "@/components/address-pill";
@@ -143,22 +142,22 @@ export function SettingsView() {
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[580px] space-y-5">
       <div>
         <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
           Settings &amp; Security
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Manage appearance, password lock, spending limits, recovery phrase backup, and wallet safety controls.
+          Preferences, spending limits, recovery backup, and device controls.
         </p>
       </div>
 
-      {/* Quick Actions Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
+      {/* Preferences & Session */}
+      <section className="surface-sheet space-y-4 p-6">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="text-xs text-muted">
               {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
             </p>
           </div>
@@ -169,12 +168,12 @@ export function SettingsView() {
           >
             {theme === "dark" ? "Light mode" : "Dark mode"}
           </button>
-        </section>
+        </div>
 
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Welcome tour</h2>
-            <p className="mt-0.5 text-xs text-muted">Quick guided tour.</p>
+            <p className="text-xs text-muted">Replay the guided walkthrough.</p>
           </div>
           <button
             type="button"
@@ -184,32 +183,14 @@ export function SettingsView() {
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             Replay tour
           </button>
-        </section>
+        </div>
 
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-5">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-ink">Classic account</h2>
-            <p className="mt-0.5 text-xs text-muted">Check &amp; move G… funds.</p>
-          </div>
-          <Link
-            href="/audit"
-            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            Open tool
-          </Link>
-        </section>
-      </div>
-
-      {/* Session & Emergency Pause */}
-      <section className="surface-sheet space-y-5 p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
           <div>
-            <h2 className="text-base font-semibold text-ink">Auto-lock timer</h2>
-            <p className="mt-0.5 text-xs text-muted">
-              Automatically locks your wallet if you leave this tab inactive.
-            </p>
+            <h2 className="text-sm font-semibold text-ink">Auto-lock</h2>
+            <p className="text-xs text-muted">Lock automatically when inactive.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               role="radiogroup"
               aria-label="Auto-lock timer"
@@ -238,30 +219,30 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => void lock()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Lock now
+              Lock
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-4">
-          <div className="flex items-center gap-3">
-            <AlertOctagon className="h-5 w-5 text-danger" aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+          <div className="flex items-center gap-2.5">
+            <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
               <h3 className="text-sm font-semibold text-ink">
-                {isFrozen ? "Wallet is paused" : "Emergency wallet pause"}
+                {isFrozen ? "Wallet is paused" : "Emergency pause"}
               </h3>
-              <p className="mt-0.5 text-xs text-muted">
-                Temporarily block outgoing transfers and AI assistant requests.
+              <p className="text-xs text-muted">
+                Block outgoing transfers and AI assistant requests.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={openFreezeModal}
-            className={`rounded-full px-4 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 ${
               isFrozen
                 ? "bg-primary text-on-primary"
                 : "bg-danger-container text-on-danger-container"
@@ -492,6 +473,14 @@ export function SettingsView() {
             className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
           >
             Documentation
+          </a>
+          <a
+            href="https://playground.turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+          >
+            Developer playground
           </a>
           <a
             href="mailto:support@turqwallet.xyz"

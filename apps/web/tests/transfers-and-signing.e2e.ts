@@ -72,7 +72,7 @@ describe("transfers and full-view signing", { tags: ["transfers", "signing"] }, 
     await expect(screen.getByText("Transfer sent!")).toHaveCount(0);
     await expect(transferToast.getByRole("link", "View receipt")).toHaveAttribute(
       "href",
-      /txHash=[0-9a-f]{64}&network=testnet/,
+      /https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}/,
     );
   });
 

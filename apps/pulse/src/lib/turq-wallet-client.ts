@@ -1,5 +1,5 @@
 import { STELLAR_TESTNET_PASSPHRASE, getWebWalletUrl } from "./constants";
-import type { TurqAccount, TurqSignedMessage, TurqSignedTransaction } from "../vite-env";
+import type { TurqAccount, TurqSignedTransaction } from "../vite-env";
 
 export type WalletConnectionMode = "extension" | "web";
 
@@ -35,12 +35,14 @@ export function waitForExtensionProvider(timeoutMs = 1500): Promise<boolean> {
 
 function openWebWalletPopup<T>(
   route: "/connect" | "/sign",
-  method: "turq:connect" | "turq:sign_message" | "turq:sign_transaction",
+  method: "turq:connect" | "turq:sign_transaction",
   params: Record<string, unknown>,
 ): Promise<T> {
   const walletOrigin = getWebWalletUrl();
   const expectedOrigin = new URL(walletOrigin).origin;
+  const rpcId = `pulse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const encodedReq = encodeConnectPayload({
+    rpcId,
     method,
     origin: window.location.origin,
     appName: "TurqPulse",
@@ -57,8 +59,6 @@ function openWebWalletPopup<T>(
       new Error("Popup blocked by the browser. Allow popups for pulse.turqwallet.xyz and try again."),
     );
   }
-
-  const rpcId = `pulse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   return new Promise<T>((resolve, reject) => {
     let sent = false;
@@ -168,26 +168,6 @@ export async function signPulseTransaction(params: {
   return openWebWalletPopup<TurqSignedTransaction>("/sign", "turq:sign_transaction", {
     unsignedXdr: params.unsignedXdr,
     networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-    summary: params.summary,
-  });
-}
-
-export async function signPulseMessage(params: {
-  mode: WalletConnectionMode;
-  message: string;
-  summary: string;
-}): Promise<TurqSignedMessage> {
-  if (params.mode === "extension") {
-    if (!window.turq?.isTurq) {
-      throw new Error("Turq Wallet browser extension is disconnected.");
-    }
-    return window.turq.signMessage(params.message, {
-      appName: "TurqPulse",
-      summary: params.summary,
-    });
-  }
-  return openWebWalletPopup<TurqSignedMessage>("/sign", "turq:sign_message", {
-    message: params.message,
     summary: params.summary,
   });
 }

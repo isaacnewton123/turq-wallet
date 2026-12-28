@@ -42,7 +42,7 @@ const AUTO_LOCK_OPTIONS = [
 ] as const;
 
 export function SettingsView() {
-  const { push } = useExtensionRouter();
+  const { push, searchParams } = useExtensionRouter();
   const {
     isCompact,
     identity,
@@ -81,10 +81,15 @@ export function SettingsView() {
     void getConnectedSites().then((list) => {
       if (active) setSites(list);
     });
+    if (searchParams.get("section") === "sites") {
+      setTimeout(() => {
+        document.getElementById("connected-sites")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [searchParams]);
 
   if (!identity) return null;
 
@@ -201,22 +206,22 @@ export function SettingsView() {
   };
 
   return (
-    <div className={`mx-auto w-full min-w-0 max-w-3xl ${isCompact ? "space-y-4" : "space-y-6"}`}>
+    <div className={`mx-auto w-full min-w-0 max-w-[580px] ${isCompact ? "space-y-4" : "space-y-5"}`}>
       <div>
         <h1 className="text-xl font-semibold text-ink sm:text-[26px]">
           Settings &amp; Security
         </h1>
         <p className="mt-1 text-xs text-muted sm:text-sm">
-          Manage appearance, connected sites, network endpoints, auto-lock, spending limits, and recovery backup.
+          Preferences, connected sites, spending limits, and recovery backup.
         </p>
       </div>
 
-      {/* Quick Actions Grid */}
-      <div className={`grid gap-3 ${isCompact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3"}`}>
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-4">
+      {/* Preferences & Session */}
+      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "p-6"}`}>
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="text-xs text-muted">
               {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
             </p>
           </div>
@@ -227,12 +232,12 @@ export function SettingsView() {
           >
             {theme === "dark" ? "Light mode" : "Dark mode"}
           </button>
-        </section>
+        </div>
 
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Welcome tour</h2>
-            <p className="mt-0.5 text-xs text-muted">Quick guided tour.</p>
+            <p className="text-xs text-muted">Replay the guided walkthrough.</p>
           </div>
           <button
             type="button"
@@ -242,25 +247,78 @@ export function SettingsView() {
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             Replay tour
           </button>
-        </section>
+        </div>
 
-        <section className="surface-sheet flex min-w-0 items-center justify-between gap-3 p-4">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-ink">Classic account</h2>
-            <p className="mt-0.5 text-xs text-muted">Check &amp; move G… funds.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Auto-lock</h2>
+            <p className="text-xs text-muted">Lock automatically when inactive.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="radiogroup"
+              aria-label="Auto-lock timer"
+              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
+            >
+              {AUTO_LOCK_OPTIONS.map((opt) => (
+                <button
+                  key={opt.minutes}
+                  type="button"
+                  role="radio"
+                  aria-checked={autoLockMinutes === opt.minutes}
+                  onClick={() => void setAutoLockMinutes(opt.minutes)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                    autoLockMinutes === opt.minutes
+                      ? "bg-tab-active text-ink"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => void lock()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Lock
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5">
+          <div className="flex items-center gap-2.5">
+            <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-ink">
+                {isFrozen ? "Wallet is paused" : "Emergency pause"}
+              </h3>
+              <p className="text-xs text-muted">
+                Block outgoing transfers and AI assistant requests.
+              </p>
+            </div>
           </div>
           <button
             type="button"
-            onClick={() => push("/audit")}
-            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
+            onClick={openFreezeModal}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
+              isFrozen
+                ? "bg-primary text-on-primary"
+                : "bg-danger-container text-on-danger-container"
+            }`}
           >
-            Open tool
+            {isFrozen ? "Unpause wallet" : "Pause wallet"}
           </button>
-        </section>
-      </div>
+        </div>
+      </section>
 
       {/* Connected Websites */}
-      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "p-6"}`}>
+      <section
+        id="connected-sites"
+        className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "p-6"}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -303,142 +361,6 @@ export function SettingsView() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Network & Endpoints */}
-      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "p-6"}`}>
-        <div className="flex items-center gap-2">
-          <Server className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-ink sm:text-base">Network &amp; endpoints</h2>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setApiUrlInput(DEFAULT_PROD_API_URL);
-              setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
-            }}
-            className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
-          >
-            Stellar Testnet (api.turqwallet.xyz)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setApiUrlInput(DEFAULT_LOCAL_API_URL);
-              setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
-            }}
-            className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
-          >
-            Local (127.0.0.1:4000)
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSaveEndpoints(e)} className="space-y-3">
-          <div>
-            <label htmlFor="settings-api-url" className="block text-xs font-medium text-ink">
-              Turq Server API URL
-            </label>
-            <input
-              id="settings-api-url"
-              type="url"
-              value={apiUrlInput}
-              onChange={(e) => setApiUrlInput(e.target.value)}
-              required
-              className="mt-1 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="settings-rpc-url" className="block text-xs font-medium text-ink">
-              Soroban RPC URL
-            </label>
-            <input
-              id="settings-rpc-url"
-              type="url"
-              value={rpcUrlInput}
-              onChange={(e) => setRpcUrlInput(e.target.value)}
-              required
-              className="mt-1 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={endpointBusy}
-            className="h-9 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-          >
-            {endpointBusy ? "Checking connection…" : "Save & test connection"}
-          </button>
-        </form>
-      </section>
-
-      {/* Auto-lock & Emergency Pause */}
-      <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6"}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-ink sm:text-base">Auto-lock timer</h2>
-            <p className="mt-0.5 text-xs text-muted">
-              Locks your wallet automatically after inactivity.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-label="Auto-lock timer"
-              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
-            >
-              {AUTO_LOCK_OPTIONS.map((opt) => (
-                <button
-                  key={opt.minutes}
-                  type="button"
-                  role="radio"
-                  aria-checked={autoLockMinutes === opt.minutes}
-                  onClick={() => void setAutoLockMinutes(opt.minutes)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                    autoLockMinutes === opt.minutes
-                      ? "bg-tab-active text-ink"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => void lock()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
-            >
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Lock now
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
-          <div className="flex items-center gap-2.5">
-            <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
-            <div>
-              <h3 className="text-sm font-semibold text-ink">
-                {isFrozen ? "Wallet is paused" : "Emergency wallet pause"}
-              </h3>
-              <p className="mt-0.5 text-xs text-muted">
-                Block outgoing transfers and AI assistant requests.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openFreezeModal}
-            className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
-              isFrozen
-                ? "bg-primary text-on-primary"
-                : "bg-danger-container text-on-danger-container"
-            }`}
-          >
-            {isFrozen ? "Unpause wallet" : "Pause wallet"}
-          </button>
-        </div>
       </section>
 
       {/* Per-tx Limit */}
@@ -537,9 +459,73 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* Advanced Cryptography */}
-      <TechDetails label="Advanced cryptography & key settings">
+      {/* Advanced Network & Cryptography */}
+      <TechDetails label="Advanced network & key settings">
         <div className="min-w-0 space-y-4">
+          <div className="space-y-3 rounded-2xl bg-card p-3.5">
+            <div className="flex items-center gap-2">
+              <Server className="h-4 w-4 text-primary" aria-hidden="true" />
+              <p className="font-semibold text-ink">Network endpoints</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setApiUrlInput(DEFAULT_PROD_API_URL);
+                  setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
+                }}
+                className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+              >
+                Stellar Testnet (api.turqwallet.xyz)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setApiUrlInput(DEFAULT_LOCAL_API_URL);
+                  setRpcUrlInput(DEFAULT_TESTNET_RPC_URL);
+                }}
+                className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+              >
+                Local (127.0.0.1:4000)
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSaveEndpoints(e)} className="space-y-2.5">
+              <div>
+                <label htmlFor="settings-api-url" className="block text-[11px] font-medium text-muted">
+                  Turq Server API URL
+                </label>
+                <input
+                  id="settings-api-url"
+                  type="url"
+                  value={apiUrlInput}
+                  onChange={(e) => setApiUrlInput(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-rpc-url" className="block text-[11px] font-medium text-muted">
+                  Soroban RPC URL
+                </label>
+                <input
+                  id="settings-rpc-url"
+                  type="url"
+                  value={rpcUrlInput}
+                  onChange={(e) => setRpcUrlInput(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={endpointBusy}
+                className="h-8 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+              >
+                {endpointBusy ? "Checking…" : "Save & test"}
+              </button>
+            </form>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-ink">
               <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -650,6 +636,14 @@ export function SettingsView() {
             className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
           >
             Documentation
+          </a>
+          <a
+            href="https://playground.turqwallet.xyz"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-container-high"
+          >
+            Developer playground
           </a>
           <a
             href="mailto:support@turqwallet.xyz"

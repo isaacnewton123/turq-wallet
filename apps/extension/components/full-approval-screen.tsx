@@ -240,14 +240,28 @@ function FullTxApprovalInner({
           networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
         }));
 
-      const enforced = await signAndEnforceEnvelope({
-        rpcUrl,
-        assembledXdrB64: activeSim.assembledXdrB64,
-        walletCAddress: identity.c_address,
-        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-        expirationLedger: activeSim.expirationLedger,
-        signPayloadHex: (payloadHex) => cryptoWorker.signSorobanAuth(payloadHex),
-      });
+      const signAndEnforce = () =>
+        signAndEnforceEnvelope({
+          rpcUrl,
+          assembledXdrB64: activeSim.assembledXdrB64,
+          walletCAddress: identity.c_address,
+          networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          expirationLedger: activeSim.expirationLedger,
+          signPayloadHex: (payloadHex) => cryptoWorker.signSorobanAuth(payloadHex),
+        });
+
+      let enforced;
+      try {
+        enforced = await signAndEnforce();
+      } catch (firstErr) {
+        const msg = formatActionableError(firstErr).toLowerCase();
+        if (msg.includes("missing") || msg.includes("not found") || msg.includes("non-existing")) {
+          await turqApi.deployAccount(identity.public_key_hex);
+          enforced = await signAndEnforce();
+        } else {
+          throw firstErr;
+        }
+      }
 
       const receipt = await turqApi.sponsorTx(enforced.enforcingTxXdr);
       announceNotice("success", "Transaction completed on Stellar Testnet.", {

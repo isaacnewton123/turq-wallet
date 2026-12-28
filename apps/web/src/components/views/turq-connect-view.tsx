@@ -15,7 +15,7 @@ import {
   ReviewWarningBox,
 } from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
-import { formatActionableError } from "@/lib/api-client";
+import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
@@ -147,7 +147,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         // Opener may have closed
       }
     }
-  }, [urlParsed.payload?.origin]);
+  }, [urlParsed.payload?.origin, status]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -203,17 +203,50 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     return inspectSorobanTransactionXdr(activeRequest.unsignedXdr);
   }, [activeRequest]);
 
+  const resolveReplyTarget = (): { target: WindowProxy; origin: string; rpcId: string | number | null } | null => {
+    if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
+      return {
+        target: postMsgReq.source,
+        origin: postMsgReq.origin,
+        rpcId: postMsgReq.rpcId,
+      };
+    }
+    if (typeof window !== "undefined" && window.opener && urlParsed.payload?.origin) {
+      try {
+        const parsed = new URL(urlParsed.payload.origin);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          return {
+            target: window.opener as WindowProxy,
+            origin: parsed.origin,
+            rpcId: urlParsed.payload.rpcId ?? null,
+          };
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+
   const handleReject = () => {
     setRejected(true);
-    if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
-      postMsgReq.source.postMessage(
+    const reply = resolveReplyTarget();
+    if (reply) {
+      reply.target.postMessage(
         {
           jsonrpc: "2.0",
-          id: postMsgReq.rpcId,
+          id: reply.rpcId,
           error: { code: 4001, message: "Request declined in Turq Wallet." },
         },
-        postMsgReq.origin,
+        reply.origin,
       );
+      setTimeout(() => {
+        try {
+          window.close();
+        } catch {
+          // Ignore close failures
+        }
+      }, 250);
     }
   };
 
@@ -273,14 +306,27 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           }
           const rpcUrl = getStellarRpcUrl();
           const expLedger = await resolveExpirationLedger(rpcUrl);
-          const enforced = await signAndEnforceEnvelope({
-            rpcUrl,
-            assembledXdrB64: unsignedXdr,
-            walletCAddress: identity.c_address,
-            networkPassphrase: activeRequest.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
-            expirationLedger: expLedger,
-            signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
-          });
+          const signOnce = () =>
+            signAndEnforceEnvelope({
+              rpcUrl,
+              assembledXdrB64: unsignedXdr,
+              walletCAddress: identity.c_address,
+              networkPassphrase: activeRequest.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
+              expirationLedger: expLedger,
+              signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
+            });
+          let enforced;
+          try {
+            enforced = await signOnce();
+          } catch (firstErr) {
+            const msg = formatActionableError(firstErr).toLowerCase();
+            if (msg.includes("missing") || msg.includes("not found") || msg.includes("non-existing") || msg.includes("contract")) {
+              await turqApi.deployAccount(identity.public_key_hex);
+              enforced = await signOnce();
+            } else {
+              throw firstErr;
+            }
+          }
           result = {
             cAddress: identity.c_address,
             signedXdr: enforced.enforcingTxXdr,
@@ -292,15 +338,23 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
       setSignedOutput(result);
       announceNotice("success", "Request approved and signed.");
-      if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
-        postMsgReq.source.postMessage(
+      const reply = resolveReplyTarget();
+      if (reply) {
+        reply.target.postMessage(
           {
             jsonrpc: "2.0",
-            id: postMsgReq.rpcId,
+            id: reply.rpcId,
             result,
           },
-          postMsgReq.origin,
+          reply.origin,
         );
+        setTimeout(() => {
+          try {
+            window.close();
+          } catch {
+            // Ignore close failures
+          }
+        }, 300);
       } else if (callbackValidation.safeUrl) {
         setRedirectUrl(buildCallbackResultUrl(callbackValidation.safeUrl, result));
       }

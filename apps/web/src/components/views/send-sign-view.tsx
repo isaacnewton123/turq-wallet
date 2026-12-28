@@ -193,6 +193,7 @@ export function SendSignView() {
       riskFlags,
       activityKind: "transfer",
       activityAmountStroops: stroops.toString(),
+      activitySymbol: selectedMeta.symbol,
     });
 
     if (receipt) {
@@ -203,11 +204,9 @@ export function SendSignView() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-6">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">Send crypto</h1>
+        <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">Send</h1>
         <p className="mt-1 text-xs text-muted">
-          {isStepForm
-            ? "Zero Testnet gas fees. Signed locally on this device."
-            : "Choose a token to send. Zero Testnet gas fees."}
+          {isStepForm ? "Signed locally with ML-DSA-65." : "Choose a token to send."}
         </p>
       </div>
 

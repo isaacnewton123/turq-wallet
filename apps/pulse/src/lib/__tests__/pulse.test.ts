@@ -1,17 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatBalanceDisplay,
   formatStroopsExact,
   isValidContractAddress,
-  normalizeDigestHex,
   parseUnits7ToStroops,
-  sha256HexUtf8,
-  utf8ByteLength,
 } from "../format";
-import { buildAttestArgs, buildVaultArgs } from "../pulse-chain";
-import { DEFAULT_PULSE_CONTRACT_ID, NATIVE_XLM_SAC_TESTNET } from "../constants";
+import { buildVaultArgs, submitSponsoredTx } from "../pulse-chain";
+import { DEFAULT_PULSE_CONTRACT_ID, NATIVE_XLM_SAC_TESTNET, stellarExpertTxUrl } from "../constants";
 
-describe("TurqPulse formatting and encoding helpers", () => {
+describe("TurqPulse savings helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("parses and formats 7-decimal stroop amounts precisely", () => {
     expect(parseUnits7ToStroops("10")).toBe(100_000_000n);
     expect(parseUnits7ToStroops("12.3456789")).toBe(123_456_789n);
@@ -23,15 +24,7 @@ describe("TurqPulse formatting and encoding helpers", () => {
     expect(() => parseUnits7ToStroops("1.12345678")).toThrow();
   });
 
-  it("normalizes and computes SHA-256 digests", async () => {
-    const hash = await sha256HexUtf8("TurqPulse");
-    expect(hash).toHaveLength(64);
-    expect(normalizeDigestHex(`0x${hash.toUpperCase()}`)).toBe(hash);
-    expect(normalizeDigestHex("not-a-hash")).toBeNull();
-    expect(utf8ByteLength("héllo")).toBe(6);
-  });
-
-  it("encodes valid Soroban vault and attestation ScVal arguments", () => {
+  it("encodes valid Soroban vault ScVal arguments", () => {
     expect(isValidContractAddress(DEFAULT_PULSE_CONTRACT_ID)).toBe(true);
     expect(isValidContractAddress("GINVALID")).toBe(false);
 
@@ -41,12 +34,26 @@ describe("TurqPulse formatting and encoding helpers", () => {
       amountStroops: 25_000_000n,
     });
     expect(vaultArgs).toHaveLength(3);
+  });
 
-    const attestArgs = buildAttestArgs({
-      authorCAddress: DEFAULT_PULSE_CONTRACT_ID,
-      digestHex: "a".repeat(64),
-      note: "Contract check",
-    });
-    expect(attestArgs).toHaveLength(3);
+  it("posts signed_tx_xdr and returns a StellarExpert Testnet URL", async () => {
+    const hash = "a".repeat(64);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          tx_hash: hash,
+          status: "SUCCESS",
+          ledger: 6486000,
+          fee_stroops: 120000,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const result = await submitSponsoredTx("AAAA_TEST_XDR");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toEqual({ signed_tx_xdr: "AAAA_TEST_XDR" });
+    expect(result.explorerUrl).toBe(stellarExpertTxUrl(hash));
   });
 });

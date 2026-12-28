@@ -14,10 +14,11 @@ Self-custodial post-quantum Stellar Smart Account wallet for **Chrome, Brave, Ed
 
 ## Download & Install
 
-Pre-built `v0.1.1` archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
+Pre-built `v0.1.2` archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
 
 - Web Wallet: [https://app.turqwallet.xyz](https://app.turqwallet.xyz)
 - TurqPulse dApp: [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz)
+- Developer Playground: [https://playground.turqwallet.xyz](https://playground.turqwallet.xyz)
 - Docs: [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz)
 - Support: [support@turqwallet.xyz](mailto:support@turqwallet.xyz)
 
@@ -81,4 +82,4 @@ Supported methods: `connect`, `disconnect`, `isConnected`, `getAccount`, `getNet
 - Your 24-word mnemonic and ML-DSA-65 signing key stay inside local browser storage encrypted with Argon2id + AES-256-GCM.
 - Unlocked session passphrases exist only in ephemeral `browser.storage.session` / background RAM and never persist to disk.
 - Every dApp request and AI assistant proposal requires explicit user confirmation.
-- Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Network & endpoints**.
+- Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Advanced network & key settings**.

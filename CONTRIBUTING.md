@@ -1,0 +1,58 @@
+# Contributing to Turq Wallet
+
+Thank you for helping improve Turq Wallet. Follow these steps to set up your environment, make focused changes, and verify them before opening a pull request.
+
+## Local Setup
+
+Required tools:
+
+- Rust `1.91+` with targets `wasm32v1-none` and `wasm32-unknown-unknown`
+- Stellar CLI `30.0.0+`
+- `wasm-pack` `0.13+`
+- Node.js `22+`, `pnpm`, and `bun`
+
+```bash
+rustup target add wasm32v1-none wasm32-unknown-unknown
+stellar contract build
+wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+```
+
+## Workspace Structure
+
+- `contracts/`: `#![no_std]` Soroban smart contracts (`turq-account`, `turq-factory`, `turq-pulse`).
+- `crates/turq-crypto`: BIP-39, HKDF-SHA256, ML-DSA-65, and encrypted vault logic.
+- `crates/turq-types`: Shared policy, audit, error, and approval types.
+- `crates/turq-server`: Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server.
+- `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
+- `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
+- `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
+- `apps/playground`: Standalone `window.turq` developer playground (`https://playground.turqwallet.xyz`).
+- `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
+
+## Verification Before Opening a PR
+
+Run the checks for every package you touch:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+For web, extension, pulse, and playground changes:
+
+```bash
+cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
+cd apps/extension && bun run compile && bun run test && bun run build:all && bun run test:e2e
+cd apps/pulse && bun run typecheck && bun run test && bun run build
+cd apps/playground && bun run typecheck && bun run test && bun run build
+```
+
+## Security Rules
+
+1. Never log, transmit, or commit 24-word mnemonics, BIP-39 seeds, ML-DSA-65 secret keys, or live `turq_tok_` bearer tokens.
+2. Keep FIPS 204 context strings separated: `b"turq:soroban-auth:v1"` for on-chain Soroban auth and `b"turq:message:v1"` for off-chain message signing.
+3. Keep all amounts and spending caps in integer stroops (`1 XLM = 10,000,000` stroops).
+4. Keep every pull request focused on a single bug fix or change.
+
+For questions, reach [support@turqwallet.xyz](mailto:support@turqwallet.xyz).

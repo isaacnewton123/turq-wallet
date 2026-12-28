@@ -6,6 +6,26 @@ icon: "history"
 ---
 
 <Update
+  label="2026-12-28"
+  description="v0.1.2: Live Testnet Fixes, Focused TurqPulse & Developer Playground"
+  tags={["Testnet", "TurqPulse", "Playground", "Extension"]}
+  rss={{
+    title: "v0.1.2: Live Testnet Fixes, Focused TurqPulse & Developer Playground",
+    description: "Fixed relayer payload mismatch on TurqPulse, moved explorer links to StellarExpert Testnet, simplified wallet screens, and launched playground.turqwallet.xyz.",
+    date: "2026-12-28"
+  }}
+>
+  Shipped Turq Wallet `v0.1.2` with live Stellar Testnet fixes, a cleaner wallet interface, and a standalone developer playground:
+
+  - **TurqPulse Broadcast Fix:** Aligned the sponsored transaction payload key (`signed_tx_xdr`) between `pulse.turqwallet.xyz` and `turq-server` (while accepting `signed_xdr` as an alias), surfaced raw HTTP error messages, and fixed popup reply handling for URL-encoded requests.
+  - **Working StellarExpert Links:** Switched transaction and contract receipt links from the removed Stellar Lab `/transactions-dashboard` path to `stellar.expert/explorer/testnet`, and added direct Explorer links inside account menus and Receive views.
+  - **Simplified TurqPulse:** Removed attestations from `pulse.turqwallet.xyz` so the app stays focused on XLM and USDC savings balances, deposits, and withdrawals.
+  - **Cleaner Wallet UI:** Centered Home, Explore, Send, Assistants, Safety Check, and Settings screens with fewer duplicate cards and self-healing `TurqAccount` deployment retries on signing.
+  - **Developer Playground (`https://playground.turqwallet.xyz`):** Added a separate app outside the main wallet for running real `window.turq` connect, message signing, Soroban transaction signing, Testnet broadcast, and disconnect flows.
+  - **Extension `v0.1.2`:** Bumped extension manifest and provider version to `0.1.2` across Chrome, Brave, Edge, Opera, and Firefox.
+</Update>
+
+<Update
   label="2026-12-27"
   description="v0.1.1: Standalone TurqPulse dApp & Full-View Approvals"
   tags={["TurqPulse", "Extension", "UX"]}

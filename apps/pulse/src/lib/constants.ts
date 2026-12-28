@@ -15,8 +15,6 @@ export const EXTENSION_DOWNLOAD_URL = "https://turqwallet.xyz/#extension";
 export const DOCS_URL = "https://docs.turqwallet.xyz";
 export const SUPPORT_EMAIL = "support@turqwallet.xyz";
 
-export const MAX_NOTE_BYTES = 128;
-
 export type VaultAssetKey = "xlm" | "usdc";
 
 export interface VaultAssetConfig {
@@ -36,7 +34,7 @@ export const VAULT_ASSETS: Record<VaultAssetKey, VaultAssetConfig> = {
   usdc: {
     key: "usdc",
     symbol: "USDC",
-    name: "Circle USDC",
+    name: "USD Coin",
     sacAddress: USDC_SAC_TESTNET,
   },
 };
@@ -62,8 +60,4 @@ export function stellarExpertTxUrl(hash: string): string {
 
 export function stellarExpertContractUrl(contractId: string): string {
   return `https://stellar.expert/explorer/testnet/contract/${encodeURIComponent(contractId)}`;
-}
-
-export function stellarLabTxUrl(hash: string): string {
-  return `https://lab.stellar.org/transactions-dashboard?txHash=${encodeURIComponent(hash)}&network=testnet`;
 }

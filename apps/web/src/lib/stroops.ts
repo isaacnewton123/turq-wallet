@@ -176,10 +176,21 @@ export function isValidRecipientAddress(address: string): boolean {
   return isValidGAddress(trimmed) || isValidCAddress(trimmed);
 }
 
+export const STELLAR_LAB_TESTNET_IMPORT_URL =
+  "https://lab.stellar.org/transaction/import?$=network$id=testnet&label=Testnet&horizonUrl=https:////horizon-testnet.stellar.org&rpcUrl=https:////soroban-testnet.stellar.org&passphrase=Test%20SDF%20Network%20/;%20September%202015;;";
+
+export function stellarExpertTxUrl(txHash: string): string {
+  return `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(txHash)}`;
+}
+
 export function stellarLabTxUrl(txHash: string): string {
-  return `https://lab.stellar.org/transactions-dashboard?txHash=${encodeURIComponent(txHash)}&network=testnet`;
+  return stellarExpertTxUrl(txHash);
 }
 
 export function stellarExpertContractUrl(contractId: string): string {
   return `https://stellar.expert/explorer/testnet/contract/${encodeURIComponent(contractId)}`;
+}
+
+export function stellarExpertAccountUrl(gAddress: string): string {
+  return `https://stellar.expert/explorer/testnet/account/${encodeURIComponent(gAddress)}`;
 }

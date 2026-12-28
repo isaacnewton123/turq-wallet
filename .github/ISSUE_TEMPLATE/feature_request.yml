@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest an improvement for Turq Wallet, TurqPulse, the extension, or the MCP server.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: Describe what you are trying to do and what is getting in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Explain how you would like it to work.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Target surface
+      options:
+        - Web Wallet
+        - Browser Extension
+        - TurqPulse
+        - Developer Playground
+        - Relayer / MCP Server
+        - Soroban Contracts
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Links, screenshots, or related Stellar SEPs/CAPs.

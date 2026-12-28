@@ -222,6 +222,7 @@ export interface LocalActivityItem {
   tx_hash: string;
   status: "APPROVED_SETTLED" | "FAILED_ONCHAIN";
   amount_stroops: string;
+  symbol?: string;
   kind: "transfer" | "contract_call" | "faucet" | "policy";
   created_at: string;
 }

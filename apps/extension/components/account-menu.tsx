@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  ExternalLink,
   Globe,
   HelpCircle,
   Lock,
@@ -17,7 +18,7 @@ import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { openWalletInFullTab } from "@/lib/extension-bridge";
-import { truncateStrKey } from "@/lib/stroops";
+import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops";
 
 export function AccountMenu() {
   const { pathname, fullPath, push } = useExtensionRouter();
@@ -139,22 +140,35 @@ export function AccountMenu() {
 
             <div className="mt-2 flex items-center justify-between gap-2">
               <span className="font-mono text-xs text-muted" translate="no">
-                {truncateStrKey(identity.c_address, 6, 5)}
+                {truncateStrKey(identity.c_address, 5, 4)}
               </span>
-              <button
-                type="button"
-                data-testid="account-menu-copy"
-                onClick={() => void handleCopyAddress()}
-                aria-label={`Copy Wallet address ${identity.c_address}`}
-                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-              >
-                {copied ? (
-                  <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
-                )}
-                <span>{copied ? "Copied" : "Copy"}</span>
-              </button>
+              <div className="flex items-center gap-1">
+                <a
+                  href={stellarExpertContractUrl(identity.c_address)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setOpen(false)}
+                  aria-label="View smart account on StellarExpert"
+                  className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+                >
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  <span>Explorer</span>
+                </a>
+                <button
+                  type="button"
+                  data-testid="account-menu-copy"
+                  onClick={() => void handleCopyAddress()}
+                  aria-label={`Copy Wallet address ${identity.c_address}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                >
+                  {copied ? (
+                    <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
+                  )}
+                  <span>{copied ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
             </div>
           </div>
 

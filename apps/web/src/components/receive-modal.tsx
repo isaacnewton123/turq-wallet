@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Copy, QrCode, X } from "lucide-react";
+import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { TechDetails } from "@/components/tech-details";
 import { generateQrSvg } from "@/lib/qr";
+import { stellarExpertContractUrl } from "@/lib/stroops";
 import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import { useWallet } from "@/context/wallet-context";
 
@@ -133,15 +133,19 @@ function ReceiveModalDialog({
             {copied ? "Address copied" : "Copy address"}
           </button>
 
+          <a
+            href={stellarExpertContractUrl(cAddress)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+          >
+            View on StellarExpert
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+
           <p className="text-center text-xs text-muted">
             Send XLM, USDC, or any supported Stellar Testnet token to this address.
           </p>
-
-          <TechDetails label="Compatibility note" className="w-full">
-            <p className="leading-relaxed">
-              This is a Stellar smart contract address (<code className="font-mono text-ink">C…</code>). Some older wallets only support classic <code className="font-mono">G…</code> addresses unless sending via Stellar Soroban.
-            </p>
-          </TechDetails>
         </div>
       </div>
     </div>

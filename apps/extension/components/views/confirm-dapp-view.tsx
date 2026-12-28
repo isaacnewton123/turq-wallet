@@ -12,7 +12,7 @@ import {
 } from "@/components/review-card";
 import { TechDetails } from "@/components/tech-details";
 import { useWallet } from "@/context/wallet-context";
-import { formatActionableError } from "@/lib/api-client";
+import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
   getPendingDappRequest,
@@ -176,14 +176,32 @@ export function ConfirmDappView() {
           }
           const rpcUrl = getStellarRpcUrl();
           const expLedger = await resolveExpirationLedger(rpcUrl);
-          const enforced = await signAndEnforceEnvelope({
-            rpcUrl,
-            assembledXdrB64: unsignedXdr,
-            walletCAddress: identity.c_address,
-            networkPassphrase: request.params.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
-            expirationLedger: expLedger,
-            signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
-          });
+          const signOnce = () =>
+            signAndEnforceEnvelope({
+              rpcUrl,
+              assembledXdrB64: unsignedXdr,
+              walletCAddress: identity.c_address,
+              networkPassphrase: request.params.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
+              expirationLedger: expLedger,
+              signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
+            });
+          let enforced;
+          try {
+            enforced = await signOnce();
+          } catch (firstErr) {
+            const msg = formatActionableError(firstErr).toLowerCase();
+            if (
+              msg.includes("missing") ||
+              msg.includes("not found") ||
+              msg.includes("non-existing") ||
+              msg.includes("contract")
+            ) {
+              await turqApi.deployAccount(identity.public_key_hex);
+              enforced = await signOnce();
+            } else {
+              throw firstErr;
+            }
+          }
           result = {
             cAddress: identity.c_address,
             signedXdr: enforced.enforcingTxXdr,

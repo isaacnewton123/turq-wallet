@@ -9,12 +9,15 @@ Turq Wallet keeps the consumer wallet interface focused on balances, transfers, 
 
 ## Live Reference dApp: TurqPulse
 
-[TurqPulse](https://pulse.turqwallet.xyz) is a standalone Stellar Protocol 30 application backed by contract `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`:
+[TurqPulse](https://pulse.turqwallet.xyz) is a standalone Stellar Protocol 30 savings app backed by contract `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`:
 
 - **Savings Vault (XLM & USDC):** Calls `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` through `TurqAccount::__check_auth`.
-- **SHA-256 Attestation Registry:** Computes file or text digests locally in the browser, calls `attest(author, digest, note)`, and verifies records publicly via `get_attestation(author)`.
 
-TurqPulse connects primarily through the `window.turq` browser extension provider and falls back to the hosted web wallet at `https://app.turqwallet.xyz` when the extension is absent.
+TurqPulse connects through the `window.turq` browser extension provider and falls back to the hosted web wallet at `https://app.turqwallet.xyz` when the extension is absent.
+
+## Interactive Developer Playground
+
+Test real `window.turq` browser extension calls in the standalone [Developer Playground](https://playground.turqwallet.xyz): connect an account, sign a domain-separated message, simulate and sign a Soroban transfer, broadcast it on Stellar Testnet, and inspect the live RPC log with copyable TypeScript snippets.
 
 ## 1. Browser Extension Provider (`window.turq`)
 
@@ -142,7 +145,7 @@ export async function depositToPulse(userCAddress: string, tokenSac: string, str
   return fetch(`${API_URL}/api/v1/tx/sponsor`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ signed_xdr: signedXdr }),
+    body: JSON.stringify({ signed_tx_xdr: signedXdr }),
   }).then((r) => r.json());
 }
 ```

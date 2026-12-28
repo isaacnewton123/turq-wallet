@@ -26,7 +26,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await expect(faucetToast).toBeVisible();
     await expect(faucetToast.getByRole("link", "View receipt")).toHaveAttribute(
       "href",
-      /txHash=[0-9a-f]{64}&network=testnet/,
+      /https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}/,
     );
     await expect
       .poll(() =>

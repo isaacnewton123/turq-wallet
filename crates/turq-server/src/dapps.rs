@@ -13,8 +13,7 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "turq-pulse".to_owned(),
             name: "TurqPulse".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Post-quantum SEP-41 savings vault and on-chain SHA-256 attestation registry."
-                .to_owned(),
+            tagline: "Post-quantum XLM and USDC savings vault on Stellar Protocol 30.".to_owned(),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: pulse_contract_id.map(ToOwned::to_owned),
             live_on_testnet: pulse_contract_id.is_some(),
@@ -24,35 +23,6 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
                 .unwrap_or_else(|| "https://stellar.expert/explorer/testnet".to_owned()),
             app_url: Some("https://pulse.turqwallet.xyz".to_owned()),
             methods: vec![
-                DappMethodSpec {
-                    name: "attest".to_owned(),
-                    description:
-                        "Record an ML-DSA-65 authenticated 32-byte digest and note on-chain."
-                            .to_owned(),
-                    args: vec![
-                        DappArgSpec {
-                            name: "author".to_owned(),
-                            arg_type: "address".to_owned(),
-                            autofill: Some("active_wallet".to_owned()),
-                            default: None,
-                            unit: None,
-                        },
-                        DappArgSpec {
-                            name: "digest".to_owned(),
-                            arg_type: "bytesN32".to_owned(),
-                            autofill: None,
-                            default: None,
-                            unit: None,
-                        },
-                        DappArgSpec {
-                            name: "note".to_owned(),
-                            arg_type: "string".to_owned(),
-                            autofill: None,
-                            default: None,
-                            unit: None,
-                        },
-                    ],
-                },
                 DappMethodSpec {
                     name: "deposit".to_owned(),
                     description: "Deposit SEP-41 tokens into your TurqPulse savings vault balance."

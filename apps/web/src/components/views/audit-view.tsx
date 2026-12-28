@@ -17,12 +17,14 @@ import { formatActionableError, turqApi } from "@/lib/api-client";
 import { buildClassicMigrationXdrAndCli } from "@/lib/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
+  STELLAR_LAB_TESTNET_IMPORT_URL,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
   formatFriendlyAmount,
   formatStroopsToUnits7,
   isValidGAddress,
   parseUnits7ToStroops,
+  stellarExpertAccountUrl,
   truncateStrKey,
 } from "@/lib/stroops";
 import type { ClassicAuditReport, ExposureTier } from "@/lib/types";
@@ -168,13 +170,13 @@ export function AuditView() {
   };
 
   return (
-    <div className="w-full min-w-0 space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[640px] space-y-5">
       <div>
         <h1 className="text-2xl font-semibold text-ink sm:text-[28px]">
           Safety Check &amp; Upgrade
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Check whether an older Stellar <code className="font-mono text-primary">G…</code> address is exposed and build a safe transfer plan into your Turq wallet. You never need to paste your secret key here.
+          Check any classic <code className="font-mono text-primary">G…</code> address and prepare a safe transfer into your Turq wallet.
         </p>
       </div>
 
@@ -239,10 +241,10 @@ export function AuditView() {
 
       {report && (
         <div
-          className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+          className="space-y-5"
           data-testid="audit-report-panel"
         >
-          <div className="min-w-0 space-y-6 lg:col-span-7">
+          <div className="min-w-0 space-y-5">
             <section className="surface-sheet min-w-0 space-y-5 p-6 sm:p-7">
               <div
                 data-testid="audit-exposure-tier"
@@ -253,9 +255,16 @@ export function AuditView() {
                     <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{tierSummary(report.exposure_tier).title}</span>
                   </span>
-                  <span className="shrink-0 font-mono text-xs opacity-80" translate="no">
-                    {truncateStrKey(report.g_address, 6, 6)}
-                  </span>
+                  <a
+                    href={stellarExpertAccountUrl(report.g_address)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 font-mono text-xs underline-offset-2 hover:underline"
+                    translate="no"
+                  >
+                    <span>{truncateStrKey(report.g_address, 6, 6)}</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
                 </div>
               </div>
 
@@ -375,7 +384,7 @@ export function AuditView() {
           {/* Non-Custodial Guided Migration Steps */}
           <section
             data-testid="migration-wizard"
-            className="surface-sheet h-fit min-w-0 space-y-4 p-6 sm:p-7 lg:col-span-5"
+            className="surface-sheet h-fit min-w-0 space-y-4 p-6 sm:p-7"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -468,17 +477,23 @@ export function AuditView() {
             {migrationPlan ? (
               <div className="space-y-3 rounded-2xl bg-well p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <a
-                    href={`https://lab.stellar.org/xdr/view?xdr=${encodeURIComponent(
-                      migrationPlan.unsignedXdrB64,
-                    )}&network=testnet`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(migrationPlan.unsignedXdrB64)
+                        .catch(() => {});
+                      announceNotice(
+                        "success",
+                        "Unsigned XDR copied. Paste it in Stellar Lab to sign.",
+                      );
+                      window.open(STELLAR_LAB_TESTNET_IMPORT_URL, "_blank", "noopener,noreferrer");
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                   >
-                    3. Sign safely in Stellar Lab
+                    3. Copy XDR &amp; open Stellar Lab
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void refreshWalletState()}

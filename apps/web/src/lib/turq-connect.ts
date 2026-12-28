@@ -5,6 +5,7 @@ export type TurqConnectMethod =
   | "turq:sign_message";
 
 export interface TurqConnectRequestPayload {
+  rpcId?: string | number | null;
   method: TurqConnectMethod;
   origin?: string;
   appName?: string;

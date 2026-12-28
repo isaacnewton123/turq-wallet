@@ -8,12 +8,13 @@ The consumer Turq Wallet UI focuses strictly on balances, transfers, AI assistan
 
 ## 1. Standalone Reference dApp: TurqPulse
 
-**[TurqPulse](https://pulse.turqwallet.xyz)** is a standalone web application interacting with the live Protocol 30 `TurqPulse` contract (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`):
+**[TurqPulse](https://pulse.turqwallet.xyz)** is a standalone savings app interacting with the live Protocol 30 `TurqPulse` contract (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`):
 
 - **Savings Vault:** `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` for Native XLM SAC and Circle USDC SAC.
-- **SHA-256 Attestation Registry:** Browser-side file/text hashing, `attest(author, digest, note)`, and public verification via `get_attestation(author)`.
 
 Inside Turq Wallet's **Explore** view, TurqPulse is listed as a featured live dApp card linking directly to `https://pulse.turqwallet.xyz`.
+
+Developers testing `window.turq` can use the standalone **[Developer Playground](https://playground.turqwallet.xyz)** (`apps/playground`) outside the main wallet.
 
 ---
 
