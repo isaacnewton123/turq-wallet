@@ -227,7 +227,7 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 | **SAC Faucet Drip (`100 XLM`)** | `9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743` | Native XLM SAC drip (Ledger `6486578`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743) |
 | **ML-DSA-65 Proof: `TurqPulse::deposit`** | `378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476` | `10 XLM` vault deposit via `pulse.turqwallet.xyz` (Ledger `6486581`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476) |
 | **ML-DSA-65 Proof: `TurqPulse::withdraw`** | `669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635` | `4 XLM` vault withdrawal via `pulse.turqwallet.xyz` (Ledger `6486583`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635) |
-| **ML-DSA-65 Proof: XLM Transfer** | `bdab1c708499fd7ed34368140f10d421e39143a68c8bdb693caccc3efc7183d2` | `0.5 XLM` transfer via `playground.turqwallet.xyz` (Ledger `6486587`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/bdab1c708499fd7ed34368140f10d421e39143a68c8bdb693caccc3efc7183d2) |
+| **ML-DSA-65 Proof: XLM Transfer** | `ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34` | `0.5 XLM` transfer inline from `docs.turqwallet.xyz/dapp-integration` (Ledger `6486856`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34) |
 
 ---
 
