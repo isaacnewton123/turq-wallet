@@ -1060,3 +1060,579 @@ fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation 
         sub_invocations: Default::default(),
     }
 }
+
+#[test]
+fn extract_owner_pk_matches_real_turq_account_wasm_ledger_storage() {
+    use soroban_sdk::xdr::WriteXdr as _;
+    use stellar_xdr::{LedgerEntryData, ReadXdr as _};
+
+    let env = soroban_sdk::Env::new_with_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+    env.mock_all_auths();
+
+    let account_wasm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm32v1-none/release/turq_account.wasm");
+    let factory_wasm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm32v1-none/release/turq_factory.wasm");
+
+    let account_wasm = std::fs::read(&account_wasm_path).expect("read turq_account.wasm");
+    let factory_wasm = std::fs::read(&factory_wasm_path).expect("read turq_factory.wasm");
+
+    let acct_wasm_hash = env.deployer().upload_contract_wasm(account_wasm.as_slice());
+    let factory_id = env.register(factory_wasm.as_slice(), (acct_wasm_hash,));
+
+    let kp_old = generate_test_keypair();
+    let pk_old = *kp_old.public_key_bytes();
+    let pk_old_soroban = soroban_sdk::BytesN::<1952>::from_array(&env, &pk_old);
+
+    let c_addr_soroban: soroban_sdk::Address = env.invoke_contract(
+        &factory_id,
+        &soroban_sdk::Symbol::new(&env, "deploy_account"),
+        soroban_sdk::vec![&env, pk_old_soroban.into()],
+    );
+
+    let find_owner_pk = |env: &soroban_sdk::Env| -> [u8; 1952] {
+        let snapshot = env.to_snapshot();
+        for (key, (entry, _)) in &snapshot.ledger.ledger_entries {
+            if matches!(
+                key.as_ref(),
+                soroban_sdk::xdr::LedgerKey::ContractData(cd)
+                    if cd.key == soroban_sdk::xdr::ScVal::LedgerKeyContractInstance
+            ) {
+                let xdr_b64 = entry
+                    .data
+                    .to_xdr_base64(soroban_sdk::xdr::Limits::none())
+                    .expect("encode snapshot entry");
+                let decoded = LedgerEntryData::from_xdr_base64(&xdr_b64, Limits::none())
+                    .expect("decode stellar_xdr entry");
+                if let Ok(pk) =
+                    turq_server::stellar_rpc::extract_owner_pk_from_ledger_entry(&decoded)
+                {
+                    return pk;
+                }
+            }
+        }
+        panic!("OwnerPk not found in real TurqAccount WASM ledger snapshot");
+    };
+
+    assert_eq!(find_owner_pk(&env), pk_old);
+
+    let kp_new = generate_test_keypair();
+    let pk_new = *kp_new.public_key_bytes();
+    let pk_new_soroban = soroban_sdk::BytesN::<1952>::from_array(&env, &pk_new);
+    let _: () = env.invoke_contract(
+        &c_addr_soroban,
+        &soroban_sdk::Symbol::new(&env, "rotate_signer"),
+        soroban_sdk::vec![&env, pk_new_soroban.into()],
+    );
+
+    assert_eq!(find_owner_pk(&env), pk_new);
+}
+
+#[tokio::test]
+async fn sponsored_rotate_signer_immediately_revokes_old_key_and_authorizes_new_key() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp_old = generate_test_keypair();
+    let kp_new = generate_test_keypair();
+    let pk_old_hex = hex::encode(kp_old.public_key_bytes());
+    let pk_new_hex = hex::encode(kp_new.public_key_bytes());
+
+    // 1. Deploy wallet with pk_old and fund it.
+    let deploy_resp = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
+        .send()
+        .await
+        .expect("deploy");
+    assert_eq!(deploy_resp.status(), 200);
+    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let fund_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/accounts/{c_address}/fund",
+            harness.base_url
+        ))
+        .send()
+        .await
+        .expect("fund");
+    assert_eq!(fund_resp.status(), 200);
+
+    // Issue a scoped token with pk_old and queue a pending approval to test submit_approval after rotation.
+    let token_body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "label": "Rotation Test Agent",
+        "scopes": ["propose:transfer", "read:balances"],
+        "per_tx_limit_stroops": "50000000",
+        "daily_limit_stroops": "200000000",
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp_old, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("create token");
+    assert_eq!(tok_resp.status(), 200);
+    let raw_token = tok_resp.json::<Value>().await.unwrap()["raw_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let auth_token = harness
+        .state
+        .db
+        .authenticate_bearer_token(&raw_token)
+        .await
+        .expect("auth token");
+    let recipient = common::dummy_g_address(44);
+    let proposal = harness
+        .state
+        .propose_transfer_action(
+            &auth_token,
+            &turq_types::ProposeTransferInput {
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                recipient: recipient.clone(),
+                amount_stroops: turq_types::StroopAmount(10_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .expect("propose transfer");
+    let approval_rec = harness
+        .state
+        .db
+        .get_approval(&proposal.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // 2. Prepare, sign with pk_old, and settle rotate_signer(pk_new) via POST /api/v1/tx/sponsor.
+    let prep_rotate: Value = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&json!({
+            "contract_id": c_address,
+            "method": "rotate_signer",
+            "args": [{ "type": "bytes", "value": pk_new_hex }]
+        }))
+        .send()
+        .await
+        .expect("prepare rotate_signer")
+        .json()
+        .await
+        .unwrap();
+    let rotate_unsigned = prep_rotate["unsigned_tx_xdr"].as_str().unwrap();
+    let rotate_signed = sign_soroban_auth_entries(
+        rotate_unsigned,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp_old,
+        55_000,
+    )
+    .expect("sign rotate_signer with pk_old");
+
+    let rotate_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": rotate_signed }))
+        .send()
+        .await
+        .expect("sponsor rotate_signer");
+    assert_eq!(rotate_resp.status(), 200);
+
+    // SQLite and GET /api/v1/accounts/{c_address} must immediately reflect pk_new.
+    let db_wallet = harness
+        .state
+        .db
+        .get_wallet(&c_address)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(db_wallet.ml_dsa_pk_hex, pk_new_hex);
+
+    let acct_info: Value = harness
+        .http
+        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .send()
+        .await
+        .expect("get account")
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(acct_info["ml_dsa_public_key_hex"], pk_new_hex);
+
+    // 3. Admin endpoint (POST /api/v1/tokens): pk_old -> 401 UNAUTHORIZED, pk_new -> 200.
+    let old_tok_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp_old, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("old key admin");
+    assert_eq!(old_tok_resp.status(), 401);
+    assert_eq!(
+        old_tok_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "UNAUTHORIZED"
+    );
+
+    let new_tok_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp_new, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("new key admin");
+    assert_eq!(new_tok_resp.status(), 200);
+
+    // 4. Sponsored tx (POST /api/v1/tx/sponsor): pk_old -> 401 INVALID_ML_DSA_SIGNATURE, pk_new -> 200.
+    let prep_transfer: Value = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&json!({
+            "contract_id": NATIVE_XLM_SAC_TESTNET,
+            "method": "transfer",
+            "args": [
+                { "type": "address", "value": c_address },
+                { "type": "address", "value": recipient },
+                { "type": "i128", "value": "5000000" }
+            ]
+        }))
+        .send()
+        .await
+        .expect("prepare transfer")
+        .json()
+        .await
+        .unwrap();
+    let transfer_unsigned = prep_transfer["unsigned_tx_xdr"].as_str().unwrap();
+
+    let transfer_signed_old = sign_soroban_auth_entries(
+        transfer_unsigned,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp_old,
+        55_000,
+    )
+    .expect("sign transfer with pk_old");
+    let sponsor_old_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": transfer_signed_old }))
+        .send()
+        .await
+        .expect("sponsor old");
+    assert_eq!(sponsor_old_resp.status(), 401);
+    assert_eq!(
+        sponsor_old_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "INVALID_ML_DSA_SIGNATURE"
+    );
+
+    let transfer_signed_new = sign_soroban_auth_entries(
+        transfer_unsigned,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp_new,
+        55_000,
+    )
+    .expect("sign transfer with pk_new");
+    let sponsor_new_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": transfer_signed_new }))
+        .send()
+        .await
+        .expect("sponsor new");
+    assert_eq!(sponsor_new_resp.status(), 200);
+
+    // 5. Approval submission: pk_old -> 401 INVALID_ML_DSA_SIGNATURE, pk_new -> 200.
+    let approval_signed_old = sign_soroban_auth_entries(
+        &approval_rec.unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp_old,
+        55_000,
+    )
+    .expect("sign approval with pk_old");
+    let submit_old_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, proposal.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": approval_signed_old }))
+        .send()
+        .await
+        .expect("submit approval old");
+    assert_eq!(submit_old_resp.status(), 401);
+    assert_eq!(
+        submit_old_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "INVALID_ML_DSA_SIGNATURE"
+    );
+
+    let approval_signed_new = sign_soroban_auth_entries(
+        &approval_rec.unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp_new,
+        55_000,
+    )
+    .expect("sign approval with pk_new");
+    let submit_new_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, proposal.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": approval_signed_new }))
+        .send()
+        .await
+        .expect("submit approval new");
+    assert_eq!(submit_new_resp.status(), 200);
+}
+
+#[tokio::test]
+async fn direct_onchain_rotation_outside_relayer_syncs_cleanly_and_deploy_never_overwrites() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp_old = generate_test_keypair();
+    let kp_new = generate_test_keypair();
+    let pk_old_hex = hex::encode(kp_old.public_key_bytes());
+    let pk_new_hex = hex::encode(kp_new.public_key_bytes());
+
+    let deploy_resp = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
+        .send()
+        .await
+        .expect("deploy");
+    assert_eq!(deploy_resp.status(), 200);
+    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Rotate OwnerPk directly on-chain without going through turq-server relayer.
+    harness
+        .stellar
+        .rotate_smart_account_owner_onchain(&c_address, *kp_new.public_key_bytes())
+        .await;
+
+    // SQLite still holds pk_old prior to next request; admin proof signed by pk_old must fail (401)
+    // and sync SQLite to pk_new.
+    let token_body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "label": "Direct Rotation Agent",
+        "scopes": ["read:balances"],
+        "per_tx_limit_stroops": "10000000",
+        "daily_limit_stroops": "50000000",
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let old_admin = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp_old, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("old admin");
+    assert_eq!(old_admin.status(), 401);
+
+    let db_wallet = harness
+        .state
+        .db
+        .get_wallet(&c_address)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(db_wallet.ml_dsa_pk_hex, pk_new_hex);
+
+    // Rotated pk_new succeeds immediately.
+    let new_admin = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp_new, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("new admin");
+    assert_eq!(new_admin.status(), 200);
+
+    // Re-calling POST /api/v1/accounts/deploy with caller-supplied pk_old must NOT overwrite SQLite
+    // with pk_old or fail with 409; it must sync strictly from on-chain OwnerPk (pk_new).
+    let redeploy_resp = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
+        .send()
+        .await
+        .expect("redeploy");
+    assert_eq!(redeploy_resp.status(), 200);
+    let db_wallet_after = harness
+        .state
+        .db
+        .get_wallet(&c_address)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(db_wallet_after.ml_dsa_pk_hex, pk_new_hex);
+}
+
+#[tokio::test]
+async fn owner_pk_sync_fails_closed_on_rpc_error_and_prevents_rpc_amplification() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+
+    let deploy_resp = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .expect("deploy");
+    assert_eq!(deploy_resp.status(), 200);
+    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let token_body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "label": "Guardrail Agent",
+        "scopes": ["read:balances"],
+        "per_tx_limit_stroops": "10000000",
+        "daily_limit_stroops": "50000000",
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+
+    // 1. Expired timestamp (> 60s skew) must be rejected BEFORE any RPC getLedgerEntries call.
+    let calls_before = harness.stellar.ledger_entries_calls().await;
+    let stale_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .saturating_sub(300);
+    let stale_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers_with_params(
+            &kp,
+            &c_address,
+            stale_ts,
+            "nonce-stale-1234",
+            "POST",
+            "/api/v1/tokens",
+            &token_body,
+        ),
+    )
+    .send()
+    .await
+    .expect("stale admin");
+    assert_eq!(stale_resp.status(), 401);
+    assert_eq!(harness.stellar.ledger_entries_calls().await, calls_before);
+
+    // 2. Malformed admin signature must be rejected BEFORE any RPC getLedgerEntries call.
+    let now_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let bad_sig_resp = harness
+        .http
+        .post(format!("{}/api/v1/tokens", harness.base_url))
+        .header("content-type", "application/json")
+        .header("x-turq-address", &c_address)
+        .header("x-turq-timestamp", now_ts.to_string())
+        .header("x-turq-nonce", "nonce-bad-sig-1234")
+        .header("x-turq-signature", "not-a-valid-3309-byte-sig")
+        .body(token_body.clone())
+        .send()
+        .await
+        .expect("bad sig admin");
+    assert_eq!(bad_sig_resp.status(), 401);
+    assert_eq!(harness.stellar.ledger_entries_calls().await, calls_before);
+
+    // 3. Malformed sponsor signature (wrong byte length) must be rejected BEFORE any RPC lookup.
+    let relayer_g = harness.state.relayer.g_address().to_owned();
+    let bad_sponsor_xdr = build_invoke_contract_envelope_b64(
+        &relayer_g,
+        1,
+        NATIVE_XLM_SAC_TESTNET,
+        "transfer",
+        vec![
+            ScVal::Address(strkey_to_sc_address(&c_address).unwrap()),
+            ScVal::Address(strkey_to_sc_address(&relayer_g).unwrap()),
+            i128_to_scval(100),
+        ],
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+                address: strkey_to_sc_address(&c_address).unwrap(),
+                nonce: 1,
+                signature_expiration_ledger: 55_000,
+                signature: ScVal::Bytes(stellar_xdr::ScBytes(vec![0xAA; 64].try_into().unwrap())),
+            }),
+            root_invocation: dummy_invocation(
+                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
+            ),
+        }],
+        100,
+    )
+    .unwrap();
+    let bad_sponsor_resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": bad_sponsor_xdr }))
+        .send()
+        .await
+        .expect("bad sponsor sig");
+    assert_eq!(bad_sponsor_resp.status(), 401);
+    assert_eq!(harness.stellar.ledger_entries_calls().await, calls_before);
+
+    // 4. RPC failure during getLedgerEntries MUST fail closed (502), never falling back to SQLite.
+    harness.stellar.set_fail_ledger_entries(true).await;
+    let rpc_fail_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(token_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &token_body),
+    )
+    .send()
+    .await
+    .expect("rpc fail admin");
+    assert_eq!(rpc_fail_resp.status(), 502);
+    assert_eq!(
+        rpc_fail_resp.json::<Value>().await.unwrap()["error"]["code"],
+        "UPSTREAM_STELLAR_ERROR"
+    );
+    harness.stellar.set_fail_ledger_entries(false).await;
+}

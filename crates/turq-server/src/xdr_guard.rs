@@ -10,7 +10,13 @@ use stellar_xdr::{
 };
 use turq_crypto::{verify_soroban_auth_payload, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-use crate::{db::TurqDb, error::AppError, tx_builder::contract_strkey};
+use crate::{
+    auth::resolve_active_wallet_pk,
+    db::TurqDb,
+    error::AppError,
+    stellar_rpc::StellarRpcClient,
+    tx_builder::{contract_strkey, sc_address_to_strkey},
+};
 
 const MAX_DELEGATE_DEPTH: usize = 8;
 
@@ -269,6 +275,7 @@ pub fn verify_approval_submission_xdr(
 /// Returns the authenticated `C...` Smart Account StrKey to charge against per-wallet quotas.
 pub async fn verify_sponsored_wallet_transaction(
     db: &TurqDb,
+    rpc: &StellarRpcClient,
     xdr_b64: &str,
     network_passphrase: &str,
     relayer_pk: &[u8; 32],
@@ -300,14 +307,23 @@ pub async fn verify_sponsored_wallet_transaction(
                     continue;
                 };
 
-                let pk_bytes = hex::decode(&wallet.ml_dsa_pk_hex).map_err(|_| {
-                    AppError::Internal("corrupt stored ml_dsa_pk_hex for wallet".to_owned())
-                })?;
-                let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.try_into().map_err(|_| {
-                    AppError::Internal("corrupt stored ml_dsa_pk length for wallet".to_owned())
-                })?;
+                // Decode signature and compute payload before triggering any Soroban RPC lookup.
+                let (sig_arr, payload) = extract_entry_sig_and_payload(entry, network_id)?;
+                let pk_arr = resolve_active_wallet_pk(db, rpc, &cand_c)
+                    .await?
+                    .ok_or_else(|| {
+                        AppError::unauthorized(
+                            "UNAUTHORIZED_SPONSOR_REQUEST",
+                            "smart account is not deployed on-chain",
+                        )
+                    })?;
 
-                verify_entry_ml_dsa_sig(entry, &pk_arr, network_id)?;
+                verify_soroban_auth_payload(&pk_arr, &payload, &sig_arr).map_err(|_| {
+                    AppError::unauthorized(
+                        "INVALID_ML_DSA_SIGNATURE",
+                        "ML-DSA-65 Soroban authorization signature verification failed",
+                    )
+                })?;
 
                 if wallet.is_frozen {
                     let is_self_target = &invoke_args.contract_address == signer_addr;
@@ -401,11 +417,10 @@ fn primary_address_credentials(creds: &SorobanCredentials) -> Option<&SorobanAdd
     }
 }
 
-fn verify_entry_ml_dsa_sig(
+fn extract_entry_sig_and_payload(
     entry: &SorobanAuthorizationEntry,
-    owner_ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
     network_id: [u8; 32],
-) -> Result<(), AppError> {
+) -> Result<([u8; ML_DSA_65_SIG_LEN], [u8; 32]), AppError> {
     let sig_val = &primary_address_credentials(&entry.credentials)
         .ok_or_else(|| {
             AppError::unauthorized(
@@ -434,12 +449,54 @@ fn verify_entry_ml_dsa_sig(
             "unable to compute Soroban auth preimage",
         )
     })?;
+    Ok((sig_arr, payload))
+}
+
+fn verify_entry_ml_dsa_sig(
+    entry: &SorobanAuthorizationEntry,
+    owner_ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    network_id: [u8; 32],
+) -> Result<(), AppError> {
+    let (sig_arr, payload) = extract_entry_sig_and_payload(entry, network_id)?;
     verify_soroban_auth_payload(owner_ml_dsa_pk, &payload, &sig_arr).map_err(|_| {
         AppError::unauthorized(
             "INVALID_ML_DSA_SIGNATURE",
             "ML-DSA-65 Soroban authorization signature verification failed",
         )
     })
+}
+
+/// If `xdr_b64` is a single-operation self-call to `c_address.rotate_signer(new_pk)`,
+/// returns the validated 1,952-byte non-zero `new_pk`.
+#[must_use]
+pub fn extract_self_rotate_signer_pk(
+    xdr_b64: &str,
+    c_address: &str,
+) -> Option<[u8; ML_DSA_65_PK_LEN]> {
+    let env = parse_v1_envelope(xdr_b64).ok()?;
+    if env.tx.operations.len() != 1 {
+        return None;
+    }
+    let OperationBody::InvokeHostFunction(ref ihf) = env.tx.operations[0].body else {
+        return None;
+    };
+    let HostFunction::InvokeContract(ref invoke_args) = ihf.host_function else {
+        return None;
+    };
+    if sc_address_to_strkey(&invoke_args.contract_address).as_deref() != Some(c_address) {
+        return None;
+    }
+    if invoke_args.function_name.0.as_slice() != b"rotate_signer" {
+        return None;
+    }
+    let ScVal::Bytes(pk_bytes) = invoke_args.args.first()? else {
+        return None;
+    };
+    let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().ok()?;
+    if pk_arr.iter().all(|&b| b == 0) {
+        return None;
+    }
+    Some(pk_arr)
 }
 
 /// Computes SHA-256 of arbitrary bytes.

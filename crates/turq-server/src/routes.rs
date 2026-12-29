@@ -34,7 +34,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
-        verify_admin_request, HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
+        resolve_active_wallet_pk, sync_deployed_wallet_pk, verify_admin_request, HEADER_ADDRESS,
+        HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
     },
     dapps::filter_dapps,
     db::{
@@ -44,7 +45,10 @@ use crate::{
     error::AppError,
     mcp::build_mcp_http_service,
     state::{stellar_lab_tx_url, AppState},
-    xdr_guard::{verify_approval_submission_xdr, verify_sponsored_wallet_transaction},
+    xdr_guard::{
+        extract_self_rotate_signer_pk, validate_sponsored_xdr, verify_approval_submission_xdr,
+        verify_sponsored_wallet_transaction,
+    },
 };
 
 struct ClientIp(IpAddr);
@@ -302,8 +306,7 @@ async fn deploy_account_handler(
         .await?;
 
     if already_deployed {
-        let pk_hex = hex::encode(pk_arr);
-        state.db.upsert_wallet(&c_address, &pk_hex).await?;
+        sync_deployed_wallet_pk(&state.db, &state.rpc, &c_address).await?;
         return Ok(Json(DeployAccountResponse {
             c_address,
             deployed: true,
@@ -421,12 +424,20 @@ async fn get_account_handler(
     validate_c_address(&c_address)?;
     let (overview, wallet, max_per_tx_stroops) = state.fetch_account_snapshot(&c_address).await?;
 
+    let ml_dsa_public_key_hex = if overview.deployed && wallet.is_some() {
+        resolve_active_wallet_pk(&state.db, &state.rpc, &c_address)
+            .await?
+            .map(hex::encode)
+    } else {
+        wallet.map(|w| w.ml_dsa_pk_hex)
+    };
+
     Ok(Json(AccountInfoResponse {
         c_address: overview.c_address,
         network: STELLAR_TESTNET_CAIP2,
         deployed: overview.deployed,
         is_frozen: overview.is_frozen,
-        ml_dsa_public_key_hex: wallet.map(|w| w.ml_dsa_pk_hex),
+        ml_dsa_public_key_hex,
         max_per_tx_stroops,
         balances: overview.balances,
     }))
@@ -522,6 +533,7 @@ async fn sponsor_tx_handler(
 ) -> Result<Json<SponsorTxResponse>, AppError> {
     let c_address = verify_sponsored_wallet_transaction(
         &state.db,
+        &state.rpc,
         &req.signed_tx_xdr,
         &state.config.network_passphrase,
         &state.relayer.public_key_bytes(),
@@ -529,6 +541,35 @@ async fn sponsor_tx_handler(
     .await?;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
+
+    if let Some(rotated_pk) = extract_self_rotate_signer_pk(&req.signed_tx_xdr, &c_address) {
+        let sync_lock = state.db.pk_sync_lock(&c_address).await;
+        let _sync_guard = sync_lock.lock().await;
+        let effective_pk = match state.rpc.get_account_owner_pk(&c_address).await {
+            Ok(Some(onchain_pk)) => onchain_pk,
+            Ok(None) => {
+                tracing::warn!(
+                    c_address = %c_address,
+                    tx_hash = %receipt.tx_hash,
+                    "on-chain OwnerPk absent immediately after settled rotate_signer; using settled tx arg"
+                );
+                rotated_pk
+            }
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    c_address = %c_address,
+                    tx_hash = %receipt.tx_hash,
+                    "RPC read failed immediately after settled rotate_signer; using settled tx arg"
+                );
+                rotated_pk
+            }
+        };
+        state
+            .db
+            .update_wallet_pk(&c_address, &hex::encode(effective_pk))
+            .await?;
+    }
     let factory_id = state.relayer.current_factory_id().await.ok().flatten();
     let pulse_id = state.relayer.current_pulse_id().await.ok().flatten();
     if let Some(parsed) = crate::activity::parse_signed_tx_activity(
@@ -639,6 +680,7 @@ async fn create_token_handler(
 
     verify_admin_request(
         &state.db,
+        &state.rpc,
         &headers,
         &method,
         &uri,
@@ -684,7 +726,16 @@ async fn list_tokens_handler(
     Path(c_address): Path<String>,
 ) -> Result<Json<ListTokensResponse>, AppError> {
     validate_c_address(&c_address)?;
-    verify_admin_request(&state.db, &headers, &method, &uri, &[], Some(&c_address)).await?;
+    verify_admin_request(
+        &state.db,
+        &state.rpc,
+        &headers,
+        &method,
+        &uri,
+        &[],
+        Some(&c_address),
+    )
+    .await?;
     let tokens = state.db.list_tokens_for_wallet(&c_address).await?;
     Ok(Json(ListTokensResponse { tokens }))
 }
@@ -704,7 +755,7 @@ async fn revoke_token_handler(
     Path(token_id): Path<String>,
 ) -> Result<Json<RevokeTokenResponse>, AppError> {
     let owner_c_address =
-        verify_admin_request(&state.db, &headers, &method, &uri, &[], None).await?;
+        verify_admin_request(&state.db, &state.rpc, &headers, &method, &uri, &[], None).await?;
     let cancelled = state.db.revoke_token(&owner_c_address, &token_id).await?;
     let count = cancelled.len();
     for rec in cancelled {
@@ -796,10 +847,13 @@ async fn get_approval_item_handler(
         .get_wallet(&rec.c_address)
         .await?
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "bound wallet not found"))?;
+    let ml_dsa_pk_hex = resolve_active_wallet_pk(&state.db, &state.rpc, &rec.c_address)
+        .await?
+        .map_or(wallet.ml_dsa_pk_hex, hex::encode);
 
     Ok(Json(ApprovalItemResponse {
         approval: rec,
-        ml_dsa_pk_hex: wallet.ml_dsa_pk_hex,
+        ml_dsa_pk_hex,
         network_passphrase: state.config.network_passphrase.clone(),
     }))
 }
@@ -864,7 +918,15 @@ async fn submit_approval_handler(
         ));
     }
 
-    let pk_arr = decode_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
+    validate_sponsored_xdr(&req.signed_tx_xdr, &state.relayer.public_key_bytes())?;
+    let pk_arr = resolve_active_wallet_pk(&state.db, &state.rpc, &rec.c_address)
+        .await?
+        .ok_or_else(|| {
+            AppError::unauthorized(
+                "WALLET_NOT_DEPLOYED",
+                "smart account is not deployed on-chain",
+            )
+        })?;
     verify_approval_submission_xdr(
         &rec.unsigned_xdr,
         &req.signed_tx_xdr,
@@ -946,6 +1008,7 @@ async fn reject_approval_handler(
 
     verify_admin_request(
         &state.db,
+        &state.rpc,
         &headers,
         &method,
         &uri,
@@ -1005,6 +1068,7 @@ async fn freeze_wallet_handler(
 
     verify_admin_request(
         &state.db,
+        &state.rpc,
         &headers,
         &method,
         &uri,
@@ -1212,6 +1276,7 @@ async fn approve_pairing_handler(
 
     verify_admin_request(
         &state.db,
+        &state.rpc,
         &headers,
         &method,
         &uri,
@@ -1282,7 +1347,10 @@ async fn reject_pairing_handler(
             .map_err(|e| AppError::invalid_input(format!("invalid reject pairing JSON: {e}")))?
     };
 
-    verify_admin_request(&state.db, &headers, &method, &uri, &raw_body, None).await?;
+    verify_admin_request(
+        &state.db, &state.rpc, &headers, &method, &uri, &raw_body, None,
+    )
+    .await?;
     let updated = state
         .db
         .reject_pairing_session(&pairing_id, req.reason.as_deref())

@@ -15,7 +15,7 @@ use sqlx::{
     Row, SqlitePool,
 };
 use tokio::sync::Mutex;
-use turq_crypto::{hash_scoped_token, verify_scoped_token_hash};
+use turq_crypto::{hash_scoped_token, verify_scoped_token_hash, ML_DSA_65_PK_LEN};
 use turq_types::{
     validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,
     ContractCallEvaluationInput, McpErrorCode, PolicyGuardrails, RecentActivityEntry, RiskFlag,
@@ -489,6 +489,7 @@ type EphemeralTokenMap = Arc<std::sync::Mutex<HashMap<String, (Zeroizing<String>
 pub struct TurqDb {
     pool: SqlitePool,
     wallet_locks: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    pk_sync_locks: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
     /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
@@ -534,6 +535,7 @@ impl TurqDb {
         let db = Self {
             pool,
             wallet_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            pk_sync_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
         };
@@ -556,6 +558,18 @@ impl TurqDb {
     pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
         let mut map = self
             .wallet_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.entry(c_address.to_owned())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
+    }
+
+    /// Returns the dedicated async mutex serializing on-chain `OwnerPk` sync and SQLite key updates
+    /// for `c_address`. Always acquired strictly inside `wallet_lock` when both are held.
+    pub async fn pk_sync_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
+        let mut map = self
+            .pk_sync_locks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.entry(c_address.to_owned())
@@ -637,6 +651,40 @@ impl TurqDb {
 
         self.get_wallet(c_address).await?.ok_or_else(|| {
             AppError::Internal("wallet disappeared immediately after upsert".to_owned())
+        })
+    }
+
+    /// Validates a 1,952-byte non-zero ML-DSA-65 public key and atomically updates
+    /// `wallets.ml_dsa_pk_hex` for an existing Smart Account.
+    pub async fn update_wallet_pk(
+        &self,
+        c_address: &str,
+        new_ml_dsa_pk_hex: &str,
+    ) -> Result<WalletRecord, AppError> {
+        let raw = hex::decode(new_ml_dsa_pk_hex.trim())
+            .map_err(|_| AppError::invalid_input("new_ml_dsa_pk_hex must be valid hex"))?;
+        let pk_arr: [u8; ML_DSA_65_PK_LEN] = raw.try_into().map_err(|_| {
+            AppError::invalid_input("new_ml_dsa_pk_hex must decode to exactly 1,952 bytes")
+        })?;
+        if pk_arr.iter().all(|&b| b == 0) {
+            return Err(AppError::invalid_input(
+                "ML-DSA-65 public key must not be all zeros",
+            ));
+        }
+
+        let normalized = hex::encode(pk_arr);
+        let result = sqlx::query("UPDATE wallets SET ml_dsa_pk_hex = ? WHERE c_address = ?")
+            .bind(&normalized)
+            .bind(c_address)
+            .execute(&self.pool)
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(AppError::not_found("NOT_FOUND", "wallet not found"));
+        }
+
+        self.get_wallet(c_address).await?.ok_or_else(|| {
+            AppError::Internal("wallet disappeared immediately after pk update".to_owned())
         })
     }
 
@@ -2214,5 +2262,69 @@ pub fn str_to_approval_status(raw: &str) -> Result<ApprovalStatus, AppError> {
         _ => Err(AppError::invalid_input(format!(
             "unknown approval status '{raw}'"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn update_wallet_pk_validates_and_updates_atomically() {
+        let db = TurqDb::connect(":memory:").await.expect("connect memory");
+        let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+        let pk_old_hex = hex::encode([0x11u8; ML_DSA_65_PK_LEN]);
+        let pk_new_upper = hex::encode_upper([0x22u8; ML_DSA_65_PK_LEN]);
+        let pk_new_lower = pk_new_upper.to_ascii_lowercase();
+
+        db.upsert_wallet(c_address, &pk_old_hex)
+            .await
+            .expect("initial upsert");
+
+        // upsert_wallet must still reject conflicting keys with 409 WALLET_PK_MISMATCH.
+        let mismatch = db.upsert_wallet(c_address, &pk_new_lower).await;
+        assert!(matches!(
+            mismatch,
+            Err(AppError::Conflict {
+                code: "WALLET_PK_MISMATCH",
+                ..
+            })
+        ));
+
+        // Reject all-zero, wrong length, invalid hex, and missing wallet.
+        let zero_hex = hex::encode([0u8; ML_DSA_65_PK_LEN]);
+        assert!(matches!(
+            db.update_wallet_pk(c_address, &zero_hex).await,
+            Err(AppError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            db.update_wallet_pk(c_address, "aabbcc").await,
+            Err(AppError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            db.update_wallet_pk(c_address, "not-valid-hex!").await,
+            Err(AppError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            db.update_wallet_pk(
+                "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+                &pk_new_lower
+            )
+            .await,
+            Err(AppError::NotFound { .. })
+        ));
+
+        // Valid update normalizes to lowercase and persists.
+        let updated = db
+            .update_wallet_pk(c_address, &pk_new_upper)
+            .await
+            .expect("update_wallet_pk");
+        assert_eq!(updated.ml_dsa_pk_hex, pk_new_lower);
+        let fetched = db
+            .get_wallet(c_address)
+            .await
+            .expect("get_wallet")
+            .expect("wallet exists");
+        assert_eq!(fetched.ml_dsa_pk_hex, pk_new_lower);
     }
 }

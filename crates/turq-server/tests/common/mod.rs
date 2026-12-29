@@ -79,6 +79,8 @@ pub struct MockLedgerState {
     pub settled_txs: HashMap<String, SettledMockTx>,
     pub horizon_accounts: HashMap<String, Value>,
     pub horizon_txs: HashMap<String, Vec<Value>>,
+    pub fail_ledger_entries: bool,
+    pub ledger_entries_calls: usize,
 }
 
 impl Default for MockLedgerState {
@@ -103,6 +105,8 @@ impl Default for MockLedgerState {
             settled_txs: HashMap::new(),
             horizon_accounts: HashMap::new(),
             horizon_txs: HashMap::new(),
+            fail_ledger_entries: false,
+            ledger_entries_calls: 0,
         }
     }
 }
@@ -154,6 +158,28 @@ impl MockStellarControl {
             .horizon_accounts
             .insert(g_address.to_owned(), account_json);
         guard.horizon_txs.insert(g_address.to_owned(), txs);
+    }
+
+    pub async fn rotate_smart_account_owner_onchain(
+        &self,
+        c_address: &str,
+        new_pk: [u8; ML_DSA_65_PK_LEN],
+    ) {
+        let mut guard = self.ledger.lock().await;
+        let acct = guard
+            .smart_accounts
+            .get_mut(c_address)
+            .expect("smart account must exist on mock ledger");
+        acct.owner_pk = new_pk;
+        guard.ledger_seq += 1;
+    }
+
+    pub async fn set_fail_ledger_entries(&self, fail: bool) {
+        self.ledger.lock().await.fail_ledger_entries = fail;
+    }
+
+    pub async fn ledger_entries_calls(&self) -> usize {
+        self.ledger.lock().await.ledger_entries_calls
     }
 }
 
@@ -406,7 +432,11 @@ async fn handle_get_ledger_entries(
         .get("keys")
         .and_then(Value::as_array)
         .ok_or((-32602, "missing keys".to_owned()))?;
-    let state = ledger.lock().await;
+    let mut state = ledger.lock().await;
+    state.ledger_entries_calls += 1;
+    if state.fail_ledger_entries {
+        return Err((-32000, "simulated RPC getLedgerEntries failure".to_owned()));
+    }
     let mut entries = Vec::new();
 
     for key_val in keys {
@@ -445,6 +475,33 @@ async fn handle_get_ledger_entries(
             LedgerKey::ContractData(cd_key) => {
                 if let Some(cid) = sc_address_to_str(&cd_key.contract) {
                     if state.deployed_contracts.contains(&cid) {
+                        let storage = if let Some(acct) = state.smart_accounts.get(&cid) {
+                            let owner_key = ScVal::Vec(Some(stellar_xdr::ScVec(
+                                vec![ScVal::Symbol(stellar_xdr::ScSymbol(
+                                    "OwnerPk"
+                                        .try_into()
+                                        .map_err(|_| (-32603, "OwnerPk sym".to_owned()))?,
+                                ))]
+                                .try_into()
+                                .map_err(|_| (-32603, "OwnerPk vec".to_owned()))?,
+                            )));
+                            let owner_val = ScVal::Bytes(stellar_xdr::ScBytes(
+                                acct.owner_pk
+                                    .to_vec()
+                                    .try_into()
+                                    .map_err(|_| (-32603, "OwnerPk bytes".to_owned()))?,
+                            ));
+                            Some(stellar_xdr::ScMap(
+                                vec![stellar_xdr::ScMapEntry {
+                                    key: owner_key,
+                                    val: owner_val,
+                                }]
+                                .try_into()
+                                .map_err(|_| (-32603, "instance storage map".to_owned()))?,
+                            ))
+                        } else {
+                            None
+                        };
                         let entry = LedgerEntryData::ContractData(ContractDataEntry {
                             ext: ExtensionPoint::V0,
                             contract: cd_key.contract,
@@ -452,7 +509,7 @@ async fn handle_get_ledger_entries(
                             durability: ContractDataDurability::Persistent,
                             val: ScVal::ContractInstance(stellar_xdr::ScContractInstance {
                                 executable: ContractExecutable::Wasm(Hash([7u8; 32])),
-                                storage: None,
+                                storage,
                             }),
                         });
                         let xdr = entry
@@ -762,6 +819,42 @@ fn execute_or_sim_host_fn(
                     "get_max_per_tx" => {
                         return Ok((acct.max_per_tx.map_or(ScVal::Void, i128_sc), Vec::new()));
                     }
+                    "get_owner" => {
+                        let bytes = acct
+                            .owner_pk
+                            .to_vec()
+                            .try_into()
+                            .map_err(|_| "owner pk bytes".to_owned())?;
+                        return Ok((ScVal::Bytes(stellar_xdr::ScBytes(bytes)), Vec::new()));
+                    }
+                    "rotate_signer" => {
+                        let Some(ScVal::Bytes(pk_bytes)) = invoke.args.first() else {
+                            return Err("rotate_signer expects BytesN<1952>".to_owned());
+                        };
+                        let new_pk: [u8; ML_DSA_65_PK_LEN] = pk_bytes
+                            .as_slice()
+                            .try_into()
+                            .map_err(|_| "new_pk length != 1952".to_owned())?;
+                        if new_pk.iter().all(|&b| b == 0) {
+                            return Err("InvalidPublicKey (#5)".to_owned());
+                        }
+                        let recorded = handle_authorizer(
+                            state,
+                            &target,
+                            source_g,
+                            invoke,
+                            auth,
+                            auth_mode,
+                            use_upgraded,
+                            None,
+                        )?;
+                        if commit {
+                            if let Some(acct_mut) = state.smart_accounts.get_mut(&target) {
+                                acct_mut.owner_pk = new_pk;
+                            }
+                        }
+                        return Ok((ScVal::Void, recorded));
+                    }
                     _ => return Err(format!("unsupported smart account call {method}")),
                 }
             }
@@ -935,7 +1028,13 @@ fn handle_authorizer(
         .smart_accounts
         .get(authorizer)
         .ok_or_else(|| format!("missing account {authorizer}"))?;
-    if acct.is_frozen {
+    let is_self_recovery = sc_address_to_str(&invoke.contract_address).as_deref()
+        == Some(authorizer)
+        && matches!(
+            invoke.function_name.0.as_slice(),
+            b"set_frozen" | b"rotate_signer"
+        );
+    if acct.is_frozen && !is_self_recovery {
         return Err("AccountFrozen (#1)".to_owned());
     }
     if let (Some(cap), Some(amt)) = (acct.max_per_tx, transfer_amount) {

@@ -395,8 +395,7 @@ impl Relayer {
             self.check_account_deployed_or_resolve(ml_dsa_pk).await?;
 
         if already_deployed {
-            let pk_hex = hex::encode(ml_dsa_pk);
-            self.db.upsert_wallet(&c_address, &pk_hex).await?;
+            crate::auth::sync_deployed_wallet_pk(&self.db, &self.rpc, &c_address).await?;
             return Ok(DeployAccountOutcome {
                 c_address,
                 deployed: true,

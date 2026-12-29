@@ -9,7 +9,7 @@ use turq_crypto::{
 };
 use turq_types::validate_c_address;
 
-use crate::{db::TurqDb, error::AppError};
+use crate::{db::TurqDb, error::AppError, stellar_rpc::StellarRpcClient};
 
 /// HTTP header carrying the owner's `C...` Smart Account address.
 pub const HEADER_ADDRESS: &str = "x-turq-address";
@@ -20,12 +20,80 @@ pub const HEADER_NONCE: &str = "x-turq-nonce";
 /// HTTP header carrying the base64 or hex-encoded 3,309-byte ML-DSA-65 signature.
 pub const HEADER_SIGNATURE: &str = "x-turq-signature";
 
+/// Resolves the authoritative on-chain ML-DSA-65 `OwnerPk` for a registered Smart Account,
+/// atomically syncing SQLite (`wallets.ml_dsa_pk_hex`) if the signer was rotated on-chain.
+///
+/// - Returns `Ok(None)` without querying RPC if `c_address` is not registered in SQLite.
+/// - Returns `Ok(None)` if the contract instance does not exist on-chain.
+/// - Fails closed (`Err(AppError::UpstreamRpc(..))`) if Soroban RPC fails or returns a
+///   missing, malformed, or all-zero `OwnerPk`.
+pub async fn resolve_active_wallet_pk(
+    db: &TurqDb,
+    rpc: &StellarRpcClient,
+    c_address: &str,
+) -> Result<Option<[u8; ML_DSA_65_PK_LEN]>, AppError> {
+    if db.get_wallet(c_address).await?.is_none() {
+        return Ok(None);
+    }
+
+    let sync_lock = db.pk_sync_lock(c_address).await;
+    let _sync_guard = sync_lock.lock().await;
+
+    let Some(existing) = db.get_wallet(c_address).await? else {
+        return Ok(None);
+    };
+
+    let Some(onchain_pk) = rpc.get_account_owner_pk(c_address).await? else {
+        return Ok(None);
+    };
+
+    let onchain_pk_hex = hex::encode(onchain_pk);
+    if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+        db.update_wallet_pk(c_address, &onchain_pk_hex).await?;
+    }
+
+    Ok(Some(onchain_pk))
+}
+
+/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
+/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
+/// caller-supplied public key to overwrite existing state.
+pub async fn sync_deployed_wallet_pk(
+    db: &TurqDb,
+    rpc: &StellarRpcClient,
+    c_address: &str,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let sync_lock = db.pk_sync_lock(c_address).await;
+    let _sync_guard = sync_lock.lock().await;
+
+    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
+        AppError::UpstreamRpc(format!(
+            "deployed smart account {c_address} is missing on-chain OwnerPk"
+        ))
+    })?;
+    let onchain_pk_hex = hex::encode(onchain_pk);
+
+    if let Some(existing) = db.get_wallet(c_address).await? {
+        if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+            db.update_wallet_pk(c_address, &onchain_pk_hex).await?;
+        }
+    } else {
+        db.upsert_wallet(c_address, &onchain_pk_hex).await?;
+    }
+
+    Ok(onchain_pk)
+}
+
 /// Verifies a browser-signed ML-DSA-65 administrative proof bound to method, canonical path+query,
 /// body SHA-256, timestamp skew (`<= 60s`), and a single-use SQLite nonce (`admin_nonces`).
+///
+/// Validates all header formats, timestamp skew, and signature decoding before querying Soroban
+/// RPC for the live on-chain `OwnerPk`, preventing unauthenticated RPC amplification.
 ///
 /// Returns the authenticated owner `C...` address on success.
 pub async fn verify_admin_request(
     db: &TurqDb,
+    rpc: &StellarRpcClient,
     headers: &HeaderMap,
     method: &Method,
     uri: &Uri,
@@ -47,6 +115,17 @@ pub async fn verify_admin_request(
         .parse()
         .map_err(|_| AppError::unauthorized("UNAUTHORIZED", "invalid X-Turq-Timestamp header"))?;
 
+    let now_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| AppError::Internal("system clock before Unix epoch".to_owned()))?
+        .as_secs();
+    if timestamp.abs_diff(now_unix) > ADMIN_PROOF_MAX_SKEW_SECS {
+        return Err(AppError::unauthorized(
+            "UNAUTHORIZED",
+            "invalid ML-DSA admin proof: timestamp outside allowed skew window",
+        ));
+    }
+
     let nonce = header_str(headers, HEADER_NONCE)?;
     if nonce.len() < 8 || nonce.len() > 128 || nonce.bytes().any(|b| !b.is_ascii_graphic()) {
         return Err(AppError::unauthorized(
@@ -58,20 +137,9 @@ pub async fn verify_admin_request(
     let sig_raw = header_str(headers, HEADER_SIGNATURE)?;
     let sig_arr = decode_ml_dsa_signature(sig_raw)?;
 
-    let wallet = db
-        .get_wallet(c_address)
+    let pk_arr = resolve_active_wallet_pk(db, rpc, c_address)
         .await?
         .ok_or_else(|| AppError::unauthorized("UNAUTHORIZED", "wallet is not registered"))?;
-    let pk_bytes = hex::decode(&wallet.ml_dsa_pk_hex)
-        .map_err(|_| AppError::Internal("corrupt stored ml_dsa_pk_hex".to_owned()))?;
-    let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes
-        .try_into()
-        .map_err(|_| AppError::Internal("corrupt stored ml_dsa_pk length".to_owned()))?;
-
-    let now_unix = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::Internal("system clock before Unix epoch".to_owned()))?
-        .as_secs();
 
     let canonical_path_and_query = uri
         .path_and_query()
