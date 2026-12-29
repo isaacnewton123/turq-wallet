@@ -15,8 +15,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
     ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
-    HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScAddress, ScVal,
-    SorobanTransactionData, TransactionEnvelope, WriteXdr,
+    HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScAddress, ScMap,
+    ScMapEntry, ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
 use tempfile::TempDir;
 use tokio::sync::RwLock;
@@ -26,6 +26,8 @@ use turq_types::{NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET};
 #[derive(Clone, Debug)]
 struct MockRpcBehavior {
     deployed: bool,
+    populate_instance_storage: bool,
+    forbid_policy_simulations: bool,
     chain_is_frozen: bool,
     chain_max_per_tx: Option<i128>,
     xlm_balance: i128,
@@ -42,6 +44,8 @@ impl Default for MockRpcBehavior {
     fn default() -> Self {
         Self {
             deployed: true,
+            populate_instance_storage: true,
+            forbid_policy_simulations: false,
             chain_is_frozen: false,
             chain_max_per_tx: Some(500_000_000),
             xlm_balance: 1_234_500_000,
@@ -59,6 +63,7 @@ impl Default for MockRpcBehavior {
 struct MockRpcState {
     behavior: RwLock<MockRpcBehavior>,
     total_calls: AtomicUsize,
+    policy_sim_calls: AtomicUsize,
     in_flight: AtomicUsize,
     max_in_flight: AtomicUsize,
 }
@@ -68,6 +73,7 @@ impl MockRpcState {
         Self {
             behavior: RwLock::new(behavior),
             total_calls: AtomicUsize::new(0),
+            policy_sim_calls: AtomicUsize::new(0),
             in_flight: AtomicUsize::new(0),
             max_in_flight: AtomicUsize::new(0),
         }
@@ -75,6 +81,7 @@ impl MockRpcState {
 
     fn reset_metrics(&self) {
         self.total_calls.store(0, Ordering::SeqCst);
+        self.policy_sim_calls.store(0, Ordering::SeqCst);
         self.in_flight.store(0, Ordering::SeqCst);
         self.max_in_flight.store(0, Ordering::SeqCst);
     }
@@ -127,6 +134,14 @@ fn sc_address_to_str(addr: &ScAddress) -> Option<String> {
     }
 }
 
+fn mock_data_key(variant: &str) -> ScVal {
+    ScVal::Vec(Some(ScVec(
+        vec![ScVal::Symbol(ScSymbol(variant.try_into().expect("sym")))]
+            .try_into()
+            .expect("ScVec"),
+    )))
+}
+
 async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
     Json(req): Json<RpcReq>,
@@ -155,6 +170,21 @@ async fn delayed_mock_rpc_handler(
                     if let Ok(LedgerKey::ContractData(cd_key)) =
                         LedgerKey::from_xdr_base64(key_b64, Limits::none())
                     {
+                        let storage = if cfg.populate_instance_storage {
+                            let mut map_entries = vec![ScMapEntry {
+                                key: mock_data_key("Frozen"),
+                                val: ScVal::Bool(cfg.chain_is_frozen),
+                            }];
+                            if let Some(cap) = cfg.chain_max_per_tx {
+                                map_entries.push(ScMapEntry {
+                                    key: mock_data_key("MaxPerTx"),
+                                    val: i128_to_scval(cap),
+                                });
+                            }
+                            Some(ScMap(map_entries.try_into().expect("ScMap")))
+                        } else {
+                            None
+                        };
                         let entry = LedgerEntryData::ContractData(ContractDataEntry {
                             ext: ExtensionPoint::V0,
                             contract: cd_key.contract,
@@ -162,7 +192,7 @@ async fn delayed_mock_rpc_handler(
                             durability: ContractDataDurability::Persistent,
                             val: ScVal::ContractInstance(stellar_xdr::ScContractInstance {
                                 executable: ContractExecutable::Wasm(Hash([9u8; 32])),
-                                storage: None,
+                                storage,
                             }),
                         });
                         let xdr = entry.to_xdr_base64(Limits::none()).expect("entry xdr");
@@ -202,6 +232,11 @@ async fn delayed_mock_rpc_handler(
 
             let sim_res: Result<ScVal, (i64, String)> = match method.as_str() {
                 "is_frozen" => {
+                    rpc_state.policy_sim_calls.fetch_add(1, Ordering::SeqCst);
+                    assert!(
+                        !cfg.forbid_policy_simulations,
+                        "unexpected is_frozen simulation when instance storage policy is populated"
+                    );
                     if cfg.fail_is_frozen {
                         Err((-32000, "injected is_frozen RPC failure".to_owned()))
                     } else {
@@ -209,6 +244,11 @@ async fn delayed_mock_rpc_handler(
                     }
                 }
                 "get_max_per_tx" => {
+                    rpc_state.policy_sim_calls.fetch_add(1, Ordering::SeqCst);
+                    assert!(
+                        !cfg.forbid_policy_simulations,
+                        "unexpected get_max_per_tx simulation when instance storage policy is populated"
+                    );
                     if cfg.fail_get_max_per_tx {
                         Err((-32000, "injected get_max_per_tx RPC failure".to_owned()))
                     } else {
@@ -333,10 +373,112 @@ fn test_c_address(seed: u8) -> String {
 }
 
 #[tokio::test]
+async fn deployed_account_with_instance_storage_skips_policy_simulations() {
+    let rtt = Duration::from_millis(25);
+    let harness = spawn_snapshot_harness(MockRpcBehavior {
+        deployed: true,
+        populate_instance_storage: true,
+        forbid_policy_simulations: true,
+        chain_is_frozen: true,
+        chain_max_per_tx: Some(750_000_000),
+        xlm_balance: 2_500_000_000,
+        usdc_balance: 400_000_000,
+        base_delay: rtt,
+        ..MockRpcBehavior::default()
+    })
+    .await;
+
+    let c_address = test_c_address(0x10);
+    let pk_hex = "aa".repeat(32);
+    harness
+        .state
+        .db
+        .upsert_wallet(&c_address, &pk_hex)
+        .await
+        .expect("upsert wallet");
+
+    // 1. REST GET /api/v1/accounts/{c_address} uses 3 RPC calls (1 getLedgerEntries + 2 balance sims).
+    harness.rpc_state.reset_metrics();
+    let resp: Value = harness
+        .http
+        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .send()
+        .await
+        .expect("GET account")
+        .json()
+        .await
+        .expect("json");
+
+    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
+    assert!(
+        harness.rpc_state.max_in_flight.load(Ordering::SeqCst) >= 2,
+        "expected both SAC balance simulations to overlap in flight, observed max_in_flight={}",
+        harness.rpc_state.max_in_flight.load(Ordering::SeqCst)
+    );
+    assert_eq!(resp["c_address"], c_address);
+    assert_eq!(resp["deployed"], true);
+    assert_eq!(resp["is_frozen"], true);
+    assert_eq!(resp["max_per_tx_stroops"], "750000000");
+    assert_eq!(resp["ml_dsa_public_key_hex"], pk_hex);
+    let balances = resp["balances"].as_array().expect("balances array");
+    assert_eq!(balances.len(), 2);
+    assert_eq!(balances[0]["asset"], "XLM");
+    assert_eq!(balances[0]["amount_stroops"], "2500000000");
+    assert_eq!(balances[1]["asset"], "USDC");
+    assert_eq!(balances[1]["amount_stroops"], "400000000");
+
+    // 2. fetch_wallet_overview also completes in 3 RPC calls with zero policy simulations,
+    // and preserves local SQLite freeze OR-semantics + absent MaxPerTx -> None.
+    {
+        let mut cfg = harness.rpc_state.behavior.write().await;
+        cfg.chain_is_frozen = false;
+        cfg.chain_max_per_tx = None;
+    }
+    harness
+        .state
+        .db
+        .set_wallet_frozen(&c_address, true, Some("local emergency freeze"))
+        .await
+        .expect("freeze wallet locally");
+
+    harness.rpc_state.reset_metrics();
+    let overview = harness
+        .state
+        .fetch_wallet_overview(&c_address)
+        .await
+        .expect("overview");
+    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
+    assert!(overview.deployed);
+    assert!(overview.is_frozen);
+    assert_eq!(overview.balances.len(), 2);
+    assert_eq!(overview.balances[0].asset, "XLM");
+    assert_eq!(overview.balances[1].asset, "USDC");
+
+    // Confirm REST returns null max_per_tx_stroops when DataKey::MaxPerTx is absent in storage.
+    harness.rpc_state.reset_metrics();
+    let resp_no_cap: Value = harness
+        .http
+        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .send()
+        .await
+        .expect("GET account no cap")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(resp_no_cap["is_frozen"], true);
+    assert!(resp_no_cap["max_per_tx_stroops"].is_null());
+}
+
+#[tokio::test]
 async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
     let rtt = Duration::from_millis(50);
     let harness = spawn_snapshot_harness(MockRpcBehavior {
         deployed: true,
+        populate_instance_storage: false,
         chain_is_frozen: true,
         chain_max_per_tx: Some(750_000_000),
         xlm_balance: 2_500_000_000,
@@ -471,6 +613,7 @@ async fn undeployed_wallet_executes_only_deployment_check_and_preserves_local_fr
 async fn failed_policy_simulation_preserves_local_freeze_and_returns_balances() {
     let harness = spawn_snapshot_harness(MockRpcBehavior {
         deployed: true,
+        populate_instance_storage: false,
         chain_is_frozen: false,
         chain_max_per_tx: Some(999_000_000),
         xlm_balance: 300_000_000,
@@ -610,6 +753,8 @@ async fn zero_or_failed_usdc_read_omits_usdc_and_keeps_xlm() {
 async fn bench_account_snapshot_25ms_mock_rtt() {
     let harness = spawn_snapshot_harness(MockRpcBehavior {
         deployed: true,
+        populate_instance_storage: true,
+        forbid_policy_simulations: true,
         chain_is_frozen: false,
         chain_max_per_tx: Some(500_000_000),
         xlm_balance: 1_000_000_000,
@@ -638,15 +783,21 @@ async fn bench_account_snapshot_25ms_mock_rtt() {
             .expect("overview");
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         assert!(overview.deployed);
+        assert!(!overview.is_frozen);
         assert_eq!(overview.balances.len(), 2);
-        assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 5);
+        assert_eq!(overview.balances[0].asset, "XLM");
+        assert_eq!(overview.balances[0].amount_stroops.as_i128(), 1_000_000_000);
+        assert_eq!(overview.balances[1].asset, "USDC");
+        assert_eq!(overview.balances[1].amount_stroops.as_i128(), 250_000_000);
+        assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 3);
+        assert_eq!(harness.rpc_state.policy_sim_calls.load(Ordering::SeqCst), 0);
         samples_ms.push(elapsed_ms);
     }
 
     samples_ms.sort_by(|a, b| a.total_cmp(b));
     let median_ms = samples_ms[samples_ms.len() / 2];
     eprintln!(
-        "bench_account_snapshot (25ms mock RTT, 5 runs): samples_ms={samples_ms:?}, median_ms={median_ms:.2}"
+        "bench_account_snapshot (25ms mock RTT, 5 runs, 3 RPC calls / 2 sims): samples_ms={samples_ms:?}, median_ms={median_ms:.2}"
     );
     assert!(
         median_ms < 100.0,
