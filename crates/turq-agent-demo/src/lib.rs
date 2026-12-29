@@ -556,6 +556,8 @@ mod tests {
     #[test]
     fn format_status_maps_all_approval_variants() {
         assert_eq!(ApprovalStatus::PendingApproval.as_str(), "PENDING_APPROVAL");
+        assert_eq!(ApprovalStatus::Submitting.as_str(), "SUBMITTING");
+        assert!(!ApprovalStatus::Submitting.is_terminal());
         assert_eq!(ApprovalStatus::ApprovedSettled.as_str(), "APPROVED_SETTLED");
         assert_eq!(ApprovalStatus::Rejected.as_str(), "REJECTED");
         assert_eq!(ApprovalStatus::Expired.as_str(), "EXPIRED");

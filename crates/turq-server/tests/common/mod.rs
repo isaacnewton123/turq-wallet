@@ -29,7 +29,7 @@ use stellar_xdr::{
     SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256, WriteXdr,
 };
 use tempfile::TempDir;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use turq_crypto::{
     derive_smart_account_address, sign_admin_proof, TurqKeypair, ML_DSA_65_PK_LEN,
     ML_DSA_65_SIG_LEN,
@@ -85,6 +85,11 @@ pub struct MockLedgerState {
     pub settled_txs: HashMap<String, SettledMockTx>,
     pub horizon_accounts: HashMap<String, Value>,
     pub horizon_txs: HashMap<String, Vec<Value>>,
+    pub get_tx_delay: Option<Duration>,
+    pub get_tx_started: Option<Arc<Notify>>,
+    pub simulate_tx_delay: Option<Duration>,
+    pub simulate_tx_started: Option<Arc<Notify>>,
+    pub fail_next_simulate_rpc: bool,
     pub fail_ledger_entries: bool,
     pub ledger_entries_calls: usize,
     pub custom_recorded_auth: HashMap<(String, String), Vec<SorobanAuthorizationEntry>>,
@@ -117,6 +122,11 @@ impl Default for MockLedgerState {
             settled_txs: HashMap::new(),
             horizon_accounts: HashMap::new(),
             horizon_txs: HashMap::new(),
+            get_tx_delay: None,
+            get_tx_started: None,
+            simulate_tx_delay: None,
+            simulate_tx_started: None,
+            fail_next_simulate_rpc: false,
             fail_ledger_entries: false,
             ledger_entries_calls: 0,
             custom_recorded_auth: HashMap::new(),
@@ -195,6 +205,37 @@ impl MockStellarControl {
             .horizon_accounts
             .insert(g_address.to_owned(), account_json);
         guard.horizon_txs.insert(g_address.to_owned(), txs);
+    }
+
+    pub async fn set_get_tx_delay(&self, delay: Option<Duration>, notify: Option<Arc<Notify>>) {
+        let mut guard = self.ledger.lock().await;
+        guard.get_tx_delay = delay;
+        guard.get_tx_started = notify;
+    }
+
+    pub async fn set_simulate_tx_delay(
+        &self,
+        delay: Option<Duration>,
+        notify: Option<Arc<Notify>>,
+    ) {
+        let mut guard = self.ledger.lock().await;
+        guard.simulate_tx_delay = delay;
+        guard.simulate_tx_started = notify;
+    }
+
+    pub async fn set_fail_next_simulate_rpc(&self, fail: bool) {
+        self.ledger.lock().await.fail_next_simulate_rpc = fail;
+    }
+
+    pub async fn record_settled_tx(&self, tx_hash: &str, ledger_seq: u32) {
+        self.ledger.lock().await.settled_txs.insert(
+            tx_hash.to_owned(),
+            SettledMockTx {
+                hash: tx_hash.to_owned(),
+                ledger: ledger_seq,
+                available_at: tokio::time::Instant::now(),
+            },
+        );
     }
 
     pub async fn rotate_smart_account_owner_onchain(
@@ -588,6 +629,25 @@ async fn handle_simulate_tx(
     ledger: &Arc<Mutex<MockLedgerState>>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    let (delay, notify, fail_rpc) = {
+        let mut state = ledger.lock().await;
+        let fail = std::mem::take(&mut state.fail_next_simulate_rpc);
+        (
+            state.simulate_tx_delay,
+            state.simulate_tx_started.clone(),
+            fail,
+        )
+    };
+    if let Some(n) = notify {
+        n.notify_waiters();
+    }
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
+    if fail_rpc {
+        return Err((-32000, "transient mock RPC simulation outage".to_owned()));
+    }
+
     let tx_b64 = params
         .get("transaction")
         .and_then(Value::as_str)
@@ -784,6 +844,17 @@ async fn handle_get_tx(
     ledger: &Arc<Mutex<MockLedgerState>>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
+    let (delay, notify) = {
+        let state = ledger.lock().await;
+        (state.get_tx_delay, state.get_tx_started.clone())
+    };
+    if let Some(n) = notify {
+        n.notify_waiters();
+    }
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
+
     let hash = params
         .get("hash")
         .and_then(Value::as_str)
