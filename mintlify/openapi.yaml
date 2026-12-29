@@ -1185,7 +1185,12 @@ paths:
       operationId: listApprovals
       tags: [Approvals]
       summary: List Approval Queue Requests
-      description: Lists pending and historical approval items for Smart Account `target` (`c_address`).
+      description: Lists pending and historical approval items for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
       parameters:
         - name: target
           in: path
@@ -1223,7 +1228,12 @@ paths:
       operationId: streamApprovals
       tags: [Approvals]
       summary: Stream Approval Queue Events (SSE)
-      description: Real-time Server-Sent Events stream pushing `connected` and `approval` lifecycle events for Smart Account `target` (`c_address`).
+      description: Real-time Server-Sent Events stream pushing `connected` and `approval` lifecycle events for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
       parameters:
         - name: target
           in: path
@@ -1243,7 +1253,12 @@ paths:
       operationId: getApprovalItem
       tags: [Approvals]
       summary: Get Single Approval Item
-      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `network_passphrase`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`.
+      description: Fetches an individual approval request (`apr_...`) along with `ml_dsa_pk_hex`, `network_passphrase`, `unsigned_xdr`, and `risk_flags` for `/approve/[id]`, authenticated by ML-DSA-65 admin proof and verified against the owning wallet.
+      security:
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
       parameters:
         - name: approval_id
           in: path

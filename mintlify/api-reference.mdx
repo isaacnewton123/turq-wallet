@@ -15,7 +15,7 @@ Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** 
 
 ## Administrative proof headers
 
-Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`):
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`):
 
 | Header | Format & Constraints |
 | :--- | :--- |
@@ -47,9 +47,9 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/tokens` | Admin proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
 | `GET /api/v1/tokens/{target}` | Admin proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
 | `DELETE /api/v1/tokens/{target}` | Admin proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
-| `GET /api/v1/approvals/{target}` | Public / owner | Lists pending and settled agent approval requests (`target` = `c_address`) |
-| `GET /api/v1/approvals/{target}/stream` | Public (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
-| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
+| `GET /api/v1/approvals/{target}` | Admin proof | Lists pending and settled agent approval requests (`target` = `c_address`) |
+| `GET /api/v1/approvals/{target}/stream` | Admin proof (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
+| `GET /api/v1/approvals/item/{approval_id}` | Admin proof | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
 | `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
 | `POST /api/v1/approvals/{target}/reject` | Admin proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
 | `POST /api/v1/wallets/{c_address}/freeze` | Admin proof | Activates or lifts off-chain Emergency pause lock and cancels pending requests |
