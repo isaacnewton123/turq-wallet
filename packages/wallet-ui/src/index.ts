@@ -69,6 +69,7 @@ export {
   ReviewWarningBox,
 } from "./components/review-card";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
+export { SorobanTxAuthReview } from "./components/soroban-auth-review";
 export {
   StatusBanner,
   type StatusBannerProps,

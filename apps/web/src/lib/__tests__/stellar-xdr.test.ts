@@ -17,6 +17,7 @@ import {
   deriveBootstrapFactoryId,
   encodeTypedScVal,
   inspectSorobanAuthPreimageXdr,
+  inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
   inspectSorobanTransactionXdr,
 } from "@turq/wallet-core";
@@ -263,6 +264,38 @@ describe("inspectSorobanAuthPreimageXdr", () => {
   });
 });
 
+function buildInvokeTxWithAuthEntries(params: {
+  contractId: string;
+  functionName: string;
+  args?: xdr.ScVal[];
+  authEntries: xdr.SorobanAuthorizationEntry[];
+}): string {
+  const baseB64 = buildUnsignedInvokeXdr({
+    sourceGAddress: RELAYER_G,
+    contractId: params.contractId,
+    method: params.functionName,
+    args: params.args ?? [],
+    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+  });
+  const env = xdr.TransactionEnvelope.fromXDR(baseB64, "base64");
+  if (env.type !== "envelopeTypeTx") throw new Error("expected envelopeTypeTx");
+  const op = env.v1.tx.operations[0];
+  if (!op || op.body.type !== "invokeHostFunction") {
+    throw new Error("expected invokeHostFunction");
+  }
+  const updatedOp = new xdr.Operation({
+    sourceAccount: op.sourceAccount,
+    body: xdr.OperationBody.invokeHostFunction(
+      new xdr.InvokeHostFunctionOp({
+        hostFunction: op.body.invokeHostFunctionOp.hostFunction,
+        auth: params.authEntries,
+      }),
+    ),
+  });
+  env.v1.tx.operations.splice(0, 1, updatedOp);
+  return env.toXDR("base64");
+}
+
 function buildSampleSorobanTxXdr(params: {
   outerContractId?: string;
   outerMethod?: string;
@@ -334,6 +367,102 @@ function makeAddressAuthEntry(params: {
     }),
   });
 }
+
+describe("inspectSorobanTransactionAuthXdr", () => {
+  it("decodes a single leaf SAC transfer transaction cleanly with zero warnings", () => {
+    const args = [
+      encodeTypedScVal("address", WALLET_C),
+      encodeTypedScVal("address", RELAYER_G),
+      encodeTypedScVal("i128", "25000000"),
+    ];
+    const txXdr = buildInvokeTxWithAuthEntries({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      args,
+      authEntries: [
+        makeAddressAuthEntry({
+          signerAddress: WALLET_C,
+          contractId: NATIVE_XLM_SAC_TESTNET,
+          functionName: "transfer",
+          args,
+        }),
+      ],
+    });
+
+    const res = inspectSorobanTransactionAuthXdr(txXdr, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
+    expect(res.data.method).toBe("transfer");
+    expect(res.data.entries).toHaveLength(1);
+    expect(res.data.walletAuthCount).toBe(1);
+    expect(res.data.hasNestedSubInvocations).toBe(false);
+    expect(res.data.entries[0]?.matchesWallet).toBe(true);
+    expect(res.data.entries[0]?.rootInvocation.functionName).toBe("transfer");
+    expect(res.data.risks.isHighRisk).toBe(false);
+    expect(res.data.risks.warnings).toHaveLength(0);
+  });
+
+  it("flags nested sub-invocations, self-call danger, and multiple wallet auth entries", () => {
+    const nestedSelfCall = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const txXdr = buildInvokeTxWithAuthEntries({
+      contractId: USDC_SAC_TESTNET,
+      functionName: "transfer",
+      authEntries: [
+        makeAddressAuthEntry({
+          signerAddress: WALLET_C,
+          contractId: USDC_SAC_TESTNET,
+          functionName: "transfer",
+          subInvocations: [nestedSelfCall],
+          nonce: 1n,
+        }),
+        makeAddressAuthEntry({
+          signerAddress: WALLET_C,
+          contractId: NATIVE_XLM_SAC_TESTNET,
+          functionName: "transfer",
+          nonce: 2n,
+        }),
+      ],
+    });
+
+    const res = inspectSorobanTransactionAuthXdr(txXdr, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.hasNestedSubInvocations).toBe(true);
+    expect(res.data.walletAuthCount).toBe(2);
+    expect(res.data.risks.isHighRisk).toBe(true);
+    expect(res.data.risks.hasSelfCallDanger).toBe(true);
+    expect(res.data.risks.warnings.some((w) => w.code === "NESTED_SUB_INVOCATIONS")).toBe(true);
+    expect(res.data.risks.warnings.some((w) => w.code === "MULTIPLE_WALLET_AUTHS")).toBe(true);
+    expect(res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER")).toBe(true);
+  });
+
+  it("rejects empty, malformed, and trailing-byte transaction XDR", () => {
+    expect(inspectSorobanTransactionAuthXdr("").ok).toBe(false);
+    expect(inspectSorobanTransactionAuthXdr("AAAA").ok).toBe(false);
+    expect(inspectSorobanTransactionAuthXdr("not!valid!base64").ok).toBe(false);
+
+    const validTx = buildInvokeTxWithAuthEntries({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      authEntries: [],
+    });
+    const withTrailing = Buffer.concat([Buffer.from(validTx, "base64"), Buffer.from([1, 2, 3])]);
+    expect(inspectSorobanTransactionAuthXdr(withTrailing.toString("base64")).ok).toBe(false);
+  });
+});
 
 describe("inspectSorobanTransactionEnvelopeXdr", () => {
   it("flags nested walletCAddress.rotate_signer hidden inside invokeHostFunctionOp.auth under benign claim_reward", () => {

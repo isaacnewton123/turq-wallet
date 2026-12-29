@@ -1018,6 +1018,14 @@ fn execute_or_sim_host_fn(
                 return Ok((i128_sc(bal), Vec::new()));
             }
 
+            if let Some(custom_entries) = state
+                .custom_recorded_auth
+                .get(&(target.clone(), method.clone()))
+                .cloned()
+            {
+                return Ok((ScVal::Void, custom_entries));
+            }
+
             if method == "transfer" {
                 let (Some(ScVal::Address(from_addr)), Some(ScVal::Address(to_addr)), Some(amt_val)) =
                     (invoke.args.first(), invoke.args.get(1), invoke.args.get(2))
@@ -1090,14 +1098,6 @@ fn execute_or_sim_host_fn(
                         .insert((target, author_str), "attested".to_owned());
                 }
                 return Ok((ScVal::Void, recorded));
-            }
-
-            if let Some(custom_entries) = state
-                .custom_recorded_auth
-                .get(&(target.clone(), method.clone()))
-                .cloned()
-            {
-                return Ok((ScVal::Void, custom_entries));
             }
 
             // Generic contract simulation for unknown test contracts (e.g. UNVERIFIED_CONTRACT risk test).

@@ -1,5 +1,6 @@
 "use client";
 
+import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
@@ -14,6 +15,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "../review-card";
+import { SorobanTxAuthReview } from "../soroban-auth-review";
 import { TechDetails } from "../tech-details";
 
 export function ApproveDetailView() {
@@ -27,6 +29,11 @@ export function ApproveDetailView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inspectedAuthState, setInspectedAuthState] = useState<{
+    xdr: string;
+    wallet: string;
+    result: InspectSorobanTxAuthResult;
+  } | null>(null);
 
   useEffect(() => {
     if (!approvalId) {
@@ -52,6 +59,37 @@ export function ApproveDetailView() {
       active = false;
     };
   }, [approvalId, approvals, identity, services, status]);
+
+  useEffect(() => {
+    if (!item || !identity) return;
+    let active = true;
+    const xdrB64 = item.unsigned_xdr;
+    const walletCAddress = identity.c_address;
+    const networkPassphrase =
+      item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE;
+    void services
+      .loadStellarXdr()
+      .then((stellarXdr) => {
+        if (!active) return;
+        const result = stellarXdr.inspectSorobanTransactionAuthXdr(xdrB64, {
+          walletCAddress,
+          networkPassphrase,
+          expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        });
+        setInspectedAuthState({ xdr: xdrB64, wallet: walletCAddress, result });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setInspectedAuthState({
+          xdr: xdrB64,
+          wallet: walletCAddress,
+          result: { ok: false, error: services.formatActionableError(err) },
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [identity, item, services]);
 
   if (status !== "unlocked" || !identity) {
     return (
@@ -172,6 +210,15 @@ export function ApproveDetailView() {
   const addressMismatch = item.c_address !== identity.c_address;
   const isPending = item.status === "PENDING_APPROVAL";
   const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+  const inspectedTxAuth =
+    inspectedAuthState &&
+    inspectedAuthState.xdr === item.unsigned_xdr &&
+    inspectedAuthState.wallet === identity.c_address
+      ? inspectedAuthState.result
+      : null;
+  const inspectingAuth = inspectedTxAuth === null;
+  const authDecodeFailed = Boolean(inspectedTxAuth && !inspectedTxAuth.ok);
+  const authIsHighRisk = Boolean(inspectedTxAuth?.ok && inspectedTxAuth.data.risks.isHighRisk);
 
   return (
     <FullReviewScaffold
@@ -201,10 +248,11 @@ export function ApproveDetailView() {
           <ReviewTwoButtonFooter
             cancelLabel="Decline"
             onCancel={() => void handleReject()}
-            confirmLabel={busy ? "Signing…" : "Approve & Sign"}
+            confirmLabel={busy ? "Signing…" : inspectingAuth ? "Inspecting…" : "Approve & Sign"}
             onConfirm={() => void handleApproveAndSign()}
             cancelDisabled={busy || addressMismatch}
-            confirmDisabled={busy || addressMismatch}
+            confirmDisabled={busy || addressMismatch || inspectingAuth || authDecodeFailed}
+            confirmDanger={authIsHighRisk}
             confirmTestId="approve-detail-sign-btn"
           />
         ) : (
@@ -258,6 +306,31 @@ export function ApproveDetailView() {
             })}
           </ul>
         </ReviewWarningBox>
+      )}
+
+      {inspectingAuth && (
+        <div
+          data-testid="approval-auth-loading"
+          className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
+        >
+          Decoding transaction authorizations…
+        </div>
+      )}
+
+      {inspectedTxAuth && !inspectedTxAuth.ok && (
+        <ReviewErrorBox
+          title="Unable to decode transaction authorizations"
+          testId="approval-auth-decode-error"
+        >
+          {inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.
+        </ReviewErrorBox>
+      )}
+
+      {inspectedTxAuth?.ok && (
+        <SorobanTxAuthReview
+          inspected={inspectedTxAuth.data}
+          walletCAddress={identity.c_address}
+        />
       )}
 
       <TechDetails label="View technical details">

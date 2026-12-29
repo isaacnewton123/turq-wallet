@@ -909,6 +909,126 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     assert_eq!(wrong_resp.status(), 401);
     let wrong_json: Value = wrong_resp.json().await.expect("json");
     assert_eq!(wrong_json["error"]["code"], "INVALID_ML_DSA_SIGNATURE");
+
+    // 3. Injecting a nested sub-invocation into root_invocation (with valid wallet ML-DSA signature)
+    //    must be rejected with 403 APPROVAL_XDR_MISMATCH before relay.
+    let mut sub_tampered_env =
+        turq_server::xdr_guard::parse_v1_envelope(unsigned_xdr).expect("parse unsigned");
+    let mut sub_ops = sub_tampered_env.tx.operations.to_vec();
+    if let OperationBody::InvokeHostFunction(ref mut ihf) = sub_ops[0].body {
+        let mut auths = ihf.auth.to_vec();
+        auths[0].root_invocation.sub_invocations = vec![SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: strkey_to_sc_address(&c_address).expect("wallet sc"),
+                function_name: ScSymbol("set_frozen".try_into().expect("sym")),
+                args: vec![ScVal::Bool(false)].try_into().expect("args"),
+            }),
+            sub_invocations: Default::default(),
+        }]
+        .try_into()
+        .expect("subs");
+        ihf.auth = auths.try_into().expect("auths");
+    }
+    sub_tampered_env.tx.operations = sub_ops.try_into().expect("ops");
+    let sub_tampered_b64 = TransactionEnvelope::Tx(sub_tampered_env)
+        .to_xdr_base64(Limits::none())
+        .expect("sub tampered b64");
+    let sub_tampered_signed = sign_soroban_auth_entries(
+        &sub_tampered_b64,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        50_500,
+    )
+    .expect("sign sub tampered");
+    let sub_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": sub_tampered_signed }))
+        .send()
+        .await
+        .expect("submit sub tampered");
+    assert_eq!(sub_resp.status(), 403);
+    let sub_json: Value = sub_resp.json().await.expect("json");
+    assert_eq!(sub_json["error"]["code"], "APPROVAL_XDR_MISMATCH");
+
+    // 4. Appending an extra authorization entry (with valid wallet ML-DSA signature) must be rejected.
+    let mut extra_auth_env =
+        turq_server::xdr_guard::parse_v1_envelope(unsigned_xdr).expect("parse unsigned");
+    let mut extra_ops = extra_auth_env.tx.operations.to_vec();
+    if let OperationBody::InvokeHostFunction(ref mut ihf) = extra_ops[0].body {
+        let mut auths = ihf.auth.to_vec();
+        let extra_entry = auths[0].clone();
+        auths.push(extra_entry);
+        ihf.auth = auths.try_into().expect("auths");
+    }
+    extra_auth_env.tx.operations = extra_ops.try_into().expect("ops");
+    let extra_auth_b64 = TransactionEnvelope::Tx(extra_auth_env)
+        .to_xdr_base64(Limits::none())
+        .expect("extra auth b64");
+    let extra_auth_signed = sign_soroban_auth_entries(
+        &extra_auth_b64,
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        50_500,
+    )
+    .expect("sign extra auth");
+    let extra_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": extra_auth_signed }))
+        .send()
+        .await
+        .expect("submit extra auth");
+    assert_eq!(extra_resp.status(), 403);
+    let extra_json: Value = extra_resp.json().await.expect("json");
+    assert_eq!(extra_json["error"]["code"], "APPROVAL_XDR_MISMATCH");
+
+    // 5. Removing all authorization entries must be rejected with 403 APPROVAL_XDR_MISMATCH.
+    let mut empty_auth_env =
+        turq_server::xdr_guard::parse_v1_envelope(unsigned_xdr).expect("parse unsigned");
+    let mut empty_ops = empty_auth_env.tx.operations.to_vec();
+    if let OperationBody::InvokeHostFunction(ref mut ihf) = empty_ops[0].body {
+        ihf.auth = Default::default();
+    }
+    empty_auth_env.tx.operations = empty_ops.try_into().expect("ops");
+    let empty_auth_b64 = TransactionEnvelope::Tx(empty_auth_env)
+        .to_xdr_base64(Limits::none())
+        .expect("empty auth b64");
+    let empty_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": empty_auth_b64 }))
+        .send()
+        .await
+        .expect("submit empty auth");
+    assert_eq!(empty_resp.status(), 403);
+    let empty_json: Value = empty_resp.json().await.expect("json");
+    assert_eq!(empty_json["error"]["code"], "APPROVAL_XDR_MISMATCH");
+
+    // Verify approval remained PENDING_APPROVAL and was never relayed.
+    let still_pending = harness
+        .state
+        .db
+        .get_approval(&prop.approval_id)
+        .await
+        .expect("get approval")
+        .expect("approval exists");
+    assert_eq!(
+        still_pending.status,
+        turq_types::ApprovalStatus::PendingApproval
+    );
+    assert!(still_pending.tx_hash.is_none());
 }
 
 #[tokio::test]

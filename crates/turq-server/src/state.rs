@@ -12,7 +12,7 @@ use tokio::sync::broadcast;
 use turq_types::{
     validate_transfer_policy, ApprovalKind, ApprovalStatus, BalanceEntry, GetWalletOverviewOutput,
     McpErrorCode, PolicyGuardrails, ProposeActionOutput, ProposeContractCallInput,
-    ProposeTransferInput, StroopAmount, TransferEvaluationInput, NATIVE_XLM_SAC_TESTNET,
+    ProposeTransferInput, RiskFlag, StroopAmount, TransferEvaluationInput, NATIVE_XLM_SAC_TESTNET,
     STELLAR_TESTNET_CAIP2, USDC_SAC_TESTNET,
 };
 
@@ -393,6 +393,22 @@ impl AppState {
             ));
         }
 
+        if input.asset_sac == token.c_address {
+            return Err((
+                McpErrorCode::ContractNotAllowlisted,
+                "agents cannot propose administrative calls targeting the bound Smart Account contract".to_owned(),
+            ));
+        }
+
+        if !token.allowed_contracts.is_empty()
+            && !token.allowed_contracts.contains(&input.asset_sac)
+        {
+            return Err((
+                McpErrorCode::ContractNotAllowlisted,
+                format_policy_rejection(McpErrorCode::ContractNotAllowlisted),
+            ));
+        }
+
         // Fast zero-lock preflight against immutable token limits/allowlists before external I/O.
         let preflight_policy = preflight_guardrails(token, now);
         validate_transfer_policy(
@@ -425,9 +441,12 @@ impl AppState {
                 .await
         };
 
-        let (unsigned_xdr, _latest_ledger) = self
+        let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
+        let is_verified = is_verified_contract(pulse_id.as_deref(), &input.asset_sac);
+
+        let (unsigned_xdr, _latest_ledger, recorded_auth) = self
             .relayer
-            .prepare_recording_proposal_xdr(&input.asset_sac, "transfer", sc_args)
+            .prepare_recording_proposal_with_auth(&input.asset_sac, "transfer", sc_args)
             .await
             .map_err(|code| {
                 (
@@ -458,13 +477,29 @@ impl AppState {
             "memo": &input.memo,
         });
 
-        // Acquire wallet_lock ONLY for the authoritative local SQLite policy check and insert.
+        // Acquire wallet_lock ONLY for the authoritative local SQLite policy check,
+        // recorded auth tree inspection, and insert.
         let record = {
             let lock = self.db.wallet_lock(&token.c_address).await;
             let _wallet_guard = lock.lock().await;
             let check_now = Utc::now();
 
-            let risk_flags = self
+            let policy = self
+                .db
+                .load_policy_guardrails(&token.token_id, check_now)
+                .await
+                .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            validate_recorded_transfer_auth_entries(
+                &recorded_auth,
+                &token.c_address,
+                &input.asset_sac,
+                &input.recipient,
+                input.amount_stroops,
+                &policy.allowed_contracts,
+            )?;
+
+            let mut risk_flags = self
                 .db
                 .evaluate_transfer_under_lock(
                     &token.token_id,
@@ -475,6 +510,10 @@ impl AppState {
                 )
                 .await
                 .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            if !is_verified && !risk_flags.contains(&RiskFlag::UnverifiedContract) {
+                risk_flags.push(RiskFlag::UnverifiedContract);
+            }
 
             self.db
                 .insert_approval(NewApprovalParams {
@@ -757,6 +796,108 @@ fn extract_sep41_amount(
         ));
     }
     Ok(Some(amount))
+}
+
+fn validate_recorded_transfer_auth_entries(
+    entries: &[SorobanAuthorizationEntry],
+    wallet_c_address: &str,
+    asset_sac: &str,
+    recipient: &str,
+    amount_stroops: StroopAmount,
+    allowed_contracts: &[String],
+) -> Result<(), (McpErrorCode, String)> {
+    if asset_sac == wallet_c_address {
+        return Err((
+            McpErrorCode::ContractNotAllowlisted,
+            "agents cannot propose administrative calls targeting the bound Smart Account contract"
+                .to_owned(),
+        ));
+    }
+
+    if !allowed_contracts.is_empty() && !allowed_contracts.iter().any(|c| c == asset_sac) {
+        return Err((
+            McpErrorCode::ContractNotAllowlisted,
+            format_policy_rejection(McpErrorCode::ContractNotAllowlisted),
+        ));
+    }
+
+    // First run the shared authorization tree inspector so any nested self-calls or
+    // non-allowlisted contracts surface as CONTRACT_NOT_ALLOWLISTED.
+    let _ = inspect_recorded_auth_entries(entries, wallet_c_address, allowed_contracts)?;
+
+    if entries.len() != 1 {
+        return Err((
+            McpErrorCode::InvalidInput,
+            format!(
+                "transfer simulation must record exactly one leaf transfer authorization entry (found {})",
+                entries.len()
+            ),
+        ));
+    }
+
+    let wallet_sc = strkey_to_sc_address(wallet_c_address)
+        .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
+    let asset_sc =
+        strkey_to_sc_address(asset_sac).map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
+    let recipient_sc =
+        strkey_to_sc_address(recipient).map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
+    let expected_amount = i128_to_scval(amount_stroops.as_i128());
+
+    let entry = &entries[0];
+    match &entry.credentials {
+        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c)
+            if c.address == wallet_sc => {}
+        _ => {
+            return Err((
+                McpErrorCode::InvalidInput,
+                "transfer simulation must authorize only the bound Smart Account via direct address credentials".to_owned(),
+            ));
+        }
+    }
+
+    if !entry.root_invocation.sub_invocations.is_empty() {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "transfer proposals cannot authorize nested sub-invocations".to_owned(),
+        ));
+    }
+
+    let SorobanAuthorizedFunction::ContractFn(ref invoke_args) = entry.root_invocation.function
+    else {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "transfer simulation must authorize a contract transfer invocation".to_owned(),
+        ));
+    };
+
+    if invoke_args.contract_address != asset_sc {
+        return Err((
+            McpErrorCode::ContractNotAllowlisted,
+            "recorded transfer authorization contract does not match requested asset_sac"
+                .to_owned(),
+        ));
+    }
+
+    if invoke_args.function_name.0.as_slice() != b"transfer" {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "recorded transfer authorization must invoke the 'transfer' method".to_owned(),
+        ));
+    }
+
+    let args = invoke_args.args.as_slice();
+    if args.len() != 3
+        || args[0] != ScVal::Address(wallet_sc)
+        || args[1] != ScVal::Address(recipient_sc)
+        || args[2] != expected_amount
+    {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "recorded transfer authorization arguments do not match requested wallet, recipient, and amount".to_owned(),
+        ));
+    }
+
+    Ok(())
 }
 
 fn inspect_recorded_auth_entries(
@@ -1250,5 +1391,224 @@ mod tests {
             inspect_recorded_auth_entries(&[delegated_entry], &wallet, &[]).unwrap(),
             8_000_000
         );
+    }
+
+    #[test]
+    fn validate_recorded_transfer_auth_enforces_strict_single_leaf_sac_transfer() {
+        let wallet = c_addr(40);
+        let recipient = c_addr(41);
+        let custom_sac = c_addr(42);
+        let other_contract = c_addr(43);
+        let amount = StroopAmount(25_000_000);
+
+        let valid_leaf = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &custom_sac,
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(amount.as_i128()),
+                ],
+                vec![],
+            ),
+        );
+
+        // 1. Valid arbitrary custom SAC leaf transfer succeeds (no hardcoded XLM/USDC list).
+        validate_recorded_transfer_auth_entries(
+            std::slice::from_ref(&valid_leaf),
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .expect("valid custom SAC leaf transfer must pass");
+
+        // 2. Valid leaf transfer with explicit contract allowlist containing custom_sac succeeds.
+        validate_recorded_transfer_auth_entries(
+            std::slice::from_ref(&valid_leaf),
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            std::slice::from_ref(&custom_sac),
+        )
+        .expect("allowlisted custom SAC leaf transfer must pass");
+
+        // 3. Rejects contract outside active allowlist.
+        let err = validate_recorded_transfer_auth_entries(
+            std::slice::from_ref(&valid_leaf),
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            std::slice::from_ref(&other_contract),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
+
+        // 4. Rejects wallet self-target.
+        let self_leaf = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &wallet,
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(amount.as_i128()),
+                ],
+                vec![],
+            ),
+        );
+        let err = validate_recorded_transfer_auth_entries(
+            &[self_leaf],
+            &wallet,
+            &wallet,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
+
+        // 5. Rejects nested sub-invocation (benign token call).
+        let nested_benign = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &custom_sac,
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(amount.as_i128()),
+                ],
+                vec![make_invocation(
+                    &other_contract,
+                    "transfer",
+                    vec![
+                        sc_addr(&wallet),
+                        sc_addr(&recipient),
+                        i128_to_scval(1_000_000),
+                    ],
+                    vec![],
+                )],
+            ),
+        );
+        let err = validate_recorded_transfer_auth_entries(
+            &[nested_benign],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+
+        // 6. Rejects nested self-call (e.g. rotate_signer) as ContractNotAllowlisted.
+        let nested_self = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &custom_sac,
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(amount.as_i128()),
+                ],
+                vec![make_invocation(
+                    &wallet,
+                    "set_frozen",
+                    vec![ScVal::Bool(false)],
+                    vec![],
+                )],
+            ),
+        );
+        let err = validate_recorded_transfer_auth_entries(
+            &[nested_self],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
+
+        // 7. Rejects zero auth entries or multiple auth entries.
+        let err = validate_recorded_transfer_auth_entries(
+            &[],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+
+        let err = validate_recorded_transfer_auth_entries(
+            &[valid_leaf.clone(), valid_leaf.clone()],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+
+        // 8. Rejects mismatched recipient or amount.
+        let wrong_amt = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &custom_sac,
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(999_000_000),
+                ],
+                vec![],
+            ),
+        );
+        let err = validate_recorded_transfer_auth_entries(
+            &[wrong_amt],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+
+        // 9. Rejects wrong method name.
+        let wrong_method = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &custom_sac,
+                "approve",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&recipient),
+                    i128_to_scval(amount.as_i128()),
+                ],
+                vec![],
+            ),
+        );
+        let err = validate_recorded_transfer_auth_entries(
+            &[wrong_method],
+            &wallet,
+            &custom_sac,
+            &recipient,
+            amount,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
     }
 }

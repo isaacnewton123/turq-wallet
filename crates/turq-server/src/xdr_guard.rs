@@ -234,6 +234,8 @@ pub fn verify_approval_submission_xdr(
         ));
     }
 
+    verify_auth_entries_match_proposal(u_ihf.auth.as_slice(), s_ihf.auth.as_slice())?;
+
     let contract = stellar_strkey::Contract::from_string(expected_c_address)
         .map_err(|_| AppError::Internal("invalid wallet c_address".to_owned()))?;
     let expected_sc_addr = ScAddress::Contract(ContractId(Hash(contract.0)));
@@ -259,6 +261,76 @@ pub fn verify_approval_submission_xdr(
     }
 
     Ok(())
+}
+
+fn verify_auth_entries_match_proposal(
+    unsigned_auth: &[SorobanAuthorizationEntry],
+    signed_auth: &[SorobanAuthorizationEntry],
+) -> Result<(), AppError> {
+    if unsigned_auth.len() != signed_auth.len() {
+        return Err(AppError::forbidden(
+            "APPROVAL_XDR_MISMATCH",
+            "submitted authorization entries differ from the queued approval request",
+        ));
+    }
+
+    for (u_entry, s_entry) in unsigned_auth.iter().zip(signed_auth.iter()) {
+        if u_entry.root_invocation != s_entry.root_invocation {
+            return Err(AppError::forbidden(
+                "APPROVAL_XDR_MISMATCH",
+                "submitted authorization invocation tree differs from the queued approval request",
+            ));
+        }
+
+        if !credentials_match_unsigned_template(&u_entry.credentials, &s_entry.credentials) {
+            return Err(AppError::forbidden(
+                "APPROVAL_XDR_MISMATCH",
+                "submitted authorization credentials differ from the queued approval request",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn credentials_match_unsigned_template(
+    unsigned: &SorobanCredentials,
+    signed: &SorobanCredentials,
+) -> bool {
+    match (unsigned, signed) {
+        (SorobanCredentials::SourceAccount, SorobanCredentials::SourceAccount) => true,
+        (SorobanCredentials::Address(u), SorobanCredentials::Address(s))
+        | (SorobanCredentials::AddressV2(u), SorobanCredentials::AddressV2(s)) => {
+            u.address == s.address && u.nonce == s.nonce
+        }
+        (
+            SorobanCredentials::AddressWithDelegates(u),
+            SorobanCredentials::AddressWithDelegates(s),
+        ) => {
+            u.address_credentials.address == s.address_credentials.address
+                && u.address_credentials.nonce == s.address_credentials.nonce
+                && delegates_match_template(u.delegates.as_slice(), s.delegates.as_slice(), 0)
+        }
+        _ => false,
+    }
+}
+
+fn delegates_match_template(
+    unsigned: &[SorobanDelegateSignature],
+    signed: &[SorobanDelegateSignature],
+    depth: usize,
+) -> bool {
+    if depth >= MAX_DELEGATE_DEPTH || unsigned.len() != signed.len() {
+        return false;
+    }
+    unsigned.iter().zip(signed.iter()).all(|(u, s)| {
+        u.address == s.address
+            && delegates_match_template(
+                u.nested_delegates.as_slice(),
+                s.nested_delegates.as_slice(),
+                depth + 1,
+            )
+    })
 }
 
 /// Result of validating an externally submitted sponsored transaction (`POST /api/v1/tx/sponsor`).

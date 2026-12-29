@@ -12,10 +12,13 @@ import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
+  buildUnsignedInvokeXdr,
   encodeTypedScVal,
   inspectSorobanAuthPreimageXdr,
+  inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
 } from "@turq/wallet-core";
+import { SorobanTxAuthReview } from "@turq/wallet-ui";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -174,6 +177,87 @@ describe("web Soroban auth review components", () => {
 
     expect(html).toContain("Network mismatch");
     expect(html).toContain("Stellar Mainnet (Public) (Mismatch)");
+  });
+
+  it("renders SorobanTxAuthReview with full authorization trees, nested sub-invocations, and risk banners", () => {
+    const relayerG = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    const baseB64 = buildUnsignedInvokeXdr({
+      sourceGAddress: relayerG,
+      contractId: USDC_SAC_TESTNET,
+      method: "transfer",
+      args: [
+        encodeTypedScVal("address", WALLET_C),
+        encodeTypedScVal("address", relayerG),
+        encodeTypedScVal("i128", "50000000"),
+      ],
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    const env = xdr.TransactionEnvelope.fromXDR(baseB64, "base64");
+    if (env.type !== "envelopeTypeTx") throw new Error("expected envelopeTypeTx");
+    const op = env.v1.tx.operations[0];
+    if (!op || op.body.type !== "invokeHostFunction") {
+      throw new Error("expected invokeHostFunction");
+    }
+    const updatedOp = new xdr.Operation({
+      sourceAccount: op.sourceAccount,
+      body: xdr.OperationBody.invokeHostFunction(
+        new xdr.InvokeHostFunctionOp({
+          hostFunction: op.body.invokeHostFunctionOp.hostFunction,
+          auth: [
+            new xdr.SorobanAuthorizationEntry({
+              credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+                new xdr.SorobanAddressCredentials({
+                  address: Address.fromString(WALLET_C).toScAddress(),
+                  nonce: 55n,
+                  signatureExpirationLedger: 7_300_000,
+                  signature: xdr.ScVal.scvVoid(),
+                }),
+              ),
+              rootInvocation: new xdr.SorobanAuthorizedInvocation({
+                function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                  new xdr.InvokeContractArgs({
+                    contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+                    functionName: "transfer",
+                    args: [encodeTypedScVal("i128", "50000000")],
+                  }),
+                ),
+                subInvocations: [
+                  new xdr.SorobanAuthorizedInvocation({
+                    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                      new xdr.InvokeContractArgs({
+                        contractAddress: Address.fromString(WALLET_C).toScAddress(),
+                        functionName: "rotate_signer",
+                        args: [],
+                      }),
+                    ),
+                    subInvocations: [],
+                  }),
+                ],
+              }),
+            }),
+          ],
+        }),
+      ),
+    });
+    env.v1.tx.operations.splice(0, 1, updatedOp);
+
+    const inspected = inspectSorobanTransactionAuthXdr(env.toXDR("base64"), {
+      walletCAddress: WALLET_C,
+    });
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    const html = renderToStaticMarkup(
+      <SorobanTxAuthReview inspected={inspected.data} walletCAddress={WALLET_C} />,
+    );
+
+    expect(html).toContain("approval-decoded-auth-section");
+    expect(html).toContain("approval-auth-risk-banners");
+    expect(html).toContain("Nested sub-invocations");
+    expect(html).toContain("Critical risk: Account signer rotation (rotate_signer)");
+    expect(html).toContain("rotate_signer");
+    expect(html).toContain("Your Smart Account");
+    expect(html).toContain("50000000");
   });
 });
 

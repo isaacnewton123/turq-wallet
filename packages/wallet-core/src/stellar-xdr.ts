@@ -550,7 +550,12 @@ export interface SorobanAuthRiskWarning {
     | "SELF_CALL_OTHER"
     | "NETWORK_MISMATCH"
     | "UNKNOWN_NETWORK"
-    | "AUTHORIZING_ADDRESS_MISMATCH";
+    | "AUTHORIZING_ADDRESS_MISMATCH"
+    | "NESTED_SUB_INVOCATIONS"
+    | "MULTIPLE_WALLET_AUTHS"
+    | "DELEGATED_CREDENTIALS"
+    | "SOURCE_ACCOUNT_AUTH"
+    | "NO_WALLET_AUTH";
   severity: "danger" | "warning";
   title: string;
   description: string;
@@ -562,6 +567,45 @@ export interface SorobanAuthRiskAssessment {
   hasNetworkWarning: boolean;
   warnings: SorobanAuthRiskWarning[];
 }
+
+export interface DecodedSorobanAuthReviewEntry {
+  index: number;
+  credentialType:
+    | "sorobanCredentialsSourceAccount"
+    | "sorobanCredentialsAddress"
+    | "sorobanCredentialsAddressV2"
+    | "sorobanCredentialsAddressWithDelegates";
+  authorizingAddress: string | null;
+  matchesWallet: boolean;
+  usesDelegates: boolean;
+  nonce: string | null;
+  signatureExpirationLedger: number | null;
+  rootInvocation: DecodedSorobanInvocation;
+  totalInvocationCount: number;
+  hasSubInvocations: boolean;
+  hasTruncatedValues: boolean;
+  risks: SorobanAuthRiskAssessment;
+}
+
+export interface InspectedSorobanTxAuth {
+  operationType: string;
+  contractId: string | null;
+  method: string | null;
+  argCount: number;
+  networkIdHex: string;
+  networkName: string;
+  expectedNetworkName: string;
+  networkMatchesExpected: boolean;
+  entries: DecodedSorobanAuthReviewEntry[];
+  walletAuthCount: number;
+  hasNestedSubInvocations: boolean;
+  hasTruncatedValues: boolean;
+  risks: SorobanAuthRiskAssessment;
+}
+
+export type InspectSorobanTxAuthResult =
+  | { ok: true; data: InspectedSorobanTxAuth }
+  | { ok: false; error: string };
 
 export interface InspectedSorobanAuthPreimage {
   preimageType:
@@ -1111,6 +1155,260 @@ export function inspectSorobanAuthPreimageXdr(
     return {
       ok: false,
       error: `Invalid Soroban authorization preimage XDR: ${detail}`,
+    };
+  }
+}
+
+function delegateReferencesWallet(
+  delegate: xdr.SorobanDelegateSignature,
+  walletCAddress: string,
+  depth: number,
+): boolean {
+  if (depth >= MAX_INVOCATION_DEPTH) {
+    return false;
+  }
+  try {
+    if (Address.fromScAddress(delegate.address).toString() === walletCAddress) {
+      return true;
+    }
+  } catch {
+    // Ignore malformed delegate address
+  }
+  return delegate.nestedDelegates.some((nested) =>
+    delegateReferencesWallet(nested, walletCAddress, depth + 1),
+  );
+}
+
+/**
+ * Decodes a base64 Soroban TransactionV1Envelope client-side and inspects every
+ * recorded SorobanAuthorizationEntry, including nested sub-invocations and risk banners.
+ */
+export function inspectSorobanTransactionAuthXdr(
+  unsignedXdrB64: string,
+  options?: {
+    walletCAddress?: string | null;
+    networkPassphrase?: string;
+    expectedNetworkPassphrase?: string;
+  },
+): InspectSorobanTxAuthResult {
+  try {
+    const rawBytes = decodeStrictBase64(unsignedXdrB64);
+    const trimmed = unsignedXdrB64.trim();
+    const env = xdr.TransactionEnvelope.fromXDR(trimmed, "base64");
+
+    const reencoded = env.toXDR();
+    if (reencoded.length !== rawBytes.length) {
+      return {
+        ok: false,
+        error: "Invalid transaction XDR: unexpected trailing bytes after XDR payload.",
+      };
+    }
+
+    if (env.type !== "envelopeTypeTx") {
+      return {
+        ok: false,
+        error: `Unsupported transaction envelope type "${env.type}". Expected TransactionV1Envelope.`,
+      };
+    }
+
+    const ops = env.v1.tx.operations;
+    const firstOp = ops[0];
+    if (ops.length !== 1 || !firstOp) {
+      return {
+        ok: false,
+        error: `Expected a single-operation transaction, found ${ops.length} operations.`,
+      };
+    }
+
+    if (firstOp.body.type !== "invokeHostFunction") {
+      return {
+        ok: false,
+        error: `Unsupported operation type "${firstOp.body.type}". Expected InvokeHostFunction.`,
+      };
+    }
+
+    const ihf = firstOp.body.invokeHostFunctionOp;
+    let contractId: string | null = null;
+    let method: string | null = null;
+    let argCount = 0;
+    if (ihf.hostFunction.type === "hostFunctionTypeInvokeContract") {
+      const invoke = ihf.hostFunction.invokeContract;
+      contractId = Address.fromScAddress(invoke.contractAddress).toString();
+      method = invoke.functionName.toString();
+      argCount = invoke.args.length;
+    }
+
+    const expectedPassphrase =
+      options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+    const actualPassphrase = options?.networkPassphrase ?? expectedPassphrase;
+    const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
+    const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
+    const networkIdHex = computeNetworkIdHex(actualPassphrase);
+    const networkName = resolveNetworkName(networkIdHex);
+    const networkMatchesExpected =
+      networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+
+    const normalizedWallet = options?.walletCAddress?.trim() || null;
+    const aggregateWarnings: SorobanAuthRiskWarning[] = [];
+    const seenWarnings = new Set<string>();
+    const pushAggregateWarning = (w: SorobanAuthRiskWarning) => {
+      const key = `${w.code}:${w.title}`;
+      if (seenWarnings.has(key)) return;
+      seenWarnings.add(key);
+      aggregateWarnings.push(w);
+    };
+
+    let hasSelfCallDanger = false;
+    let hasNetworkWarning = !networkMatchesExpected;
+    let walletAuthCount = 0;
+    let hasNestedSubInvocations = false;
+    let hasTruncatedValues = false;
+
+    const entries: DecodedSorobanAuthReviewEntry[] = ihf.auth.map((entry, index) => {
+      const creds = getAddressCreds(entry.credentials);
+      const authorizingAddress = creds
+        ? Address.fromScAddress(creds.address).toString()
+        : null;
+      const usesDelegates =
+        entry.credentials.type === "sorobanCredentialsAddressWithDelegates";
+      const matchesPrimary = Boolean(
+        normalizedWallet && authorizingAddress === normalizedWallet,
+      );
+      const matchesDelegate = Boolean(
+        normalizedWallet &&
+          entry.credentials.type === "sorobanCredentialsAddressWithDelegates" &&
+          entry.credentials.addressWithDelegates.delegates.some((d) =>
+            delegateReferencesWallet(d, normalizedWallet, 0),
+          ),
+      );
+      const matchesWallet = matchesPrimary || matchesDelegate;
+      if (matchesWallet) {
+        walletAuthCount += 1;
+      }
+
+      const treeState = { truncated: false, count: 0 };
+      const rootInvocation = decodeInvocationTree(entry.rootInvocation, 0, treeState);
+      const hasSubInvocations = rootInvocation.subInvocations.length > 0;
+      if (hasSubInvocations) {
+        hasNestedSubInvocations = true;
+      }
+      if (treeState.truncated) {
+        hasTruncatedValues = true;
+      }
+
+      const rawCalls = collectRawContractCalls(entry.rootInvocation);
+      const entryRisks = evaluateSorobanAuthRisks({
+        networkIdHex,
+        networkName,
+        expectedNetworkName,
+        networkMatchesExpected,
+        authorizingAddress: matchesWallet ? normalizedWallet : authorizingAddress,
+        calls: rawCalls,
+        walletCAddress: normalizedWallet,
+      });
+
+      if (entryRisks.hasSelfCallDanger) hasSelfCallDanger = true;
+      if (entryRisks.hasNetworkWarning) hasNetworkWarning = true;
+      for (const w of entryRisks.warnings) {
+        pushAggregateWarning(w);
+      }
+
+      if (entry.credentials.type === "sorobanCredentialsSourceAccount") {
+        pushAggregateWarning({
+          code: "SOURCE_ACCOUNT_AUTH",
+          severity: "danger",
+          title: "Unexpected SourceAccount authorization",
+          description:
+            "This transaction contains a SourceAccount authorization entry instead of a Smart Account credential.",
+        });
+      }
+
+      if (usesDelegates && matchesWallet) {
+        pushAggregateWarning({
+          code: "DELEGATED_CREDENTIALS",
+          severity: "warning",
+          title: "Delegated authorization credentials",
+          description:
+            "This entry uses delegated authorization credentials referencing your Smart Account. Verify every authorized call carefully.",
+        });
+      }
+
+      return {
+        index,
+        credentialType: entry.credentials.type,
+        authorizingAddress,
+        matchesWallet,
+        usesDelegates,
+        nonce: creds ? creds.nonce.toString() : null,
+        signatureExpirationLedger: creds ? creds.signatureExpirationLedger : null,
+        rootInvocation,
+        totalInvocationCount: treeState.count,
+        hasSubInvocations,
+        hasTruncatedValues: treeState.truncated,
+        risks: entryRisks,
+      };
+    });
+
+    if (hasNestedSubInvocations) {
+      pushAggregateWarning({
+        code: "NESTED_SUB_INVOCATIONS",
+        severity: "warning",
+        title: "Nested sub-invocations detected",
+        description:
+          "This request authorizes nested contract calls in addition to the top-level action. Inspect every sub-invocation below before signing.",
+      });
+    }
+
+    if (walletAuthCount > 1) {
+      pushAggregateWarning({
+        code: "MULTIPLE_WALLET_AUTHS",
+        severity: "warning",
+        title: `Multiple wallet authorizations (${walletAuthCount})`,
+        description: `Approving signs ${walletAuthCount} separate authorization entries with your Smart Account. Review every entry below before signing.`,
+      });
+    }
+
+    if (normalizedWallet && walletAuthCount === 0) {
+      pushAggregateWarning({
+        code: "NO_WALLET_AUTH",
+        severity: "warning",
+        title: "No wallet authorization entry found",
+        description:
+          "This pending transaction does not contain a recorded authorization entry for your unlocked Smart Account.",
+      });
+    }
+
+    return {
+      ok: true,
+      data: {
+        operationType: firstOp.body.type,
+        contractId,
+        method,
+        argCount,
+        networkIdHex,
+        networkName,
+        expectedNetworkName,
+        networkMatchesExpected,
+        entries,
+        walletAuthCount,
+        hasNestedSubInvocations,
+        hasTruncatedValues,
+        risks: {
+          isHighRisk:
+            hasSelfCallDanger ||
+            hasNetworkWarning ||
+            aggregateWarnings.some((w) => w.severity === "danger"),
+          hasSelfCallDanger,
+          hasNetworkWarning,
+          warnings: aggregateWarnings,
+        },
+      },
+    };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      error: `Invalid Soroban transaction XDR: ${detail}`,
     };
   }
 }

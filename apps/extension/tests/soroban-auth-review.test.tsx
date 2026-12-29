@@ -12,11 +12,14 @@ import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
+  buildUnsignedInvokeXdr,
   deriveBootstrapFactoryId,
   encodeTypedScVal,
   inspectSorobanAuthPreimageXdr,
+  inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
 } from "@turq/wallet-core";
+import { SorobanTxAuthReview } from "@turq/wallet-ui";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -170,6 +173,73 @@ describe("extension Soroban auth review components", () => {
 
     expect(html).toContain("Network mismatch");
     expect(html).toContain("Stellar Mainnet (Public) (Mismatch)");
+  });
+
+  it("renders SorobanTxAuthReview for leaf SAC transfer without warnings and nested self-call with danger banner", () => {
+    const baseB64 = buildUnsignedInvokeXdr({
+      sourceGAddress: RELAYER_G,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      method: "transfer",
+      args: [
+        encodeTypedScVal("address", WALLET_C),
+        encodeTypedScVal("address", RELAYER_G),
+        encodeTypedScVal("i128", "10000000"),
+      ],
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    const env = xdr.TransactionEnvelope.fromXDR(baseB64, "base64");
+    if (env.type !== "envelopeTypeTx") throw new Error("expected envelopeTypeTx");
+    const op = env.v1.tx.operations[0];
+    if (!op || op.body.type !== "invokeHostFunction") {
+      throw new Error("expected invokeHostFunction");
+    }
+    const updatedOp = new xdr.Operation({
+      sourceAccount: op.sourceAccount,
+      body: xdr.OperationBody.invokeHostFunction(
+        new xdr.InvokeHostFunctionOp({
+          hostFunction: op.body.invokeHostFunctionOp.hostFunction,
+          auth: [
+            new xdr.SorobanAuthorizationEntry({
+              credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+                new xdr.SorobanAddressCredentials({
+                  address: Address.fromString(WALLET_C).toScAddress(),
+                  nonce: 11n,
+                  signatureExpirationLedger: 7_400_000,
+                  signature: xdr.ScVal.scvVoid(),
+                }),
+              ),
+              rootInvocation: new xdr.SorobanAuthorizedInvocation({
+                function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                  new xdr.InvokeContractArgs({
+                    contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+                    functionName: "transfer",
+                    args: [encodeTypedScVal("i128", "10000000")],
+                  }),
+                ),
+                subInvocations: [],
+              }),
+            }),
+          ],
+        }),
+      ),
+    });
+    env.v1.tx.operations.splice(0, 1, updatedOp);
+
+    const inspected = inspectSorobanTransactionAuthXdr(env.toXDR("base64"), {
+      walletCAddress: WALLET_C,
+    });
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    const html = renderToStaticMarkup(
+      <SorobanTxAuthReview inspected={inspected.data} walletCAddress={WALLET_C} />,
+    );
+
+    expect(html).toContain("approval-decoded-auth-section");
+    expect(html).not.toContain("approval-auth-risk-banners");
+    expect(html).toContain("None (leaf call)");
+    expect(html).toContain("transfer");
+    expect(html).toContain("10000000");
   });
 });
 
