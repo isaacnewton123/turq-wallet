@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS server_meta (
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
     ON approval_requests (c_address, status, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_approvals_wallet_pending_expires
+    ON approval_requests (c_address, expires_at)
+    WHERE status = 'PENDING_APPROVAL';
+
 CREATE INDEX IF NOT EXISTS idx_approval_requests_token_status_created
     ON approval_requests (token_id, status, created_at, amount_stroops);
 
@@ -849,7 +853,7 @@ impl TurqDb {
             HashMap::with_capacity(token_ids.len());
         for chunk in token_ids.chunks(SQLITE_IN_CHUNK_SIZE) {
             let mut qb: sqlx::QueryBuilder<'_, sqlx::Sqlite> = sqlx::QueryBuilder::new(
-                "SELECT token_id, amount_stroops
+                "SELECT token_id, GROUP_CONCAT(amount_stroops, ',')
                  FROM approval_requests
                  WHERE token_id IN (",
             );
@@ -859,14 +863,20 @@ impl TurqDb {
             }
             qb.push(") AND status IN ('PENDING_APPROVAL', 'SUBMITTING', 'APPROVED_SETTLED') AND created_at >= ");
             qb.push_bind(&cutoff);
+            qb.push(" GROUP BY token_id");
 
             let usage_rows = qb.build().fetch_all(&self.pool).await?;
             for usage_row in usage_rows {
-                let token_id: String = usage_row.try_get("token_id")?;
-                let amount_str: String = usage_row.try_get("amount_stroops")?;
-                let amt: StroopAmount = amount_str.parse()?;
-                let entry = usage_by_token.entry(token_id).or_insert(StroopAmount::ZERO);
-                *entry = entry.checked_add(amt)?;
+                let token_id: String = usage_row.try_get(0)?;
+                let amounts_csv: Option<&str> = usage_row.try_get(1)?;
+                let mut total = StroopAmount::ZERO;
+                if let Some(csv) = amounts_csv {
+                    for amount_str in csv.split(',') {
+                        let amt: StroopAmount = amount_str.parse()?;
+                        total = total.checked_add(amt)?;
+                    }
+                }
+                usage_by_token.insert(token_id, total);
             }
         }
 
