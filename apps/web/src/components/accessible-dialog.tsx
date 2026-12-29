@@ -87,7 +87,7 @@ export function AccessibleDialog({
     </div>
   );
 
-  if (typeof document === "undefined") {
+  if (typeof document === "undefined" || !document.body) {
     return portalContent;
   }
 
