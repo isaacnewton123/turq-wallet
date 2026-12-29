@@ -30,7 +30,11 @@ describe("TurqPulse accessibility semantics", () => {
   it("exposes a descriptive aria-label and polite live region for the connected address copy button", () => {
     expect(appSource).toContain('aria-label="Copy connected wallet address"');
     expect(appSource).toContain('data-testid="pulse-connected-address"');
-    expect(appSource).toContain('role="status" aria-live="polite" className="sr-only"');
+    expect(appSource).toContain('role="status"');
+    expect(appSource).toContain('aria-live="polite"');
+    expect(appSource).toContain('aria-atomic="true"');
+    expect(appSource).toContain('data-testid="pulse-copy-status"');
+    expect(appSource).toContain('className="sr-only"');
     expect(appSource).toContain("Connected wallet address copied");
   });
 });

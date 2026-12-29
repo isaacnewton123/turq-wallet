@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SendSignView } from "@/components/views/send-sign-view";
+
+export const metadata: Metadata = {
+  title: "Send",
+};
 
 export default function SendPage() {
   return (

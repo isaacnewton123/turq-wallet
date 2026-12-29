@@ -78,6 +78,77 @@ fn token_approve_ctx(
     })
 }
 
+fn token_burn_ctx(env: &Env, token: &Address, from: &Address, amount: i128) -> Context {
+    let args: Vec<Val> = vec![env, from.into_val(env), amount.into_val(env)];
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: Symbol::new(env, "burn"),
+        args,
+    })
+}
+
+fn token_burn_from_ctx(
+    env: &Env,
+    token: &Address,
+    spender: &Address,
+    from: &Address,
+    amount: i128,
+) -> Context {
+    let args: Vec<Val> = vec![
+        env,
+        spender.into_val(env),
+        from.into_val(env),
+        amount.into_val(env),
+    ];
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: Symbol::new(env, "burn_from"),
+        args,
+    })
+}
+
+fn token_transfer_from_ctx(
+    env: &Env,
+    token: &Address,
+    spender: &Address,
+    from: &Address,
+    to: &Address,
+    amount: i128,
+) -> Context {
+    let args: Vec<Val> = vec![
+        env,
+        spender.into_val(env),
+        from.into_val(env),
+        to.into_val(env),
+        amount.into_val(env),
+    ];
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: Symbol::new(env, "transfer_from"),
+        args,
+    })
+}
+
+fn token_transfer_muxed_ctx(
+    env: &Env,
+    token: &Address,
+    from: &Address,
+    to: &Address,
+    amount: i128,
+) -> Context {
+    let args: Vec<Val> = vec![
+        env,
+        from.into_val(env),
+        to.into_val(env),
+        amount.into_val(env),
+    ];
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: Symbol::new(env, "transfer_muxed"),
+        args,
+    })
+}
+
 fn self_ctx(account: &Address, fn_name: Symbol, args: Vec<Val>) -> Context {
     Context::Contract(ContractContext {
         contract: account.clone(),
@@ -502,6 +573,306 @@ fn max_per_tx_accumulates_across_batched_transfers_and_approvals() {
             &payload,
             sig.into_val(&env),
             &overflow_batch,
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
+}
+
+#[test]
+fn max_per_tx_enforces_cap_on_all_sep41_spending_methods() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let kp = kp_from_seed_byte(0x91);
+    let addr = env.register(TurqAccount, (pk_bytes(&env, &kp),));
+    let client = TurqAccountClient::new(&env, &addr);
+
+    let cap = 100_000_000_i128;
+    let oversized = 1_000_000_000_i128;
+    client.set_max_per_tx(&Some(cap));
+
+    let payload_arr = [0xCD_u8; 32];
+    let payload = BytesN::from_array(&env, &payload_arr);
+    let sig = sign_payload(&env, &kp, &payload_arr);
+    let token = Address::generate(&env);
+    let other = Address::generate(&env);
+
+    // At-cap calls succeed for burn, burn_from, transfer_from, and transfer_muxed.
+    for ctx in [
+        token_burn_ctx(&env, &token, &addr, cap),
+        token_burn_from_ctx(&env, &token, &addr, &other, cap),
+        token_transfer_from_ctx(&env, &token, &addr, &addr, &other, cap),
+        token_transfer_muxed_ctx(&env, &token, &addr, &other, cap),
+    ] {
+        assert!(env
+            .try_invoke_contract_check_auth::<AccountError>(
+                &addr,
+                &payload,
+                sig.clone().into_val(&env),
+                &vec![&env, ctx],
+            )
+            .is_ok());
+    }
+
+    // Over-cap (cap + 1 and 1_000_000_000) calls are rejected with ExceedsMaxPerTx.
+    for amount in [cap + 1, oversized] {
+        for ctx in [
+            token_burn_ctx(&env, &token, &addr, amount),
+            token_burn_from_ctx(&env, &token, &addr, &other, amount),
+            token_transfer_from_ctx(&env, &token, &addr, &addr, &other, amount),
+            token_transfer_muxed_ctx(&env, &token, &addr, &other, amount),
+        ] {
+            assert_eq!(
+                env.try_invoke_contract_check_auth::<AccountError>(
+                    &addr,
+                    &payload,
+                    sig.clone().into_val(&env),
+                    &vec![&env, ctx],
+                ),
+                Err(Ok(AccountError::ExceedsMaxPerTx))
+            );
+        }
+    }
+
+    // Negative amounts are rejected with InvalidAmount across all new methods.
+    for ctx in [
+        token_burn_ctx(&env, &token, &addr, -1),
+        token_burn_from_ctx(&env, &token, &addr, &other, -1),
+        token_transfer_from_ctx(&env, &token, &addr, &addr, &other, -1),
+        token_transfer_muxed_ctx(&env, &token, &addr, &other, -1),
+    ] {
+        assert_eq!(
+            env.try_invoke_contract_check_auth::<AccountError>(
+                &addr,
+                &payload,
+                sig.clone().into_val(&env),
+                &vec![&env, ctx],
+            ),
+            Err(Ok(AccountError::InvalidAmount))
+        );
+    }
+
+    // Malformed argument shapes (missing amount index or wrong type) fail with InvalidContextShape.
+    let malformed_contexts = [
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "burn"),
+            args: vec![&env, addr.into_val(&env)],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "burn"),
+            args: vec![&env, addr.into_val(&env), true.into_val(&env)],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "burn_from"),
+            args: vec![&env, addr.into_val(&env), other.into_val(&env)],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "burn_from"),
+            args: vec![
+                &env,
+                addr.into_val(&env),
+                other.into_val(&env),
+                false.into_val(&env),
+            ],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "transfer_from"),
+            args: vec![
+                &env,
+                addr.into_val(&env),
+                addr.into_val(&env),
+                other.into_val(&env),
+            ],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "transfer_from"),
+            args: vec![
+                &env,
+                addr.into_val(&env),
+                addr.into_val(&env),
+                other.into_val(&env),
+                true.into_val(&env),
+            ],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "transfer_muxed"),
+            args: vec![&env, addr.into_val(&env), other.into_val(&env)],
+        }),
+        Context::Contract(ContractContext {
+            contract: token.clone(),
+            fn_name: Symbol::new(&env, "transfer_muxed"),
+            args: vec![
+                &env,
+                addr.into_val(&env),
+                other.into_val(&env),
+                other.into_val(&env),
+            ],
+        }),
+    ];
+    for malformed in malformed_contexts {
+        assert_eq!(
+            env.try_invoke_contract_check_auth::<AccountError>(
+                &addr,
+                &payload,
+                sig.clone().into_val(&env),
+                &vec![&env, malformed],
+            ),
+            Err(Ok(AccountError::InvalidContextShape))
+        );
+    }
+
+    // Non-token contract calls remain unaffected when MaxPerTx is active.
+    let non_token_ctx = Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: symbol_short!("attest"),
+        args: vec![&env, addr.into_val(&env)],
+    });
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &vec![&env, non_token_ctx],
+        )
+        .is_ok());
+
+    // Clearing MaxPerTx allows oversized calls across all methods.
+    client.set_max_per_tx(&None);
+    for ctx in [
+        token_burn_ctx(&env, &token, &addr, oversized),
+        token_burn_from_ctx(&env, &token, &addr, &other, oversized),
+        token_transfer_from_ctx(&env, &token, &addr, &addr, &other, oversized),
+        token_transfer_muxed_ctx(&env, &token, &addr, &other, oversized),
+    ] {
+        assert!(env
+            .try_invoke_contract_check_auth::<AccountError>(
+                &addr,
+                &payload,
+                sig.clone().into_val(&env),
+                &vec![&env, ctx],
+            )
+            .is_ok());
+    }
+}
+
+#[test]
+fn max_per_tx_accumulates_across_mixed_sep41_methods() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let kp = kp_from_seed_byte(0x92);
+    let addr = env.register(TurqAccount, (pk_bytes(&env, &kp),));
+    let client = TurqAccountClient::new(&env, &addr);
+    client.set_max_per_tx(&Some(100_000_000_i128));
+
+    let payload_arr = [0xEF_u8; 32];
+    let payload = BytesN::from_array(&env, &payload_arr);
+    let sig = sign_payload(&env, &kp, &payload_arr);
+    let token_a = Address::generate(&env);
+    let token_b = Address::generate(&env);
+    let other = Address::generate(&env);
+
+    // Mixed batch summing to exact cap (25M * 4 = 100M) -> allowed.
+    let ok_mixed = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &other, 25_000_000),
+        token_burn_ctx(&env, &token_a, &addr, 25_000_000),
+        token_burn_from_ctx(&env, &token_b, &addr, &other, 25_000_000),
+        token_transfer_from_ctx(&env, &token_b, &addr, &addr, &other, 25_000_000),
+    ];
+    assert!(env
+        .try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &ok_mixed,
+        )
+        .is_ok());
+
+    // Mixed transfer + burn exceeding cap -> rejected.
+    let transfer_plus_burn = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &other, 60_000_000),
+        token_burn_ctx(&env, &token_b, &addr, 40_000_001),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &transfer_plus_burn,
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
+
+    // Mixed transfer + transfer_from exceeding cap -> rejected.
+    let transfer_plus_transfer_from = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &other, 50_000_000),
+        token_transfer_from_ctx(&env, &token_b, &addr, &addr, &other, 50_000_001),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &transfer_plus_transfer_from,
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
+
+    // Mixed burn_from + transfer_muxed exceeding cap -> rejected.
+    let burn_from_plus_muxed = vec![
+        &env,
+        token_burn_from_ctx(&env, &token_a, &addr, &other, 50_000_000),
+        token_transfer_muxed_ctx(&env, &token_b, &addr, &other, 50_000_001),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &burn_from_plus_muxed,
+        ),
+        Err(Ok(AccountError::ExceedsMaxPerTx))
+    );
+
+    // Negative burn cannot offset earlier positive transfer -> InvalidAmount.
+    let neg_offset = vec![
+        &env,
+        token_transfer_ctx(&env, &token_a, &addr, &other, 100_000_000),
+        token_burn_ctx(&env, &token_a, &addr, -50_000_000),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.clone().into_val(&env),
+            &neg_offset,
+        ),
+        Err(Ok(AccountError::InvalidAmount))
+    );
+
+    // checked_add overflow guard across burn + transfer_from.
+    client.set_max_per_tx(&Some(i128::MAX));
+    let overflow_mixed = vec![
+        &env,
+        token_burn_ctx(&env, &token_a, &addr, i128::MAX),
+        token_transfer_from_ctx(&env, &token_b, &addr, &addr, &other, 1),
+    ];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccountError>(
+            &addr,
+            &payload,
+            sig.into_val(&env),
+            &overflow_mixed,
         ),
         Err(Ok(AccountError::ExceedsMaxPerTx))
     );
