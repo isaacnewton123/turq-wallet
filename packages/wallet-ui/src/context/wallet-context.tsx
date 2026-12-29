@@ -214,7 +214,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       walletRefresh.createWalletDataRefresher({
         getAccount: (cAddress, signal) => turqApi.getAccount(cAddress, signal),
         listApprovals: (cAddress, approvalStatus, signal) =>
-          turqApi.listApprovals(cAddress, approvalStatus, signal),
+          turqApi.listApprovals(
+            cAddress,
+            (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
+            approvalStatus,
+            signal,
+          ),
         listAccountActivity: (cAddress, limit, signal) =>
           turqApi.listAccountActivity(cAddress, limit, signal),
         onAccount: setAccountInfo,
@@ -227,7 +232,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         },
         onActivity: setActivity,
       }),
-    [extension, turqApi, walletRefresh],
+    [cryptoWorker, extension, turqApi, walletRefresh],
   );
 
   useEffect(() => () => walletRefresher.cancel(), [walletRefresher]);
@@ -325,6 +330,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     });
     const unsubscribe = turqApi.subscribeApprovalStream(
       activeCAddress,
+      (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
       (ev) => {
         scheduler.schedule();
         if (ev.status === "PENDING_APPROVAL") {
@@ -346,6 +352,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [
     activeCAddress,
     announceNotice,
+    cryptoWorker,
     endpoints?.apiUrl,
     refreshWalletData,
     status,

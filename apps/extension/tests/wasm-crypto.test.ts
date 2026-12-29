@@ -134,5 +134,24 @@ describe("turq-crypto WASM inside extension bundle", () => {
       "nonce-1",
     );
     expect(adminSig).toHaveLength(3309 * 2);
+
+    expect(() =>
+      wasm_sign_offchain_message(
+        created.vault_json,
+        TEST_PASSPHRASE,
+        "turq-admin:v1",
+        ts,
+        "POST\n/api/v1/freeze\nnonce-1",
+      ),
+    ).toThrow(/reserved admin domain/i);
+    expect(() =>
+      wasm_sign_offchain_message(
+        created.vault_json,
+        TEST_PASSPHRASE,
+        " TURQ-ADMIN:v2 ",
+        ts,
+        "hello",
+      ),
+    ).toThrow(/reserved admin domain/i);
   });
 });

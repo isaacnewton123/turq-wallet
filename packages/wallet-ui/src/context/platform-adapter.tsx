@@ -131,10 +131,14 @@ export interface PlatformApiClient {
   ) => Promise<{ token_id: string; revoked: boolean; cancelled_approvals: number }>;
   listApprovals: (
     cAddress: string,
+    signAdmin: AdminSignFn,
     status?: string,
     signal?: AbortSignal,
   ) => Promise<ApprovalRecord[]>;
-  getApprovalItem: (approvalId: string) => Promise<ApprovalItemResponse>;
+  getApprovalItem: (
+    approvalId: string,
+    signAdmin: AdminSignFn,
+  ) => Promise<ApprovalItemResponse>;
   submitApproval: (
     approvalId: string,
     signedTxXdr: string,
@@ -163,6 +167,7 @@ export interface PlatformApiClient {
   ) => Promise<PairingSessionPublic>;
   subscribeApprovalStream: (
     cAddress: string,
+    signAdmin: AdminSignFn,
     onEvent: (event: ApprovalSseEvent) => void,
     onError?: () => void,
     onReconnect?: () => void,

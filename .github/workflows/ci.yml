@@ -207,8 +207,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  extension-and-pulse:
-    name: Browser Extension & TurqPulse
+  extension-e2e:
+    name: Browser Extension & MV3 E2E
+    needs: rust-soroban-wasm
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -221,17 +222,69 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('apps/extension/bun.lock', 'apps/pulse/bun.lock') }}
+          key: ${{ runner.os }}-bun-extension-${{ hashFiles('apps/extension/bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-
+            ${{ runner.os }}-bun-extension-
 
-      - name: Verify apps/extension
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify committed extension WASM parity
+        working-directory: apps/extension
+        run: bun run wasm:check
+
+      - name: Download Rust, Soroban & WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: ${{ github.workspace }}
+
+      - name: Restore turq-server executable bit
+        run: chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
+
+      - name: Verify turq_crypto.js and sync fresh WASM into apps/extension
+        working-directory: apps/extension
+        run: node scripts/sync-wasm.mjs --sync-ci
+
+      - name: Setup Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+
+      - name: Install, typecheck, test, and build apps/extension
         working-directory: apps/extension
         run: |
           bun install --frozen-lockfile
           bun run compile
           bun run test
           bun run build:all
+
+      - name: Run extension MV3 E2E suite
+        working-directory: apps/extension
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: bun run test:e2e
+
+  pulse:
+    name: TurqPulse
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-pulse-${{ hashFiles('apps/pulse/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-pulse-
 
       - name: Verify apps/pulse
         working-directory: apps/pulse

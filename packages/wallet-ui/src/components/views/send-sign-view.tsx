@@ -220,7 +220,7 @@ export function SendSignView() {
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
               spellCheck={false}
-              className="w-full min-w-0 rounded-2xl border border-hairline bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted/60 sm:text-sm"
+              className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted sm:text-sm"
             />
             {tokenSearch && (
               <button
@@ -363,7 +363,7 @@ export function SendSignView() {
                   onChange={(e) => setCustomAssetSac(e.target.value)}
                   placeholder="C…"
                   spellCheck={false}
-                  className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink sm:px-4 sm:py-3 sm:text-sm"
+                  className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm"
                 />
               </div>
             )}
@@ -380,7 +380,7 @@ export function SendSignView() {
                 placeholder="Paste G… or C… Stellar address"
                 spellCheck={false}
                 required
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:px-4 sm:py-3 sm:text-sm"
+                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm"
               />
             </div>
 
@@ -403,7 +403,7 @@ export function SendSignView() {
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="0.00"
                 required
-                className="w-full min-w-0 rounded-2xl border border-hairline bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted/50 sm:px-4 sm:py-3.5 sm:text-xl"
+                className="w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted sm:px-4 sm:py-3.5 sm:text-xl"
               />
 
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5 sm:gap-2">
@@ -432,7 +432,7 @@ export function SendSignView() {
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?"
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted/60 sm:px-4 sm:py-3 sm:text-sm"
+                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm"
               />
             </div>
 

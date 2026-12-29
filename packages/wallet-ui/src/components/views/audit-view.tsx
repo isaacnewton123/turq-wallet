@@ -10,7 +10,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
@@ -71,6 +71,7 @@ export function AuditView() {
     services.stroops.NATIVE_XLM_SAC_TESTNET,
   );
   const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
+  const tokenGroupName = useId();
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
 
@@ -205,7 +206,7 @@ export function AuditView() {
               onChange={(e) => setGAddressInput(e.target.value)}
               placeholder="Paste G… address to check"
               spellCheck={false}
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:flex-1 sm:px-4 sm:py-3 sm:text-sm"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-3 sm:text-sm"
             />
             <button
               type="submit"
@@ -429,54 +430,61 @@ export function AuditView() {
             </p>
 
             <div className="space-y-4">
-              {/* Dropdown-free Pill Picker */}
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-ink">1. Choose token to move</span>
-                <div
-                  role="radiogroup"
-                  aria-label="Choose token to move"
-                  className="flex flex-wrap gap-2"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
-                    onClick={() => {
-                      setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-                      setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
-                    }}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-2 block text-xs font-medium text-ink">
+                  1. Choose token to move
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  <label
+                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
                       selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
                         ? "border-primary bg-secondary-container text-on-secondary-container"
                         : "border-hairline bg-well text-ink hover:bg-container-high"
                     }`}
                   >
-                    XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
-                  </button>
+                    <input
+                      type="radio"
+                      name={tokenGroupName}
+                      value={services.stroops.NATIVE_XLM_SAC_TESTNET}
+                      checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
+                      onChange={() => {
+                        setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
+                        setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
+                      }}
+                      className="sr-only"
+                    />
+                    <span>XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})</span>
+                  </label>
                   {report.assets.map((a) => {
                     const active = selectedAssetSac === a.sac_address;
                     return (
-                      <button
+                      <label
                         key={a.sac_address}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => {
-                          setSelectedAssetSac(a.sac_address);
-                          setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
-                        }}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
                           active
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
                         }`}
                       >
-                        {a.code} ({services.stroops.formatFriendlyAmount(a.migratable_stroops)})
-                      </button>
+                        <input
+                          type="radio"
+                          name={tokenGroupName}
+                          value={a.sac_address}
+                          checked={active}
+                          onChange={() => {
+                            setSelectedAssetSac(a.sac_address);
+                            setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
+                          }}
+                          className="sr-only"
+                        />
+                        <span>
+                          {a.code} ({services.stroops.formatFriendlyAmount(a.migratable_stroops)})
+                        </span>
+                      </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -497,7 +505,7 @@ export function AuditView() {
                   inputMode="decimal"
                   value={migrationUnitsInput}
                   onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink sm:px-4"
+                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink sm:px-4"
                 />
               </div>
             </div>

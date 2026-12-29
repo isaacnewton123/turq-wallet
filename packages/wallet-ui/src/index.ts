@@ -30,6 +30,10 @@ export {
   type WalletContextValue,
 } from "./context/wallet-context";
 
+export {
+  AccessibleDialog,
+  type AccessibleDialogProps,
+} from "./components/accessible-dialog";
 export { AccountMenu } from "./components/account-menu";
 export { AddressPill } from "./components/address-pill";
 export { BrandLogo } from "./components/brand-logo";

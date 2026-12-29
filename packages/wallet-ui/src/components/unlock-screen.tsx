@@ -100,7 +100,7 @@ export function UnlockScreen() {
                 autoComplete="current-password"
                 autoFocus
                 required
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 sm:py-3"
+                className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3"
               />
             </div>
 

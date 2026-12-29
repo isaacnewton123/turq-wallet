@@ -380,7 +380,7 @@ export function OnboardingStudio() {
                       placeholder="At least 8 characters"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 sm:py-3"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3"
                     />
                   </div>
                   <div>
@@ -398,7 +398,7 @@ export function OnboardingStudio() {
                       placeholder="Re-enter your password"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 sm:py-3"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3"
                     />
                   </div>
                 </div>
@@ -562,7 +562,7 @@ export function OnboardingStudio() {
                     placeholder="Paste or type your 24 words…"
                     spellCheck={false}
                     autoComplete="off"
-                    className={`mt-1.5 w-full rounded-2xl border border-hairline bg-well font-mono text-ink placeholder:text-muted/60 ${
+                    className={`mt-1.5 w-full rounded-2xl border border-input-border bg-well font-mono text-ink placeholder:text-muted ${
                       isCompact ? "p-3.5 text-xs" : "p-4 text-sm"
                     }`}
                   />

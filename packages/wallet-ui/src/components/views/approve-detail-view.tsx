@@ -34,9 +34,10 @@ export function ApproveDetailView() {
       setLoading(false);
       return;
     }
+    if (status !== "unlocked" || !identity) return;
     let active = true;
     void services.api
-      .getApprovalItem(approvalId)
+      .getApprovalItem(approvalId, (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b))
       .then((res) => {
         if (active) {
           setItem(res);
@@ -52,7 +53,7 @@ export function ApproveDetailView() {
     return () => {
       active = false;
     };
-  }, [approvalId, approvals, services]);
+  }, [approvalId, approvals, identity, services, status]);
 
   if (status !== "unlocked" || !identity) {
     return (

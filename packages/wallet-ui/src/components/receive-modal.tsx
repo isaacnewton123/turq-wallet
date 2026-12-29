@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { usePlatformAdapter } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
+import { AccessibleDialog } from "./accessible-dialog";
 
 export function ReceiveModal() {
   const { identity, receiveModalOpen, closeReceiveModal, announceNotice } = useWallet();
@@ -44,14 +45,6 @@ function ReceiveModalDialog({
     };
   }, [cAddress, services.qr]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(cAddress);
@@ -64,19 +57,12 @@ function ReceiveModalDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 overscroll-contain sm:p-4"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <AccessibleDialog
+      modal={true}
+      onClose={onClose}
+      labelledBy="receive-modal-title"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 overflow-y-auto p-5 sm:p-7"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="receive-modal-title"
-        className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 overflow-y-auto p-5 sm:p-7"
-      >
         <div className="flex items-start justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container sm:h-10 sm:w-10">
@@ -104,6 +90,8 @@ function ReceiveModalDialog({
             {qrSvg ? (
               <div
                 data-testid="receive-qr-svg"
+                role="img"
+                aria-label="QR code for your Stellar receive address"
                 className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
                 dangerouslySetInnerHTML={{ __html: qrSvg }}
               />
@@ -150,7 +138,6 @@ function ReceiveModalDialog({
             Send XLM, USDC, or any supported Stellar Testnet token to this address.
           </p>
         </div>
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }

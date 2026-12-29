@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ConnectedSiteRecord } from "../../types";
@@ -29,6 +29,7 @@ const AUTO_LOCK_OPTIONS = [
 
 export function SettingsView() {
   const { navigation, extension, services } = usePlatformAdapter();
+  const autoLockGroupName = useId();
   const {
     surface,
     isCompact,
@@ -255,31 +256,34 @@ export function SettingsView() {
             <p className="text-xs text-muted">Lock automatically when inactive.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-label="Auto-lock timer"
-              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
-            >
-              {AUTO_LOCK_OPTIONS.map((opt) => {
-                const active = autoLockMinutes === opt.minutes;
-                return (
-                  <button
-                    key={opt.minutes}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => void setAutoLockMinutes(opt.minutes)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 sm:px-3 ${
-                      active
-                        ? "bg-tab-active text-ink"
-                        : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            <fieldset className="min-w-0 border-0 p-0">
+              <legend className="sr-only">Auto-lock timer</legend>
+              <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+                {AUTO_LOCK_OPTIONS.map((opt) => {
+                  const active = autoLockMinutes === opt.minutes;
+                  return (
+                    <label
+                      key={opt.minutes}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                        active
+                          ? "bg-tab-active text-ink"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={autoLockGroupName}
+                        value={opt.minutes}
+                        checked={active}
+                        onChange={() => void setAutoLockMinutes(opt.minutes)}
+                        className="sr-only"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
             <button
               type="button"
               onClick={() => void lock()}
@@ -295,9 +299,9 @@ export function SettingsView() {
           <div className="flex items-center gap-2.5">
             <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
-              <h3 className="text-sm font-semibold text-ink">
+              <h2 className="text-sm font-semibold text-ink">
                 {isFrozen ? "Wallet is paused" : "Emergency pause"}
-              </h3>
+              </h2>
               <p className="text-xs text-muted">
                 Block outgoing transfers and AI assistant requests.
               </p>
@@ -397,7 +401,7 @@ export function SettingsView() {
             inputMode="decimal"
             value={maxPerTxInput}
             onChange={(e) => setMaxPerTxInput(e.target.value)}
-            className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink sm:flex-1 sm:px-4 sm:py-2.5"
+            className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink sm:flex-1 sm:px-4 sm:py-2.5"
           />
           <button
             type="button"
@@ -452,7 +456,7 @@ export function SettingsView() {
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words"
               required
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 text-xs text-ink sm:flex-1 sm:px-4 sm:py-2.5"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-2.5"
             />
             <button
               type="submit"
@@ -516,7 +520,7 @@ export function SettingsView() {
                     value={apiUrlInput}
                     onChange={(e) => setApiUrlInput(e.target.value)}
                     required
-                    className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
                 </div>
                 <div>
@@ -532,7 +536,7 @@ export function SettingsView() {
                     value={rpcUrlInput}
                     onChange={(e) => setRpcUrlInput(e.target.value)}
                     required
-                    className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
                 </div>
                 <button
@@ -592,13 +596,18 @@ export function SettingsView() {
             </div>
             <button
               type="button"
+              aria-expanded={showFullPk}
+              aria-controls="full-public-key-hex"
               onClick={() => setShowFullPk((v) => !v)}
               className="font-semibold text-primary hover:underline"
             >
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
+              <pre
+                id="full-public-key-hex"
+                className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
+              >
                 {identity.public_key_hex}
               </pre>
             )}
@@ -618,7 +627,7 @@ export function SettingsView() {
               value={rotatePkHex}
               onChange={(e) => setRotatePkHex(e.target.value)}
               placeholder="3,904 hex chars (1,952 bytes)"
-              className="w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink sm:px-3.5"
+              className="w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted sm:px-3.5"
             />
             <label
               htmlFor="rotate-ack"

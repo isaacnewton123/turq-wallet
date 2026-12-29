@@ -157,15 +157,16 @@ async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
     assert_eq!(stored_hashes[0].1.len(), 64);
 
     // 4. Subscribe to real-time SSE approval feed before launching turq-agent-demo.
-    let sse_resp = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/{c_address}/stream",
-            harness.base_url
-        ))
-        .send()
-        .await
-        .expect("connect SSE");
+    let stream_path = format!("/api/v1/approvals/{c_address}/stream");
+    let sse_resp = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, stream_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &stream_path, b""),
+    )
+    .send()
+    .await
+    .expect("connect SSE");
     assert_eq!(sse_resp.status(), 200);
     let mut sse_stream = sse_resp.bytes_stream();
 
@@ -194,14 +195,23 @@ async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
                                     let aid = ev["approval_id"].as_str().expect("apr").to_owned();
                                     saw_pending_id = Some(aid.clone());
 
-                                    let item: Value = http_client
-                                        .get(format!("{base_url}/api/v1/approvals/item/{aid}"))
-                                        .send()
-                                        .await
-                                        .expect("item")
-                                        .json()
-                                        .await
-                                        .expect("item json");
+                                    let item_path = format!("/api/v1/approvals/item/{aid}");
+                                    let item: Value = apply_headers(
+                                        http_client.get(format!("{base_url}{item_path}")),
+                                        sign_admin_headers(
+                                            &kp,
+                                            &wallet_addr,
+                                            "GET",
+                                            &item_path,
+                                            b"",
+                                        ),
+                                    )
+                                    .send()
+                                    .await
+                                    .expect("item")
+                                    .json()
+                                    .await
+                                    .expect("item json");
                                     let unsigned_xdr =
                                         item["unsigned_xdr"].as_str().expect("unsigned_xdr");
                                     let signed_xdr = sign_soroban_auth_entries(
@@ -385,18 +395,19 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
     assert!(!pulse_out.risk_flags.contains(&RiskFlag::UnverifiedContract));
 
     // Sign and settle TurqPulse attestation
-    let pulse_detail: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, pulse_out.approval_id
-        ))
-        .send()
-        .await
-        .expect("detail")
-        .json()
-        .await
-        .expect("json");
+    let pulse_item_path = format!("/api/v1/approvals/item/{}", pulse_out.approval_id);
+    let pulse_detail: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, pulse_item_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &pulse_item_path, b""),
+    )
+    .send()
+    .await
+    .expect("detail")
+    .json()
+    .await
+    .expect("json");
     let pulse_signed = sign_soroban_auth_entries(
         pulse_detail["unsigned_xdr"].as_str().expect("xdr"),
         STELLAR_TESTNET_PASSPHRASE,
@@ -572,18 +583,19 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
     let freeze_json: Value = freeze_resp.json().await.unwrap();
     assert_eq!(freeze_json["cancelled_approvals"], 1);
 
-    let cancelled_check: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, pending_out.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let cancelled_item_path = format!("/api/v1/approvals/item/{}", pending_out.approval_id);
+    let cancelled_check: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, cancelled_item_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &cancelled_item_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     assert_eq!(cancelled_check["status"], "CANCELLED_BY_FREEZE");
 
     let frozen_call = client
