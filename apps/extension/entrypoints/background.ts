@@ -3,8 +3,10 @@ import { AUTO_LOCK_STORAGE_KEY, CONNECTED_SITES_KEY } from "@/lib/extension-brid
 import { loadStoredEndpoints } from "@/lib/runtime-config";
 import {
   isAllowedDappOrigin,
+  ML_DSA_65_SEED_LEN,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
+  type SessionSeedMetadata,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
 import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
@@ -75,12 +77,47 @@ async function getAutoLockMinutesSetting(): Promise<number> {
   return 15;
 }
 
-async function saveSessionEnvelope(passphrase: string, autoLockMinutes: number): Promise<void> {
+function parseSeedInput(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) {
+    try {
+      if (raw.byteLength !== ML_DSA_65_SEED_LEN) return null;
+      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
+      copy.set(raw);
+      return copy;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  if (Array.isArray(raw)) {
+    try {
+      if (raw.length !== ML_DSA_65_SEED_LEN) return null;
+      const copy = new Uint8Array(ML_DSA_65_SEED_LEN);
+      for (let i = 0; i < ML_DSA_65_SEED_LEN; i++) {
+        const v = raw[i];
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) {
+          copy.fill(0);
+          return null;
+        }
+        copy[i] = v;
+      }
+      return copy;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  return null;
+}
+
+async function saveSessionEnvelope(
+  passphrase: string,
+  autoLockMinutes: number,
+  seedMeta?: SessionSeedMetadata,
+): Promise<void> {
   const area = getSessionStorageArea();
   const safeMinutes = Math.max(0, Math.min(240, Math.trunc(autoLockMinutes)));
   await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: safeMinutes });
   if (area) {
-    const envelope = await sealSessionPassphrase(passphrase, safeMinutes);
+    const envelope = await sealSessionPassphrase(passphrase, safeMinutes, Date.now(), seedMeta);
     await area.set({ [SESSION_ENVELOPE_KEY]: envelope });
   }
   await browser.alarms.clear(AUTO_LOCK_ALARM);
@@ -89,15 +126,23 @@ async function saveSessionEnvelope(passphrase: string, autoLockMinutes: number):
   }
 }
 
-async function readSessionPassphrase(): Promise<{
+async function readSessionEnvelope(): Promise<{
   unlocked: boolean;
   passphrase: string | null;
+  signingSeed: Uint8Array | null;
+  publicKeyHex: string | null;
   autoLockMinutes: number;
 }> {
   const autoLockMinutes = await getAutoLockMinutesSetting();
   const area = getSessionStorageArea();
   if (!area) {
-    return { unlocked: false, passphrase: null, autoLockMinutes };
+    return {
+      unlocked: false,
+      passphrase: null,
+      signingSeed: null,
+      publicKeyHex: null,
+      autoLockMinutes,
+    };
   }
   const res = await area.get(SESSION_ENVELOPE_KEY);
   const envelope = res[SESSION_ENVELOPE_KEY] as SealedSessionEnvelope | undefined;
@@ -106,11 +151,19 @@ async function readSessionPassphrase(): Promise<{
     if (envelope) {
       await area.remove(SESSION_ENVELOPE_KEY);
     }
-    return { unlocked: false, passphrase: null, autoLockMinutes };
+    return {
+      unlocked: false,
+      passphrase: null,
+      signingSeed: null,
+      publicKeyHex: null,
+      autoLockMinutes,
+    };
   }
   return {
     unlocked: true,
     passphrase: unsealed.passphrase,
+    signingSeed: unsealed.signingSeed,
+    publicKeyHex: unsealed.publicKeyHex,
     autoLockMinutes: unsealed.autoLockMinutes,
   };
 }
@@ -210,8 +263,9 @@ async function pollServerPendingApprovals() {
     await loadStoredEndpoints();
     const [identity, session] = await Promise.all([
       readMirroredPublicIdentity(),
-      readSessionPassphrase(),
+      readSessionEnvelope(),
     ]);
+    session.signingSeed?.fill(0);
     // Approval queue reads require an owner ML-DSA-65 proof signed in the unlocked
     // crypto Web Worker. Skip unauthenticated background polling while locked; unlocked
     // extension views sync pending counts via TURQ_INTERNAL_SYNC_BADGE.
@@ -501,6 +555,8 @@ export default defineBackground(() => {
       method?: string;
       params?: DappApprovalParams;
       passphrase?: string;
+      signingSeed?: unknown;
+      publicKeyHex?: string;
       autoLockMinutes?: number;
       minutes?: number;
       pendingApprovalsCount?: number;
@@ -528,24 +584,50 @@ export default defineBackground(() => {
     void (async () => {
       switch (msg.type) {
         case "TURQ_INTERNAL_SESSION_GET": {
-          const state = await readSessionPassphrase();
-          return { ok: true, ...state };
+          const state = await readSessionEnvelope();
+          const signingSeed = state.signingSeed ? Array.from(state.signingSeed) : null;
+          state.signingSeed?.fill(0);
+          return {
+            ok: true,
+            unlocked: state.unlocked,
+            passphrase: state.passphrase,
+            signingSeed,
+            publicKeyHex: state.publicKeyHex,
+            autoLockMinutes: state.autoLockMinutes,
+          };
         }
         case "TURQ_INTERNAL_SESSION_SET": {
-          if (typeof msg.passphrase === "string" && msg.passphrase.length > 0) {
-            const mins =
-              typeof msg.autoLockMinutes === "number"
-                ? msg.autoLockMinutes
-                : await getAutoLockMinutesSetting();
-            await saveSessionEnvelope(msg.passphrase, mins);
-            notifyExtensionViews("TURQ_EVENT_SESSION_CHANGED");
+          const signingSeed = parseSeedInput(msg.signingSeed);
+          try {
+            if (typeof msg.passphrase === "string" && msg.passphrase.length > 0) {
+              const mins =
+                typeof msg.autoLockMinutes === "number"
+                  ? msg.autoLockMinutes
+                  : await getAutoLockMinutesSetting();
+              const seedMeta =
+                signingSeed && typeof msg.publicKeyHex === "string" && msg.publicKeyHex.length > 0
+                  ? { signingSeed, publicKeyHex: msg.publicKeyHex }
+                  : undefined;
+              await saveSessionEnvelope(msg.passphrase, mins, seedMeta);
+              notifyExtensionViews("TURQ_EVENT_SESSION_CHANGED");
+            }
+          } finally {
+            signingSeed?.fill(0);
           }
           return { ok: true };
         }
         case "TURQ_INTERNAL_SESSION_TOUCH": {
-          const cur = await readSessionPassphrase();
-          if (cur.unlocked && cur.passphrase) {
-            await saveSessionEnvelope(cur.passphrase, cur.autoLockMinutes);
+          const cur = await readSessionEnvelope();
+          try {
+            if (cur.unlocked && cur.passphrase) {
+              const seedMeta =
+                cur.signingSeed && cur.publicKeyHex
+                  ? { signingSeed: cur.signingSeed, publicKeyHex: cur.publicKeyHex }
+                  : undefined;
+              await saveSessionEnvelope(cur.passphrase, cur.autoLockMinutes, seedMeta);
+            }
+          } finally {
+            cur.signingSeed?.fill(0);
           }
           return { ok: true };
         }
@@ -559,9 +641,17 @@ export default defineBackground(() => {
               ? Math.max(0, Math.min(240, Math.trunc(msg.minutes)))
               : 15;
           await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: mins });
-          const cur = await readSessionPassphrase();
-          if (cur.unlocked && cur.passphrase) {
-            await saveSessionEnvelope(cur.passphrase, mins);
+          const cur = await readSessionEnvelope();
+          try {
+            if (cur.unlocked && cur.passphrase) {
+              const seedMeta =
+                cur.signingSeed && cur.publicKeyHex
+                  ? { signingSeed: cur.signingSeed, publicKeyHex: cur.publicKeyHex }
+                  : undefined;
+              await saveSessionEnvelope(cur.passphrase, mins, seedMeta);
+            }
+          } finally {
+            cur.signingSeed?.fill(0);
           }
           return { ok: true, autoLockMinutes: mins };
         }

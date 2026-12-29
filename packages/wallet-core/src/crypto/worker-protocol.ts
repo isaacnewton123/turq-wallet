@@ -9,6 +9,10 @@ export interface VaultStatusSnapshot {
   wasmVersion: string;
 }
 
+export interface VaultStatusWithSeed extends VaultStatusSnapshot {
+  signingSeed?: Uint8Array;
+}
+
 export interface SignedOffchainMessageResult {
   signatureHex: string;
   digestHex: string;
@@ -43,14 +47,22 @@ export type WorkerMethod =
       passphrase: string;
       factoryCAddress: string;
       networkPassphrase: string;
+      includeSigningSeed?: boolean;
     }
   | {
       type: "REBIND_FACTORY";
       factoryCAddress: string;
       networkPassphrase: string;
     }
-  | { type: "UNLOCK_VAULT"; passphrase: string }
-  | { type: "HYDRATE_SESSION"; passphrase: string; autoLockMinutes: number }
+  | { type: "UNLOCK_VAULT"; passphrase: string; includeSigningSeed?: boolean }
+  | {
+      type: "HYDRATE_SESSION";
+      passphrase: string;
+      autoLockMinutes: number;
+      signingSeed?: Uint8Array;
+      publicKeyHex?: string;
+      skipIfUnlocked?: boolean;
+    }
   | { type: "LOCK_VAULT" }
   | { type: "WIPE_VAULT" }
   | { type: "SET_AUTO_LOCK_MINUTES"; minutes: number }

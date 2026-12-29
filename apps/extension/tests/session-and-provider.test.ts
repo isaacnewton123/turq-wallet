@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
+import {
+  mirrorPublicIdentity,
+  PUBLIC_IDENTITY_STORAGE_KEY,
+} from "@/lib/crypto/identity-mirror";
 import { CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
 import {
   isAllowedDappOrigin,
@@ -37,6 +40,34 @@ describe("extension session seal and origin checks", () => {
     expect(await unsealSessionPassphrase(tampered)).toBeNull();
   });
 
+  it("seals and unseals 32-byte signing seed with bound publicKeyHex and rejects AAD tampering", async () => {
+    const now = 1_760_000_000_000;
+    const seed = new Uint8Array(32).map((_, i) => (i * 7 + 3) & 0xff);
+    const publicKeyHex = "ab".repeat(1952);
+    const envelope = await sealSessionPassphrase("vault-pass", 15, now, {
+      signingSeed: seed,
+      publicKeyHex,
+    });
+
+    expect(envelope.version).toBe(2);
+    expect(envelope.publicKeyHex).toBe(publicKeyHex);
+    expect(envelope.ciphertextB64).not.toContain("vault-pass");
+
+    const restored = await unsealSessionPassphrase(envelope, now + 30_000);
+    expect(restored?.passphrase).toBe("vault-pass");
+    expect(restored?.publicKeyHex).toBe(publicKeyHex);
+    expect(restored?.signingSeed).toEqual(seed);
+    restored?.signingSeed?.fill(0);
+
+    // Tampering with AAD-bound publicKeyHex or expiresAt must fail decryption
+    expect(
+      await unsealSessionPassphrase({ ...envelope, publicKeyHex: "cd".repeat(1952) }, now + 30_000),
+    ).toBeNull();
+    expect(
+      await unsealSessionPassphrase({ ...envelope, expiresAt: envelope.expiresAt + 60_000 }, now + 30_000),
+    ).toBeNull();
+  });
+
   it("restricts dApp origins to http and https", () => {
     expect(isAllowedDappOrigin("https://app.turqwallet.xyz/swap?x=1")).toBe(
       "https://app.turqwallet.xyz",
@@ -65,6 +96,8 @@ interface BackgroundHarness {
     msg: Record<string, unknown>,
     sender: Record<string, unknown>,
   ) => Promise<RpcResponse>;
+  triggerAlarm: (name: string) => void;
+  triggerStartup: () => void;
   closeWindow: (windowId: number) => void;
   closeAllOpenWindows: () => void;
 }
@@ -133,6 +166,8 @@ async function createBackgroundHarness(options?: {
   ) => boolean | undefined;
   const messageListeners: MessageListener[] = [];
   const windowRemovedListeners: Array<(windowId: number) => void> = [];
+  const alarmListeners: Array<(alarm: { name: string }) => void> = [];
+  const startupListeners: Array<() => void> = [];
   const createdWindows: Array<{ id: number; url: string; reqId: string }> = [];
   const removedWindowIds: number[] = [];
   let nextWindowId = 100;
@@ -143,7 +178,11 @@ async function createBackgroundHarness(options?: {
       getURL: vi.fn((path: string) => `chrome-extension://turq-test-ext${path}`),
       sendMessage: vi.fn(async () => ({})),
       onInstalled: { addListener: vi.fn() },
-      onStartup: { addListener: vi.fn() },
+      onStartup: {
+        addListener: vi.fn((fn: () => void) => {
+          startupListeners.push(fn);
+        }),
+      },
       onMessage: {
         addListener: vi.fn((fn: MessageListener) => {
           messageListeners.push(fn);
@@ -157,7 +196,11 @@ async function createBackgroundHarness(options?: {
     alarms: {
       create: vi.fn(),
       clear: vi.fn(async () => true),
-      onAlarm: { addListener: vi.fn() },
+      onAlarm: {
+        addListener: vi.fn((fn: (alarm: { name: string }) => void) => {
+          alarmListeners.push(fn);
+        }),
+      },
     },
     action: {
       setBadgeText: vi.fn(async () => {}),
@@ -224,12 +267,26 @@ async function createBackgroundHarness(options?: {
     }
   };
 
+  const triggerAlarm = (name: string) => {
+    for (const fn of alarmListeners) {
+      fn({ name });
+    }
+  };
+
+  const triggerStartup = () => {
+    for (const fn of startupListeners) {
+      fn();
+    }
+  };
+
   return {
     localStore,
     sessionStore,
     createdWindows,
     removedWindowIds,
     sendMessage,
+    triggerAlarm,
+    triggerStartup,
     closeWindow,
     closeAllOpenWindows,
   };
@@ -485,6 +542,242 @@ describe("background dApp RPC authorization and popup caps", () => {
 
     const signResp = await signPromise;
     expect(signResp).toEqual({ ok: true, result: { signatureHex: "abcd1234" } });
+  });
+
+  it("clears sealed seed on manual lock, auto-lock alarm, and browser startup, and never stores seed in local storage", async () => {
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    const seed = Array.from({ length: 32 }, (_, i) => (i + 11) & 0xff);
+    const seedCopy = () => [...seed];
+
+    // Seal session with seed + publicKeyHex
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "strong-passphrase",
+        autoLockMinutes: 15,
+        signingSeed: seedCopy(),
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    // Seed must live only in storage.session, never storage.local
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeDefined();
+    expect(JSON.stringify(h.localStore)).not.toContain("turq_session_envelope_v1");
+
+    const restored = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & {
+      unlocked?: boolean;
+      passphrase?: string | null;
+      signingSeed?: number[] | null;
+      publicKeyHex?: string | null;
+    };
+    expect(restored.ok).toBe(true);
+    expect(restored.unlocked).toBe(true);
+    expect(restored.passphrase).toBe("strong-passphrase");
+    expect(restored.signingSeed).toEqual(seed);
+    expect(restored.publicKeyHex).toBe(TEST_IDENTITY.public_key_hex);
+
+    // Touch preserves the sealed seed
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+    const afterTouch = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { signingSeed?: number[] | null };
+    expect(afterTouch.signingSeed).toEqual(seed);
+
+    // 1. Manual lock clears sealed seed
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_CLEAR" }, TRUSTED_EXTENSION_SENDER);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    const afterManualLock = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string | null; signingSeed?: unknown };
+    expect(afterManualLock.unlocked).toBe(false);
+    expect(afterManualLock.passphrase).toBeNull();
+    expect(afterManualLock.signingSeed).toBeNull();
+
+    // 2. Auto-lock alarm clears sealed seed
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "strong-passphrase",
+        autoLockMinutes: 5,
+        signingSeed: seedCopy(),
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeDefined();
+    h.triggerAlarm("turq-auto-lock");
+    await flushMicrotasks(12);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    const afterAutoLock = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; signingSeed?: unknown };
+    expect(afterAutoLock.unlocked).toBe(false);
+    expect(afterAutoLock.signingSeed).toBeNull();
+
+    // 3. Browser startup clears sealed seed
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "strong-passphrase",
+        autoLockMinutes: 15,
+        signingSeed: seedCopy(),
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeDefined();
+    h.triggerStartup();
+    await flushMicrotasks(12);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    const afterStartup = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; signingSeed?: unknown };
+    expect(afterStartup.unlocked).toBe(false);
+    expect(afterStartup.signingSeed).toBeNull();
+  });
+});
+
+describe("identity mirror deduplication and parallel worker client hydration", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("skips redundant browser.storage.local writes when mirrored identity has not changed", async () => {
+    const store: Record<string, unknown> = {};
+    const localArea = makeStorageArea(store);
+    vi.stubGlobal("browser", { storage: { local: localArea } });
+
+    const idA = {
+      c_address: TEST_IDENTITY.c_address,
+      public_key_hex: TEST_IDENTITY.public_key_hex,
+      public_key_sha256_hex: TEST_IDENTITY.public_key_sha256_hex,
+      deploy_salt_hex: TEST_IDENTITY.deploy_salt_hex,
+      factory_contract_id: TEST_IDENTITY.factory_contract_id,
+    };
+
+    await mirrorPublicIdentity(idA);
+    expect(localArea.set).toHaveBeenCalledTimes(1);
+
+    // Same identity again: no additional storage.local.set call
+    await mirrorPublicIdentity({ ...idA });
+    expect(localArea.set).toHaveBeenCalledTimes(1);
+
+    // Changed factory triggers a write
+    await mirrorPublicIdentity({ ...idA, factory_contract_id: "CNEWFACTORY" });
+    expect(localArea.set).toHaveBeenCalledTimes(2);
+
+    // Clearing removes once; clearing again is a no-op
+    await mirrorPublicIdentity(null);
+    expect(localArea.remove).toHaveBeenCalledTimes(1);
+    await mirrorPublicIdentity(null);
+    expect(localArea.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("overlaps WASM initialization with getBackgroundSession and clears session on mismatched seed", async () => {
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+    const events: string[] = [];
+    const sentMessages: Array<Record<string, unknown>> = [];
+
+    let resolveFetch!: (val: { ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }) => void;
+    const fetchPromise = new Promise<{ ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }>(
+      (resolve) => {
+        resolveFetch = resolve;
+      },
+    );
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        events.push("fetch_start");
+        return fetchPromise;
+      }),
+    );
+
+    const seed = Array.from({ length: 32 }, (_, i) => i + 1);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async (msg: Record<string, unknown>) => {
+          sentMessages.push(msg);
+          if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
+            events.push("bg_session_get");
+            return {
+              ok: true,
+              unlocked: true,
+              passphrase: "pass",
+              signingSeed: [...seed],
+              publicKeyHex: TEST_IDENTITY.public_key_hex,
+              autoLockMinutes: 15,
+            };
+          }
+          return { ok: true };
+        }),
+      },
+      storage: { local: localArea },
+    });
+
+    const workerMessages: Array<{ type: string }> = [];
+    class FakeWorker {
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage(msg: { id: string; type: string }, transfer?: Transferable[]) {
+        // Mirror real browser Worker.postMessage semantics by detaching transferred ArrayBuffers
+        if (transfer && transfer.length > 0) {
+          structuredClone(msg, { transfer });
+        }
+        workerMessages.push({ type: msg.type });
+        if (msg.type === "INIT_WASM") {
+          this.onmessage?.({ data: { id: msg.id, ok: true, result: { ready: true } } });
+        } else if (msg.type === "HYDRATE_SESSION") {
+          // Simulate mismatched seed rejection leaving worker locked
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: {
+                status: "locked",
+                identity: TEST_IDENTITY,
+                autoLockMinutes: 15,
+                wasmVersion: "0.1.0",
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+
+    const { ExtensionCryptoWorkerClient } = await import("@/lib/crypto/worker-client");
+    const client = new ExtensionCryptoWorkerClient();
+
+    const statusPromise = client.getStatus();
+    await flushMicrotasks(4);
+
+    // Both WASM fetch AND getBackgroundSession must have started before fetch settles
+    expect(events).toContain("fetch_start");
+    expect(events).toContain("bg_session_get");
+
+    resolveFetch({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+    const snap = await statusPromise;
+
+    expect(snap.status).toBe("locked");
+    // Combined status + hydration: no separate GET_STATUS RPC was sent
+    expect(workerMessages.map((m) => m.type)).toEqual(["INIT_WASM", "HYDRATE_SESSION"]);
+    // Failed hydration must clear the invalid background session envelope
+    expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });
 });
 

@@ -13,6 +13,15 @@ export class WasmUnlockedSigner {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Drops and zeroizes any cached 32-byte seed without locking the expanded signer.
+     */
+    clear_seed(): void;
+    /**
+     * Expands a cached signer handle directly from a 32-byte ML-DSA-65 seed (`ξ`) without
+     * running Argon2id, verifying that the derived public key matches the vault `ml_dsa_pk_hex`.
+     */
+    static from_seed(vault_json: string, seed_bytes: Uint8Array | number[]): WasmUnlockedSigner;
+    /**
      * Drops and zeroizes the in-memory `TurqKeypair` and expanded `SigningKey<MlDsa65>`.
      */
     lock(): void;
@@ -32,6 +41,11 @@ export class WasmUnlockedSigner {
      * Signs a 32-byte Soroban `signature_payload` hex under `turq:soroban-auth:v1`, returning hex `signature`.
      */
     sign_soroban_auth(signature_payload_hex: string): string;
+    /**
+     * Returns the 32-byte ML-DSA-65 seed once after [`WasmUnlockedSigner::unlock`] and
+     * immediately drops and zeroizes the internal copy inside WASM memory.
+     */
+    take_seed(): Uint8Array;
     /**
      * Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
      */
@@ -115,11 +129,14 @@ export interface InitOutput {
     readonly wasm_sign_soroban_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_unlock_vault: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
+    readonly wasmunlockedsigner_clear_seed: (a: number) => void;
+    readonly wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmunlockedsigner_lock: (a: number) => void;
     readonly wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
     readonly wasmunlockedsigner_sign_admin_proof: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly wasmunlockedsigner_sign_offchain_message: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number) => void;
     readonly wasmunlockedsigner_sign_soroban_auth: (a: number, b: number, c: number, d: number) => void;
+    readonly wasmunlockedsigner_take_seed: (a: number, b: number) => void;
     readonly wasmunlockedsigner_unlock: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly __wbindgen_export: (a: number) => void;
     readonly __wbindgen_export2: () => number;

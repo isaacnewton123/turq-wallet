@@ -137,7 +137,9 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
     return unlockedSession;
   }
 
-  async function buildStatusSnapshot(): Promise<VaultStatusSnapshot> {
+  async function buildStatusSnapshot(
+    storedOverride?: StoredVaultRecord | null,
+  ): Promise<VaultStatusSnapshot> {
     await ensureWasmReady();
     const wasmVersion = turq_crypto_version();
     if (unlockedSession) {
@@ -148,7 +150,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
         wasmVersion,
       };
     }
-    const stored = await readStoredVault();
+    const stored = storedOverride !== undefined ? storedOverride : await readStoredVault();
     if (!stored) {
       return {
         status: "no_vault",
@@ -226,8 +228,22 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
           factory_contract_id: record.factoryContractId,
         };
         const signer = WasmUnlockedSigner.unlock(parsed.vault_json, msg.passphrase);
+        let signingSeed: Uint8Array | undefined;
+        try {
+          if (msg.includeSigningSeed) {
+            signingSeed = signer.take_seed();
+          } else {
+            signer.clear_seed();
+          }
+        } catch (err) {
+          signingSeed?.fill(0);
+          signer.lock();
+          signer.free();
+          throw err;
+        }
         replaceUnlockedSession({ record, passphrase: msg.passphrase, identity, signer });
-        return buildStatusSnapshot();
+        const snap = await buildStatusSnapshot();
+        return signingSeed ? { ...snap, signingSeed } : snap;
       }
 
       case "REBIND_FACTORY": {
@@ -266,6 +282,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
           factory_contract_id: record.factoryContractId,
         };
         const signer = WasmUnlockedSigner.unlock(parsed.vault_json, session.passphrase);
+        signer.clear_seed();
         replaceUnlockedSession({ record, passphrase: session.passphrase, identity, signer });
         return buildStatusSnapshot();
       }
@@ -277,9 +294,16 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
         }
         const signer = WasmUnlockedSigner.unlock(stored.vaultJson, msg.passphrase);
         let parsed: PublicWalletIdentity;
+        let signingSeed: Uint8Array | undefined;
         try {
           parsed = JSON.parse(signer.public_identity_json()) as PublicWalletIdentity;
+          if (msg.includeSigningSeed) {
+            signingSeed = signer.take_seed();
+          } else {
+            signer.clear_seed();
+          }
         } catch (err) {
+          signingSeed?.fill(0);
           signer.lock();
           signer.free();
           throw err;
@@ -289,33 +313,60 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
           factory_contract_id: stored.factoryContractId,
         };
         replaceUnlockedSession({ record: stored, passphrase: msg.passphrase, identity, signer });
-        return buildStatusSnapshot();
+        const snap = await buildStatusSnapshot();
+        return signingSeed ? { ...snap, signingSeed } : snap;
       }
 
       case "HYDRATE_SESSION": {
-        const stored = await readStoredVault();
-        if (!stored) {
-          lockMemorySession(false);
-          return buildStatusSnapshot();
-        }
-        let signer: WasmUnlockedSigner | null = null;
         try {
-          signer = WasmUnlockedSigner.unlock(stored.vaultJson, msg.passphrase);
-          const parsed = JSON.parse(signer.public_identity_json()) as PublicWalletIdentity;
-          const identity: PublicWalletIdentity = {
-            ...parsed,
-            factory_contract_id: stored.factoryContractId,
-          };
-          autoLockMinutes = Math.max(0, Math.min(240, Math.trunc(msg.autoLockMinutes)));
-          replaceUnlockedSession({ record: stored, passphrase: msg.passphrase, identity, signer });
-        } catch {
-          if (signer) {
-            signer.lock();
-            signer.free();
+          if (msg.skipIfUnlocked && unlockedSession) {
+            autoLockMinutes = Math.max(0, Math.min(240, Math.trunc(msg.autoLockMinutes)));
+            resetAutoLockTimer();
+            return buildStatusSnapshot();
           }
-          lockMemorySession(false);
+          const stored = await readStoredVault();
+          if (!stored) {
+            lockMemorySession(false);
+            return buildStatusSnapshot(null);
+          }
+          let signer: WasmUnlockedSigner | null = null;
+          try {
+            if (msg.signingSeed) {
+              if (msg.publicKeyHex && msg.publicKeyHex !== stored.publicKeyHex) {
+                throw new Error("Session public key does not match stored vault");
+              }
+              signer = WasmUnlockedSigner.from_seed(stored.vaultJson, msg.signingSeed);
+            } else {
+              signer = WasmUnlockedSigner.unlock(stored.vaultJson, msg.passphrase);
+              signer.clear_seed();
+            }
+            const parsed = JSON.parse(signer.public_identity_json()) as PublicWalletIdentity;
+            if (parsed.public_key_hex !== stored.publicKeyHex) {
+              throw new Error("Derived public key does not match stored vault");
+            }
+            const identity: PublicWalletIdentity = {
+              ...parsed,
+              factory_contract_id: stored.factoryContractId,
+            };
+            autoLockMinutes = Math.max(0, Math.min(240, Math.trunc(msg.autoLockMinutes)));
+            replaceUnlockedSession({
+              record: stored,
+              passphrase: msg.passphrase,
+              identity,
+              signer,
+            });
+            return buildStatusSnapshot();
+          } catch {
+            if (signer) {
+              signer.lock();
+              signer.free();
+            }
+            lockMemorySession(false);
+            return buildStatusSnapshot(stored);
+          }
+        } finally {
+          msg.signingSeed?.fill(0);
         }
-        return buildStatusSnapshot();
       }
 
       case "LOCK_VAULT": {
@@ -405,7 +456,21 @@ export function startCryptoWorker(
     void handleRequest(req)
       .then((result) => {
         const res: WorkerResponseMessage = { id: req.id, ok: true, result };
-        self.postMessage(res);
+        if (
+          result &&
+          typeof result === "object" &&
+          "signingSeed" in result &&
+          result.signingSeed instanceof Uint8Array &&
+          result.signingSeed.buffer instanceof ArrayBuffer
+        ) {
+          const workerPostMessage = self.postMessage as unknown as (
+            message: WorkerResponseMessage,
+            transfer?: Transferable[],
+          ) => void;
+          workerPostMessage(res, [result.signingSeed.buffer]);
+        } else {
+          self.postMessage(res);
+        }
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);

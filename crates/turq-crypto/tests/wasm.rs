@@ -142,6 +142,28 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     .expect("wasm_sign_admin_proof");
     assert_eq!(cached_admin_sig, stateless_admin_sig);
 
+    // Extract 32-byte seed once, verify second extraction fails, and hydrate via from_seed.
+    let seed_bytes = signer.take_seed().expect("take_seed once");
+    assert_eq!(seed_bytes.len(), 32);
+    assert!(signer.take_seed().is_err());
+
+    let mut wrong_seed = seed_bytes.clone();
+    wrong_seed[0] ^= 0xff;
+    assert!(turq_crypto::wasm::WasmUnlockedSigner::from_seed(&vault_json, wrong_seed).is_err());
+    assert!(turq_crypto::wasm::WasmUnlockedSigner::from_seed(&vault_json, vec![0u8; 16]).is_err());
+
+    let mut seed_signer = turq_crypto::wasm::WasmUnlockedSigner::from_seed(&vault_json, seed_bytes)
+        .expect("from_seed");
+    assert!(seed_signer.take_seed().is_err());
+    assert_eq!(
+        seed_signer
+            .sign_soroban_auth(&payload_hex)
+            .expect("seed sign_soroban_auth"),
+        cached_soroban_sig
+    );
+    seed_signer.lock();
+    assert!(seed_signer.sign_soroban_auth(&payload_hex).is_err());
+
     signer.lock();
     assert!(signer.public_identity_json().is_err());
     assert!(signer.sign_soroban_auth(&payload_hex).is_err());

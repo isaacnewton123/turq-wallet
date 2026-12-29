@@ -1,40 +1,101 @@
+import type { SessionSeedMetadata } from "@/lib/session-seal";
 import type { ConnectedSiteRecord, OnboardingDraft, PendingDappApproval } from "@/lib/extension-types";
 
 export const CONNECTED_SITES_KEY = "turq_connected_sites_v1";
 export const AUTO_LOCK_STORAGE_KEY = "turq_auto_lock_minutes_v1";
 export const ONBOARDING_DRAFT_KEY = "turq_onboarding_draft_v1";
 
-export async function getBackgroundSession(): Promise<{
+export interface BackgroundSessionState {
   unlocked: boolean;
   passphrase: string | null;
+  signingSeed: Uint8Array | null;
+  publicKeyHex: string | null;
   autoLockMinutes: number;
-}> {
+}
+
+function decodeSeedResponse(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) {
+    try {
+      if (raw.byteLength !== 32) return null;
+      const out = new Uint8Array(32);
+      out.set(raw);
+      return out;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  if (Array.isArray(raw)) {
+    try {
+      if (raw.length !== 32) return null;
+      const out = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        const v = raw[i];
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) {
+          out.fill(0);
+          return null;
+        }
+        out[i] = v;
+      }
+      return out;
+    } finally {
+      raw.fill(0);
+    }
+  }
+  return null;
+}
+
+export async function getBackgroundSession(): Promise<BackgroundSessionState> {
   try {
     const res = (await browser.runtime.sendMessage({
       type: "TURQ_INTERNAL_SESSION_GET",
-    })) as { ok?: boolean; unlocked?: boolean; passphrase?: string | null; autoLockMinutes?: number };
+    })) as {
+      ok?: boolean;
+      unlocked?: boolean;
+      passphrase?: string | null;
+      signingSeed?: unknown;
+      publicKeyHex?: string | null;
+      autoLockMinutes?: number;
+    };
     if (res?.ok) {
+      const signingSeed = decodeSeedResponse(res.signingSeed);
       return {
-        unlocked: Boolean(res.unlocked && res.passphrase),
+        unlocked: Boolean(res.unlocked && (res.passphrase || signingSeed)),
         passphrase: res.passphrase ?? null,
+        signingSeed,
+        publicKeyHex: typeof res.publicKeyHex === "string" ? res.publicKeyHex : null,
         autoLockMinutes: typeof res.autoLockMinutes === "number" ? res.autoLockMinutes : 15,
       };
     }
   } catch {
     // Background may be reloading
   }
-  return { unlocked: false, passphrase: null, autoLockMinutes: 15 };
+  return {
+    unlocked: false,
+    passphrase: null,
+    signingSeed: null,
+    publicKeyHex: null,
+    autoLockMinutes: 15,
+  };
 }
 
 export async function setBackgroundUnlockedSession(
   passphrase: string,
   autoLockMinutes: number,
+  seedMeta?: SessionSeedMetadata,
 ): Promise<void> {
-  await browser.runtime.sendMessage({
-    type: "TURQ_INTERNAL_SESSION_SET",
-    passphrase,
-    autoLockMinutes,
-  });
+  const seedBytes = seedMeta ? Array.from(seedMeta.signingSeed) : undefined;
+  try {
+    await browser.runtime.sendMessage({
+      type: "TURQ_INTERNAL_SESSION_SET",
+      passphrase,
+      autoLockMinutes,
+      ...(seedMeta && seedBytes
+        ? { signingSeed: seedBytes, publicKeyHex: seedMeta.publicKeyHex }
+        : {}),
+    });
+  } finally {
+    seedBytes?.fill(0);
+  }
 }
 
 export async function touchBackgroundSession(): Promise<void> {

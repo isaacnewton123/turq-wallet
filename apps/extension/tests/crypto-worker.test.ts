@@ -6,8 +6,10 @@ import type {
   AdminProofResult,
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
+  VaultStatusWithSeed,
   WorkerResponseMessage,
 } from "@turq/wallet-core/crypto/worker-protocol";
+import { readStoredVault } from "@turq/wallet-core/crypto/vault-db";
 import { deriveBootstrapFactoryId, STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
 
 let storedVault: StoredVaultRecord | null = null;
@@ -258,6 +260,136 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         method: "POST",
         pathAndQuery: "/api/v1/freeze",
         rawBody: "{}",
+      }),
+    ).rejects.toThrow("Wallet is locked");
+  }, 20_000);
+
+  it("hydrates from 32-byte seed without Argon2id, reads IndexedDB at most once, and zeroizes seed buffer", async () => {
+    const mnemonic = (await handleRequest({
+      id: "seed-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    const created = (await handleRequest({
+      id: "seed-2",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: mnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      includeSigningSeed: true,
+    })) as VaultStatusWithSeed;
+    expect(created.status).toBe("unlocked");
+    expect(created.signingSeed).toBeInstanceOf(Uint8Array);
+    expect(created.signingSeed).toHaveLength(32);
+
+    const expectedSig = (await handleRequest({
+      id: "seed-3",
+      type: "SIGN_SOROBAN_AUTH",
+      signaturePayloadHex: "cd".repeat(32),
+    })) as string;
+
+    // Simulate a fresh extension view open (locked worker memory, vault in IndexedDB)
+    await handleRequest({ id: "seed-4", type: "LOCK_VAULT" });
+
+    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
+    const fromSeedSpy = vi.spyOn(WasmUnlockedSignerClass, "from_seed");
+    const readVaultMock = vi.mocked(readStoredVault);
+    readVaultMock.mockClear();
+
+    const seedForHydrate = new Uint8Array(created.signingSeed!);
+    const hydrated = (await handleRequest({
+      id: "seed-5",
+      type: "HYDRATE_SESSION",
+      passphrase: PASSPHRASE,
+      autoLockMinutes: 15,
+      signingSeed: seedForHydrate,
+      publicKeyHex: created.identity?.public_key_hex,
+      skipIfUnlocked: true,
+    })) as VaultStatusSnapshot;
+
+    expect(hydrated.status).toBe("unlocked");
+    expect(hydrated.identity?.c_address).toBe(created.identity?.c_address);
+    expect(unlockSpy).not.toHaveBeenCalled();
+    expect(fromSeedSpy).toHaveBeenCalledTimes(1);
+    expect(readVaultMock).toHaveBeenCalledTimes(1);
+    // JS seed buffer must be zeroized immediately after hydration
+    expect(seedForHydrate.every((b) => b === 0)).toBe(true);
+
+    // Signatures match the Argon2id-unlocked signer
+    const hydratedSig = (await handleRequest({
+      id: "seed-6",
+      type: "SIGN_SOROBAN_AUTH",
+      signaturePayloadHex: "cd".repeat(32),
+    })) as string;
+    expect(hydratedSig).toBe(expectedSig);
+
+    // Subsequent hydrated status check with skipIfUnlocked avoids IndexedDB and key expansion
+    readVaultMock.mockClear();
+    const secondSeed = new Uint8Array(created.signingSeed!);
+    const cached = (await handleRequest({
+      id: "seed-7",
+      type: "HYDRATE_SESSION",
+      passphrase: PASSPHRASE,
+      autoLockMinutes: 15,
+      signingSeed: secondSeed,
+      publicKeyHex: created.identity?.public_key_hex,
+      skipIfUnlocked: true,
+    })) as VaultStatusSnapshot;
+    expect(cached.status).toBe("unlocked");
+    expect(readVaultMock).not.toHaveBeenCalled();
+    expect(fromSeedSpy).toHaveBeenCalledTimes(1);
+    expect(secondSeed.every((b) => b === 0)).toBe(true);
+
+    created.signingSeed!.fill(0);
+  }, 20_000);
+
+  it("rejects mismatched seed against vault ml_dsa_pk_hex and leaves worker locked", async () => {
+    const mnemonic = (await handleRequest({
+      id: "mismatch-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    const created = (await handleRequest({
+      id: "mismatch-2",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: mnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      includeSigningSeed: true,
+    })) as VaultStatusWithSeed;
+    expect(created.signingSeed).toHaveLength(32);
+
+    await handleRequest({ id: "mismatch-3", type: "LOCK_VAULT" });
+
+    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
+    const readVaultMock = vi.mocked(readStoredVault);
+    readVaultMock.mockClear();
+
+    const tamperedSeed = new Uint8Array(created.signingSeed!);
+    tamperedSeed[0] = (tamperedSeed[0] ?? 0) ^ 0xff;
+    created.signingSeed!.fill(0);
+
+    const result = (await handleRequest({
+      id: "mismatch-4",
+      type: "HYDRATE_SESSION",
+      passphrase: PASSPHRASE,
+      autoLockMinutes: 15,
+      signingSeed: tamperedSeed,
+      publicKeyHex: created.identity?.public_key_hex,
+    })) as VaultStatusSnapshot;
+
+    expect(result.status).toBe("locked");
+    expect(unlockSpy).not.toHaveBeenCalled();
+    expect(readVaultMock).toHaveBeenCalledTimes(1);
+    expect(tamperedSeed.every((b) => b === 0)).toBe(true);
+
+    await expect(
+      handleRequest({
+        id: "mismatch-5",
+        type: "SIGN_SOROBAN_AUTH",
+        signaturePayloadHex: "ee".repeat(32),
       }),
     ).rejects.toThrow("Wallet is locked");
   }, 20_000);

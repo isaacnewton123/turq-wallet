@@ -11,7 +11,7 @@ use stellar_strkey::Contract;
 use zeroize::Zeroizing;
 
 use crate::error::CryptoError;
-use crate::keys::TurqKeypair;
+use crate::keys::{MlDsaSeed, TurqKeypair};
 use crate::mnemonic::SecretMnemonic;
 
 /// Current encrypted vault schema version.
@@ -157,12 +157,12 @@ impl EncryptedVault {
         })
     }
 
-    /// Decrypts the vault, verifies `ml_dsa_pk_hex` integrity, and returns both the
-    /// `SecretMnemonic` and derived `TurqKeypair` from a single derivation.
-    pub fn decrypt_keypair(
+    /// Decrypts the vault, verifies `ml_dsa_pk_hex` integrity, and returns the
+    /// `SecretMnemonic`, 32-byte `MlDsaSeed`, and derived `TurqKeypair` from a single derivation.
+    pub fn decrypt_seed_and_keypair(
         &self,
         passphrase: &str,
-    ) -> Result<(SecretMnemonic, TurqKeypair), CryptoError> {
+    ) -> Result<(SecretMnemonic, MlDsaSeed, TurqKeypair), CryptoError> {
         if self.version != VAULT_VERSION {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
@@ -212,11 +212,36 @@ impl EncryptedVault {
         let phrase =
             core::str::from_utf8(&plaintext).map_err(|_| CryptoError::VaultIntegrityMismatch)?;
         let mnemonic = SecretMnemonic::parse_24_words(phrase)?;
-        let keypair = TurqKeypair::from_mnemonic(&mnemonic)?;
+        let seed = MlDsaSeed::from_mnemonic(&mnemonic)?;
+        let keypair = TurqKeypair::from_seed(&seed);
         if keypair.public_key_hex() != self.ml_dsa_pk_hex {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
+        Ok((mnemonic, seed, keypair))
+    }
+
+    /// Decrypts the vault, verifies `ml_dsa_pk_hex` integrity, and returns both the
+    /// `SecretMnemonic` and derived `TurqKeypair` from a single derivation.
+    pub fn decrypt_keypair(
+        &self,
+        passphrase: &str,
+    ) -> Result<(SecretMnemonic, TurqKeypair), CryptoError> {
+        let (mnemonic, _seed, keypair) = self.decrypt_seed_and_keypair(passphrase)?;
         Ok((mnemonic, keypair))
+    }
+
+    /// Expands a `TurqKeypair` from a 32-byte `MlDsaSeed` and verifies that the derived
+    /// public key matches the vault's bound `ml_dsa_pk_hex` without running Argon2id.
+    pub fn expand_keypair_from_seed(&self, seed: &MlDsaSeed) -> Result<TurqKeypair, CryptoError> {
+        if self.version != VAULT_VERSION {
+            return Err(CryptoError::VaultIntegrityMismatch);
+        }
+        Contract::from_string(&self.c_address).map_err(|_| CryptoError::InvalidAddress)?;
+        let keypair = TurqKeypair::from_seed(seed);
+        if keypair.public_key_hex() != self.ml_dsa_pk_hex {
+            return Err(CryptoError::VaultIntegrityMismatch);
+        }
+        Ok(keypair)
     }
 
     /// Decrypts the mnemonic and verifies it re-derives the bound `ml_dsa_pk_hex`.
@@ -275,6 +300,37 @@ mod tests {
 
         assert_eq!(
             forged.decrypt_keypair("passphrase").unwrap_err(),
+            CryptoError::VaultIntegrityMismatch
+        );
+    }
+
+    #[test]
+    fn expand_keypair_from_seed_accepts_matching_seed_and_rejects_mismatched_seed() {
+        let mnemonic_a = SecretMnemonic::generate_24_words().unwrap();
+        let mnemonic_b = SecretMnemonic::generate_24_words().unwrap();
+        let keypair_a = TurqKeypair::from_mnemonic(&mnemonic_a).unwrap();
+        let c_address = derive_smart_account_address(
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+            "Test SDF Network ; September 2015",
+            keypair_a.public_key_bytes(),
+        )
+        .unwrap();
+        let params = VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MIN_ARGON2_T_COST,
+            p_cost: MIN_ARGON2_P_COST,
+        };
+        let vault = EncryptedVault::encrypt_mnemonic(&mnemonic_a, "passphrase", &c_address, params)
+            .unwrap();
+
+        let (_decrypted, seed_a, decrypted_kp) =
+            vault.decrypt_seed_and_keypair("passphrase").unwrap();
+        let expanded = vault.expand_keypair_from_seed(&seed_a).unwrap();
+        assert_eq!(expanded.public_key_hex(), decrypted_kp.public_key_hex());
+
+        let seed_b = MlDsaSeed::from_mnemonic(&mnemonic_b).unwrap();
+        assert_eq!(
+            vault.expand_keypair_from_seed(&seed_b).unwrap_err(),
             CryptoError::VaultIntegrityMismatch
         );
     }

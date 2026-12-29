@@ -287,12 +287,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     });
 
     void (async () => {
+      const statusPromise = cryptoWorker.getStatus().then(
+        (value) => ({ status: "fulfilled" as const, value }),
+        (reason: unknown) => ({ status: "rejected" as const, reason }),
+      );
       if (extension?.endpoints) {
         const loaded = await extension.endpoints.load();
         if (!active) return;
         setEndpoints(loaded);
       }
-      const [, snapRes] = await Promise.allSettled([refreshHealth(), cryptoWorker.getStatus()]);
+      const [, snapRes] = await Promise.all([refreshHealth().catch(() => undefined), statusPromise]);
       if (!active) return;
       if (snapRes.status === "fulfilled") {
         setStatus(snapRes.value.status);
