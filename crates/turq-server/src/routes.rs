@@ -470,8 +470,10 @@ struct PrepareTxResponse {
 
 async fn prepare_tx_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<PrepareTxRequest>,
 ) -> Result<Json<PrepareTxResponse>, AppError> {
+    state.rate_limiter.check_prepare(ip)?;
     validate_c_address(&req.contract_id)?;
     let method = req.method.trim();
     if method.is_empty() || method.len() > 32 {
@@ -479,15 +481,7 @@ async fn prepare_tx_handler(
             "method must be 1 to 32 ASCII characters",
         ));
     }
-    if req.args.len() > 16 {
-        return Err(AppError::invalid_input(
-            "contract call exceeds 16 arguments",
-        ));
-    }
-    let mut encoded_args = Vec::with_capacity(req.args.len());
-    for arg in &req.args {
-        encoded_args.push(crate::tx_builder::encode_contract_call_arg(arg)?);
-    }
+    let encoded_args = crate::tx_builder::encode_contract_call_args(&req.args)?;
     let (unsigned_tx_xdr, latest_ledger) = state
         .relayer
         .prepare_recording_proposal_xdr(&req.contract_id, method, encoded_args)

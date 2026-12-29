@@ -1052,6 +1052,127 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
     assert_eq!(fund_resp.status(), 404);
 }
 
+#[tokio::test]
+async fn prepare_tx_enforces_per_ip_and_global_rate_limits_before_rpc() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.trust_proxy_headers = true;
+        cfg.prepare_ip_hourly_limit = 2;
+        cfg.prepare_global_hourly_limit = 3;
+    })
+    .await;
+
+    let holder = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [{ "type": "address", "value": holder }],
+    });
+
+    let sim_before = harness.stellar.simulate_tx_calls().await;
+
+    // First 2 requests from IP 1 succeed (200) and hit simulateTransaction.
+    for _ in 0..2 {
+        let resp = harness
+            .http
+            .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+            .header("x-forwarded-for", "203.0.113.10")
+            .json(&payload)
+            .send()
+            .await
+            .expect("post prepare");
+        assert_eq!(resp.status(), 200);
+    }
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 2);
+
+    // 3rd request from IP 1 hits per-IP limit (429) without calling Soroban RPC.
+    let ip_limited = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.10")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare ip limited");
+    assert_eq!(ip_limited.status(), 429);
+    assert!(ip_limited.headers().contains_key("retry-after"));
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 2);
+
+    // 1st request from IP 2 succeeds (reaches global cap = 3).
+    let ip2_ok = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.11")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare ip2");
+    assert_eq!(ip2_ok.status(), 200);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 3);
+
+    // Request from fresh IP 3 hits global cap (429) with zero additional RPC calls.
+    let global_limited = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.12")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare global limited");
+    assert_eq!(global_limited.status(), 429);
+    assert!(global_limited.headers().contains_key("retry-after"));
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 3);
+}
+
+#[tokio::test]
+async fn prepare_tx_rejects_oversized_and_multi_vec_scval_payloads_before_rpc() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.prepare_ip_hourly_limit = 20;
+        cfg.prepare_global_hourly_limit = 20;
+    })
+    .await;
+
+    let sim_before = harness.stellar.simulate_tx_calls().await;
+
+    // 1. Single request with 4000 void elements in a vec (~116 KiB < 256 KiB body limit) -> HTTP 400.
+    let large_vec_payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [{
+            "type": "vec",
+            "value": vec![json!({ "type": "void", "value": null }); 4000],
+        }],
+    });
+    let resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&large_vec_payload)
+        .send()
+        .await
+        .expect("post large vec");
+    assert_eq!(resp.status(), 400);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before);
+
+    // 2. Multiple top-level vectors each <= 128 elements but exceeding 256 total nodes -> HTTP 400.
+    let vec_100 = json!({
+        "type": "vec",
+        "value": vec![json!({ "type": "void", "value": null }); 100],
+    });
+    let multi_vec_payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [vec_100.clone(), vec_100.clone(), vec_100],
+    });
+    let resp_multi = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&multi_vec_payload)
+        .send()
+        .await
+        .expect("post multi vec");
+    assert_eq!(resp_multi.status(), 400);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before);
+}
+
 fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation {
     SorobanAuthorizedInvocation {
         function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {

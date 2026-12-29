@@ -20,7 +20,7 @@ use crate::{
     rate_limit::EndpointRateLimiter,
     relayer::Relayer,
     stellar_rpc::StellarRpcClient,
-    tx_builder::{encode_contract_call_arg, i128_to_scval, scval_to_i128, strkey_to_sc_address},
+    tx_builder::{encode_contract_call_args, i128_to_scval, scval_to_i128, strkey_to_sc_address},
 };
 
 /// Shared thread-safe state passed across Axum REST routes and Turq MCP sessions.
@@ -315,12 +315,8 @@ impl AppState {
             ));
         }
 
-        let mut encoded_args = Vec::with_capacity(input.args.len());
-        for arg in &input.args {
-            let val = encode_contract_call_arg(arg)
-                .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
-            encoded_args.push(val);
-        }
+        let encoded_args = encode_contract_call_args(&input.args)
+            .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
 
         // Bind value for SEP-41 transfer/approve/deposit to max(estimated, arg[2]).
         let mut effective_value = input.estimated_value_stroops;
