@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { usePlatformAdapter } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
@@ -239,10 +239,17 @@ export function ReviewInlineGateCard({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorId = useId();
+  const passphraseRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !passphrase) return;
+    if (busy) return;
+    if (!passphrase) {
+      setError("Enter your password to unlock your wallet.");
+      passphraseRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -250,6 +257,7 @@ export function ReviewInlineGateCard({
       setPassphrase("");
     } catch (err) {
       setError(services.formatActionableError(err));
+      passphraseRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -289,24 +297,32 @@ export function ReviewInlineGateCard({
   if (status === "locked") {
     return (
       <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle}>
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="review-unlock-passphrase" className="block text-xs font-medium text-ink">
               Password
             </label>
             <input
+              ref={passphraseRef}
               id="review-unlock-passphrase"
               type="password"
               value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
+              onChange={(e) => {
+                setPassphrase(e.target.value);
+                if (error) setError(null);
+              }}
               required
               autoComplete="current-password"
               autoFocus
-              className="w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : undefined}
+              className={`w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink ${
+                error ? "border-danger" : "border-input-border"
+              }`}
             />
           </div>
           {error && (
-            <p role="alert" className="text-xs text-danger">
+            <p id={errorId} role="alert" className="text-xs text-danger">
               {error}
             </p>
           )}

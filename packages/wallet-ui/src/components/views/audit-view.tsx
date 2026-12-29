@@ -10,10 +10,11 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
+import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { TechDetails } from "../tech-details";
 
 function tierSummary(tier: ExposureTier): { title: string; style: string } {
@@ -74,6 +75,8 @@ export function AuditView() {
   const tokenGroupName = useId();
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
+  const { errors, setError, clearError } = useFormErrors<"gAddress">();
+  const gAddressRef = useRef<HTMLInputElement>(null);
 
   const applyAuditReport = useCallback(
     (res: ClassicAuditReport) => {
@@ -88,9 +91,12 @@ export function AuditView() {
     async (targetG: string) => {
       const clean = targetG.trim();
       if (!services.stroops.isValidGAddress(clean)) {
-        announceNotice("error", "Enter a classic Stellar address starting with G.");
+        const message = "Enter a classic Stellar address starting with G.";
+        setError("gAddress", message);
+        focusFirstInvalidField(["gAddress"], { gAddress: message }, { gAddress: gAddressRef });
         return;
       }
+      clearError("gAddress");
       setLoading(true);
       try {
         applyAuditReport(await services.api.auditClassicAccount(clean));
@@ -100,7 +106,7 @@ export function AuditView() {
         setLoading(false);
       }
     },
-    [announceNotice, applyAuditReport, services],
+    [announceNotice, applyAuditReport, clearError, services, setError],
   );
 
   useEffect(() => {
@@ -189,34 +195,47 @@ export function AuditView() {
             e.preventDefault();
             void runAudit(gAddressInput);
           }}
+          noValidate
           className="space-y-3"
         >
-          <label htmlFor="audit-g-input" className="block text-xs font-medium text-ink">
-            Classic Stellar address (G…)
-          </label>
-          <div
-            className={`flex gap-2.5 ${
-              isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"
-            }`}
+          <FormField
+            id="audit-g-input"
+            label="Classic Stellar address (G…)"
+            error={errors.gAddress}
+            className="space-y-3"
           >
-            <input
-              id="audit-g-input"
-              type="text"
-              value={gAddressInput}
-              onChange={(e) => setGAddressInput(e.target.value)}
-              placeholder="Paste G… address to check"
-              spellCheck={false}
-              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-3 sm:text-sm"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:px-6 sm:text-sm"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              {loading ? "Checking…" : "Check account"}
-            </button>
-          </div>
+            {(fieldProps) => (
+              <div
+                className={`flex gap-2.5 ${
+                  isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"
+                }`}
+              >
+                <input
+                  {...fieldProps}
+                  ref={gAddressRef}
+                  type="text"
+                  value={gAddressInput}
+                  onChange={(e) => {
+                    setGAddressInput(e.target.value);
+                    clearError("gAddress");
+                  }}
+                  placeholder="Paste G… address to check"
+                  spellCheck={false}
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-3 sm:text-sm ${
+                    errors.gAddress ? "border-danger" : "border-input-border"
+                  }`}
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:px-6 sm:text-sm"
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  {loading ? "Checking…" : "Check account"}
+                </button>
+              </div>
+            )}
+          </FormField>
         </form>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">

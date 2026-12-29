@@ -38,6 +38,16 @@ export { AccountMenu } from "./components/account-menu";
 export { AddressPill } from "./components/address-pill";
 export { BrandLogo } from "./components/brand-logo";
 export {
+  FieldsetGroup,
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+  type FieldsetGroupProps,
+  type FormFieldControlProps,
+  type FormFieldProps,
+} from "./components/form-field";
+export {
   FullPauseApprovalView,
   FullReviewScaffold,
   FullTxApprovalView,

@@ -1,10 +1,17 @@
 "use client";
 
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { PairingSessionPublic, TokenScope } from "../../types";
+import {
+  FieldsetGroup,
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "../form-field";
 import { FullReviewScaffold } from "../full-approval-screen";
 import {
   ReviewErrorBox,
@@ -51,6 +58,14 @@ export function AgentPairView() {
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const expirationGroupName = useId();
+
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "perTx" | "daily" | "scopes"
+  >();
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const perTxRef = useRef<HTMLInputElement>(null);
+  const dailyRef = useRef<HTMLInputElement>(null);
+  const firstScopeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!pairingId) {
@@ -143,6 +158,7 @@ export function AgentPairView() {
     scopes.includes("propose:transfer") || scopes.includes("propose:contract_call");
 
   const toggleScope = (scope: TokenScope) => {
+    clearError("scopes");
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
@@ -150,24 +166,44 @@ export function AgentPairView() {
 
   const handleApprove = async () => {
     if (busy || !isPending) return;
+    const nextErrors: FieldErrors<"perTx" | "daily" | "scopes"> = {};
+
+    let perTxStroops: bigint | null = null;
+    try {
+      perTxStroops = services.stroops.parseUnits7ToStroops(perTxXlm);
+    } catch (err) {
+      nextErrors.perTx = services.formatActionableError(err);
+    }
+
+    let dailyStroops: bigint | null = null;
+    try {
+      dailyStroops = services.stroops.parseUnits7ToStroops(dailyXlm);
+    } catch (err) {
+      nextErrors.daily = services.formatActionableError(err);
+    }
+
+    if (perTxStroops !== null && dailyStroops !== null && perTxStroops > dailyStroops) {
+      nextErrors.perTx = "Max per request cannot be higher than the daily limit.";
+    }
+
     if (scopes.length === 0) {
-      announceNotice("error", "Select at least one permission before connecting.");
+      nextErrors.scopes = "Select at least one permission before connecting.";
+    }
+
+    if (Object.keys(nextErrors).length > 0 || perTxStroops === null || dailyStroops === null) {
+      setErrors(nextErrors);
+      if (detailsRef.current) {
+        detailsRef.current.open = true;
+      }
+      focusFirstInvalidField(["perTx", "daily", "scopes"], nextErrors, {
+        perTx: perTxRef,
+        daily: dailyRef,
+        scopes: firstScopeRef,
+      });
       return;
     }
 
-    let perTxStroops: bigint;
-    let dailyStroops: bigint;
-    try {
-      perTxStroops = services.stroops.parseUnits7ToStroops(perTxXlm);
-      dailyStroops = services.stroops.parseUnits7ToStroops(dailyXlm);
-    } catch (err) {
-      announceNotice("error", services.formatActionableError(err));
-      return;
-    }
-    if (perTxStroops > dailyStroops) {
-      announceNotice("error", "Max per request cannot be higher than the daily limit.");
-      return;
-    }
+    clearAllErrors();
 
     setBusy(true);
     try {
@@ -307,7 +343,10 @@ export function AgentPairView() {
         </div>
       </div>
 
-      <details className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well">
+      <details
+        ref={detailsRef}
+        className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well"
+      >
         <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container sm:px-4 sm:py-3 [&::-webkit-details-marker]:hidden">
           <span>View Details &amp; Limits</span>
           <ChevronDown
@@ -351,32 +390,52 @@ export function AgentPairView() {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                <div>
-                  <label htmlFor="pair-pertx-input" className="block text-[11px] font-medium text-ink">
-                    Max per request (XLM)
-                  </label>
-                  <input
-                    id="pair-pertx-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={perTxXlm}
-                    onChange={(e) => setPerTxXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pair-daily-input" className="block text-[11px] font-medium text-ink">
-                    Daily limit (XLM)
-                  </label>
-                  <input
-                    id="pair-daily-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={dailyXlm}
-                    onChange={(e) => setDailyXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                  />
-                </div>
+                <FormField
+                  id="pair-pertx-input"
+                  label="Max per request (XLM)"
+                  labelClassName="block text-[11px] font-medium text-ink"
+                  error={errors.perTx}
+                >
+                  {(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      ref={perTxRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={perTxXlm}
+                      onChange={(e) => {
+                        setPerTxXlm(e.target.value);
+                        clearError("perTx");
+                      }}
+                      className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                        errors.perTx ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  id="pair-daily-input"
+                  label="Daily limit (XLM)"
+                  labelClassName="block text-[11px] font-medium text-ink"
+                  error={errors.daily}
+                >
+                  {(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      ref={dailyRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={dailyXlm}
+                      onChange={(e) => {
+                        setDailyXlm(e.target.value);
+                        clearError("daily");
+                      }}
+                      className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                        errors.daily ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
               </div>
 
               <fieldset className="min-w-0 border-0 p-0">
@@ -410,25 +469,28 @@ export function AgentPairView() {
                 </div>
               </fieldset>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Granted scopes</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ALL_SCOPES.map((item) => (
-                    <label
-                      key={item.scope}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={scopes.includes(item.scope)}
-                        onChange={() => toggleScope(item.scope)}
-                        className="h-3 w-3 accent-[var(--primary)]"
-                      />
-                      {item.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
+              <FieldsetGroup
+                legend="Granted scopes"
+                legendClassName="block text-[11px] font-medium text-ink"
+                contentClassName="mt-1.5 flex flex-wrap gap-1.5"
+                error={errors.scopes}
+              >
+                {ALL_SCOPES.map((item, idx) => (
+                  <label
+                    key={item.scope}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
+                  >
+                    <input
+                      ref={idx === 0 ? firstScopeRef : undefined}
+                      type="checkbox"
+                      checked={scopes.includes(item.scope)}
+                      onChange={() => toggleScope(item.scope)}
+                      className="h-3 w-3 accent-[var(--primary)]"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </FieldsetGroup>
             </div>
           )}
         </div>
