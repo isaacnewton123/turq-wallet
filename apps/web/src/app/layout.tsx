@@ -22,7 +22,10 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://app.turqwallet.xyz"),
-  title: "Turq Wallet | Post-Quantum Stellar Smart Wallet",
+  title: {
+    default: "Turq Wallet | Post-Quantum Stellar Smart Wallet",
+    template: "%s | Turq Wallet",
+  },
   description:
     "Self-custodial Stellar smart wallet using FIPS 204 ML-DSA-65 on Protocol 30 (CAP-0087), with classic account audits and scoped AI assistant approvals.",
   alternates: {

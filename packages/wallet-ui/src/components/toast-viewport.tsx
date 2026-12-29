@@ -2,8 +2,90 @@
 
 import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { useOptionalPlatformAdapter } from "../context/platform-adapter";
 import type { ToastMessage } from "../types";
+
+export interface LiveRegionNode {
+  textContent: string | null;
+}
+
+export interface ToastLiveRegionTargets {
+  polite: LiveRegionNode | null;
+  assertive: LiveRegionNode | null;
+}
+
+export const REPEAT_ANNOUNCE_DELAY_MS = 20;
+
+export function createToastLiveAnnouncer(
+  schedule: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout> = (fn, delayMs) =>
+    setTimeout(fn, delayMs),
+  cancel: (handle: ReturnType<typeof setTimeout>) => void = (handle) => clearTimeout(handle),
+) {
+  const seenIds = new Set<string>();
+  const pendingTimers: Partial<Record<"polite" | "assertive", ReturnType<typeof setTimeout>>> = {};
+  const lastText: Record<"polite" | "assertive", string> = {
+    polite: "",
+    assertive: "",
+  };
+
+  const announce = (
+    channel: "polite" | "assertive",
+    node: LiveRegionNode | null,
+    text: string,
+  ) => {
+    if (!node) return;
+    const existingTimer = pendingTimers[channel];
+    if (existingTimer !== undefined) {
+      cancel(existingTimer);
+      delete pendingTimers[channel];
+    }
+
+    if (lastText[channel] === text || node.textContent === text) {
+      node.textContent = "";
+      pendingTimers[channel] = schedule(() => {
+        delete pendingTimers[channel];
+        node.textContent = text;
+        lastText[channel] = text;
+      }, REPEAT_ANNOUNCE_DELAY_MS);
+    } else {
+      node.textContent = text;
+      lastText[channel] = text;
+    }
+  };
+
+  return {
+    sync(toasts: ToastMessage[], targets: ToastLiveRegionTargets) {
+      let latestPolite: string | null = null;
+      let latestAssertive: string | null = null;
+
+      for (const toast of toasts) {
+        if (seenIds.has(toast.id)) continue;
+        seenIds.add(toast.id);
+        if (toast.kind === "error") {
+          latestAssertive = toast.text;
+        } else {
+          latestPolite = toast.text;
+        }
+      }
+
+      if (latestPolite !== null) {
+        announce("polite", targets.polite, latestPolite);
+      }
+      if (latestAssertive !== null) {
+        announce("assertive", targets.assertive, latestAssertive);
+      }
+    },
+    dispose() {
+      for (const channel of ["polite", "assertive"] as const) {
+        const timer = pendingTimers[channel];
+        if (timer !== undefined) {
+          cancel(timer);
+          delete pendingTimers[channel];
+        }
+      }
+    },
+  };
+}
 
 interface ToastViewportProps {
   toasts: ToastMessage[];
@@ -18,8 +100,8 @@ function ToastCard({
   toast: ToastMessage;
   onDismiss: (id: string) => void;
 }) {
-  const { navigation } = usePlatformAdapter();
-  const LinkComponent = navigation.Link;
+  const adapter = useOptionalPlatformAdapter();
+  const LinkComponent = adapter?.navigation.Link ?? "a";
   const [paused, setPaused] = useState(false);
   const [remainingMs, setRemainingMs] = useState(toast.durationMs);
   const startedAtRef = useRef<number>(0);
@@ -67,9 +149,6 @@ function ToastCard({
 
   return (
     <div
-      role={toast.kind === "error" ? "alert" : "status"}
-      aria-live={toast.kind === "error" ? "assertive" : "polite"}
-      aria-atomic="true"
       data-testid={`toast-${toast.kind}`}
       data-toast-id={toast.id}
       onMouseEnter={handlePause}
@@ -126,8 +205,29 @@ function ToastCard({
 }
 
 export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewportProps) {
+  const politeRef = useRef<HTMLDivElement>(null);
+  const assertiveRef = useRef<HTMLDivElement>(null);
+  const announcerRef = useRef<ReturnType<typeof createToastLiveAnnouncer> | null>(null);
+
+  useEffect(() => {
+    if (!announcerRef.current) {
+      announcerRef.current = createToastLiveAnnouncer();
+    }
+    announcerRef.current.sync(toasts, {
+      polite: politeRef.current,
+      assertive: assertiveRef.current,
+    });
+  }, [toasts]);
+
+  useEffect(() => {
+    return () => {
+      announcerRef.current?.dispose();
+    };
+  }, []);
+
   return (
-    <div
+    <section
+      role="region"
       data-testid="toast-viewport"
       aria-label="Notifications"
       className={
@@ -136,9 +236,25 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
           : "pointer-events-none fixed inset-x-4 top-[4.5rem] z-[70] flex flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"
       }
     >
+      <div
+        ref={politeRef}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="toast-live-polite"
+        className="sr-only"
+      />
+      <div
+        ref={assertiveRef}
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        data-testid="toast-live-assertive"
+        className="sr-only"
+      />
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />
       ))}
-    </div>
+    </section>
   );
 }

@@ -9,6 +9,7 @@ import { BrandLogo } from "./brand-logo";
 import { FullPauseApprovalView, FullTxApprovalView } from "./full-approval-screen";
 import { OnboardingStudio } from "./onboarding-studio";
 import { ReceiveModal } from "./receive-modal";
+import { StatusBanner } from "./status-banner";
 import { UnlockScreen } from "./unlock-screen";
 import { WalletTour } from "./wallet-tour";
 
@@ -181,7 +182,10 @@ export function WalletShell({
           }`}
         >
           {isFrozen && (
-            <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
+            <StatusBanner
+              tone="alert"
+              className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
                 <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
@@ -195,11 +199,14 @@ export function WalletShell({
               >
                 Unpause wallet
               </button>
-            </div>
+            </StatusBanner>
           )}
 
           {pendingCount > 0 && (
-            <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
+            <StatusBanner
+              tone="status"
+              className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2 text-caution sm:gap-2.5">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
@@ -213,7 +220,7 @@ export function WalletShell({
               >
                 Review
               </Link>
-            </div>
+            </StatusBanner>
           )}
 
           <div className="w-full min-w-0">{children}</div>

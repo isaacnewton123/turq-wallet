@@ -7,6 +7,7 @@ import { useWallet } from "../context/wallet-context";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
+import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 type FlowMode = "create" | "import";
@@ -174,7 +175,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handlePasswordContinue = (e: React.FormEvent) => {
+  const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (passphrase.length < 8) {
@@ -192,7 +193,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleImportPhraseContinue = (e: React.FormEvent) => {
+  const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (importWordCount !== 24) {
@@ -565,15 +566,19 @@ export function OnboardingStudio() {
                       isCompact ? "p-3.5 text-xs" : "p-4 text-sm"
                     }`}
                   />
+                  <StatusBanner
+                    tone="status"
+                    className={preview || previewError ? "mt-2" : undefined}
+                  >
+                    {preview ? (
+                      <p className="text-xs font-medium text-success">
+                        ✓ Valid 24-word recovery phrase
+                      </p>
+                    ) : (
+                      previewError && <p className="text-xs text-caution">{previewError}</p>
+                    )}
+                  </StatusBanner>
                 </div>
-
-                {preview ? (
-                  <p className="text-xs font-medium text-success">
-                    ✓ Valid 24-word recovery phrase
-                  </p>
-                ) : (
-                  previewError && <p className="text-xs text-caution">{previewError}</p>
-                )}
 
                 {errorMsg && (
                   <div

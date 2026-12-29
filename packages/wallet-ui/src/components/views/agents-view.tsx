@@ -169,7 +169,7 @@ export function AgentsView() {
     }
   };
 
-  const handleOpenPairing = (e: React.FormEvent) => {
+  const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const parsed = parsePairingInput(pairingInput);
     if (!parsed) {
@@ -179,7 +179,7 @@ export function AgentsView() {
     navigation.push(navigation.pairingHref(parsed.id, parsed.code || undefined));
   };
 
-  const handleCreateToken = async (e: React.FormEvent) => {
+  const handleCreateToken = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (createBusy) return;
 

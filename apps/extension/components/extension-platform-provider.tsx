@@ -66,6 +66,7 @@ import {
 } from "@/lib/stroops";
 import { enqueueToast, removeToast } from "@/lib/toast-queue";
 import type { ExtensionSurface } from "@/lib/types";
+import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 
 function ExtensionLink(props: PlatformLinkProps) {
   return <ExtLink {...props} />;
@@ -139,6 +140,10 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = {
   toastQueue: {
     enqueueToast,
     removeToast,
+  },
+  walletRefresh: {
+    createWalletDataRefresher,
+    createSseRefreshScheduler,
   },
 };
 

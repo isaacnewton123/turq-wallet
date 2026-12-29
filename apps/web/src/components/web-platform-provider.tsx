@@ -45,6 +45,7 @@ import {
   truncateStrKey,
 } from "@/lib/stroops";
 import { enqueueToast, removeToast } from "@/lib/toast-queue";
+import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 
 function WebLink({ href, ...rest }: PlatformLinkProps) {
   return <NextLink href={href} {...rest} />;
@@ -121,6 +122,10 @@ const WEB_SERVICES: PlatformAdapter["services"] = {
   toastQueue: {
     enqueueToast,
     removeToast,
+  },
+  walletRefresh: {
+    createWalletDataRefresher,
+    createSseRefreshScheduler,
   },
 };
 

@@ -138,7 +138,7 @@ export function SendSignView() {
     setAmountInput(services.stroops.formatStroopsToUnits7(part).replace(/\.?0+$/, ""));
   };
 
-  const handleTransferSubmit = async (e: React.FormEvent) => {
+  const handleTransferSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!services.stroops.isValidCAddress(selectedSac)) {

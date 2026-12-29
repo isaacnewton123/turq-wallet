@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AgentPairView } from "@turq/wallet-ui";
+
+export const metadata: Metadata = {
+  title: "Pair Assistant",
+};
 
 export function generateStaticParams() {
   return [{ pairingId: "pair_0" }];

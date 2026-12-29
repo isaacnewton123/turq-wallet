@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ExploreView } from "@turq/wallet-ui";
+
+export const metadata: Metadata = {
+  title: "Explore",
+};
 
 export default function ExplorePage() {
   return (

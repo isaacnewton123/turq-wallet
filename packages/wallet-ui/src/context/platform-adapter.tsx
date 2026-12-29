@@ -114,8 +114,12 @@ export interface PlatformApiClient {
   getHealth: (baseUrl?: string) => Promise<HealthResponse>;
   deployAccount: (mlDsaPublicKeyHex: string) => Promise<DeployAccountResponse>;
   fundAccount: (cAddress: string) => Promise<FundAccountResponse>;
-  getAccount: (cAddress: string) => Promise<AccountInfoResponse>;
-  listAccountActivity: (cAddress: string, limit?: number) => Promise<WalletActivityItem[]>;
+  getAccount: (cAddress: string, signal?: AbortSignal) => Promise<AccountInfoResponse>;
+  listAccountActivity: (
+    cAddress: string,
+    limit?: number,
+    signal?: AbortSignal,
+  ) => Promise<WalletActivityItem[]>;
   sponsorTx: (signedTxXdr: string) => Promise<SponsorTxResponse>;
   auditClassicAccount: (gAddress: string) => Promise<ClassicAuditReport>;
   listDapps: (category?: string) => Promise<DappEntry[]>;
@@ -125,7 +129,11 @@ export interface PlatformApiClient {
     tokenId: string,
     signAdmin: AdminSignFn,
   ) => Promise<{ token_id: string; revoked: boolean; cancelled_approvals: number }>;
-  listApprovals: (cAddress: string, status?: string) => Promise<ApprovalRecord[]>;
+  listApprovals: (
+    cAddress: string,
+    status?: string,
+    signal?: AbortSignal,
+  ) => Promise<ApprovalRecord[]>;
   getApprovalItem: (approvalId: string) => Promise<ApprovalItemResponse>;
   submitApproval: (
     approvalId: string,
@@ -157,6 +165,7 @@ export interface PlatformApiClient {
     cAddress: string,
     onEvent: (event: ApprovalSseEvent) => void,
     onError?: () => void,
+    onReconnect?: () => void,
   ) => () => void;
 }
 
@@ -289,6 +298,34 @@ export interface PlatformServicesAdapter {
     ) => ToastMessage[];
     removeToast: (queue: ToastMessage[], id: string) => ToastMessage[];
   };
+  walletRefresh: {
+    createWalletDataRefresher: (deps: {
+      getAccount: (cAddress: string, signal?: AbortSignal) => Promise<AccountInfoResponse>;
+      listApprovals: (
+        cAddress: string,
+        status?: string,
+        signal?: AbortSignal,
+      ) => Promise<ApprovalRecord[]>;
+      listAccountActivity: (
+        cAddress: string,
+        limit?: number,
+        signal?: AbortSignal,
+      ) => Promise<WalletActivityItem[]>;
+      onAccount: (account: AccountInfoResponse) => void;
+      onApprovals: (approvals: ApprovalRecord[]) => void;
+      onActivity: (activity: WalletActivityItem[]) => void;
+    }) => {
+      refresh: (cAddress: string) => Promise<void>;
+      cancel: () => void;
+    };
+    createSseRefreshScheduler: (options: {
+      onRefresh: () => void | Promise<void>;
+      debounceMs?: number;
+    }) => {
+      schedule: () => void;
+      dispose: () => void;
+    };
+  };
 }
 
 export interface PlatformAdapter {
@@ -309,10 +346,14 @@ export function PlatformAdapterProvider({
   children: React.ReactNode;
 }) {
   return (
-    <PlatformAdapterContext.Provider value={adapter}>
+    <PlatformAdapterContext value={adapter}>
       {children}
-    </PlatformAdapterContext.Provider>
+    </PlatformAdapterContext>
   );
+}
+
+export function useOptionalPlatformAdapter(): PlatformAdapter | null {
+  return useContext(PlatformAdapterContext);
 }
 
 export function usePlatformAdapter(): PlatformAdapter {

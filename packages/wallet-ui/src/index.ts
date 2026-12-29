@@ -2,6 +2,7 @@
 
 export {
   PlatformAdapterProvider,
+  useOptionalPlatformAdapter,
   usePlatformAdapter,
   type PlatformAdapter,
   type PlatformApiClient,
@@ -47,6 +48,11 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
+export {
+  StatusBanner,
+  type StatusBannerProps,
+  type StatusBannerTone,
+} from "./components/status-banner";
 export { TechDetails } from "./components/tech-details";
 export {
   ThemeToggle,
@@ -54,7 +60,13 @@ export {
   useTurqTheme,
   type TurqTheme,
 } from "./components/theme-toggle";
-export { ToastViewport } from "./components/toast-viewport";
+export {
+  REPEAT_ANNOUNCE_DELAY_MS,
+  ToastViewport,
+  createToastLiveAnnouncer,
+  type LiveRegionNode,
+  type ToastLiveRegionTargets,
+} from "./components/toast-viewport";
 export { TokenDetailSheet } from "./components/token-detail-sheet";
 export { UnlockScreen } from "./components/unlock-screen";
 export { WalletShell, type WalletShellProps } from "./components/wallet-shell";

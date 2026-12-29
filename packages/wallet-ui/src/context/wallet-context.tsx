@@ -134,7 +134,15 @@ const WalletContext = createContext<WalletContextValue | null>(null);
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { surface: surfaceAdapter, extension, services } = usePlatformAdapter();
   const { surface, isCompact } = surfaceAdapter;
-  const { api: turqApi, isApiError, cryptoWorker, stellarXdr, stroops, toastQueue } = services;
+  const {
+    api: turqApi,
+    isApiError,
+    cryptoWorker,
+    stellarXdr,
+    stroops,
+    toastQueue,
+    walletRefresh,
+  } = services;
 
   const [status, setStatus] = useState<VaultWorkerStatus | "loading">("loading");
   const [identity, setIdentity] = useState<PublicWalletIdentity | null>(null);
@@ -201,28 +209,32 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return loaded;
   }, [extension]);
 
+  const walletRefresher = useMemo(
+    () =>
+      walletRefresh.createWalletDataRefresher({
+        getAccount: (cAddress, signal) => turqApi.getAccount(cAddress, signal),
+        listApprovals: (cAddress, approvalStatus, signal) =>
+          turqApi.listApprovals(cAddress, approvalStatus, signal),
+        listAccountActivity: (cAddress, limit, signal) =>
+          turqApi.listAccountActivity(cAddress, limit, signal),
+        onAccount: setAccountInfo,
+        onApprovals: (nextApprovals) => {
+          setApprovals(nextApprovals);
+          if (extension?.badge) {
+            const count = nextApprovals.filter((a) => a.status === "PENDING_APPROVAL").length;
+            void extension.badge.syncCount(count);
+          }
+        },
+        onActivity: setActivity,
+      }),
+    [extension, turqApi, walletRefresh],
+  );
+
+  useEffect(() => () => walletRefresher.cancel(), [walletRefresher]);
+
   const refreshWalletData = useCallback(
-    async (cAddress: string) => {
-      const [acctRes, appRes, activityRes] = await Promise.allSettled([
-        turqApi.getAccount(cAddress),
-        turqApi.listApprovals(cAddress),
-        turqApi.listAccountActivity(cAddress),
-      ]);
-      if (acctRes.status === "fulfilled") {
-        setAccountInfo(acctRes.value);
-      }
-      if (appRes.status === "fulfilled") {
-        setApprovals(appRes.value);
-        if (extension?.badge) {
-          const count = appRes.value.filter((a) => a.status === "PENDING_APPROVAL").length;
-          void extension.badge.syncCount(count);
-        }
-      }
-      if (activityRes.status === "fulfilled") {
-        setActivity(activityRes.value);
-      }
-    },
-    [extension, turqApi],
+    (cAddress: string) => walletRefresher.refresh(cAddress),
+    [walletRefresher],
   );
 
   const refreshWalletState = useCallback(async () => {
@@ -307,44 +319,40 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (status !== "unlocked" || !activeCAddress || surface === "confirm") return;
-    let active = true;
-    void Promise.allSettled([
-      turqApi.getAccount(activeCAddress),
-      turqApi.listApprovals(activeCAddress),
-      turqApi.listAccountActivity(activeCAddress),
-    ]).then(([acctRes, appRes, activityRes]) => {
-      if (!active) return;
-      if (acctRes.status === "fulfilled") setAccountInfo(acctRes.value);
-      if (appRes.status === "fulfilled") {
-        setApprovals(appRes.value);
-        if (extension?.badge) {
-          const count = appRes.value.filter((a) => a.status === "PENDING_APPROVAL").length;
-          void extension.badge.syncCount(count);
+    void refreshWalletData(activeCAddress);
+    const scheduler = walletRefresh.createSseRefreshScheduler({
+      onRefresh: () => refreshWalletData(activeCAddress),
+    });
+    const unsubscribe = turqApi.subscribeApprovalStream(
+      activeCAddress,
+      (ev) => {
+        scheduler.schedule();
+        if (ev.status === "PENDING_APPROVAL") {
+          announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
+            action: { label: "Review", href: "/agents" },
+          });
         }
-      }
-      if (activityRes.status === "fulfilled") setActivity(activityRes.value);
-    });
-    const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
-      void refreshWalletData(activeCAddress);
-      if (ev.status === "PENDING_APPROVAL") {
-        announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
-          action: { label: "Review", href: "/agents" },
-        });
-      }
-    });
+      },
+      undefined,
+      () => {
+        scheduler.schedule();
+      },
+    );
     return () => {
-      active = false;
+      scheduler.dispose();
       unsubscribe();
+      walletRefresher.cancel();
     };
   }, [
     activeCAddress,
     announceNotice,
     endpoints?.apiUrl,
-    extension,
     refreshWalletData,
     status,
     surface,
     turqApi,
+    walletRefresh,
+    walletRefresher,
   ]);
 
   const factoryContractId = useMemo(() => {
@@ -753,10 +761,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <WalletContext.Provider value={value}>
+    <WalletContext value={value}>
       {children}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-    </WalletContext.Provider>
+    </WalletContext>
   );
 }
 

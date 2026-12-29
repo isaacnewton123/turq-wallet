@@ -102,7 +102,7 @@ export function SettingsView() {
     navigation.push("/");
   };
 
-  const handleExportMnemonic = async (e: React.FormEvent) => {
+  const handleExportMnemonic = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       const phrase = await services.cryptoWorker.exportMnemonic(revealPassphrase);
@@ -140,7 +140,7 @@ export function SettingsView() {
     });
   };
 
-  const handleRotateSigner = async (e: React.FormEvent) => {
+  const handleRotateSigner = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
     if (!/^[0-9a-fA-F]{3904}$/.test(cleanHex)) {
@@ -182,7 +182,7 @@ export function SettingsView() {
     announceNotice("info", "Disconnected all websites.");
   };
 
-  const handleSaveEndpoints = async (e: React.FormEvent) => {
+  const handleSaveEndpoints = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!endpointsApi || endpointBusy) return;
     setEndpointBusy(true);
