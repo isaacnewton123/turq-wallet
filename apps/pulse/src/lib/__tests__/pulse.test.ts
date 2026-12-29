@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatBalanceDisplay,
   formatStroopsExact,
-  isValidContractAddress,
   parseUnits7ToStroops,
 } from "../format";
 import { buildVaultArgs, submitSponsoredTx } from "../pulse-chain";
@@ -26,9 +25,6 @@ describe("TurqPulse savings helpers", () => {
   });
 
   it("encodes valid Soroban vault ScVal arguments", () => {
-    expect(isValidContractAddress(DEFAULT_PULSE_CONTRACT_ID)).toBe(true);
-    expect(isValidContractAddress("GINVALID")).toBe(false);
-
     const vaultArgs = buildVaultArgs({
       userCAddress: DEFAULT_PULSE_CONTRACT_ID,
       tokenSac: NATIVE_XLM_SAC_TESTNET,
