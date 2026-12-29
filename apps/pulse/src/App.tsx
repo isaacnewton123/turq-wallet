@@ -203,9 +203,8 @@ export default function App() {
       setAccount(connected);
       setWalletMode(mode);
       setConnectMenuOpen(false);
-      const info = health ?? (await loadHealth());
-      if (info) {
-        await refreshBalances(connected.cAddress, info);
+      if (!health) {
+        await loadHealth();
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not connect Turq Wallet.");
