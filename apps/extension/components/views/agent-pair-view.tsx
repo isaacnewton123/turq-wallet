@@ -67,8 +67,6 @@ export function AgentPairView() {
 
   useEffect(() => {
     if (!pairingId) {
-      setLoadError("Missing pairing session ID.");
-      setLoading(false);
       return;
     }
     let active = true;
@@ -97,7 +95,10 @@ export function AgentPairView() {
 
   if (!identity) return null;
 
-  if (loading) {
+  const effectiveLoading = Boolean(pairingId) && loading;
+  const effectiveLoadError = pairingId ? loadError : "Missing pairing session ID.";
+
+  if (effectiveLoading) {
     return (
       <FullReviewScaffold
         headerLabel="Sign in with Turq"
@@ -112,7 +113,7 @@ export function AgentPairView() {
     );
   }
 
-  if (loadError || !session) {
+  if (effectiveLoadError || !session) {
     return (
       <FullReviewScaffold
         headerLabel="Sign in with Turq"
@@ -129,7 +130,7 @@ export function AgentPairView() {
           </button>
         }
       >
-        <ReviewErrorBox>{loadError ?? "Pairing session not found."}</ReviewErrorBox>
+        <ReviewErrorBox>{effectiveLoadError ?? "Pairing session not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
   }

@@ -241,7 +241,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify packages/wallet-core
-        run: pnpm --filter @turq/wallet-core typecheck
+        run: |
+          pnpm --filter @turq/wallet-core lint
+          pnpm --filter @turq/wallet-core typecheck
 
       - name: Setup Chrome
         id: setup-chrome
@@ -249,9 +251,10 @@ jobs:
         with:
           chrome-version: stable
 
-      - name: Typecheck, test, and build apps/extension
+      - name: Lint, typecheck, test, and build apps/extension
         working-directory: apps/extension
         run: |
+          pnpm lint
           pnpm compile
           pnpm test
           pnpm build:all
@@ -287,6 +290,7 @@ jobs:
       - name: Verify apps/pulse
         working-directory: apps/pulse
         run: |
+          pnpm lint
           pnpm typecheck
           pnpm test
           pnpm build

@@ -90,8 +90,6 @@ export function ConfirmDappView() {
 
   useEffect(() => {
     if (!reqId) {
-      setErrorMsg("Missing approval request identifier.");
-      setLoading(false);
       return;
     }
     let active = true;
@@ -242,7 +240,10 @@ export function ConfirmDappView() {
     }
   };
 
-  if (loading) {
+  const effectiveLoading = Boolean(reqId) && loading;
+  const effectiveErrorMsg = reqId ? errorMsg : "Missing approval request identifier.";
+
+  if (effectiveLoading) {
     return (
       <FullReviewScaffold headerLabel="Wallet Review" title="Loading request…">
         <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted">
@@ -252,7 +253,7 @@ export function ConfirmDappView() {
     );
   }
 
-  if (errorMsg || !request) {
+  if (effectiveErrorMsg || !request) {
     return (
       <FullReviewScaffold
         headerLabel="Wallet Review"
@@ -267,7 +268,7 @@ export function ConfirmDappView() {
           </button>
         }
       >
-        <ReviewErrorBox>{errorMsg ?? "Approval request not found."}</ReviewErrorBox>
+        <ReviewErrorBox>{effectiveErrorMsg ?? "Approval request not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
   }

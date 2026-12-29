@@ -9,13 +9,17 @@ Required tools:
 - Rust `1.91+` with targets `wasm32v1-none` and `wasm32-unknown-unknown`
 - Stellar CLI `30.0.0+`
 - `wasm-pack` `0.13+`
-- Node.js `22+`, `pnpm`, and `bun`
+- Node.js `22+` and `pnpm`
+- [`lefthook`](https://github.com/evilmartians/lefthook) for local pre-commit checks
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
+lefthook install
 stellar contract build
-wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
+
+Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.yml`, which automatically runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`/`.tsx` files in `packages/wallet-core`, `apps/web`, `apps/extension`, and `apps/pulse`.
 
 ## Workspace Structure
 
@@ -41,9 +45,10 @@ cargo test --workspace
 For web, extension, and pulse changes:
 
 ```bash
+pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
-cd apps/pulse && pnpm typecheck && pnpm test && pnpm build
+cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
+cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
 ## Security Rules

@@ -137,6 +137,12 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Pre-Commit Verification Gate
 
+Install the repository's automated pre-commit hooks once per clone so staged Rust formatting and staged TypeScript/TSX ESLint checks run automatically before every commit:
+
+```bash
+lefthook install
+```
+
 Contributors MUST run and pass all checks below with zero warnings or failures before creating any commit:
 
 ```bash
@@ -155,10 +161,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, unit tests, build, packaging, and E2E
-pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && pnpm compile && pnpm test && pnpm build:all && pnpm zip:all && pnpm test:e2e
-cd apps/pulse && pnpm typecheck && pnpm test && pnpm build
+cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm zip:all && pnpm test:e2e
+cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 # 6. Mintlify documentation validation (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
 cd mintlify && mint validate && mint broken-links
