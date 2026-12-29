@@ -154,13 +154,25 @@ wasm-pack test --headless --chrome crates/turq-crypto
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 5. Frontend lint, typecheck, unit tests, build, and E2E
+# 5. Frontend lint, typecheck, unit tests, build, packaging, and E2E
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run compile && bun run test && bun run build:all
+cd apps/extension && bun run compile && bun run test && bun run build:all && bun run zip:all
 cd apps/pulse && bun run typecheck && bun run test && bun run build
 
 # 6. Mintlify documentation validation
 cd mintlify && mint validate && mint broken-links
+```
+
+### Extension Release Flow & Artifact Verification
+
+Extension releases are published automatically by `.github/workflows/release.yml` when a semver tag (`vX.Y.Z`) matching `apps/extension/package.json` `"version"` is pushed. The workflow validates tag/version parity, rebuilds `crates/turq-crypto` WASM from tagged source, runs `bun run compile && bun run test`, packages all 5 browser ZIPs (`chrome`, `brave`, `edge`, `opera`, `firefox`) plus the Firefox `sources` ZIP, generates `SHA256SUMS.txt`, signs SLSA build provenance attestations (`actions/attest-build-provenance`), and creates the GitHub Release.
+
+Verify published release artifacts locally with:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+gh attestation verify turq-wallet-<version>-chrome.zip --repo isaacnewton123/turq-wallet
+gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
 ```
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).
