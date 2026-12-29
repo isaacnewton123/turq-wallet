@@ -438,7 +438,7 @@ pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
     format!("https://stellar.expert/explorer/testnet/tx/{tx_hash}")
 }
 
-fn short_addr(addr: &str) -> String {
+pub(crate) fn short_addr(addr: &str) -> String {
     if addr.len() <= 12 {
         addr.to_owned()
     } else {
