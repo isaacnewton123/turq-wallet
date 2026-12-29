@@ -23,7 +23,7 @@
 ### 2.1 Key Custody & Memory Hygiene
 - **Zero Server Custody:** `turq-server` never receives, validates, or stores 24-word mnemonics, BIP-39 seeds, HKDF outputs, or ML-DSA-65 secret keys.
 - **Encrypted Storage at Rest:** Mnemonics are encrypted in browser IndexedDB using **Argon2id** (`64 MiB`, `t = 3`) + **AES-256-GCM** with random 16-byte salts and 12-byte nonces.
-- **Zeroization (`zeroize`):** All secret structs in `crates/turq-crypto` implement `ZeroizeOnDrop` so plaintext mnemonics, 32-byte seeds, and 4,032-byte expanded `SigningKey` buffers are wiped immediately after use.
+- **Zeroization (`zeroize`):** All secret structs in `crates/turq-crypto` implement `ZeroizeOnDrop` so plaintext mnemonics, 32-byte seeds, and 4,032-byte expanded `SigningKey` buffers are wiped on drop (including when `WasmUnlockedSigner::lock()` executes on explicit lock or after the default 15-minute inactivity auto-lock timer).
 - **Hashed Agent Tokens:** `turq-server` stores only `SHA-256(turq_tok_...)` and compares bearer tokens in constant time.
 
 ### 2.2 Cryptographic & Soroban Protocol Hardening
@@ -37,11 +37,13 @@ Before signing and broadcasting any transaction via `POST /api/v1/tx/sponsor` (a
 1. Parse `TransactionEnvelope` XDR and reject multi-operation transactions or non-Soroban operations.
 2. Verify that neither `op.source` nor any `SorobanAuthorizationEntry.credentials` references the relayer's `G...` fee-payer address (preventing relayer fund drain).
 3. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.
-4. Enforce configurable max fee ceiling and per-IP/per-wallet rate limits.
+4. Enforce configurable max fee ceiling and per-IP, per-wallet, and global hourly sponsorship rate limits (`429 Too Many Requests` when exceeded).
 
-To protect the Testnet fee-payer/faucet `G...` account from storage-rent and balance exhaustion:
+To protect the Testnet fee-payer/faucet `G...` account and RPC endpoints from storage-rent, balance, and simulation exhaustion:
 - **`POST /api/v1/accounts/deploy`:** Runs an idempotent counterfactual existence check before sponsoring (~0.36 XLM rent per new 1,952-byte key deployment) and enforces per-IP sliding-window rate limiting plus a global hourly deployment cap (`429 Too Many Requests` when exceeded).
-- **`POST /api/v1/accounts/{c_address}/fund`:** Verifies `c_address` is a valid deployed `TurqAccount` and enforces per-IP and per-`c_address` cooldown rate limits before executing the Native XLM SAC transfer.
+- **`POST /api/v1/accounts/{c_address}/fund`:** Verifies `c_address` is a valid deployed `TurqAccount` and enforces per-`c_address` cooldown, per-IP hourly, and global hourly rate limits before executing the Native XLM SAC transfer.
+- **`POST /api/v1/tx/prepare` & `POST /api/v1/pairing/start`:** Enforce per-IP and global hourly sliding-window rate limits (`check_prepare` / `check_pairing`) to prevent unauthenticated RPC simulation or pairing session floods.
+- **Trusted Proxy CIDR Validation:** Client IP resolution (`resolve_client_ip` in `crates/turq-server/src/routes.rs`) only honors forwarded IP headers when `TURQ_TRUST_PROXY_HEADERS` is enabled and the direct TCP peer matches an IPv4/IPv6 IP or CIDR entry parsed via `TrustedProxyRange` (`TURQ_TRUSTED_PROXIES`), selecting either the rightmost untrusted IP in `X-Forwarded-For` or `CF-Connecting-IP` per `TURQ_PROXY_HEADER_MODE` (failing closed to the TCP peer IP on malformed headers).
 
 ### 2.4 Connector & Web Security
 - `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` prevent clickjacking of `/approve/[id]` and `/sign`.
@@ -54,15 +56,15 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
 
 ### Layer 1: `crates/turq-crypto` (Native + Browser WASM)
 - **Unit & Determinism Tests:** Verify identical 24-word mnemonic → HKDF-SHA256 → ML-DSA-65 public key (`1,952 B`) → `TurqFactory` salt across native Rust and `wasm-pack test --headless --chrome`.
-- **NIST FIPS 204 Known-Answer Vectors:** Validate `MlDsa65` keygen, deterministic signing, and verification against official NIST ACVP / FIPS 204 test vectors.
+- **Deterministic Known-Answer Vector:** `mldsa65_deterministic_known_answer_vector` validates `MlDsa65` keygen, pinned public-key SHA-256 digest, deterministic signing, and verification from a deterministic synthetic `[0..31]` (`0x00..=0x1f`) seed.
 - **Negative & Domain-Separation Tests:** Flipping 1 bit in signature, message, public key, or `ctx` string (`turq:soroban-auth:v1` vs `turq:message:v1`) must fail verification.
-- **Vault Round-Trip & Zeroize Audit:** Property tests (`proptest`) verifying Argon2id + AES-GCM decrypts with correct passphrase, fails cleanly on wrong passphrase/tampered AAD, and leaves zero plaintext remnants in dropped buffers.
+- **Vault Round-Trip & Parameter Bounds Tests:** Property test `proptest_vault_roundtrip` verifies Argon2id + AES-GCM encrypt/decrypt round-trips across random passphrases, alongside unit tests verifying wrong-passphrase rejection, tampered-AAD failure, and Argon2id `VaultParams` lower/upper bounds enforcement.
 
 ### Layer 2: Soroban Smart Contracts (`contracts/*`)
 - **Unit Tests (`soroban-sdk` `testutils`):**
   - `TurqFactory`: deterministic `get_account_address == deploy_account`, idempotent re-deploy returns same `C...` address, emits `AccountDeployed`.
   - `TurqAccount`: exercise `env.try_invoke_contract_check_auth` with real `ml_dsa` signatures; assert `Ok(())` for valid signature, `Error(Crypto, InvalidInput)` for 1-bit flipped signature, wrong key, wrong payload, or mismatched context.
-  - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` blocks oversized SEP-41 `transfer` and `approve` invocations (`ExceedsMaxPerTx = #3`).
+  - `TurqAccount` policies: verify `Frozen` blocks transfers/dApp calls (`AccountFrozen = #1`) while allowing `set_frozen(false)` and `rotate_signer`; verify `MaxPerTx` enforces cumulative caps across all six SEP-41 spending methods (`burn`, `transfer`, `approve`, `burn_from`, `transfer_muxed`, `transfer_from`) (`ExceedsMaxPerTx = #3`).
   - `TurqPulse`: verify `deposit`, `withdraw`, and `attest` fail without `TurqAccount` auth and succeed when authorized by `TurqAccount` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`).
 - **Resource Budget & Property Testing:**
   - Assert Enforcing Mode CPU instructions, memory, and tx size remain well under Protocol 30 limits (`400M` CPU, `~129 KB` tx size).

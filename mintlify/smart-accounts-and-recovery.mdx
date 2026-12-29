@@ -30,7 +30,7 @@ Every `TurqAccount` stores three fields in Soroban `instance()` storage: `OwnerP
 1. Extend instance TTL: refreshes instance TTL (`BUMP_THRESHOLD = 3 * 17,280`, `BUMP_TO = 14 * 17,280` ledgers) so active accounts remain live without high upfront rent.
 2. Verify ML-DSA-65 signature first: invokes `env.crypto().ml_dsa_65_verify` over the 32-byte `signature_payload` using `b"turq:soroban-auth:v1"`. Invalid signatures or wrong contexts trap immediately.
 3. Inspect freeze state: if `Frozen == true`, all external contract invocations fail with `AccountError::AccountFrozen` (`#1`) unless every `auth_context` targets the account itself with `set_frozen` or `rotate_signer`.
-4. Enforce cumulative `MaxPerTx`: if configured, sums `amount` (`args.get(2)`) across all `transfer` and `approve` entries in `auth_contexts` via `checked_add`, rejecting multi-transfer batch splits with `AccountError::ExceedsMaxPerTx` (`#3`).
+4. Enforce cumulative `MaxPerTx`: if configured, sums `amount` across all six SEP-41 spending methods in `auth_contexts` (`burn` at `args[1]`; `transfer`, `approve`, `burn_from`, and `transfer_muxed` at `args[2]`; `transfer_from` at `args[3]`) via `checked_add`, rejecting single-call excesses and multi-call batch splits with `AccountError::ExceedsMaxPerTx` (`#3`).
 
 ## Recovery, signer rotation, and emergency pause
 

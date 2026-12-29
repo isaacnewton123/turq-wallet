@@ -32,7 +32,7 @@ Every Turq Smart Account address derives deterministically from a 24-word Englis
    ▼
 32-byte ML-DSA Seed (xi)
    │  FIPS 204 KeyGen_internal(xi)
-   ├──▶ 4,032-byte Signing Key (ephemeral, zeroized on drop)
+   ├──▶ 4,032-byte Signing Key (cached in WasmUnlockedSigner while unlocked; zeroized on lock/drop)
    └──▶ 1,952-byte Public Key (pk)
            │  SHA-256(b"turq:account:v1" || pk)
            ▼
@@ -67,4 +67,4 @@ When a user sets a local vault password in Turq Wallet:
 1. A fresh 16-byte random salt and 12-byte AES-GCM nonce are sampled from Web Crypto CSPRNG.
 2. Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte Key Encryption Key (`KEK`). Deserialization clamps `VaultParams` (`m` in `8 MiB..=256 MiB`, `t` in `1..=16`, `p` in `1..=4`) to prevent memory/CPU exhaustion on tampered vault exports.
 3. AES-256-GCM encrypts the mnemonic with public identity metadata bound as Authenticated Associated Data (AAD).
-4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop` inside the isolated Web Worker (`apps/web/src/lib/crypto/crypto.worker.ts`) and the browser extension crypto worker (`apps/extension/lib/crypto/crypto-service.ts`), and are scrubbed immediately after every unlock or signature.
+4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop`. While unlocked, `WasmUnlockedSigner` caches the expanded `TurqKeypair` in WASM linear memory inside the shared Web Worker (`packages/wallet-core/src/crypto/crypto.worker.ts`) to avoid repeated Argon2id derivations, and drops and zeroizes it when the user explicitly locks the wallet (`lock()`) or when the default 15-minute auto-lock timer expires.
