@@ -124,6 +124,9 @@ turq-wallet/
 │   ├── turq-types/                # Shared domain types, policy schemas, and risk flags
 │   ├── turq-server/               # Axum REST/SSE API, Testnet fee-payer relayer, auditor, and rmcp MCP server
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
+├── packages/
+│   ├── wallet-core/               # Shared @turq/wallet-core types, stroops, API client, crypto worker & WASM bindings
+│   └── wallet-ui/                 # Shared @turq/wallet-ui views, components & PlatformAdapterProvider boundary
 ├── apps/
 │   ├── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
 │   ├── extension/                 # Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox)

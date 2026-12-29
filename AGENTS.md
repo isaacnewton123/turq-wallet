@@ -115,6 +115,8 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | `crates/turq-types` | Rust | Shared policy, audit, error, and approval domain models |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
+| `packages/wallet-core` | TypeScript (`@turq/wallet-core`) | Shared types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker, and `turq-crypto` WASM bindings |
+| `packages/wallet-ui` | TypeScript (React, `@turq/wallet-ui`) | Shared wallet views, review components, `WalletProvider`, and `PlatformAdapterProvider` boundary for web and extension |
 | `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
 | `apps/extension` | TypeScript (WXT + React + Vite) | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider |
 | `apps/pulse` | TypeScript (React + Vite) | Standalone TurqPulse XLM and USDC savings vault dApp (`https://pulse.turqwallet.xyz`) |
@@ -159,9 +161,11 @@ wasm-pack test --headless --chrome crates/turq-crypto
 # 4. Formatting and strict static analysis (zero warnings)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, unit tests, build, packaging, and E2E
 pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm zip:all && pnpm test:e2e
 cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
@@ -184,4 +188,4 @@ gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).
 
-End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one.
+End-to-end tests are configured in [`apps/web/e2e.config.ts`](./apps/web/e2e.config.ts) with web E2E specs in [`apps/web/tests/`](./apps/web/tests/) and extension MV3 E2E verification in [`apps/extension/scripts/verify-extension-e2e.mjs`](./apps/extension/scripts/verify-extension-e2e.mjs).

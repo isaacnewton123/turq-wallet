@@ -19,7 +19,7 @@ stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.yml`, which automatically runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`/`.tsx` files in `packages/wallet-core`, `apps/web`, `apps/extension`, and `apps/pulse`.
+Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.yml`, which automatically runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`/`.tsx` files in `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`.
 
 ## Workspace Structure
 
@@ -27,6 +27,8 @@ Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.ym
 - `crates/turq-crypto`: BIP-39, HKDF-SHA256, ML-DSA-65, and encrypted vault logic.
 - `crates/turq-types`: Shared policy, audit, error, and approval types.
 - `crates/turq-server`: Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server.
+- `packages/wallet-core` (`@turq/wallet-core`): Shared wallet types, stroop helpers, XDR/API client, crypto worker, and WASM bindings.
+- `packages/wallet-ui` (`@turq/wallet-ui`): Shared React wallet views, components, and `PlatformAdapterProvider` bridge for web and extension.
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
@@ -39,13 +41,15 @@ Run the checks for every package you touch:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-For web, extension, and pulse changes:
+For shared packages, web, extension, and pulse changes:
 
 ```bash
 pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
 cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
