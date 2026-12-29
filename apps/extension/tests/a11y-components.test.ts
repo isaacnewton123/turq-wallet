@@ -25,14 +25,6 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("react-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-dom")>();
-  return {
-    ...actual,
-    createPortal: (children: React.ReactNode) => children,
-  };
-});
-
 vi.mock("@/context/router-context", () => ({
   useExtensionRouter: () => ({
     push: vi.fn(),
@@ -103,7 +95,6 @@ describe("extension accessibility semantics", () => {
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {
-    vi.stubGlobal("document", { body: {} });
     const html = renderToStaticMarkup(React.createElement(ReceiveModal));
     expect(html).toContain("Generating QR…");
     expect(html).not.toContain('data-testid="receive-qr-svg"');
