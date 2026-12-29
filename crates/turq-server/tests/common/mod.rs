@@ -89,7 +89,10 @@ pub struct MockLedgerState {
     pub get_tx_started: Option<Arc<Notify>>,
     pub simulate_tx_delay: Option<Duration>,
     pub simulate_tx_started: Option<Arc<Notify>>,
+    pub horizon_account_delay: Option<Duration>,
+    pub horizon_account_calls: usize,
     pub fail_next_simulate_rpc: bool,
+    pub fail_simulate_methods: HashSet<String>,
     pub fail_ledger_entries: bool,
     pub ledger_entries_calls: usize,
     pub ledger_entries_delay: Option<Duration>,
@@ -129,7 +132,10 @@ impl Default for MockLedgerState {
             get_tx_started: None,
             simulate_tx_delay: None,
             simulate_tx_started: None,
+            horizon_account_delay: None,
+            horizon_account_calls: 0,
             fail_next_simulate_rpc: false,
+            fail_simulate_methods: HashSet::new(),
             fail_ledger_entries: false,
             ledger_entries_calls: 0,
             ledger_entries_delay: None,
@@ -231,6 +237,23 @@ impl MockStellarControl {
 
     pub async fn set_fail_next_simulate_rpc(&self, fail: bool) {
         self.ledger.lock().await.fail_next_simulate_rpc = fail;
+    }
+
+    pub async fn set_horizon_account_delay(&self, delay: Option<Duration>) {
+        self.ledger.lock().await.horizon_account_delay = delay;
+    }
+
+    pub async fn horizon_account_calls(&self) -> usize {
+        self.ledger.lock().await.horizon_account_calls
+    }
+
+    pub async fn set_fail_simulate_method(&self, method: &str, fail: bool) {
+        let mut guard = self.ledger.lock().await;
+        if fail {
+            guard.fail_simulate_methods.insert(method.to_owned());
+        } else {
+            guard.fail_simulate_methods.remove(method);
+        }
     }
 
     pub async fn record_settled_tx(&self, tx_hash: &str, ledger_seq: u32) {
@@ -473,6 +496,14 @@ async fn mock_horizon_account(
     AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
     AxumPath(g_address): AxumPath<String>,
 ) -> impl IntoResponse {
+    let delay = {
+        let mut state = ledger.lock().await;
+        state.horizon_account_calls += 1;
+        state.horizon_account_delay
+    };
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
     let state = ledger.lock().await;
     if let Some(acct) = state.horizon_accounts.get(&g_address) {
         return (StatusCode::OK, Json(acct.clone())).into_response();
@@ -729,6 +760,15 @@ async fn handle_simulate_tx(
             }))
         }
         OperationBody::InvokeHostFunction(ihf) => {
+            if let HostFunction::InvokeContract(args) = &ihf.host_function {
+                let method_name = args.function_name.0.to_utf8_string_lossy();
+                if state.fail_simulate_methods.contains(&method_name) {
+                    return Err((
+                        -32000,
+                        format!("mock RPC simulation failure for {method_name}"),
+                    ));
+                }
+            }
             let source_g = muxed_to_g(&v1.tx.source_account);
             match execute_or_sim_host_fn(
                 &mut state,

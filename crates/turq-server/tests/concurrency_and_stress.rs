@@ -1720,3 +1720,190 @@ async fn tx_bad_seq_resynchronizes_sequence_cache_from_get_ledger_entries_and_re
         "relayer must resynchronize sequence from getLedgerEntries after tx_bad_seq drift"
     );
 }
+
+#[tokio::test]
+async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_single_locked_policy_load(
+) {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let router_contract = common::dummy_c_address(0x77);
+    let recipient = common::dummy_g_address(0x78);
+
+    // Issue scoped token with 10 XLM per-tx limit and 15 XLM daily limit.
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Single Load Contract Agent",
+        "scopes": ["propose:contract_call"],
+        "per_tx_limit_stroops": "100000000",
+        "daily_limit_stroops": "150000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [&router_contract, NATIVE_XLM_SAC_TESTNET],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_res: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(tok_res["raw_token"].as_str().unwrap())
+        .await
+        .unwrap();
+
+    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
+    let other_sc = strkey_to_sc_address(&recipient).unwrap();
+    let make_recorded_auth = |method: &str, transfer_stroops: i128| {
+        vec![stellar_xdr::SorobanAuthorizationEntry {
+            credentials: stellar_xdr::SorobanCredentials::AddressV2(
+                stellar_xdr::SorobanAddressCredentials {
+                    address: wallet_sc.clone(),
+                    nonce: 777,
+                    signature_expiration_ledger: 60_000,
+                    signature: stellar_xdr::ScVal::Void,
+                },
+            ),
+            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
+                function: stellar_xdr::SorobanAuthorizedFunction::ContractFn(
+                    stellar_xdr::InvokeContractArgs {
+                        contract_address: strkey_to_sc_address(&router_contract).unwrap(),
+                        function_name: stellar_xdr::ScSymbol(method.try_into().unwrap()),
+                        args: vec![stellar_xdr::ScVal::Address(wallet_sc.clone())]
+                            .try_into()
+                            .unwrap(),
+                    },
+                ),
+                sub_invocations: vec![stellar_xdr::SorobanAuthorizedInvocation {
+                    function: stellar_xdr::SorobanAuthorizedFunction::ContractFn(
+                        stellar_xdr::InvokeContractArgs {
+                            contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
+                            function_name: stellar_xdr::ScSymbol("transfer".try_into().unwrap()),
+                            args: vec![
+                                stellar_xdr::ScVal::Address(wallet_sc.clone()),
+                                stellar_xdr::ScVal::Address(other_sc.clone()),
+                                i128_to_scval(transfer_stroops),
+                            ]
+                            .try_into()
+                            .unwrap(),
+                        },
+                    ),
+                    sub_invocations: Vec::new().try_into().unwrap(),
+                }]
+                .try_into()
+                .unwrap(),
+            },
+        }]
+    };
+
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "swap_80m",
+            make_recorded_auth("swap_80m", 80_000_000),
+        )
+        .await;
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "swap_70m",
+            make_recorded_auth("swap_70m", 70_000_000),
+        )
+        .await;
+
+    let make_input = |method: &str| ProposeContractCallInput {
+        contract_id: router_contract.clone(),
+        method: method.to_owned(),
+        args: vec![turq_types::ContractCallArg {
+            arg_type: "address".to_owned(),
+            value: json!(c_address),
+        }],
+        estimated_value_stroops: StroopAmount::ZERO,
+        reason: Some("recorded auth budget check".to_owned()),
+    };
+
+    // 1. First call: 80M recorded auth (with 0 estimated_value_stroops) succeeds and consumes 80M.
+    // Expected policy loads: 1 preliminary (pre-simulation) + 1 under wallet_lock = 2 total.
+    let loads_before_1 = harness.state.db.policy_load_count();
+    let prop1 = harness
+        .state
+        .propose_contract_call_action(&auth_tok, &make_input("swap_80m"))
+        .await
+        .expect("first 80M contract call should succeed");
+    let loads_delta_1 = harness.state.db.policy_load_count() - loads_before_1;
+    assert_eq!(
+        loads_delta_1, 2,
+        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_1}"
+    );
+    let rec1 = harness
+        .state
+        .db
+        .get_approval(&prop1.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec1.amount_stroops, StroopAmount(80_000_000));
+
+    // 2. Second call: another 80M recorded auth would total 160M > 150M daily limit -> rejected.
+    let loads_before_2 = harness.state.db.policy_load_count();
+    let err2 = harness
+        .state
+        .propose_contract_call_action(&auth_tok, &make_input("swap_80m"))
+        .await
+        .expect_err("second 80M contract call must exceed 150M daily limit");
+    assert_eq!(err2.0, McpErrorCode::PolicyLimitExceeded);
+    let loads_delta_2 = harness.state.db.policy_load_count() - loads_before_2;
+    assert_eq!(
+        loads_delta_2, 2,
+        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_2}"
+    );
+
+    // 3. Third call: 70M recorded auth brings rolling 24h total to exact 150M daily limit -> succeeds.
+    let loads_before_3 = harness.state.db.policy_load_count();
+    let prop3 = harness
+        .state
+        .propose_contract_call_action(&auth_tok, &make_input("swap_70m"))
+        .await
+        .expect("70M contract call reaching exact 150M daily limit should succeed");
+    let loads_delta_3 = harness.state.db.policy_load_count() - loads_before_3;
+    assert_eq!(
+        loads_delta_3, 2,
+        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_3}"
+    );
+    let rec3 = harness
+        .state
+        .db
+        .get_approval(&prop3.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec3.amount_stroops, StroopAmount(70_000_000));
+}
