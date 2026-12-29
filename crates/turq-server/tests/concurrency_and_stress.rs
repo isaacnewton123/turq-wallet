@@ -449,18 +449,19 @@ async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement(
         )
         .await
         .unwrap();
-    let item1: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, p1.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item1_path = format!("/api/v1/approvals/item/{}", p1.approval_id);
+    let item1: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item1_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item1_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed1 = sign_soroban_auth_entries(
         item1["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -517,18 +518,19 @@ async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement(
         )
         .await
         .unwrap();
-    let item2: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, p2.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item2_path = format!("/api/v1/approvals/item/{}", p2.approval_id);
+    let item2: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item2_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item2_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed2 = sign_soroban_auth_entries(
         item2["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -746,18 +748,19 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
         .await
         .unwrap();
 
-    let item_a: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, prop_a.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item_a_path = format!("/api/v1/approvals/item/{}", prop_a.approval_id);
+    let item_a: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_a_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item_a_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed_a = sign_soroban_auth_entries(
         item_a["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -1177,18 +1180,19 @@ async fn pre_broadcast_rpc_error_reverts_submitting_to_pending_for_clean_retry()
         .await
         .unwrap();
 
-    let item: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, prop.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item_path = format!("/api/v1/approvals/item/{}", prop.approval_id);
+    let item: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed_xdr = sign_soroban_auth_entries(
         item["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -1395,18 +1399,19 @@ async fn startup_recovery_reconciles_and_reverts_submitting_approvals_without_do
         .is_empty());
 
     // Verify settled and failed-unknown approvals cannot be double-submitted (409).
-    let item_settled: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, apr_settled.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item_settled_path = format!("/api/v1/approvals/item/{}", apr_settled.approval_id);
+    let item_settled: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_settled_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item_settled_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed_settled = sign_soroban_auth_entries(
         item_settled["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -1426,4 +1431,292 @@ async fn startup_recovery_reconciles_and_reverts_submitting_approvals_without_do
         .await
         .unwrap();
     assert_eq!(dup_after_restart.status(), 409);
+}
+
+async fn prepare_signed_transfer_xdr(
+    harness: &common::TestHarness,
+    kp: &turq_crypto::TurqKeypair,
+    c_address: &str,
+    recipient: &str,
+    amount_stroops: i128,
+) -> String {
+    let (unsigned_xdr, _) = harness
+        .state
+        .relayer
+        .prepare_recording_proposal_xdr(
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            vec![
+                stellar_xdr::ScVal::Address(strkey_to_sc_address(c_address).unwrap()),
+                stellar_xdr::ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
+                i128_to_scval(amount_stroops),
+            ],
+        )
+        .await
+        .expect("recording");
+    sign_soroban_auth_entries(
+        &unsigned_xdr,
+        STELLAR_TESTNET_PASSPHRASE,
+        c_address,
+        kp,
+        55_000,
+    )
+    .expect("sign")
+}
+
+#[tokio::test]
+async fn ten_concurrent_sponsored_submissions_poll_finality_concurrently() {
+    let harness = Arc::new(spawn_test_server(|_| {}).await);
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let (seq_before, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let mut signed_xdrs = Vec::with_capacity(10);
+    for _ in 0..10 {
+        signed_xdrs.push(
+            prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await,
+        );
+    }
+
+    // Configure a 2-second mock RPC finality delay: serialized polling across 10 txs would take >= 20s.
+    let finality_delay = Duration::from_secs(2);
+    harness.stellar.set_finality_delay(finality_delay).await;
+
+    let started = Instant::now();
+    let futs = signed_xdrs.into_iter().map(|xdr| {
+        let h = harness.clone();
+        tokio::spawn(async move {
+            let resp = h
+                .http
+                .post(format!("{}/api/v1/tx/sponsor", h.base_url))
+                .json(&json!({ "signed_tx_xdr": xdr }))
+                .send()
+                .await
+                .expect("sponsor");
+            assert_eq!(resp.status(), 200);
+            resp.json::<Value>().await.expect("json")
+        })
+    });
+
+    let settled = join_all(futs).await;
+    let elapsed = started.elapsed();
+
+    for res in settled {
+        let body = res.expect("join");
+        assert_eq!(body["status"], "SUCCESS");
+    }
+
+    let serialized_lower_bound = finality_delay * 10;
+    let speedup = serialized_lower_bound.as_secs_f64() / elapsed.as_secs_f64();
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "10 concurrent submissions with 2s finality delay took {elapsed:?} (expected < 5s)"
+    );
+    assert!(
+        speedup > 3.0,
+        "concurrent finality polling speedup was {speedup:.2}x (expected > 3.0x over {serialized_lower_bound:?} serialized baseline)"
+    );
+
+    let (seq_after, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seq_after, seq_before + 10);
+}
+
+#[tokio::test]
+async fn slow_poll_transaction_does_not_block_second_send_transaction() {
+    let harness = Arc::new(spawn_test_server(|_| {}).await);
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let signed1 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+    let signed2 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+
+    harness.stellar.clear_send_tx_timestamps().await;
+    harness
+        .stellar
+        .set_finality_delay(Duration::from_secs(2))
+        .await;
+
+    // Launch Tx 1 and wait until it has been accepted by `sendTransaction` and is polling `getTransaction`.
+    let h1 = harness.clone();
+    let tx1_handle = tokio::spawn(async move {
+        let resp = h1
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", h1.base_url))
+            .json(&json!({ "signed_tx_xdr": signed1 }))
+            .send()
+            .await
+            .expect("tx1");
+        assert_eq!(resp.status(), 200);
+        resp.json::<Value>().await.expect("tx1 json")
+    });
+
+    let wait_tx1 = tokio::time::timeout(Duration::from_secs(2), async {
+        while harness.stellar.send_tx_count().await < 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        wait_tx1.is_ok(),
+        "tx1 did not reach sendTransaction in time"
+    );
+
+    // Launch Tx 2 while Tx 1 is stuck in its 2-second poll_transaction loop.
+    let h2 = harness.clone();
+    let tx2_handle = tokio::spawn(async move {
+        let resp = h2
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", h2.base_url))
+            .json(&json!({ "signed_tx_xdr": signed2 }))
+            .send()
+            .await
+            .expect("tx2");
+        assert_eq!(resp.status(), 200);
+        resp.json::<Value>().await.expect("tx2 json")
+    });
+
+    // If `submit_mutex` were held across `poll_transaction`, Tx 2 could not reach `sendTransaction`
+    // until after Tx 1's 2-second finality poll finished.
+    let wait_tx2 = tokio::time::timeout(Duration::from_millis(1000), async {
+        while harness.stellar.send_tx_count().await < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        wait_tx2.is_ok(),
+        "tx2 was blocked from entering sendTransaction while tx1 was polling finality"
+    );
+    assert!(
+        !tx1_handle.is_finished(),
+        "tx2 should enter sendTransaction before tx1 finishes polling"
+    );
+
+    let (r1, r2) = tokio::join!(tx1_handle, tx2_handle);
+    assert_eq!(r1.unwrap()["status"], "SUCCESS");
+    assert_eq!(r2.unwrap()["status"], "SUCCESS");
+}
+
+#[tokio::test]
+async fn tx_bad_seq_resynchronizes_sequence_cache_from_get_ledger_entries_and_retries() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+    // Submit Tx 1 normally to warm the relayer's local `last_accepted_seq` cache.
+    let signed1 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+    let resp1 = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": signed1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp1.status(), 200);
+
+    let (seq_after_tx1, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Inject a `tx_bad_seq` response with +5 external sequence drift on the next sendTransaction.
+    let signed2 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+    let ledger_calls_before = harness.stellar.get_ledger_entries_calls().await;
+    harness.stellar.inject_bad_seq_with_drift(5).await;
+
+    let resp2 = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": signed2 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), 200);
+    let body2: Value = resp2.json().await.unwrap();
+    assert_eq!(body2["status"], "SUCCESS");
+
+    let ledger_calls_after = harness.stellar.get_ledger_entries_calls().await;
+    assert!(
+        ledger_calls_after >= ledger_calls_before + 2,
+        "expected getLedgerEntries to be called both initially and on tx_bad_seq resync (before={ledger_calls_before}, after={ledger_calls_after})"
+    );
+
+    let (seq_after_tx2, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        seq_after_tx2,
+        seq_after_tx1 + 5 + 1,
+        "relayer must resynchronize sequence from getLedgerEntries after tx_bad_seq drift"
+    );
 }

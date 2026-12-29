@@ -38,16 +38,17 @@
   --on-surface-variant: #526273;
   --outline: #8394a6;
   --outline-variant: rgba(15, 23, 32, 0.1);
-  --primary: #0284c7;
+  --input-border: #6b7c8e;
+  --primary: #0369a1;
   --on-primary: #ffffff;
   --primary-container: #0369a1;
   --on-primary-container: #f0f9ff;
   --secondary-container: #e0f2fe;
   --on-secondary-container: #0369a1;
   --accent: #0ea5e9;
-  --success: #059669;
-  --warning: #b45309;
-  --error: #e11d48;
+  --success: #047857;
+  --warning: #92400e;
+  --error: #be123c;
   --on-error: #ffffff;
   --error-container: #ffe4e6;
   --on-error-container: #9f1239;
@@ -68,6 +69,7 @@ html.dark {
   --on-surface-variant: #94a3b8;
   --outline: #64748b;
   --outline-variant: rgba(255, 255, 255, 0.1);
+  --input-border: #64748b;
   --primary: #38bdf8;
   --on-primary: #061826;
   --primary-container: #0284c7;
@@ -97,6 +99,7 @@ html.dark {
   --color-muted: var(--on-surface-variant);
   --color-outline: var(--outline);
   --color-hairline: var(--outline-variant);
+  --color-input-border: var(--input-border);
   --color-primary: var(--primary);
   --color-on-primary: var(--on-primary);
   --color-primary-container: var(--primary-container);
@@ -214,6 +217,11 @@ a,
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+[role="dialog"][tabindex="-1"]:focus,
+[role="dialog"][tabindex="-1"]:focus-visible {
+  outline: none;
 }
 
 select,

@@ -98,6 +98,9 @@ CREATE TABLE IF NOT EXISTS server_meta (
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
     ON approval_requests (c_address, status, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_approval_requests_token_status_created
+    ON approval_requests (token_id, status, created_at, amount_stroops);
+
 CREATE INDEX IF NOT EXISTS idx_tokens_wallet_active
     ON scoped_tokens (c_address, revoked_at);
 
@@ -815,6 +818,8 @@ impl TurqDb {
         &self,
         c_address: &str,
     ) -> Result<Vec<ScopedTokenSummary>, AppError> {
+        const SQLITE_IN_CHUNK_SIZE: usize = 500;
+
         let now = Utc::now();
         self.expire_stale_approvals_for_wallet(c_address, now)
             .await?;
@@ -830,20 +835,56 @@ impl TurqDb {
         .fetch_all(&self.pool)
         .await?;
 
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let token_ids: Vec<String> = rows
+            .iter()
+            .map(|row| row.try_get("token_id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cutoff = format_rfc3339(now - chrono::TimeDelta::hours(24));
+
+        let mut usage_by_token: HashMap<String, StroopAmount> =
+            HashMap::with_capacity(token_ids.len());
+        for chunk in token_ids.chunks(SQLITE_IN_CHUNK_SIZE) {
+            let mut qb: sqlx::QueryBuilder<'_, sqlx::Sqlite> = sqlx::QueryBuilder::new(
+                "SELECT token_id, amount_stroops
+                 FROM approval_requests
+                 WHERE token_id IN (",
+            );
+            let mut separated = qb.separated(", ");
+            for token_id in chunk {
+                separated.push_bind(token_id);
+            }
+            qb.push(") AND status IN ('PENDING_APPROVAL', 'SUBMITTING', 'APPROVED_SETTLED') AND created_at >= ");
+            qb.push_bind(&cutoff);
+
+            let usage_rows = qb.build().fetch_all(&self.pool).await?;
+            for usage_row in usage_rows {
+                let token_id: String = usage_row.try_get("token_id")?;
+                let amount_str: String = usage_row.try_get("amount_stroops")?;
+                let amt: StroopAmount = amount_str.parse()?;
+                let entry = usage_by_token.entry(token_id).or_insert(StroopAmount::ZERO);
+                *entry = entry.checked_add(amt)?;
+            }
+        }
+
         let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            out.push(self.decode_token_summary(row, now).await?);
+        for (row, token_id) in rows.into_iter().zip(token_ids) {
+            let daily_used = usage_by_token
+                .remove(&token_id)
+                .unwrap_or(StroopAmount::ZERO);
+            out.push(Self::decode_token_summary(row, daily_used)?);
         }
         Ok(out)
     }
 
-    async fn decode_token_summary(
-        &self,
+    fn decode_token_summary(
         row: sqlx::sqlite::SqliteRow,
-        now: DateTime<Utc>,
+        daily_used: StroopAmount,
     ) -> Result<ScopedTokenSummary, AppError> {
         let token_id: String = row.try_get("token_id")?;
-        let daily_used = self.compute_rolling_24h_used(&token_id, now).await?;
         let decoded = decode_token_policy(&row)?;
         Ok(ScopedTokenSummary {
             token_id,
@@ -877,7 +918,10 @@ impl TurqDb {
         .fetch_optional(&self.pool)
         .await?;
         match row {
-            Some(r) => Ok(Some(self.decode_token_summary(r, now).await?)),
+            Some(r) => {
+                let daily_used = self.compute_rolling_24h_used(token_id, now).await?;
+                Ok(Some(Self::decode_token_summary(r, daily_used)?))
+            }
             None => Ok(None),
         }
     }
@@ -1493,25 +1537,24 @@ impl TurqDb {
                 .await?;
         }
 
-        let cancelled_ids: Vec<String> = sqlx::query_scalar(
-            "SELECT approval_id FROM approval_requests
-             WHERE token_id = ? AND status = 'PENDING_APPROVAL'",
-        )
-        .bind(token_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
-        sqlx::query(
+        let cancelled_rows = sqlx::query(
             "UPDATE approval_requests
              SET status = 'CANCELLED_BY_FREEZE',
                  error_message = 'scoped agent token was revoked by wallet owner',
                  updated_at = ?
-             WHERE token_id = ? AND status = 'PENDING_APPROVAL'",
+             WHERE token_id = ? AND status = 'PENDING_APPROVAL'
+             RETURNING *",
         )
         .bind(&now_str)
         .bind(token_id)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
+
+        let cancelled: Vec<ApprovalRecord> = cancelled_rows
+            .into_iter()
+            .map(Self::row_to_approval)
+            .collect::<Result<Vec<_>, _>>()?;
+        let cancelled_ids: Vec<&str> = cancelled.iter().map(|r| r.approval_id.as_str()).collect();
 
         let meta = serde_json::json!({
             "token_id": token_id,
@@ -1531,17 +1574,7 @@ impl TurqDb {
         .await?;
         tx.commit().await?;
 
-        self.load_approvals_by_ids(&cancelled_ids).await
-    }
-
-    async fn load_approvals_by_ids(&self, ids: &[String]) -> Result<Vec<ApprovalRecord>, AppError> {
-        let mut records = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(rec) = self.get_approval_raw(id).await? {
-                records.push(rec);
-            }
-        }
-        Ok(records)
+        Ok(cancelled)
     }
 
     async fn require_pending_pairing_session(&self, pairing_id: &str) -> Result<(), AppError> {
@@ -1970,29 +2003,27 @@ impl TurqDb {
             return Err(AppError::not_found("NOT_FOUND", "wallet not found"));
         }
 
-        let mut cancelled_ids: Vec<String> = Vec::new();
+        let mut cancelled: Vec<ApprovalRecord> = Vec::new();
         if is_frozen {
-            cancelled_ids = sqlx::query_scalar(
-                "SELECT approval_id FROM approval_requests
-                 WHERE c_address = ? AND status = 'PENDING_APPROVAL'",
-            )
-            .bind(c_address)
-            .fetch_all(&mut *tx)
-            .await?;
-
-            sqlx::query(
+            let cancelled_rows = sqlx::query(
                 "UPDATE approval_requests
                  SET status = 'CANCELLED_BY_FREEZE',
                      error_message = 'cancelled due to emergency wallet freeze',
                      updated_at = ?
-                 WHERE c_address = ? AND status = 'PENDING_APPROVAL'",
+                 WHERE c_address = ? AND status = 'PENDING_APPROVAL'
+                 RETURNING *",
             )
             .bind(&now_str)
             .bind(c_address)
-            .execute(&mut *tx)
+            .fetch_all(&mut *tx)
             .await?;
+            cancelled = cancelled_rows
+                .into_iter()
+                .map(Self::row_to_approval)
+                .collect::<Result<Vec<_>, _>>()?;
         }
 
+        let cancelled_ids: Vec<&str> = cancelled.iter().map(|r| r.approval_id.as_str()).collect();
         let action = if is_frozen {
             "wallet_frozen"
         } else {
@@ -2009,7 +2040,7 @@ impl TurqDb {
         .await?;
         tx.commit().await?;
 
-        self.load_approvals_by_ids(&cancelled_ids).await
+        Ok(cancelled)
     }
 
     async fn expire_stale_approvals_for_wallet(

@@ -59,6 +59,7 @@ pub struct MockSmartAccount {
 pub struct SettledMockTx {
     pub hash: String,
     pub ledger: u32,
+    pub available_at: tokio::time::Instant,
 }
 
 pub struct MockLedgerState {
@@ -68,6 +69,10 @@ pub struct MockLedgerState {
     pub simulated_min_resource_fee: u64,
     pub simulate_tx_calls: usize,
     pub next_nonce: i64,
+    pub finality_delay: Duration,
+    pub send_tx_timestamps: Vec<tokio::time::Instant>,
+    pub get_ledger_entries_calls: usize,
+    pub inject_bad_seq_once: Option<i64>,
     pub classic_accounts: HashMap<String, MockClassicAccount>,
     pub uploaded_wasms: HashSet<[u8; 32]>,
     pub deployed_contracts: HashSet<String>,
@@ -98,6 +103,10 @@ impl Default for MockLedgerState {
             simulated_min_resource_fee: 450_000,
             simulate_tx_calls: 0,
             next_nonce: 100,
+            finality_delay: Duration::ZERO,
+            send_tx_timestamps: Vec::new(),
+            get_ledger_entries_calls: 0,
+            inject_bad_seq_once: None,
             classic_accounts: HashMap::new(),
             uploaded_wasms: HashSet::new(),
             deployed_contracts: deployed,
@@ -133,6 +142,26 @@ impl MockStellarControl {
 
     pub async fn set_min_resource_fee(&self, fee: u64) {
         self.ledger.lock().await.simulated_min_resource_fee = fee;
+    }
+
+    pub async fn set_finality_delay(&self, delay: Duration) {
+        self.ledger.lock().await.finality_delay = delay;
+    }
+
+    pub async fn inject_bad_seq_with_drift(&self, seq_drift: i64) {
+        self.ledger.lock().await.inject_bad_seq_once = Some(seq_drift);
+    }
+
+    pub async fn clear_send_tx_timestamps(&self) {
+        self.ledger.lock().await.send_tx_timestamps.clear();
+    }
+
+    pub async fn send_tx_count(&self) -> usize {
+        self.ledger.lock().await.send_tx_timestamps.len()
+    }
+
+    pub async fn get_ledger_entries_calls(&self) -> usize {
+        self.ledger.lock().await.get_ledger_entries_calls
     }
 
     pub async fn set_sac_balance(&self, sac: &str, holder: &str, stroops: i128) {
@@ -198,6 +227,7 @@ impl MockStellarControl {
             SettledMockTx {
                 hash: tx_hash.to_owned(),
                 ledger: ledger_seq,
+                available_at: tokio::time::Instant::now(),
             },
         );
     }
@@ -452,7 +482,8 @@ async fn handle_get_ledger_entries(
         .get("keys")
         .and_then(Value::as_array)
         .ok_or((-32602, "missing keys".to_owned()))?;
-    let state = ledger.lock().await;
+    let mut state = ledger.lock().await;
+    state.get_ledger_entries_calls += 1;
     let mut entries = Vec::new();
 
     for key_val in keys {
@@ -652,6 +683,17 @@ async fn handle_send_tx(
         return Ok(json!({ "status": "ERROR", "errorResultXdr": "tx_no_account" }));
     };
 
+    if let Some(drift) = state.inject_bad_seq_once.take() {
+        if let Some(a) = state.classic_accounts.get_mut(&source_g) {
+            a.seq_num += drift;
+            let expected = a.seq_num + 1;
+            return Ok(json!({
+                "status": "ERROR",
+                "errorResultXdr": format!("tx_bad_seq: expected {expected}, got {}", v1.tx.seq_num.0)
+            }));
+        }
+    }
+
     // Strict sequence enforcement matching real Stellar Core!
     if v1.tx.seq_num.0 != acct.seq_num + 1 {
         return Ok(json!({
@@ -707,11 +749,15 @@ async fn handle_send_tx(
     }
     state.ledger_seq += 1;
     let settled_ledger = state.ledger_seq;
+    let now = tokio::time::Instant::now();
+    state.send_tx_timestamps.push(now);
+    let available_at = now + state.finality_delay;
     state.settled_txs.insert(
         tx_hash_hex.clone(),
         SettledMockTx {
             hash: tx_hash_hex.clone(),
             ledger: settled_ledger,
+            available_at,
         },
     );
 
@@ -743,15 +789,16 @@ async fn handle_get_tx(
         .ok_or((-32602, "missing hash".to_owned()))?;
     let state = ledger.lock().await;
     if let Some(tx) = state.settled_txs.get(hash) {
-        Ok(json!({
-            "status": "SUCCESS",
-            "ledger": tx.ledger,
-            "txHash": tx.hash,
-            "resultXdr": ""
-        }))
-    } else {
-        Ok(json!({ "status": "NOT_FOUND" }))
+        if tokio::time::Instant::now() >= tx.available_at {
+            return Ok(json!({
+                "status": "SUCCESS",
+                "ledger": tx.ledger,
+                "txHash": tx.hash,
+                "resultXdr": ""
+            }));
+        }
     }
+    Ok(json!({ "status": "NOT_FOUND" }))
 }
 
 fn execute_or_sim_host_fn(

@@ -1,13 +1,21 @@
 //! Ed25519 Testnet fee-payer relayer, SAC drip faucet, and two-pass Soroban orchestrator.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use ed25519_dalek::{Signer, SigningKey};
 use stellar_xdr::{
     ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
     HashIdPreimageContractId, Limits, Memo, OperationBody, Preconditions, ReadXdr, ScBytes, ScVal,
     SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
-    TransactionEnvelope, TransactionExt, Uint256, WriteXdr,
+    TransactionEnvelope, TransactionExt, TransactionResult, TransactionResultResult,
+    TransactionV1Envelope, Uint256, WriteXdr,
 };
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use turq_crypto::{derive_smart_account_address, ML_DSA_65_PK_LEN};
@@ -53,6 +61,23 @@ pub struct DeployAccountOutcome {
     pub factory_contract_id: String,
 }
 
+/// Maximum submission attempts when recovering from `tx_bad_seq`, `tx_no_account`, or
+/// exhausted `TRY_AGAIN_LATER` responses.
+const MAX_SUBMIT_ATTEMPTS: u32 = 4;
+
+/// Sequence state protected by `Relayer::submit_mutex`.
+#[derive(Debug, Default)]
+struct SubmitState {
+    /// Highest sequence number accepted (`PENDING` or `DUPLICATE`) by Soroban RPC.
+    last_accepted_seq: Option<i64>,
+}
+
+enum SubmitOutcome {
+    Accepted(String),
+    Retry,
+    Fail(AppError),
+}
+
 /// Manages the server's Ed25519 Testnet fee-payer account and serialized sequence submission.
 pub struct Relayer {
     signing_key: SigningKey,
@@ -63,8 +88,11 @@ pub struct Relayer {
     rpc: StellarRpcClient,
     db: TurqDb,
     config: ServerConfig,
-    /// Serializes sequence-number fetch -> Enforcing simulation -> sign -> sendTransaction.
-    submit_mutex: Arc<Mutex<()>>,
+    /// Tracks whether the relayer `G...` account is known to be funded on-chain so steady-state
+    /// simulations run without locking `submit_mutex`.
+    funded: AtomicBool,
+    /// Serializes sequence-number assignment -> Ed25519 sign -> `sendTransaction`.
+    submit_mutex: Arc<Mutex<SubmitState>>,
     contract_bootstrap_mutex: Arc<Mutex<()>>,
 }
 
@@ -90,7 +118,8 @@ impl Relayer {
             rpc,
             db,
             config,
-            submit_mutex: Arc::new(Mutex::new(())),
+            funded: AtomicBool::new(false),
+            submit_mutex: Arc::new(Mutex::new(SubmitState::default())),
             contract_bootstrap_mutex: Arc::new(Mutex::new(())),
         })
     }
@@ -267,32 +296,62 @@ impl Relayer {
         }
     }
 
-    async fn ensure_funded_locked(&self) -> Result<(i64, StroopAmount), AppError> {
+    async fn ensure_funded_locked(
+        &self,
+        submit_state: &mut SubmitState,
+    ) -> Result<(i64, StroopAmount), AppError> {
         if let Some(info) = self
             .rpc
             .get_account_seq_and_balance(&self.relayer_g_address)
             .await?
         {
+            self.funded.store(true, Ordering::Release);
             return Ok(info);
         }
+
+        // Account is absent on ledger (initial startup or ledger reset): clear stale local sequence.
+        submit_state.last_accepted_seq = None;
+        self.funded.store(false, Ordering::Release);
 
         tracing::info!(
             relayer = %self.relayer_g_address,
             "relayer account absent on ledger; requesting Testnet Friendbot funding"
         );
         self.rpc.fund_via_friendbot(&self.relayer_g_address).await?;
-        self.rpc
+        let info = self
+            .rpc
             .get_account_seq_and_balance(&self.relayer_g_address)
             .await?
             .ok_or_else(|| {
                 AppError::UpstreamRpc("relayer account still absent after Friendbot funding".into())
-            })
+            })?;
+        self.funded.store(true, Ordering::Release);
+        Ok(info)
     }
 
     /// Ensures the relayer G... account is funded via Friendbot if absent on ledger.
     pub async fn ensure_funded(&self) -> Result<(i64, StroopAmount), AppError> {
-        let _seq_guard = self.submit_mutex.lock().await;
-        self.ensure_funded_locked().await
+        let mut submit_state = self.submit_mutex.lock().await;
+        self.ensure_funded_locked(&mut submit_state).await
+    }
+
+    /// Returns the relayer's on-chain sequence number without locking `submit_mutex` in steady
+    /// state, falling back to locked `ensure_funded_locked` only when the account is absent or reset.
+    async fn resolve_funded_sequence_unlocked(&self) -> Result<i64, AppError> {
+        if self.funded.load(Ordering::Acquire) {
+            if let Some((seq, _)) = self
+                .rpc
+                .get_account_seq_and_balance(&self.relayer_g_address)
+                .await?
+            {
+                return Ok(seq);
+            }
+            self.funded.store(false, Ordering::Release);
+        }
+
+        let mut submit_state = self.submit_mutex.lock().await;
+        let (seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
+        Ok(seq)
     }
 
     /// Returns the relayer `G...` account's current sequence number and balance, if funded.
@@ -559,23 +618,65 @@ impl Relayer {
         Ok(contract_strkey(hash))
     }
 
+    fn sign_v1_envelope(
+        &self,
+        env: TransactionV1Envelope,
+    ) -> Result<(TransactionV1Envelope, String, [u8; 32]), AppError> {
+        let mut tx_env = TransactionEnvelope::Tx(env);
+        let tx_hash_bytes = tx_env
+            .hash(self.network_id)
+            .map_err(|e| AppError::Internal(format!("compute tx hash: {e}")))?;
+        let signature = self.signing_key.sign(&tx_hash_bytes);
+
+        let hint = SignatureHint([
+            self.public_key_bytes[28],
+            self.public_key_bytes[29],
+            self.public_key_bytes[30],
+            self.public_key_bytes[31],
+        ]);
+        let decorated = DecoratedSignature {
+            hint,
+            signature: Signature(
+                signature
+                    .to_bytes()
+                    .to_vec()
+                    .try_into()
+                    .map_err(|_| AppError::Internal("ed25519 signature bytes".into()))?,
+            ),
+        };
+        if let TransactionEnvelope::Tx(ref mut v1) = tx_env {
+            v1.signatures = vec![decorated]
+                .try_into()
+                .map_err(|_| AppError::Internal("signatures VecM".into()))?;
+        }
+
+        let signed_b64 = tx_env
+            .to_xdr_base64(Limits::none())
+            .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))?;
+        let TransactionEnvelope::Tx(returned_env) = tx_env else {
+            unreachable!("just constructed TransactionEnvelope::Tx");
+        };
+        Ok((returned_env, signed_b64, tx_hash_bytes))
+    }
+
     async fn submit_validated_xdr_internal(
         &self,
         input_xdr_b64: &str,
         enforce_existing_auth: bool,
         approval_id: Option<&str>,
     ) -> Result<SponsoredTxReceipt, AppError> {
-        let _seq_guard = self.submit_mutex.lock().await;
-        let (current_seq, _) = self.ensure_funded_locked().await?;
-
+        // Phase 1 (unlocked): XDR parsing, envelope normalization, simulation, recorded auth
+        // attachment, SorobanTransactionData decoding, and fee-ceiling validation.
         let mut env = parse_v1_envelope(input_xdr_b64)?;
         env.tx.source_account = crate::tx_builder::g_address_to_muxed(&self.relayer_g_address)?;
-        env.tx.seq_num = SequenceNumber(current_seq + 1);
+        env.tx.seq_num = SequenceNumber(1);
         env.tx.memo = Memo::None;
         env.tx.cond = Preconditions::None;
         env.signatures = Vec::new()
             .try_into()
             .map_err(|_| AppError::Internal("failed to reset signatures".into()))?;
+
+        let mut onchain_seq = self.resolve_funded_sequence_unlocked().await?;
 
         let is_footprint_op = env.tx.operations.first().is_some_and(|op| {
             matches!(
@@ -659,84 +760,158 @@ impl Relayer {
             .map_err(|_| AppError::forbidden("RELAYER_FEE_CEILING_EXCEEDED", "fee exceeds u32"))?;
         env.tx.fee = total_fee;
 
-        let mut tx_env = TransactionEnvelope::Tx(env);
-        let tx_hash_bytes = tx_env
-            .hash(self.network_id)
-            .map_err(|e| AppError::Internal(format!("compute tx hash: {e}")))?;
-        let signature = self.signing_key.sign(&tx_hash_bytes);
+        // Phase 2 (locked): assign next sequence number, sign with Ed25519, and call
+        // `send_transaction`. The lock is released immediately upon acceptance or before backoff.
+        let mut accepted_hash: Option<String> = None;
 
-        let hint = SignatureHint([
-            self.public_key_bytes[28],
-            self.public_key_bytes[29],
-            self.public_key_bytes[30],
-            self.public_key_bytes[31],
-        ]);
-        let decorated = DecoratedSignature {
-            hint,
-            signature: Signature(
-                signature
-                    .to_bytes()
-                    .to_vec()
-                    .try_into()
-                    .map_err(|_| AppError::Internal("ed25519 signature bytes".into()))?,
-            ),
-        };
-        if let TransactionEnvelope::Tx(ref mut v1) = tx_env {
-            v1.signatures = vec![decorated]
-                .try_into()
-                .map_err(|_| AppError::Internal("signatures VecM".into()))?;
-        }
-
-        let signed_b64 = tx_env
-            .to_xdr_base64(Limits::none())
-            .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))?;
-        let computed_tx_hash = hex::encode(tx_hash_bytes);
-        if let Some(aid) = approval_id {
-            self.db
-                .record_submitting_tx_hash(aid, &computed_tx_hash)
-                .await?;
-        }
-        let send_res = self.rpc.send_transaction(&signed_b64).await?;
-        let tx_hash_hex = send_res.hash.unwrap_or(computed_tx_hash);
-
-        match send_res.status.as_str() {
-            "PENDING" | "DUPLICATE" => {
-                let polled = self
-                    .rpc
-                    .poll_transaction(&tx_hash_hex, Duration::from_secs(30))
-                    .await?;
-                if polled.status == "SUCCESS" {
-                    Ok(SponsoredTxReceipt {
-                        tx_hash: tx_hash_hex,
-                        ledger: polled.ledger.unwrap_or(sim.latest_ledger),
-                        fee_stroops: total_fee,
-                    })
-                } else {
-                    Err(AppError::Unprocessable {
-                        code: "TX_FAILED_ONCHAIN",
-                        message: format!(
-                            "transaction {tx_hash_hex} failed on-chain ({})",
-                            polled
-                                .result_xdr
-                                .unwrap_or_else(|| "no resultXdr".to_owned())
-                        ),
-                    })
-                }
+        for attempt in 0..MAX_SUBMIT_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt))).await;
             }
-            "ERROR" => Err(AppError::Unprocessable {
-                code: "TX_REJECTED_BY_RPC",
+
+            let outcome = {
+                let mut submit_state = self.submit_mutex.lock().await;
+                if attempt > 0 {
+                    let (refreshed_seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
+                    onchain_seq = refreshed_seq;
+                }
+
+                let next_seq = match submit_state.last_accepted_seq {
+                    Some(last) => (onchain_seq + 1).max(last + 1),
+                    None => onchain_seq + 1,
+                };
+                env.tx.seq_num = SequenceNumber(next_seq);
+
+                let (signed_env, signed_b64, tx_hash_bytes) = self.sign_v1_envelope(env)?;
+                env = signed_env;
+
+                let computed_tx_hash = hex::encode(tx_hash_bytes);
+                if let Some(aid) = approval_id {
+                    self.db
+                        .record_submitting_tx_hash(aid, &computed_tx_hash)
+                        .await?;
+                }
+
+                let send_res = self.rpc.send_transaction(&signed_b64).await?;
+                let tx_hash_hex = send_res.hash.unwrap_or(computed_tx_hash);
+
+                match send_res.status.as_str() {
+                    "PENDING" | "DUPLICATE" => {
+                        submit_state.last_accepted_seq = Some(
+                            submit_state
+                                .last_accepted_seq
+                                .map_or(next_seq, |prev| prev.max(next_seq)),
+                        );
+                        SubmitOutcome::Accepted(tx_hash_hex)
+                    }
+                    "ERROR" => {
+                        let err_xdr = send_res
+                            .error_result_xdr
+                            .unwrap_or_else(|| "unknown error".to_owned());
+                        let is_bad_seq = is_tx_bad_seq_error(&err_xdr);
+                        let is_no_account = is_tx_no_account_error(&err_xdr);
+                        if is_bad_seq || is_no_account {
+                            submit_state.last_accepted_seq = None;
+                            if is_no_account {
+                                self.funded.store(false, Ordering::Release);
+                            }
+                            if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                                tracing::warn!(
+                                    attempt = attempt + 1,
+                                    error = %err_xdr,
+                                    "sendTransaction sequence/account error; refreshing on-chain sequence and retrying"
+                                );
+                                SubmitOutcome::Retry
+                            } else {
+                                SubmitOutcome::Fail(AppError::Unprocessable {
+                                    code: "TX_REJECTED_BY_RPC",
+                                    message: format!("Soroban RPC rejected transaction: {err_xdr}"),
+                                })
+                            }
+                        } else {
+                            SubmitOutcome::Fail(AppError::Unprocessable {
+                                code: "TX_REJECTED_BY_RPC",
+                                message: format!("Soroban RPC rejected transaction: {err_xdr}"),
+                            })
+                        }
+                    }
+                    "TRY_AGAIN_LATER" => {
+                        submit_state.last_accepted_seq = None;
+                        if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                            tracing::warn!(
+                                attempt = attempt + 1,
+                                "sendTransaction exhausted TRY_AGAIN_LATER; refreshing sequence and retrying"
+                            );
+                            SubmitOutcome::Retry
+                        } else {
+                            SubmitOutcome::Fail(AppError::UpstreamRpc(
+                                "Soroban RPC sendTransaction remained TRY_AGAIN_LATER".to_owned(),
+                            ))
+                        }
+                    }
+                    other => SubmitOutcome::Fail(AppError::UpstreamRpc(format!(
+                        "unexpected sendTransaction status '{other}'"
+                    ))),
+                }
+            };
+
+            match outcome {
+                SubmitOutcome::Accepted(hash) => {
+                    accepted_hash = Some(hash);
+                    break;
+                }
+                SubmitOutcome::Retry => {}
+                SubmitOutcome::Fail(err) => return Err(err),
+            }
+        }
+
+        let tx_hash_hex = accepted_hash.ok_or_else(|| {
+            AppError::UpstreamRpc("Soroban RPC sendTransaction exhausted retry budget".to_owned())
+        })?;
+
+        // Phase 3 (unlocked): poll finality concurrently outside `submit_mutex`.
+        let polled = self
+            .rpc
+            .poll_transaction(&tx_hash_hex, Duration::from_secs(30))
+            .await?;
+        if polled.status == "SUCCESS" {
+            Ok(SponsoredTxReceipt {
+                tx_hash: tx_hash_hex,
+                ledger: polled.ledger.unwrap_or(sim.latest_ledger),
+                fee_stroops: total_fee,
+            })
+        } else {
+            Err(AppError::Unprocessable {
+                code: "TX_FAILED_ONCHAIN",
                 message: format!(
-                    "Soroban RPC rejected transaction: {}",
-                    send_res
-                        .error_result_xdr
-                        .unwrap_or_else(|| "unknown error".to_owned())
+                    "transaction {tx_hash_hex} failed on-chain ({})",
+                    polled
+                        .result_xdr
+                        .unwrap_or_else(|| "no resultXdr".to_owned())
                 ),
-            }),
-            other => Err(AppError::UpstreamRpc(format!(
-                "unexpected sendTransaction status '{other}'"
-            ))),
+            })
         }
     }
+}
+
+fn is_tx_bad_seq_error(err_xdr: &str) -> bool {
+    if err_xdr.contains("tx_bad_seq") {
+        return true;
+    }
+    matches!(
+        TransactionResult::from_xdr_base64(err_xdr, Limits::none()).map(|r| r.result),
+        Ok(TransactionResultResult::TxBadSeq)
+    )
+}
+
+fn is_tx_no_account_error(err_xdr: &str) -> bool {
+    if err_xdr.contains("tx_no_account") {
+        return true;
+    }
+    matches!(
+        TransactionResult::from_xdr_base64(err_xdr, Limits::none()).map(|r| r.result),
+        Ok(TransactionResultResult::TxNoAccount)
+    )
 }
 
 fn attach_recorded_auth(
@@ -897,5 +1072,32 @@ mod tests {
         let _ = load_or_create_relayer_key(&key_path).await.unwrap();
         let tightened = std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777;
         assert_eq!(tightened, 0o600, "reloaded key must be tightened to 0600");
+    }
+
+    #[test]
+    fn detects_tx_bad_seq_and_tx_no_account_from_text_and_xdr() {
+        assert!(is_tx_bad_seq_error("tx_bad_seq: expected 1002, got 1001"));
+        assert!(!is_tx_bad_seq_error("tx_bad_auth"));
+
+        let bad_seq_xdr = TransactionResult {
+            fee_charged: 100,
+            result: TransactionResultResult::TxBadSeq,
+            ext: stellar_xdr::TransactionResultExt::V0,
+        }
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        assert!(is_tx_bad_seq_error(&bad_seq_xdr));
+        assert!(!is_tx_no_account_error(&bad_seq_xdr));
+
+        assert!(is_tx_no_account_error("tx_no_account"));
+        let no_acct_xdr = TransactionResult {
+            fee_charged: 0,
+            result: TransactionResultResult::TxNoAccount,
+            ext: stellar_xdr::TransactionResultExt::V0,
+        }
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        assert!(is_tx_no_account_error(&no_acct_xdr));
+        assert!(!is_tx_bad_seq_error(&no_acct_xdr));
     }
 }
