@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuditView } from "@/components/views/audit-view";
+
+export const metadata: Metadata = {
+  title: "Upgrade Audit",
+};
 
 export default function AuditPage() {
   return (
