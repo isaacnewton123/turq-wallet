@@ -495,22 +495,26 @@ impl StellarRpcClient {
         ))
     }
 
+    /// Queries a single transaction status (`getTransaction`) without polling.
+    pub async fn get_transaction(&self, tx_hash: &str) -> Result<GetTransactionResult, AppError> {
+        #[derive(Serialize)]
+        struct Params<'a> {
+            hash: &'a str,
+        }
+
+        self.call_rpc("getTransaction", Params { hash: tx_hash })
+            .await
+    }
+
     /// Polls `getTransaction` until `SUCCESS`, `FAILED`, or timeout.
     pub async fn poll_transaction(
         &self,
         tx_hash: &str,
         timeout: Duration,
     ) -> Result<GetTransactionResult, AppError> {
-        #[derive(Serialize)]
-        struct Params<'a> {
-            hash: &'a str,
-        }
-
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            let res: GetTransactionResult = self
-                .call_rpc("getTransaction", Params { hash: tx_hash })
-                .await?;
+            let res: GetTransactionResult = self.get_transaction(tx_hash).await?;
             match res.status.as_str() {
                 "SUCCESS" | "FAILED" => return Ok(res),
                 "NOT_FOUND" => {

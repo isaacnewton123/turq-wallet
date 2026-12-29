@@ -51,6 +51,7 @@ export type ApprovalKind = "transfer" | "contract_call";
 
 export type ApprovalStatus =
   | "PENDING_APPROVAL"
+  | "SUBMITTING"
   | "APPROVED_SETTLED"
   | "REJECTED"
   | "EXPIRED"

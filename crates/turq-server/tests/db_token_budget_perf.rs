@@ -175,6 +175,52 @@ async fn explain_query_plan_uses_covering_index_without_table_scans() {
         !revoke_update_joined.contains("SCAN approval_requests"),
         "unexpected full table scan in revoke_token UPDATE:\n{revoke_update_joined}"
     );
+
+    // 4. Batched GROUP_CONCAT list_tokens_for_wallet query must use the covering index without temp B-tree.
+    let grouped_plan = explain_query_plan(
+        &db,
+        "SELECT token_id, GROUP_CONCAT(amount_stroops, ',')
+         FROM approval_requests
+         WHERE token_id IN ('tok_1', 'tok_2', 'tok_3')
+           AND status IN ('PENDING_APPROVAL', 'SUBMITTING', 'APPROVED_SETTLED')
+           AND created_at >= '2026-01-01T00:00:00Z'
+         GROUP BY token_id",
+    )
+    .await;
+    let grouped_joined = grouped_plan.join("\n");
+    assert!(
+        grouped_joined.contains(
+            "SEARCH approval_requests USING COVERING INDEX idx_approval_requests_token_status_created"
+        ),
+        "expected covering index search for grouped budget query, got:\n{grouped_joined}"
+    );
+    assert!(
+        !grouped_joined.contains("SCAN approval_requests")
+            && !grouped_joined.contains("USE TEMP B-TREE"),
+        "unexpected scan or temp B-tree in grouped budget query:\n{grouped_joined}"
+    );
+
+    // 5. expire_stale_approvals_for_wallet must use the partial pending-expiration index.
+    let expire_plan = explain_query_plan(
+        &db,
+        "UPDATE approval_requests
+         SET status = 'EXPIRED',
+             error_message = 'approval request TTL elapsed',
+             updated_at = '2026-01-02T00:00:00Z'
+         WHERE c_address = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4'
+           AND status = 'PENDING_APPROVAL'
+           AND expires_at <= '2026-01-02T00:00:00Z'",
+    )
+    .await;
+    let expire_joined = expire_plan.join("\n");
+    assert!(
+        expire_joined.contains("idx_approvals_wallet_pending_expires"),
+        "expected partial pending-expiration index for expire_stale_approvals_for_wallet, got:\n{expire_joined}"
+    );
+    assert!(
+        !expire_joined.contains("SCAN approval_requests"),
+        "unexpected full table scan in expire_stale_approvals_for_wallet:\n{expire_joined}"
+    );
 }
 
 #[tokio::test]

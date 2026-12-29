@@ -73,6 +73,7 @@ describe("integer stroop math and StrKey helpers", () => {
 
     expect(friendlyApprovalStatus("APPROVED_SETTLED")).toBe("Completed");
     expect(friendlyApprovalStatus("PENDING_APPROVAL")).toBe("Waiting for approval");
+    expect(friendlyApprovalStatus("SUBMITTING")).toBe("Submitting");
     expect(friendlyApprovalStatus("REJECTED")).toBe("Declined");
     expect(friendlyApprovalStatus("CANCELLED_BY_FREEZE")).toBe("Cancelled (Wallet paused)");
     expect(friendlyApprovalStatus("FAILED_ONCHAIN")).toBe("Failed");

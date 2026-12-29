@@ -424,8 +424,8 @@ async function handleDappRpc(
         tabId: sender.tab?.id,
       });
 
-    case "turq:sign_auth_entry":
     case "turq:sign_message":
+    case "turq:sign_auth_entry":
     case "turq:sign_transaction":
       if (!isConnected || !identity) {
         return {

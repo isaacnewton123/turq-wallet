@@ -18,6 +18,7 @@ function statusColor(status: ApprovalStatus): string {
     case "APPROVED_SETTLED":
       return "text-success";
     case "PENDING_APPROVAL":
+    case "SUBMITTING":
       return "text-caution";
     case "REJECTED":
     case "FAILED_ONCHAIN":
