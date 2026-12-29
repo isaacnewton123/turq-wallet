@@ -396,3 +396,80 @@ fn vault_params_enforce_lower_and_upper_argon2id_bounds() {
         );
     }
 }
+
+#[test]
+fn cached_signing_key_is_byte_identical_and_decrypt_keypair_enforces_pk_integrity() {
+    let m = SecretMnemonic::parse_24_words(TEST_MNEMONIC_24).unwrap();
+    let direct_kp = TurqKeypair::from_mnemonic(&m).unwrap();
+    let c_addr = derive_smart_account_address(
+        TEST_FACTORY_C,
+        TEST_NETWORK_PASSPHRASE,
+        direct_kp.public_key_bytes(),
+    )
+    .unwrap();
+    let params = VaultParams {
+        m_cost_kib: MIN_ARGON2_M_COST_KIB,
+        t_cost: MIN_ARGON2_T_COST,
+        p_cost: MIN_ARGON2_P_COST,
+    };
+    let mut vault =
+        EncryptedVault::encrypt_mnemonic(&m, "quantum-safe-passphrase", &c_addr, params).unwrap();
+
+    let (decrypted_m, decrypted_kp) = vault.decrypt_keypair("quantum-safe-passphrase").unwrap();
+    assert_eq!(decrypted_m.phrase(), m.phrase());
+    assert_eq!(
+        decrypted_kp.public_key_bytes(),
+        direct_kp.public_key_bytes()
+    );
+
+    let auth_payload = [0x3Cu8; 32];
+    let direct_auth_sig = direct_kp.sign_soroban_auth_payload(&auth_payload).unwrap();
+    let cached_auth_sig_1 = decrypted_kp
+        .sign_soroban_auth_payload(&auth_payload)
+        .unwrap();
+    let cached_auth_sig_2 = decrypted_kp
+        .sign_soroban_auth_payload(&auth_payload)
+        .unwrap();
+    assert_eq!(direct_auth_sig, cached_auth_sig_1);
+    assert_eq!(cached_auth_sig_1, cached_auth_sig_2);
+    assert!(verify_soroban_auth_payload(
+        decrypted_kp.public_key_bytes(),
+        &auth_payload,
+        &cached_auth_sig_1,
+    )
+    .is_ok());
+
+    let direct_msg_sig = direct_kp
+        .sign_offchain_message("turq.local", &c_addr, 1_790_000_000, b"deterministic")
+        .unwrap();
+    let cached_msg_sig = decrypted_kp
+        .sign_offchain_message("turq.local", &c_addr, 1_790_000_000, b"deterministic")
+        .unwrap();
+    assert_eq!(direct_msg_sig, cached_msg_sig);
+
+    let direct_admin_sig = sign_admin_proof(
+        &direct_kp,
+        &c_addr,
+        1_790_000_000,
+        "POST",
+        "/api/v1/tokens",
+        b"{}",
+        "nonce-deterministic",
+    )
+    .unwrap();
+    let cached_admin_sig = sign_admin_proof(
+        &decrypted_kp,
+        &c_addr,
+        1_790_000_000,
+        "POST",
+        "/api/v1/tokens",
+        b"{}",
+        "nonce-deterministic",
+    )
+    .unwrap();
+    assert_eq!(direct_admin_sig, cached_admin_sig);
+
+    // Tampering ml_dsa_pk_hex must be rejected by decrypt_keypair
+    vault.ml_dsa_pk_hex = "00".repeat(ML_DSA_65_PK_LEN);
+    assert!(vault.decrypt_keypair("quantum-safe-passphrase").is_err());
+}

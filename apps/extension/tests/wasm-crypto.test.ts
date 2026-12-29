@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  WasmUnlockedSigner,
   initSync,
   turq_crypto_version,
   wasm_create_wallet,
@@ -134,5 +135,32 @@ describe("turq-crypto WASM inside extension bundle", () => {
       "nonce-1",
     );
     expect(adminSig).toHaveLength(3309 * 2);
+
+    // WasmUnlockedSigner caches expanded key in WASM memory and zeroizes on lock()
+    expect(() => WasmUnlockedSigner.unlock(created.vault_json, "wrong-passphrase")).toThrow();
+    const signer = WasmUnlockedSigner.unlock(created.vault_json, TEST_PASSPHRASE);
+    try {
+      const id = JSON.parse(signer.public_identity_json()) as {
+        c_address: string;
+        public_key_hex: string;
+      };
+      expect(id.c_address).toBe(created.c_address);
+      expect(id.public_key_hex).toBe(created.public_key_hex);
+      expect(signer.sign_soroban_auth(payloadHex)).toBe(sorobanSig);
+      expect(signer.sign_offchain_message("https://example.org", ts, msg)).toBe(msgSig);
+      expect(
+        signer.sign_admin_proof(ts, "POST", "/api/v1/freeze", '{"freeze":true}', "nonce-1"),
+      ).toBe(adminSig);
+
+      signer.lock();
+      expect(() => signer.public_identity_json()).toThrow();
+      expect(() => signer.sign_soroban_auth(payloadHex)).toThrow();
+      expect(() => signer.sign_offchain_message("https://example.org", ts, msg)).toThrow();
+      expect(() =>
+        signer.sign_admin_proof(ts, "POST", "/api/v1/freeze", '{"freeze":true}', "nonce-1"),
+      ).toThrow();
+    } finally {
+      signer.free();
+    }
   });
 });

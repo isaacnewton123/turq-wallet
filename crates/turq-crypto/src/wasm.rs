@@ -51,9 +51,122 @@ fn unlock_keypair(
     vault_json: &str,
     passphrase: &str,
 ) -> Result<(EncryptedVault, TurqKeypair), JsValue> {
-    let (vault, mnemonic) = decrypt_vault(vault_json, passphrase)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+    let vault: EncryptedVault =
+        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let (_mnemonic, keypair) = vault.decrypt_keypair(passphrase).map_err(to_js_error)?;
     Ok((vault, keypair))
+}
+
+struct UnlockedSignerState {
+    keypair: TurqKeypair,
+    c_address: String,
+}
+
+/// Unlocked in-memory ML-DSA-65 signer handle kept inside WASM linear memory.
+///
+/// Holds an expanded `TurqKeypair` and bound `c_address` so repeated signing calls avoid
+/// re-running Argon2id decryption, BIP-39 derivation, and ML-DSA-65 key expansion.
+/// Calling [`WasmUnlockedSigner::lock`] immediately drops and zeroizes the underlying keypair.
+#[wasm_bindgen]
+pub struct WasmUnlockedSigner {
+    inner: Option<UnlockedSignerState>,
+}
+
+impl WasmUnlockedSigner {
+    fn active_state(&self) -> Result<&UnlockedSignerState, JsValue> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("signer is locked"))
+    }
+}
+
+#[wasm_bindgen]
+impl WasmUnlockedSigner {
+    /// Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
+    #[wasm_bindgen]
+    pub fn unlock(vault_json: &str, passphrase: &str) -> Result<WasmUnlockedSigner, JsValue> {
+        let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
+        Ok(Self {
+            inner: Some(UnlockedSignerState {
+                keypair,
+                c_address: vault.c_address,
+            }),
+        })
+    }
+
+    /// Returns the public identity JSON metadata for this unlocked signer without exposing secrets.
+    #[wasm_bindgen]
+    pub fn public_identity_json(&self) -> Result<String, JsValue> {
+        let state = self.active_state()?;
+        let out = PublicIdentityResult::from_keypair(&state.keypair, state.c_address.clone());
+        serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Signs a 32-byte Soroban `signature_payload` hex under `turq:soroban-auth:v1`, returning hex `signature`.
+    #[wasm_bindgen]
+    pub fn sign_soroban_auth(&self, signature_payload_hex: &str) -> Result<String, JsValue> {
+        let state = self.active_state()?;
+        let payload: [u8; 32] = decode_fixed(
+            signature_payload_hex,
+            "expected 32-byte signature_payload hex",
+        )?;
+        let sig = state
+            .keypair
+            .sign_soroban_auth_payload(&payload)
+            .map_err(to_js_error)?;
+        Ok(hex::encode(sig))
+    }
+
+    /// Signs an off-chain message under `turq:message:v1`, returning hex `signature`.
+    #[wasm_bindgen]
+    pub fn sign_offchain_message(
+        &self,
+        domain: &str,
+        timestamp_unix_secs: u64,
+        message_utf8: &str,
+    ) -> Result<String, JsValue> {
+        let state = self.active_state()?;
+        let sig = state
+            .keypair
+            .sign_offchain_message(
+                domain,
+                &state.c_address,
+                timestamp_unix_secs,
+                message_utf8.as_bytes(),
+            )
+            .map_err(to_js_error)?;
+        Ok(hex::encode(sig))
+    }
+
+    /// Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+    #[wasm_bindgen]
+    pub fn sign_admin_proof(
+        &self,
+        timestamp_unix_secs: u64,
+        http_method: &str,
+        canonical_path_and_query: &str,
+        raw_body_utf8: &str,
+        nonce: &str,
+    ) -> Result<String, JsValue> {
+        let state = self.active_state()?;
+        let sig = sign_admin_proof(
+            &state.keypair,
+            &state.c_address,
+            timestamp_unix_secs,
+            http_method,
+            canonical_path_and_query,
+            raw_body_utf8.as_bytes(),
+            nonce,
+        )
+        .map_err(to_js_error)?;
+        Ok(hex::encode(sig))
+    }
+
+    /// Drops and zeroizes the in-memory `TurqKeypair` and expanded `SigningKey<MlDsa65>`.
+    #[wasm_bindgen]
+    pub fn lock(&mut self) {
+        self.inner = None;
+    }
 }
 
 fn to_js_error(err: CryptoError) -> JsValue {

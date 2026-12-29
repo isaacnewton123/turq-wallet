@@ -60,10 +60,10 @@ impl fmt::Debug for MlDsaSeed {
     }
 }
 
-/// ML-DSA-65 keypair holding a zeroizing 32-byte seed and encoded public key.
+/// ML-DSA-65 keypair holding a zeroizing expanded signing key and encoded public key.
 #[derive(ZeroizeOnDrop)]
 pub struct TurqKeypair {
-    seed: MlDsaSeed,
+    signing_key: SigningKey<MlDsa65>,
     #[zeroize(skip)]
     public_key: [u8; ML_DSA_65_PK_LEN],
 }
@@ -82,11 +82,14 @@ impl TurqKeypair {
     }
 
     fn from_owned_seed(seed: MlDsaSeed) -> Self {
-        let sk = Self::expand_signing_key(&seed);
-        let encoded_vk = sk.verifying_key().encode();
+        let signing_key = Self::expand_signing_key(&seed);
+        let encoded_vk = signing_key.verifying_key().encode();
         let mut public_key = [0u8; ML_DSA_65_PK_LEN];
         public_key.copy_from_slice(encoded_vk.as_slice());
-        Self { seed, public_key }
+        Self {
+            signing_key,
+            public_key,
+        }
     }
 
     pub(crate) fn expand_signing_key(seed: &MlDsaSeed) -> SigningKey<MlDsa65> {
@@ -94,8 +97,8 @@ impl TurqKeypair {
         SigningKey::<MlDsa65>::from_seed(seed_ref)
     }
 
-    pub(crate) fn seed(&self) -> &MlDsaSeed {
-        &self.seed
+    pub(crate) fn signing_key(&self) -> &SigningKey<MlDsa65> {
+        &self.signing_key
     }
 
     /// Returns the 1,952-byte encoded FIPS 204 ML-DSA-65 public key.
