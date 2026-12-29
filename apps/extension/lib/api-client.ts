@@ -136,13 +136,21 @@ export const turqApi = {
     });
   },
 
-  getAccount(cAddress: string): Promise<AccountInfoResponse> {
-    return apiRequest(`/api/v1/accounts/${encodeURIComponent(cAddress)}`);
+  getAccount(cAddress: string, signal?: AbortSignal): Promise<AccountInfoResponse> {
+    return apiRequest(
+      `/api/v1/accounts/${encodeURIComponent(cAddress)}`,
+      signal ? { signal } : undefined,
+    );
   },
 
-  async listAccountActivity(cAddress: string, limit = 50): Promise<WalletActivityItem[]> {
+  async listAccountActivity(
+    cAddress: string,
+    limit = 50,
+    signal?: AbortSignal,
+  ): Promise<WalletActivityItem[]> {
     const res = await apiRequest<{ c_address: string; items: WalletActivityItem[] }>(
       `/api/v1/accounts/${encodeURIComponent(cAddress)}/activity?limit=${limit}`,
+      signal ? { signal } : undefined,
     );
     return res.items;
   },
@@ -197,10 +205,15 @@ export const turqApi = {
     });
   },
 
-  async listApprovals(cAddress: string, status?: string): Promise<ApprovalRecord[]> {
+  async listApprovals(
+    cAddress: string,
+    status?: string,
+    signal?: AbortSignal,
+  ): Promise<ApprovalRecord[]> {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
     const res = await apiRequest<{ approvals: ApprovalRecord[] }>(
       `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`,
+      signal ? { signal } : undefined,
     );
     return res.approvals;
   },
@@ -288,9 +301,11 @@ export const turqApi = {
     cAddress: string,
     onEvent: (ev: ApprovalSseEvent) => void,
     onError?: () => void,
+    onReconnect?: () => void,
   ): () => void {
     const base = getTurqApiBaseUrl();
     const es = new EventSource(`${base}/api/v1/approvals/${encodeURIComponent(cAddress)}/stream`);
+    let hadError = false;
     const handler = (raw: MessageEvent) => {
       try {
         const parsed = JSON.parse(String(raw.data)) as ApprovalSseEvent;
@@ -301,12 +316,23 @@ export const turqApi = {
         // Ignore keepalive or malformed frame
       }
     };
-    es.addEventListener("approval", handler as EventListener);
-    es.onerror = () => {
+    const handleOpen = () => {
+      if (hadError) {
+        hadError = false;
+        onReconnect?.();
+      }
+    };
+    const handleError = () => {
+      hadError = true;
       onError?.();
     };
+    es.addEventListener("approval", handler as EventListener);
+    es.addEventListener("open", handleOpen);
+    es.addEventListener("error", handleError);
     return () => {
       es.removeEventListener("approval", handler as EventListener);
+      es.removeEventListener("open", handleOpen);
+      es.removeEventListener("error", handleError);
       es.close();
     };
   },
