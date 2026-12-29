@@ -1,0 +1,121 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const appDir = resolve(__dirname, "../../app");
+
+const EXPECTED_ROUTE_TITLES: Record<string, string> = {
+  "/": "Portfolio | Turq Wallet",
+  "/send": "Send | Turq Wallet",
+  "/explore": "Explore | Turq Wallet",
+  "/agents": "AI Assistants | Turq Wallet",
+  "/audit": "Upgrade Audit | Turq Wallet",
+  "/settings": "Settings | Turq Wallet",
+  "/connect": "Connect App | Turq Wallet",
+  "/sign": "Sign Request | Turq Wallet",
+  "/approve/[approvalId]": "Approve Request | Turq Wallet",
+  "/pair/[pairingId]": "Pair Assistant | Turq Wallet",
+  "/agent-setup": "Agent Setup | Turq Wallet",
+};
+
+function findPageFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...findPageFiles(fullPath));
+    } else if (entry.isFile() && entry.name === "page.tsx") {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+function toRoutePath(pageFile: string): string {
+  const relDir = relative(appDir, dirname(pageFile)).replace(/\\/g, "/");
+  return relDir === "" ? "/" : `/${relDir}`;
+}
+
+function extractTitleTemplate(layoutSource: string): {
+  defaultTitle: string;
+  template: string;
+} {
+  const titleBlockMatch = layoutSource.match(
+    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*\{([\s\S]*?)\}/,
+  );
+  if (!titleBlockMatch) {
+    throw new Error("Root layout.tsx must define metadata.title as an object with default and template");
+  }
+  const block = titleBlockMatch[1];
+  const defaultMatch = block.match(/default\s*:\s*"([^"]+)"/);
+  const templateMatch = block.match(/template\s*:\s*"([^"]+)"/);
+  if (!defaultMatch || !templateMatch) {
+    throw new Error("Root layout.tsx metadata.title must include both default and template strings");
+  }
+  return {
+    defaultTitle: defaultMatch[1],
+    template: templateMatch[1],
+  };
+}
+
+function resolveRouteTitle(routePath: string, template: string): string {
+  const segmentDir = routePath === "/" ? appDir : join(appDir, routePath.slice(1));
+  const pageSource = readFileSync(join(segmentDir, "page.tsx"), "utf8");
+  const isClientPage = /^\s*["']use client["'];/m.test(pageSource);
+
+  let metadataSource = pageSource;
+  if (isClientPage) {
+    const layoutPath = join(segmentDir, "layout.tsx");
+    metadataSource = readFileSync(layoutPath, "utf8");
+  }
+
+  const absoluteMatch = metadataSource.match(
+    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*\{\s*absolute\s*:\s*"([^"]+)"\s*,?\s*\}/,
+  );
+  if (absoluteMatch) {
+    return absoluteMatch[1];
+  }
+
+  const stringMatch = metadataSource.match(
+    /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*"([^"]+)"/,
+  );
+  if (!stringMatch) {
+    throw new Error(`Route ${routePath} does not export static metadata.title`);
+  }
+
+  // Next.js title.template applies to child segments, not the root segment itself.
+  if (routePath === "/") {
+    return stringMatch[1];
+  }
+  return template.replace("%s", stringMatch[1]);
+}
+
+describe("Next.js App Router route metadata titles", () => {
+  it("configures root layout.tsx with a default title and %s | Turq Wallet template", () => {
+    const layoutSource = readFileSync(join(appDir, "layout.tsx"), "utf8");
+    const { defaultTitle, template } = extractTitleTemplate(layoutSource);
+    expect(defaultTitle).toBe("Turq Wallet | Post-Quantum Stellar Smart Wallet");
+    expect(template).toBe("%s | Turq Wallet");
+  });
+
+  it("assigns a unique, descriptive '<Route Name> | Turq Wallet' title to every App Router page", () => {
+    const layoutSource = readFileSync(join(appDir, "layout.tsx"), "utf8");
+    const { template } = extractTitleTemplate(layoutSource);
+
+    const discoveredRoutes = findPageFiles(appDir).map(toRoutePath).sort();
+    expect(discoveredRoutes).toEqual(Object.keys(EXPECTED_ROUTE_TITLES).sort());
+
+    const resolvedTitles = new Map<string, string>();
+    for (const routePath of discoveredRoutes) {
+      const title = resolveRouteTitle(routePath, template);
+      expect(title).toBe(EXPECTED_ROUTE_TITLES[routePath]);
+      expect(title).toMatch(/^.+ \| Turq Wallet$/);
+      resolvedTitles.set(routePath, title);
+    }
+
+    const uniqueTitles = new Set(resolvedTitles.values());
+    expect(uniqueTitles.size).toBe(discoveredRoutes.length);
+  });
+});

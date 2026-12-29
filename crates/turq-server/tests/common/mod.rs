@@ -66,6 +66,7 @@ pub struct MockLedgerState {
     pub network_id: [u8; 32],
     pub ledger_seq: u32,
     pub simulated_min_resource_fee: u64,
+    pub simulate_tx_calls: usize,
     pub next_nonce: i64,
     pub classic_accounts: HashMap<String, MockClassicAccount>,
     pub uploaded_wasms: HashSet<[u8; 32]>,
@@ -91,6 +92,7 @@ impl Default for MockLedgerState {
             network_id: sha256_bytes(STELLAR_TESTNET_PASSPHRASE.as_bytes()),
             ledger_seq: 50_000,
             simulated_min_resource_fee: 450_000,
+            simulate_tx_calls: 0,
             next_nonce: 100,
             classic_accounts: HashMap::new(),
             uploaded_wasms: HashSet::new(),
@@ -117,6 +119,10 @@ pub struct MockStellarControl {
 }
 
 impl MockStellarControl {
+    pub async fn simulate_tx_calls(&self) -> usize {
+        self.ledger.lock().await.simulate_tx_calls
+    }
+
     pub async fn set_min_resource_fee(&self, fee: u64) {
         self.ledger.lock().await.simulated_min_resource_fee = fee;
     }
@@ -517,6 +523,7 @@ async fn handle_simulate_tx(
         .ok_or((-32602, "missing operation".to_owned()))?;
 
     let mut state = ledger.lock().await;
+    state.simulate_tx_calls += 1;
     let min_fee = state.simulated_min_resource_fee;
     let tx_data = SorobanTransactionData::default()
         .to_xdr_base64(Limits::none())
