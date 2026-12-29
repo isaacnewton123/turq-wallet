@@ -16,7 +16,10 @@ use stellar_xdr::{
     SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature, Transaction,
     TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
 };
-use turq_crypto::{sign_admin_proof, verify_soroban_auth_payload, ML_DSA_65_SIG_LEN};
+use turq_crypto::{
+    build_admin_proof_payload, compute_offchain_message_digest, sign_admin_proof,
+    verify_soroban_auth_payload, CryptoError, ADMIN_PROOF_DOMAIN, ML_DSA_65_SIG_LEN,
+};
 use turq_server::{
     tx_builder::{
         build_invoke_contract_envelope_b64, derive_sac_address, i128_to_scval,
@@ -655,6 +658,96 @@ async fn admin_proof_replay_tampering_and_cross_wallet_isolation() {
     .await
     .expect("bad path");
     assert_eq!(bad_path_resp.status(), 401);
+}
+
+#[tokio::test]
+async fn admin_request_rejects_offchain_context_signatures() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let nonce = "offchain_ctx_reject_nonce_1234";
+    let path = format!("/api/v1/tokens/{c_address}");
+    let canonical_payload = build_admin_proof_payload("GET", &path, &[], nonce).expect("payload");
+
+    // 1. Direct attempt to sign under ADMIN_PROOF_DOMAIN via off-chain message API must fail.
+    let reserved_err = kp
+        .sign_offchain_message(ADMIN_PROOF_DOMAIN, &c_address, now, &canonical_payload)
+        .unwrap_err();
+    assert!(matches!(reserved_err, CryptoError::InvalidProof(_)));
+
+    // 2. Signature created under CONTEXT_OFFCHAIN_MSG over the canonical admin payload must receive 401.
+    let offchain_sig = kp
+        .sign_offchain_message("evil.example", &c_address, now, &canonical_payload)
+        .expect("sign offchain");
+    let offchain_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        vec![
+            ("x-turq-address", c_address.clone()),
+            ("x-turq-timestamp", now.to_string()),
+            ("x-turq-nonce", nonce.to_owned()),
+            ("x-turq-signature", hex::encode(offchain_sig)),
+        ],
+    )
+    .send()
+    .await
+    .expect("offchain sig request");
+    assert_eq!(offchain_resp.status(), 401);
+
+    // 3. Signature over the exact ADMIN_PROOF_DOMAIN digest under CONTEXT_ONCHAIN_AUTH must also receive 401.
+    let admin_digest =
+        compute_offchain_message_digest(ADMIN_PROOF_DOMAIN, &c_address, now, &canonical_payload)
+            .expect("admin digest");
+    let soroban_sig = kp
+        .sign_soroban_auth_payload(&admin_digest)
+        .expect("sign soroban");
+    let soroban_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        vec![
+            ("x-turq-address", c_address.clone()),
+            ("x-turq-timestamp", now.to_string()),
+            ("x-turq-nonce", "soroban_ctx_reject_nonce_1234".to_owned()),
+            ("x-turq-signature", hex::encode(soroban_sig)),
+        ],
+    )
+    .send()
+    .await
+    .expect("soroban sig request");
+    assert_eq!(soroban_resp.status(), 401);
+
+    // 4. Genuine admin proof signed under CONTEXT_ADMIN_PROOF succeeds with 200.
+    let valid_headers = sign_admin_headers_with_params(
+        &kp,
+        &c_address,
+        now,
+        "valid_admin_nonce_1234",
+        "GET",
+        &path,
+        &[],
+    );
+    let ok_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        valid_headers,
+    )
+    .send()
+    .await
+    .expect("valid admin request");
+    assert_eq!(ok_resp.status(), 200);
 }
 
 #[tokio::test]

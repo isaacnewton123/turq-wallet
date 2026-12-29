@@ -28,6 +28,7 @@ import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
   parseValidHttpOrigin,
+  resolveOffchainSignMessageDomain,
   resolvePopupReplyTarget,
   validateCallbackUrl,
   validateIncomingPostMessageRequest,
@@ -217,18 +218,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         }
         case "turq:sign_message": {
           const msg = activeRequest.message ?? "";
-          let domain = activeRequest.appName ?? "turqwallet.xyz";
-          if (postMsgReq?.origin) {
-            domain = postMsgReq.origin;
-          } else if (callbackValidation.safeUrl) {
-            domain = new URL(callbackValidation.safeUrl).origin;
-          } else if (activeRequest.origin) {
-            try {
-              domain = new URL(activeRequest.origin).origin;
-            } catch {
-              domain = activeRequest.origin;
-            }
-          }
+          const domain = resolveOffchainSignMessageDomain({
+            postMessageOrigin: postMsgReq?.origin,
+            callbackUrl: callbackValidation.safeUrl,
+            requestOrigin: activeRequest.origin,
+            appName: activeRequest.appName,
+          });
           result = await cryptoWorker.signOffchainMessage(domain, msg);
           break;
         }
