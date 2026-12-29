@@ -14,7 +14,7 @@ export function UnlockScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const handleUnlock = async (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy || !passphrase) return;
     setBusy(true);
@@ -96,7 +96,7 @@ export function UnlockScreen() {
                 autoComplete="current-password"
                 autoFocus
                 required
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted"
               />
             </div>
 

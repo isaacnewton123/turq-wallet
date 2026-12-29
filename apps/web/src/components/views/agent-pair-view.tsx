@@ -3,7 +3,7 @@
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
   ReviewErrorBox,
@@ -11,6 +11,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "@/components/review-card";
+import { StatusBanner } from "@/components/status-banner";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
@@ -53,6 +54,7 @@ export function AgentPairView() {
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
+  const expirationGroupName = useId();
 
   useEffect(() => {
     if (!pairingId) return;
@@ -344,7 +346,7 @@ export function AgentPairView() {
                   type="text"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                 />
               </div>
 
@@ -359,7 +361,7 @@ export function AgentPairView() {
                     inputMode="decimal"
                     value={perTxXlm}
                     onChange={(e) => setPerTxXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                   />
                 </div>
                 <div>
@@ -372,33 +374,41 @@ export function AgentPairView() {
                     inputMode="decimal"
                     value={dailyXlm}
                     onChange={(e) => setDailyXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Expires after</span>
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
+                  Expires after
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {EXPIRATION_OPTIONS.map((opt) => {
                     const active = ttlSeconds === opt.seconds;
                     return (
-                      <button
+                      <label
                         key={opt.seconds}
-                        type="button"
-                        onClick={() => setTtlSeconds(opt.seconds)}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-150 ${
+                        className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
                           active
                             ? "bg-tab-active text-ink"
                             : "border border-hairline bg-card text-muted hover:text-ink"
                         }`}
                       >
-                        {opt.label}
-                      </button>
+                        <input
+                          type="radio"
+                          name={expirationGroupName}
+                          value={opt.seconds}
+                          checked={active}
+                          onChange={() => setTtlSeconds(opt.seconds)}
+                          className="sr-only"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-medium text-ink">Granted scopes</span>
@@ -425,7 +435,8 @@ export function AgentPairView() {
       </details>
 
       {isApproved && (
-        <div
+        <StatusBanner
+          tone="status"
           data-testid="pair-approved-banner"
           className="flex items-start gap-2.5 rounded-2xl border border-success/35 bg-secondary-container p-4 text-xs text-on-secondary-container"
         >
@@ -438,18 +449,18 @@ export function AgentPairView() {
                 : "Your assistant is picking up its scoped connection key now."}
             </p>
           </div>
-        </div>
+        </StatusBanner>
       )}
 
       {session.status === "REJECTED" && (
-        <div
-          role="status"
+        <StatusBanner
+          tone="status"
           data-testid="pair-rejected-banner"
           className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-4 text-xs text-caution"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Connection declined. Nothing was authorized.</span>
-        </div>
+        </StatusBanner>
       )}
 
       {session.status === "EXPIRED" && (

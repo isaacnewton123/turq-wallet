@@ -236,7 +236,7 @@ export function ReviewInlineGateCard({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy || !passphrase) return;
     setBusy(true);
@@ -289,7 +289,7 @@ export function ReviewInlineGateCard({
               required
               autoComplete="current-password"
               autoFocus
-              className="w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink"
+              className="w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink"
             />
           </div>
           {error && (

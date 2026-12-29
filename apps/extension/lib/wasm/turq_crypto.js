@@ -59,7 +59,7 @@ export class WasmUnlockedSigner {
         }
     }
     /**
-     * Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+     * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
      * @param {bigint} timestamp_unix_secs
      * @param {string} http_method
      * @param {string} canonical_path_and_query
@@ -501,7 +501,7 @@ export function wasm_import_wallet(mnemonic_phrase, passphrase, factory_c_addres
 }
 
 /**
- * Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+ * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
  * @param {string} vault_json
  * @param {string} passphrase
  * @param {bigint} timestamp_unix_secs

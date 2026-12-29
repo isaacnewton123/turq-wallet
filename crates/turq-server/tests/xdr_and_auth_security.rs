@@ -9,14 +9,19 @@ use serde_json::{json, Value};
 use soroban_sdk::testutils::{EnvTestConfig, Ledger as _};
 use soroban_sdk::IntoVal;
 use stellar_xdr::{
-    AccountId, Asset, ContractId, Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp,
-    Limits, Memo, MuxedAccount, Operation, OperationBody, PaymentOp, Preconditions, PublicKey,
-    ScAddress, ScSymbol, ScVal, SequenceNumber, SorobanAddressCredentials,
-    SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
-    SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature, Transaction,
-    TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
+    AccountId, Asset, ContractDataDurability, ContractId, ExtendFootprintTtlOp, ExtensionPoint,
+    Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp, LedgerFootprint, LedgerKey,
+    LedgerKeyContractData, Limits, Memo, MuxedAccount, Operation, OperationBody, PaymentOp,
+    Preconditions, PublicKey, RestoreFootprintOp, ScAddress, ScSymbol, ScVal, SequenceNumber,
+    SorobanAddressCredentials, SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry,
+    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
+    SorobanDelegateSignature, SorobanResources, SorobanTransactionData, SorobanTransactionDataExt,
+    Transaction, TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
 };
-use turq_crypto::{sign_admin_proof, verify_soroban_auth_payload, ML_DSA_65_SIG_LEN};
+use turq_crypto::{
+    build_admin_proof_payload, compute_offchain_message_digest, sign_admin_proof,
+    verify_soroban_auth_payload, CryptoError, ADMIN_PROOF_DOMAIN, ML_DSA_65_SIG_LEN,
+};
 use turq_server::{
     tx_builder::{
         build_invoke_contract_envelope_b64, derive_sac_address, i128_to_scval,
@@ -658,6 +663,96 @@ async fn admin_proof_replay_tampering_and_cross_wallet_isolation() {
 }
 
 #[tokio::test]
+async fn admin_request_rejects_offchain_context_signatures() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let nonce = "offchain_ctx_reject_nonce_1234";
+    let path = format!("/api/v1/tokens/{c_address}");
+    let canonical_payload = build_admin_proof_payload("GET", &path, &[], nonce).expect("payload");
+
+    // 1. Direct attempt to sign under ADMIN_PROOF_DOMAIN via off-chain message API must fail.
+    let reserved_err = kp
+        .sign_offchain_message(ADMIN_PROOF_DOMAIN, &c_address, now, &canonical_payload)
+        .unwrap_err();
+    assert!(matches!(reserved_err, CryptoError::InvalidProof(_)));
+
+    // 2. Signature created under CONTEXT_OFFCHAIN_MSG over the canonical admin payload must receive 401.
+    let offchain_sig = kp
+        .sign_offchain_message("evil.example", &c_address, now, &canonical_payload)
+        .expect("sign offchain");
+    let offchain_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        vec![
+            ("x-turq-address", c_address.clone()),
+            ("x-turq-timestamp", now.to_string()),
+            ("x-turq-nonce", nonce.to_owned()),
+            ("x-turq-signature", hex::encode(offchain_sig)),
+        ],
+    )
+    .send()
+    .await
+    .expect("offchain sig request");
+    assert_eq!(offchain_resp.status(), 401);
+
+    // 3. Signature over the exact ADMIN_PROOF_DOMAIN digest under CONTEXT_ONCHAIN_AUTH must also receive 401.
+    let admin_digest =
+        compute_offchain_message_digest(ADMIN_PROOF_DOMAIN, &c_address, now, &canonical_payload)
+            .expect("admin digest");
+    let soroban_sig = kp
+        .sign_soroban_auth_payload(&admin_digest)
+        .expect("sign soroban");
+    let soroban_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        vec![
+            ("x-turq-address", c_address.clone()),
+            ("x-turq-timestamp", now.to_string()),
+            ("x-turq-nonce", "soroban_ctx_reject_nonce_1234".to_owned()),
+            ("x-turq-signature", hex::encode(soroban_sig)),
+        ],
+    )
+    .send()
+    .await
+    .expect("soroban sig request");
+    assert_eq!(soroban_resp.status(), 401);
+
+    // 4. Genuine admin proof signed under CONTEXT_ADMIN_PROOF succeeds with 200.
+    let valid_headers = sign_admin_headers_with_params(
+        &kp,
+        &c_address,
+        now,
+        "valid_admin_nonce_1234",
+        "GET",
+        &path,
+        &[],
+    );
+    let ok_resp = apply_headers(
+        harness.http.get(format!("{}{path}", harness.base_url)),
+        valid_headers,
+    )
+    .send()
+    .await
+    .expect("valid admin request");
+    assert_eq!(ok_resp.status(), 200);
+}
+
+#[tokio::test]
 async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
@@ -739,18 +834,19 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
         .await
         .expect("propose transfer");
 
-    let detail: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, prop.approval_id
-        ))
-        .send()
-        .await
-        .expect("detail")
-        .json()
-        .await
-        .expect("detail json");
+    let item_path = format!("/api/v1/approvals/item/{}", prop.approval_id);
+    let detail: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("detail")
+    .json()
+    .await
+    .expect("detail json");
     let unsigned_xdr = detail["unsigned_xdr"].as_str().expect("unsigned_xdr");
 
     // 1. Tamper signed XDR so InvokeContract sends 999_000_000 instead of 25_000_000
@@ -1050,6 +1146,341 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
     assert_eq!(fund_resp.status(), 404);
 }
 
+#[tokio::test]
+async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
+    use futures::StreamExt;
+    use std::time::Duration;
+
+    let harness = spawn_test_server(|_| {}).await;
+    let owner_kp = generate_test_keypair();
+    let other_kp = generate_test_keypair();
+
+    let deploy_owner: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": owner_kp.public_key_hex() }))
+        .send()
+        .await
+        .expect("deploy owner")
+        .json()
+        .await
+        .expect("deploy owner json");
+    let owner_c = deploy_owner["c_address"].as_str().unwrap().to_owned();
+
+    let deploy_other: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": other_kp.public_key_hex() }))
+        .send()
+        .await
+        .expect("deploy other")
+        .json()
+        .await
+        .expect("deploy other json");
+    let other_c = deploy_other["c_address"].as_str().unwrap().to_owned();
+
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &owner_c, 1_000_000_000)
+        .await;
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": owner_c,
+        "label": "Approval Read Auth Agent",
+        "scopes": ["read:balances", "propose:transfer", "read:activity"],
+        "per_tx_limit_stroops": "500000000",
+        "daily_limit_stroops": "1000000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&owner_kp, &owner_c, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .expect("create token")
+    .json()
+    .await
+    .expect("token json");
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
+    let tok_row = harness
+        .state
+        .db
+        .authenticate_bearer_token(&raw_token)
+        .await
+        .expect("auth token");
+
+    let prop = harness
+        .state
+        .propose_transfer_action(
+            &tok_row,
+            &turq_types::ProposeTransferInput {
+                recipient: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: turq_types::StroopAmount(15_000_000),
+                memo: Some("Private agent proposal".to_owned()),
+            },
+        )
+        .await
+        .expect("propose transfer");
+
+    let list_path = format!("/api/v1/approvals/{owner_c}");
+    let list_query_path = format!("/api/v1/approvals/{owner_c}?status=PENDING_APPROVAL");
+    let stream_path = format!("/api/v1/approvals/{owner_c}/stream");
+    let item_path = format!("/api/v1/approvals/item/{}", prop.approval_id);
+
+    // 1. Unauthenticated requests to all three endpoints must return 401 UNAUTHORIZED.
+    for path in [&list_path, &stream_path, &item_path] {
+        let resp = harness
+            .http
+            .get(format!("{}{}", harness.base_url, path))
+            .send()
+            .await
+            .expect("unauth request");
+        assert_eq!(
+            resp.status(),
+            401,
+            "expected 401 for unauthenticated {path}"
+        );
+        let body: Value = resp.json().await.expect("unauth json");
+        assert_eq!(body["error"]["code"], "UNAUTHORIZED");
+    }
+
+    // 2. Cross-wallet authenticated requests must be rejected (403 for list/stream, 404 for item).
+    let cross_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &list_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross list");
+    assert_eq!(cross_list.status(), 403);
+
+    let cross_stream = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, stream_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &stream_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross stream");
+    assert_eq!(cross_stream.status(), 403);
+
+    let cross_item = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross item");
+    assert_eq!(cross_item.status(), 404);
+    assert_eq!(
+        cross_item.json::<Value>().await.unwrap()["error"]["code"],
+        "NOT_FOUND"
+    );
+
+    // 3. Valid owner requests succeed (200) and replayed nonces are rejected (401).
+    let owner_list_headers = sign_admin_headers(&owner_kp, &owner_c, "GET", &list_query_path, b"");
+    let owner_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_query_path)),
+        owner_list_headers.clone(),
+    )
+    .send()
+    .await
+    .expect("owner list");
+    assert_eq!(owner_list.status(), 200);
+    let list_json: Value = owner_list.json().await.expect("list json");
+    let approvals = list_json["approvals"].as_array().expect("approvals array");
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0]["approval_id"], prop.approval_id);
+
+    let replay_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_query_path)),
+        owner_list_headers,
+    )
+    .send()
+    .await
+    .expect("replay list");
+    assert_eq!(replay_list.status(), 401);
+    assert_eq!(
+        replay_list.json::<Value>().await.unwrap()["error"]["code"],
+        "ADMIN_PROOF_REPLAYED"
+    );
+
+    let owner_item = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&owner_kp, &owner_c, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("owner item");
+    assert_eq!(owner_item.status(), 200);
+    let item_json: Value = owner_item.json().await.expect("item json");
+    assert_eq!(item_json["approval_id"], prop.approval_id);
+    assert!(item_json["unsigned_xdr"].as_str().is_some());
+
+    let owner_stream = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, stream_path)),
+        sign_admin_headers(&owner_kp, &owner_c, "GET", &stream_path, b""),
+    )
+    .send()
+    .await
+    .expect("owner stream");
+    assert_eq!(owner_stream.status(), 200);
+    let mut sse_stream = owner_stream.bytes_stream();
+    let first_chunk = tokio::time::timeout(Duration::from_secs(3), sse_stream.next())
+        .await
+        .expect("sse chunk timeout")
+        .expect("sse stream open")
+        .expect("sse chunk ok");
+    let sse_text = String::from_utf8_lossy(&first_chunk);
+    assert!(
+        sse_text.contains("event: connected") && sse_text.contains(&owner_c),
+        "unexpected initial SSE payload: {sse_text}"
+    );
+}
+
+#[tokio::test]
+async fn prepare_tx_enforces_per_ip_and_global_rate_limits_before_rpc() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.trust_proxy_headers = true;
+        cfg.prepare_ip_hourly_limit = 2;
+        cfg.prepare_global_hourly_limit = 3;
+    })
+    .await;
+
+    let holder = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [{ "type": "address", "value": holder }],
+    });
+
+    let sim_before = harness.stellar.simulate_tx_calls().await;
+
+    // First 2 requests from IP 1 succeed (200) and hit simulateTransaction.
+    for _ in 0..2 {
+        let resp = harness
+            .http
+            .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+            .header("x-forwarded-for", "203.0.113.10")
+            .json(&payload)
+            .send()
+            .await
+            .expect("post prepare");
+        assert_eq!(resp.status(), 200);
+    }
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 2);
+
+    // 3rd request from IP 1 hits per-IP limit (429) without calling Soroban RPC.
+    let ip_limited = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.10")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare ip limited");
+    assert_eq!(ip_limited.status(), 429);
+    assert!(ip_limited.headers().contains_key("retry-after"));
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 2);
+
+    // 1st request from IP 2 succeeds (reaches global cap = 3).
+    let ip2_ok = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.11")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare ip2");
+    assert_eq!(ip2_ok.status(), 200);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 3);
+
+    // Request from fresh IP 3 hits global cap (429) with zero additional RPC calls.
+    let global_limited = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.12")
+        .json(&payload)
+        .send()
+        .await
+        .expect("post prepare global limited");
+    assert_eq!(global_limited.status(), 429);
+    assert!(global_limited.headers().contains_key("retry-after"));
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before + 3);
+}
+
+#[tokio::test]
+async fn prepare_tx_rejects_oversized_and_multi_vec_scval_payloads_before_rpc() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.prepare_ip_hourly_limit = 20;
+        cfg.prepare_global_hourly_limit = 20;
+    })
+    .await;
+
+    let sim_before = harness.stellar.simulate_tx_calls().await;
+
+    // 1. Single request with 4000 void elements in a vec (~116 KiB < 256 KiB body limit) -> HTTP 400.
+    let large_vec_payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [{
+            "type": "vec",
+            "value": vec![json!({ "type": "void", "value": null }); 4000],
+        }],
+    });
+    let resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&large_vec_payload)
+        .send()
+        .await
+        .expect("post large vec");
+    assert_eq!(resp.status(), 400);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before);
+
+    // 2. Multiple top-level vectors each <= 128 elements but exceeding 256 total nodes -> HTTP 400.
+    let vec_100 = json!({
+        "type": "vec",
+        "value": vec![json!({ "type": "void", "value": null }); 100],
+    });
+    let multi_vec_payload = json!({
+        "contract_id": NATIVE_XLM_SAC_TESTNET,
+        "method": "balance",
+        "args": [vec_100.clone(), vec_100.clone(), vec_100],
+    });
+    let resp_multi = harness
+        .http
+        .post(format!("{}/api/v1/tx/prepare", harness.base_url))
+        .json(&multi_vec_payload)
+        .send()
+        .await
+        .expect("post multi vec");
+    assert_eq!(resp_multi.status(), 400);
+    assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before);
+}
+
 fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation {
     SorobanAuthorizedInvocation {
         function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
@@ -1059,4 +1490,304 @@ fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation 
         }),
         sub_invocations: Default::default(),
     }
+}
+
+fn build_footprint_envelope_b64(
+    target_c_address: &str,
+    op_body: OperationBody,
+    read_write: bool,
+) -> String {
+    let key = LedgerKey::ContractData(LedgerKeyContractData {
+        contract: strkey_to_sc_address(target_c_address).expect("target c address"),
+        key: ScVal::LedgerKeyContractInstance,
+        durability: ContractDataDurability::Persistent,
+    });
+    let footprint = if read_write {
+        LedgerFootprint {
+            read_only: Default::default(),
+            read_write: vec![key].try_into().expect("rw footprint"),
+        }
+    } else {
+        LedgerFootprint {
+            read_only: vec![key].try_into().expect("ro footprint"),
+            read_write: Default::default(),
+        }
+    };
+    let soroban_data = SorobanTransactionData {
+        ext: SorobanTransactionDataExt::V0,
+        resources: SorobanResources {
+            footprint,
+            instructions: 0,
+            disk_read_bytes: 0,
+            write_bytes: 0,
+        },
+        resource_fee: 0,
+    };
+    TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([0u8; 32])),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: op_body,
+            }]
+            .try_into()
+            .expect("single op"),
+            ext: TransactionExt::V1(soroban_data),
+        },
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .expect("encode footprint tx")
+}
+
+#[tokio::test]
+async fn footprint_sponsorship_requires_ml_dsa_admin_proof_and_protects_wallet_quota() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.sponsor_wallet_hourly_limit = 2;
+    })
+    .await;
+    let victim_kp = generate_test_keypair();
+    let attacker_kp = generate_test_keypair();
+
+    let victim_deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(victim_kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy victim")
+        .json()
+        .await
+        .expect("victim json");
+    let victim_c = victim_deploy["c_address"]
+        .as_str()
+        .expect("victim c_address")
+        .to_owned();
+
+    let attacker_deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(attacker_kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy attacker")
+        .json()
+        .await
+        .expect("attacker json");
+    let attacker_c = attacker_deploy["c_address"]
+        .as_str()
+        .expect("attacker c_address")
+        .to_owned();
+
+    let extend_xdr = build_footprint_envelope_b64(
+        &victim_c,
+        OperationBody::ExtendFootprintTtl(ExtendFootprintTtlOp {
+            ext: ExtensionPoint::V0,
+            extend_to: 100,
+        }),
+        false,
+    );
+    let restore_xdr = build_footprint_envelope_b64(
+        &victim_c,
+        OperationBody::RestoreFootprint(RestoreFootprintOp {
+            ext: ExtensionPoint::V0,
+        }),
+        true,
+    );
+
+    let extend_body = serde_json::to_vec(&json!({ "signed_tx_xdr": extend_xdr })).expect("body");
+    let restore_body = serde_json::to_vec(&json!({ "signed_tx_xdr": restore_xdr })).expect("body");
+
+    // 1. Unsigned ExtendFootprintTtl and RestoreFootprint without X-Turq-* headers MUST fail with
+    //    401 UNAUTHORIZED and MUST NOT consume victim_c's hourly quota (limit = 2).
+    for _ in 0..4 {
+        let resp = harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(extend_body.clone())
+            .send()
+            .await
+            .expect("unauth extend");
+        assert_eq!(resp.status(), 401);
+        let json: Value = resp.json().await.expect("json");
+        assert_eq!(json["error"]["code"], "UNAUTHORIZED");
+
+        let resp = harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(restore_body.clone())
+            .send()
+            .await
+            .expect("unauth restore");
+        assert_eq!(resp.status(), 401);
+        let json: Value = resp.json().await.expect("json");
+        assert_eq!(json["error"]["code"], "UNAUTHORIZED");
+    }
+
+    // 2. Valid admin headers signed by a DIFFERENT registered wallet MUST fail with 403 FORBIDDEN
+    //    and MUST NOT consume victim_c's quota.
+    let cross_headers = sign_admin_headers(
+        &attacker_kp,
+        &attacker_c,
+        "POST",
+        "/api/v1/tx/sponsor",
+        &extend_body,
+    );
+    let cross_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(extend_body.clone()),
+        cross_headers,
+    )
+    .send()
+    .await
+    .expect("cross-wallet extend");
+    assert_eq!(cross_resp.status(), 403);
+    assert_eq!(
+        cross_resp.json::<Value>().await.expect("json")["error"]["code"],
+        "FORBIDDEN"
+    );
+
+    // 3. Valid admin headers signed by victim_c succeed for both ExtendFootprintTtl and
+    //    RestoreFootprint, confirming quota was not consumed by the unauthenticated/cross-wallet attempts.
+    let extend_headers = sign_admin_headers(
+        &victim_kp,
+        &victim_c,
+        "POST",
+        "/api/v1/tx/sponsor",
+        &extend_body,
+    );
+    let ok_extend = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(extend_body.clone()),
+        extend_headers.clone(),
+    )
+    .send()
+    .await
+    .expect("auth extend");
+    assert_eq!(ok_extend.status(), 200);
+    assert_eq!(
+        ok_extend.json::<Value>().await.expect("json")["status"],
+        "SUCCESS"
+    );
+
+    // Replaying the same admin proof nonce MUST be rejected.
+    let replay_extend = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(extend_body.clone()),
+        extend_headers,
+    )
+    .send()
+    .await
+    .expect("replay extend");
+    assert_eq!(replay_extend.status(), 401);
+
+    let restore_headers = sign_admin_headers(
+        &victim_kp,
+        &victim_c,
+        "POST",
+        "/api/v1/tx/sponsor",
+        &restore_body,
+    );
+    let ok_restore = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+            .header("content-type", "application/json")
+            .body(restore_body.clone()),
+        restore_headers,
+    )
+    .send()
+    .await
+    .expect("auth restore");
+    assert_eq!(ok_restore.status(), 200);
+    assert_eq!(
+        ok_restore.json::<Value>().await.expect("json")["status"],
+        "SUCCESS"
+    );
+
+    // 4. Frozen wallet rejects authenticated footprint sponsorship with 403 WALLET_FROZEN
+    //    (and still returns 401 UNAUTHORIZED when unauthenticated).
+    let frozen_harness = spawn_test_server(|_| {}).await;
+    let frozen_deploy: Value = frozen_harness
+        .http
+        .post(format!(
+            "{}/api/v1/accounts/deploy",
+            frozen_harness.base_url
+        ))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(victim_kp.public_key_bytes()) }))
+        .send()
+        .await
+        .expect("deploy frozen")
+        .json()
+        .await
+        .expect("json");
+    let frozen_c = frozen_deploy["c_address"]
+        .as_str()
+        .expect("frozen c_address")
+        .to_owned();
+    frozen_harness
+        .state
+        .db
+        .set_wallet_frozen(&frozen_c, true, None)
+        .await
+        .expect("freeze wallet");
+
+    let frozen_xdr = build_footprint_envelope_b64(
+        &frozen_c,
+        OperationBody::ExtendFootprintTtl(ExtendFootprintTtlOp {
+            ext: ExtensionPoint::V0,
+            extend_to: 100,
+        }),
+        false,
+    );
+    let frozen_body = serde_json::to_vec(&json!({ "signed_tx_xdr": frozen_xdr })).expect("body");
+
+    let unauth_frozen = frozen_harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", frozen_harness.base_url))
+        .header("content-type", "application/json")
+        .body(frozen_body.clone())
+        .send()
+        .await
+        .expect("unauth frozen");
+    assert_eq!(unauth_frozen.status(), 401);
+
+    let frozen_headers = sign_admin_headers(
+        &victim_kp,
+        &frozen_c,
+        "POST",
+        "/api/v1/tx/sponsor",
+        &frozen_body,
+    );
+    let auth_frozen = apply_headers(
+        frozen_harness
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", frozen_harness.base_url))
+            .header("content-type", "application/json")
+            .body(frozen_body),
+        frozen_headers,
+    )
+    .send()
+    .await
+    .expect("auth frozen");
+    assert_eq!(auth_frozen.status(), 403);
+    assert_eq!(
+        auth_frozen.json::<Value>().await.expect("json")["error"]["code"],
+        "WALLET_FROZEN"
+    );
 }

@@ -21,7 +21,7 @@ export class WasmUnlockedSigner {
      */
     public_identity_json(): string;
     /**
-     * Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+     * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
      */
     sign_admin_proof(timestamp_unix_secs: bigint, http_method: string, canonical_path_and_query: string, raw_body_utf8: string, nonce: string): string;
     /**
@@ -74,7 +74,7 @@ export function wasm_generate_mnemonic(): string;
 export function wasm_import_wallet(mnemonic_phrase: string, passphrase: string, factory_c_address: string, network_passphrase: string): string;
 
 /**
- * Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+ * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
  */
 export function wasm_sign_admin_proof(vault_json: string, passphrase: string, timestamp_unix_secs: bigint, http_method: string, canonical_path_and_query: string, raw_body_utf8: string, nonce: string): string;
 
