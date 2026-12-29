@@ -89,9 +89,15 @@ pub struct MockLedgerState {
     pub get_tx_started: Option<Arc<Notify>>,
     pub simulate_tx_delay: Option<Duration>,
     pub simulate_tx_started: Option<Arc<Notify>>,
+    pub horizon_account_delay: Option<Duration>,
+    pub horizon_account_calls: usize,
     pub fail_next_simulate_rpc: bool,
+    pub fail_simulate_methods: HashSet<String>,
     pub fail_ledger_entries: bool,
     pub ledger_entries_calls: usize,
+    pub ledger_entries_delay: Option<Duration>,
+    pub ledger_entries_started: Option<Arc<Notify>>,
+    pub ledger_entries_gate: Option<Arc<Notify>>,
     pub custom_recorded_auth: HashMap<(String, String), Vec<SorobanAuthorizationEntry>>,
 }
 
@@ -126,9 +132,15 @@ impl Default for MockLedgerState {
             get_tx_started: None,
             simulate_tx_delay: None,
             simulate_tx_started: None,
+            horizon_account_delay: None,
+            horizon_account_calls: 0,
             fail_next_simulate_rpc: false,
+            fail_simulate_methods: HashSet::new(),
             fail_ledger_entries: false,
             ledger_entries_calls: 0,
+            ledger_entries_delay: None,
+            ledger_entries_started: None,
+            ledger_entries_gate: None,
             custom_recorded_auth: HashMap::new(),
         }
     }
@@ -227,6 +239,23 @@ impl MockStellarControl {
         self.ledger.lock().await.fail_next_simulate_rpc = fail;
     }
 
+    pub async fn set_horizon_account_delay(&self, delay: Option<Duration>) {
+        self.ledger.lock().await.horizon_account_delay = delay;
+    }
+
+    pub async fn horizon_account_calls(&self) -> usize {
+        self.ledger.lock().await.horizon_account_calls
+    }
+
+    pub async fn set_fail_simulate_method(&self, method: &str, fail: bool) {
+        let mut guard = self.ledger.lock().await;
+        if fail {
+            guard.fail_simulate_methods.insert(method.to_owned());
+        } else {
+            guard.fail_simulate_methods.remove(method);
+        }
+    }
+
     pub async fn record_settled_tx(&self, tx_hash: &str, ledger_seq: u32) {
         self.ledger.lock().await.settled_txs.insert(
             tx_hash.to_owned(),
@@ -254,6 +283,18 @@ impl MockStellarControl {
 
     pub async fn set_fail_ledger_entries(&self, fail: bool) {
         self.ledger.lock().await.fail_ledger_entries = fail;
+    }
+
+    pub async fn set_ledger_entries_delay(
+        &self,
+        delay: Option<Duration>,
+        started: Option<Arc<Notify>>,
+        gate: Option<Arc<Notify>>,
+    ) {
+        let mut guard = self.ledger.lock().await;
+        guard.ledger_entries_delay = delay;
+        guard.ledger_entries_started = started;
+        guard.ledger_entries_gate = gate;
     }
 
     pub async fn ledger_entries_calls(&self) -> usize {
@@ -455,6 +496,14 @@ async fn mock_horizon_account(
     AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
     AxumPath(g_address): AxumPath<String>,
 ) -> impl IntoResponse {
+    let delay = {
+        let mut state = ledger.lock().await;
+        state.horizon_account_calls += 1;
+        state.horizon_account_delay
+    };
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
     let state = ledger.lock().await;
     if let Some(acct) = state.horizon_accounts.get(&g_address) {
         return (StatusCode::OK, Json(acct.clone())).into_response();
@@ -523,106 +572,126 @@ async fn handle_get_ledger_entries(
         .get("keys")
         .and_then(Value::as_array)
         .ok_or((-32602, "missing keys".to_owned()))?;
-    let mut state = ledger.lock().await;
-    state.ledger_entries_calls += 1;
-    state.get_ledger_entries_calls += 1;
-    if state.fail_ledger_entries {
-        return Err((-32000, "simulated RPC getLedgerEntries failure".to_owned()));
-    }
-    let mut entries = Vec::new();
+    let (delay, started, gate, response) = {
+        let mut state = ledger.lock().await;
+        state.ledger_entries_calls += 1;
+        state.get_ledger_entries_calls += 1;
+        let delay = state.ledger_entries_delay;
+        let started = state.ledger_entries_started.clone();
+        let gate = state.ledger_entries_gate.clone();
 
-    for key_val in keys {
-        let Some(key_b64) = key_val.as_str() else {
-            continue;
-        };
-        let key = LedgerKey::from_xdr_base64(key_b64, Limits::none())
-            .map_err(|e| (-32602, format!("bad LedgerKey XDR: {e}")))?;
+        let response = if state.fail_ledger_entries {
+            Err((-32000, "simulated RPC getLedgerEntries failure".to_owned()))
+        } else {
+            let mut entries = Vec::new();
 
-        match key {
-            LedgerKey::Account(acct_key) => {
-                let g_addr = account_id_to_g(&acct_key.account_id);
-                if let Some(acct) = state.classic_accounts.get(&g_addr) {
-                    let entry = LedgerEntryData::Account(AccountEntry {
-                        account_id: acct_key.account_id,
-                        balance: acct.xlm_balance_stroops,
-                        seq_num: SequenceNumber(acct.seq_num),
-                        num_sub_entries: 0,
-                        inflation_dest: None,
-                        flags: 0,
-                        home_domain: String32::default(),
-                        thresholds: Thresholds([1, 0, 0, 0]),
-                        signers: Default::default(),
-                        ext: AccountEntryExt::V0,
-                    });
-                    let xdr = entry
-                        .to_xdr_base64(Limits::none())
-                        .map_err(|e| (-32603, e.to_string()))?;
-                    entries.push(json!({
-                        "key": key_b64,
-                        "xdr": xdr,
-                        "lastModifiedLedgerSeq": state.ledger_seq
-                    }));
-                }
-            }
-            LedgerKey::ContractData(cd_key) => {
-                if let Some(cid) = sc_address_to_str(&cd_key.contract) {
-                    if state.deployed_contracts.contains(&cid) {
-                        let storage = if let Some(acct) = state.smart_accounts.get(&cid) {
-                            let owner_key = ScVal::Vec(Some(stellar_xdr::ScVec(
-                                vec![ScVal::Symbol(stellar_xdr::ScSymbol(
-                                    "OwnerPk"
-                                        .try_into()
-                                        .map_err(|_| (-32603, "OwnerPk sym".to_owned()))?,
-                                ))]
-                                .try_into()
-                                .map_err(|_| (-32603, "OwnerPk vec".to_owned()))?,
-                            )));
-                            let owner_val = ScVal::Bytes(stellar_xdr::ScBytes(
-                                acct.owner_pk
-                                    .to_vec()
-                                    .try_into()
-                                    .map_err(|_| (-32603, "OwnerPk bytes".to_owned()))?,
-                            ));
-                            Some(stellar_xdr::ScMap(
-                                vec![stellar_xdr::ScMapEntry {
-                                    key: owner_key,
-                                    val: owner_val,
-                                }]
-                                .try_into()
-                                .map_err(|_| (-32603, "instance storage map".to_owned()))?,
-                            ))
-                        } else {
-                            None
-                        };
-                        let entry = LedgerEntryData::ContractData(ContractDataEntry {
-                            ext: ExtensionPoint::V0,
-                            contract: cd_key.contract,
-                            key: ScVal::LedgerKeyContractInstance,
-                            durability: ContractDataDurability::Persistent,
-                            val: ScVal::ContractInstance(stellar_xdr::ScContractInstance {
-                                executable: ContractExecutable::Wasm(Hash([7u8; 32])),
-                                storage,
-                            }),
-                        });
-                        let xdr = entry
-                            .to_xdr_base64(Limits::none())
-                            .map_err(|e| (-32603, e.to_string()))?;
-                        entries.push(json!({
-                            "key": key_b64,
-                            "xdr": xdr,
-                            "lastModifiedLedgerSeq": state.ledger_seq
-                        }));
+            for key_val in keys {
+                let Some(key_b64) = key_val.as_str() else {
+                    continue;
+                };
+                let key = LedgerKey::from_xdr_base64(key_b64, Limits::none())
+                    .map_err(|e| (-32602, format!("bad LedgerKey XDR: {e}")))?;
+
+                match key {
+                    LedgerKey::Account(acct_key) => {
+                        let g_addr = account_id_to_g(&acct_key.account_id);
+                        if let Some(acct) = state.classic_accounts.get(&g_addr) {
+                            let entry = LedgerEntryData::Account(AccountEntry {
+                                account_id: acct_key.account_id,
+                                balance: acct.xlm_balance_stroops,
+                                seq_num: SequenceNumber(acct.seq_num),
+                                num_sub_entries: 0,
+                                inflation_dest: None,
+                                flags: 0,
+                                home_domain: String32::default(),
+                                thresholds: Thresholds([1, 0, 0, 0]),
+                                signers: Default::default(),
+                                ext: AccountEntryExt::V0,
+                            });
+                            let xdr = entry
+                                .to_xdr_base64(Limits::none())
+                                .map_err(|e| (-32603, e.to_string()))?;
+                            entries.push(json!({
+                                "key": key_b64,
+                                "xdr": xdr,
+                                "lastModifiedLedgerSeq": state.ledger_seq
+                            }));
+                        }
                     }
+                    LedgerKey::ContractData(cd_key) => {
+                        if let Some(cid) = sc_address_to_str(&cd_key.contract) {
+                            if state.deployed_contracts.contains(&cid) {
+                                let storage = if let Some(acct) = state.smart_accounts.get(&cid) {
+                                    let owner_key = ScVal::Vec(Some(stellar_xdr::ScVec(
+                                        vec![ScVal::Symbol(stellar_xdr::ScSymbol(
+                                            "OwnerPk"
+                                                .try_into()
+                                                .map_err(|_| (-32603, "OwnerPk sym".to_owned()))?,
+                                        ))]
+                                        .try_into()
+                                        .map_err(|_| (-32603, "OwnerPk vec".to_owned()))?,
+                                    )));
+                                    let owner_val = ScVal::Bytes(stellar_xdr::ScBytes(
+                                        acct.owner_pk
+                                            .to_vec()
+                                            .try_into()
+                                            .map_err(|_| (-32603, "OwnerPk bytes".to_owned()))?,
+                                    ));
+                                    Some(stellar_xdr::ScMap(
+                                        vec![stellar_xdr::ScMapEntry {
+                                            key: owner_key,
+                                            val: owner_val,
+                                        }]
+                                        .try_into()
+                                        .map_err(|_| (-32603, "instance storage map".to_owned()))?,
+                                    ))
+                                } else {
+                                    None
+                                };
+                                let entry = LedgerEntryData::ContractData(ContractDataEntry {
+                                    ext: ExtensionPoint::V0,
+                                    contract: cd_key.contract,
+                                    key: ScVal::LedgerKeyContractInstance,
+                                    durability: ContractDataDurability::Persistent,
+                                    val: ScVal::ContractInstance(stellar_xdr::ScContractInstance {
+                                        executable: ContractExecutable::Wasm(Hash([7u8; 32])),
+                                        storage,
+                                    }),
+                                });
+                                let xdr = entry
+                                    .to_xdr_base64(Limits::none())
+                                    .map_err(|e| (-32603, e.to_string()))?;
+                                entries.push(json!({
+                                    "key": key_b64,
+                                    "xdr": xdr,
+                                    "lastModifiedLedgerSeq": state.ledger_seq
+                                }));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
-        }
+
+            Ok(json!({
+                "entries": entries,
+                "latestLedger": state.ledger_seq
+            }))
+        };
+        (delay, started, gate, response)
+    };
+
+    if let Some(notify) = started {
+        notify.notify_waiters();
+    }
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
+    if let Some(gate_notify) = gate {
+        gate_notify.notified().await;
     }
 
-    Ok(json!({
-        "entries": entries,
-        "latestLedger": state.ledger_seq
-    }))
+    response
 }
 
 async fn handle_simulate_tx(
@@ -691,6 +760,15 @@ async fn handle_simulate_tx(
             }))
         }
         OperationBody::InvokeHostFunction(ihf) => {
+            if let HostFunction::InvokeContract(args) = &ihf.host_function {
+                let method_name = args.function_name.0.to_utf8_string_lossy();
+                if state.fail_simulate_methods.contains(&method_name) {
+                    return Err((
+                        -32000,
+                        format!("mock RPC simulation failure for {method_name}"),
+                    ));
+                }
+            }
             let source_g = muxed_to_g(&v1.tx.source_account);
             match execute_or_sim_host_fn(
                 &mut state,

@@ -21,7 +21,7 @@ struct ErrorBody {
 }
 
 /// HTTP and domain error returned by server handlers.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum AppError {
     /// Structural validation error or malformed payload (`400 Bad Request`).
     #[error("bad request ({code}): {message}")]

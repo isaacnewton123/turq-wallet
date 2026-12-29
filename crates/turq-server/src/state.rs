@@ -1,6 +1,6 @@
 //! Shared application state and orchestration helpers for REST and MCP handlers.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -17,6 +17,7 @@ use turq_types::{
 };
 
 use crate::{
+    activity::INDEXER_TIMEOUT,
     auditor::ClassicAuditor,
     config::ServerConfig,
     dapps::is_verified_contract,
@@ -46,6 +47,8 @@ pub struct AppState {
     pub relayer: Arc<Relayer>,
     /// Classic `G...` quantum exposure and regulated-asset auditor.
     pub auditor: ClassicAuditor,
+    /// Shared HTTP client for StellarExpert activity indexer requests.
+    pub stellar_expert_http: reqwest::Client,
     /// Rate limiter for deploy and faucet endpoints.
     pub rate_limiter: Arc<EndpointRateLimiter>,
     /// Real-time SSE broadcast hub for approval events.
@@ -70,6 +73,15 @@ impl AppState {
             config.network_passphrase.clone(),
             rpc.clone(),
         )?;
+        let stellar_expert_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(INDEXER_TIMEOUT)
+            .build()
+            .map_err(|e| {
+                AppError::Internal(format!(
+                    "failed to initialize StellarExpert HTTP client: {e}"
+                ))
+            })?;
         let rate_limiter = Arc::new(EndpointRateLimiter::from_config(&config));
         let (sse_tx, _) = broadcast::channel(256);
 
@@ -79,6 +91,7 @@ impl AppState {
             rpc,
             relayer,
             auditor,
+            stellar_expert_http,
             rate_limiter,
             sse_tx,
         });
@@ -305,6 +318,7 @@ impl AppState {
         ),
         AppError,
     > {
+        let start_gen = self.db.pk_sync_generation(c_address);
         let (wallet_res, instance_res) = tokio::join!(
             self.db.get_wallet(c_address),
             self.rpc.inspect_contract_instance(c_address),
@@ -319,9 +333,14 @@ impl AppState {
                 if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
                     let sync_lock = self.db.pk_sync_lock(c_address).await;
                     let _sync_guard = sync_lock.lock().await;
-                    if let Ok(updated) = self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
-                    {
-                        *existing = updated;
+                    if self.db.pk_sync_generation(c_address) == start_gen {
+                        if let Ok(updated) =
+                            self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
+                        {
+                            *existing = updated;
+                        }
+                    } else if let Ok(Some(fresh)) = self.db.get_wallet(c_address).await {
+                        *existing = fresh;
                     }
                 }
             }
@@ -444,28 +463,35 @@ impl AppState {
             i128_to_scval(input.amount_stroops.as_i128()),
         ];
 
-        // Perform Horizon asset lookup and Soroban RPC Recording simulation OUTSIDE wallet_lock.
-        let is_regulated = if input.asset_sac == NATIVE_XLM_SAC_TESTNET {
-            false
-        } else {
-            self.auditor
-                .is_sac_regulated_asset(self.relayer.g_address(), &input.asset_sac)
-                .await
-        };
-
         let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
         let is_verified = is_verified_contract(pulse_id.as_deref(), &input.asset_sac);
 
-        let (unsigned_xdr, _latest_ledger, recorded_auth) = self
-            .relayer
-            .prepare_recording_proposal_with_auth(&input.asset_sac, "transfer", sc_args)
-            .await
-            .map_err(|code| {
-                (
-                    code,
-                    "Stellar RPC Recording Mode simulation failed".to_owned(),
-                )
-            })?;
+        // Perform Horizon asset lookup and Soroban RPC Recording simulation OUTSIDE wallet_lock.
+        let (is_regulated, sim_res) = if input.asset_sac == NATIVE_XLM_SAC_TESTNET {
+            (
+                false,
+                self.relayer
+                    .prepare_recording_proposal_with_auth(&input.asset_sac, "transfer", sc_args)
+                    .await,
+            )
+        } else {
+            tokio::join!(
+                self.auditor
+                    .is_sac_regulated_asset(self.relayer.g_address(), &input.asset_sac),
+                self.relayer.prepare_recording_proposal_with_auth(
+                    &input.asset_sac,
+                    "transfer",
+                    sc_args
+                ),
+            )
+        };
+
+        let (unsigned_xdr, _latest_ledger, recorded_auth) = sim_res.map_err(|code| {
+            (
+                code,
+                "Stellar RPC Recording Mode simulation failed".to_owned(),
+            )
+        })?;
 
         let unit_label = if input.asset_sac == NATIVE_XLM_SAC_TESTNET {
             "XLM"
@@ -683,17 +709,13 @@ impl AppState {
             let effective_value =
                 StroopAmount(preliminary_value.as_i128().max(recorded_auth_total));
 
-            let risk_flags = self
-                .db
-                .evaluate_contract_call_under_lock(
-                    &token.token_id,
-                    &input.contract_id,
-                    effective_value,
-                    is_verified,
-                    check_now,
-                )
-                .await
-                .map_err(|code| (code, format_policy_rejection(code)))?;
+            let risk_flags = TurqDb::evaluate_contract_call_with_policy(
+                &policy,
+                &input.contract_id,
+                effective_value,
+                is_verified,
+            )
+            .map_err(|code| (code, format_policy_rejection(code)))?;
 
             let args_json = json!({
                 "contract_id": &input.contract_id,

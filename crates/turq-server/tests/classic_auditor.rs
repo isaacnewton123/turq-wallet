@@ -2,11 +2,14 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Value};
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_server::tx_builder::{classic_asset_from_parts, derive_sac_address};
 use turq_types::{
-    ClassicAuditReport, ExposureTier, RiskFlag, StroopAmount, STELLAR_TESTNET_PASSPHRASE,
+    ClassicAuditReport, ExposureTier, McpErrorCode, RiskFlag, StroopAmount, NATIVE_XLM_SAC_TESTNET,
+    STELLAR_TESTNET_PASSPHRASE,
 };
 
 use common::{
@@ -292,6 +295,272 @@ async fn auditor_flags_regulated_assets_and_propagates_regulated_asset_flag_to_m
         .expect("propose transfer");
     assert!(proposal.risk_flags.contains(&RiskFlag::RegulatedAssetFlag));
     assert!(proposal.risk_flags.contains(&RiskFlag::NewRecipient));
+}
+
+#[tokio::test]
+async fn propose_transfer_overlaps_regulated_check_and_simulation_preserving_flag() {
+    let harness = spawn_test_server(|_| {}).await;
+
+    let issuer_reg = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    let recipient_g = dummy_g_address(33);
+    let reg_asset =
+        classic_asset_from_parts("credit_alphanum4", Some("RWA"), Some(issuer_reg)).expect("asset");
+    let reg_sac = derive_sac_address(STELLAR_TESTNET_PASSPHRASE, &reg_asset).expect("sac");
+
+    harness
+        .stellar
+        .insert_horizon_account(
+            issuer_reg,
+            json!({
+                "subentry_count": 0,
+                "thresholds": { "low_threshold": 0, "med_threshold": 0, "high_threshold": 0 },
+                "flags": {
+                    "auth_required": true,
+                    "auth_revocable": true,
+                    "auth_clawback_enabled": true,
+                    "auth_immutable": false
+                },
+                "signers": [{ "key": issuer_reg, "weight": 1, "type": "ed25519_public_key" }],
+                "balances": []
+            }),
+            vec![],
+        )
+        .await;
+    harness.stellar.set_sac_admin(&reg_sac, issuer_reg).await;
+
+    let kp = generate_test_keypair();
+    let pk: [u8; ML_DSA_65_PK_LEN] = *kp.public_key_bytes();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(pk) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
+    harness
+        .stellar
+        .set_sac_balance(&reg_sac, &c_addr, 50_000_000)
+        .await;
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_addr, 50_000_000)
+        .await;
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_addr,
+        "label": "Parallel Transfer Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "500000000",
+        "daily_limit_stroops": "500000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .expect("body");
+    let tok_json: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_addr, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .expect("tok")
+    .json()
+    .await
+    .expect("json");
+    let raw_token = tok_json["raw_token"].as_str().expect("raw_token");
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(raw_token)
+        .await
+        .expect("auth");
+
+    // 150 ms per RPC simulateTransaction + 150 ms per Horizon account lookup:
+    // Serial baseline is admin(150) + horizon(150) + transfer(150) = ~450 ms.
+    // Concurrent execution overlaps transfer(150) with admin(150)+horizon(150) -> ~300 ms.
+    harness
+        .stellar
+        .set_simulate_tx_delay(Some(Duration::from_millis(150)), None)
+        .await;
+    harness
+        .stellar
+        .set_horizon_account_delay(Some(Duration::from_millis(150)))
+        .await;
+
+    let start = Instant::now();
+    let proposal = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient_g.clone(),
+                asset_sac: reg_sac,
+                amount_stroops: StroopAmount(10_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .expect("propose non-native transfer");
+    let elapsed = start.elapsed();
+
+    assert!(
+        proposal.risk_flags.contains(&RiskFlag::RegulatedAssetFlag),
+        "regulated flag must be preserved when checks run concurrently"
+    );
+    assert!(
+        elapsed < Duration::from_millis(390),
+        "expected concurrent compliance + simulation under 390ms (serial floor ~450ms), got {elapsed:?}"
+    );
+
+    // Native XLM transfers must skip is_sac_regulated_asset completely (no extra RPC or Horizon calls).
+    let sim_before = harness.stellar.simulate_tx_calls().await;
+    let horizon_before = harness.stellar.horizon_account_calls().await;
+    let xlm_proposal = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient_g,
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(10_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .expect("propose native xlm transfer");
+    assert!(!xlm_proposal
+        .risk_flags
+        .contains(&RiskFlag::RegulatedAssetFlag));
+    assert_eq!(
+        harness.stellar.simulate_tx_calls().await - sim_before,
+        1,
+        "native XLM transfer should only run the transfer simulation"
+    );
+    assert_eq!(
+        harness.stellar.horizon_account_calls().await - horizon_before,
+        0,
+        "native XLM transfer must not call Horizon"
+    );
+}
+
+#[tokio::test]
+async fn propose_transfer_returns_simulation_failed_when_non_native_sim_fails_concurrently() {
+    let harness = spawn_test_server(|_| {}).await;
+
+    let issuer_reg = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    let recipient_g = dummy_g_address(34);
+    let reg_asset =
+        classic_asset_from_parts("credit_alphanum4", Some("RWA"), Some(issuer_reg)).expect("asset");
+    let reg_sac = derive_sac_address(STELLAR_TESTNET_PASSPHRASE, &reg_asset).expect("sac");
+
+    harness
+        .stellar
+        .insert_horizon_account(
+            issuer_reg,
+            json!({
+                "subentry_count": 0,
+                "thresholds": { "low_threshold": 0, "med_threshold": 0, "high_threshold": 0 },
+                "flags": {
+                    "auth_required": true,
+                    "auth_revocable": false,
+                    "auth_clawback_enabled": false,
+                    "auth_immutable": false
+                },
+                "signers": [{ "key": issuer_reg, "weight": 1, "type": "ed25519_public_key" }],
+                "balances": []
+            }),
+            vec![],
+        )
+        .await;
+    harness.stellar.set_sac_admin(&reg_sac, issuer_reg).await;
+
+    let kp = generate_test_keypair();
+    let pk: [u8; ML_DSA_65_PK_LEN] = *kp.public_key_bytes();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(pk) }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
+    harness
+        .stellar
+        .set_sac_balance(&reg_sac, &c_addr, 50_000_000)
+        .await;
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_addr,
+        "label": "Sim Fail Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "500000000",
+        "daily_limit_stroops": "500000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .expect("body");
+    let tok_json: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_addr, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .expect("tok")
+    .json()
+    .await
+    .expect("json");
+    let raw_token = tok_json["raw_token"].as_str().expect("raw_token");
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(raw_token)
+        .await
+        .expect("auth");
+
+    harness
+        .stellar
+        .set_simulate_tx_delay(Some(Duration::from_millis(50)), None)
+        .await;
+    harness
+        .stellar
+        .set_horizon_account_delay(Some(Duration::from_millis(50)))
+        .await;
+    harness
+        .stellar
+        .set_fail_simulate_method("transfer", true)
+        .await;
+
+    let err = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient_g,
+                asset_sac: reg_sac,
+                amount_stroops: StroopAmount(10_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .expect_err("expected simulation failure");
+    assert_eq!(err.0, McpErrorCode::SimulationFailed);
+    assert_eq!(err.1, "Stellar RPC Recording Mode simulation failed");
 }
 
 mod batch_and_parallel_tests {
