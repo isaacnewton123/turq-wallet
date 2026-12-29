@@ -1,0 +1,18 @@
+pre-commit:
+  parallel: true
+  commands:
+    rust-fmt:
+      glob: "*.rs"
+      run: cargo fmt --all -- --check
+    web-lint:
+      root: "apps/web/"
+      glob: "*.{ts,tsx}"
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
+    extension-lint:
+      root: "apps/extension/"
+      glob: "*.{ts,tsx}"
+      run: bun run eslint --max-warnings=0 {staged_files}
+    pulse-lint:
+      root: "apps/pulse/"
+      glob: "*.{ts,tsx}"
+      run: bun run eslint --max-warnings=0 {staged_files}

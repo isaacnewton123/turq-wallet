@@ -1,14 +1,11 @@
 import initWasm, {
+  WasmUnlockedSigner,
   turq_crypto_version,
   wasm_compute_offchain_digest,
   wasm_derive_public_identity,
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
   wasm_import_wallet,
-  wasm_sign_admin_proof,
-  wasm_sign_offchain_message,
-  wasm_sign_soroban_auth,
-  wasm_unlock_vault,
 } from "@/lib/wasm/turq_crypto";
 import {
   deleteStoredVault,
@@ -29,6 +26,7 @@ interface UnlockedSession {
   record: StoredVaultRecord;
   passphrase: string;
   identity: PublicWalletIdentity;
+  signer: WasmUnlockedSigner;
 }
 
 let wasmReadyPromise: Promise<void> | null = null;
@@ -52,10 +50,24 @@ function clearAutoLockTimer() {
   }
 }
 
+function releaseSession(session: UnlockedSession) {
+  session.signer.lock();
+  session.signer.free();
+  session.passphrase = "";
+}
+
+function replaceUnlockedSession(next: UnlockedSession) {
+  if (unlockedSession) {
+    releaseSession(unlockedSession);
+  }
+  unlockedSession = next;
+  resetAutoLockTimer();
+}
+
 function lockMemorySession(notify = false) {
   clearAutoLockTimer();
   if (unlockedSession) {
-    unlockedSession.passphrase = "";
+    releaseSession(unlockedSession);
     unlockedSession = null;
   }
   if (notify) {
@@ -124,7 +136,7 @@ async function buildStatusSnapshot(): Promise<VaultStatusSnapshot> {
   };
 }
 
-async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
+export async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
   await ensureWasm();
 
   switch (msg.type) {
@@ -173,8 +185,8 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
         deploy_salt_hex: record.deploySaltHex,
         factory_contract_id: record.factoryContractId,
       };
-      unlockedSession = { record, passphrase: msg.passphrase, identity };
-      resetAutoLockTimer();
+      const signer = WasmUnlockedSigner.unlock(parsed.vault_json, msg.passphrase);
+      replaceUnlockedSession({ record, passphrase: msg.passphrase, identity, signer });
       return buildStatusSnapshot();
     }
 
@@ -213,8 +225,8 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
         deploy_salt_hex: record.deploySaltHex,
         factory_contract_id: record.factoryContractId,
       };
-      unlockedSession = { record, passphrase: session.passphrase, identity };
-      resetAutoLockTimer();
+      const signer = WasmUnlockedSigner.unlock(parsed.vault_json, session.passphrase);
+      replaceUnlockedSession({ record, passphrase: session.passphrase, identity, signer });
       return buildStatusSnapshot();
     }
 
@@ -223,14 +235,20 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
       if (!stored) {
         throw new Error("No encrypted wallet found in IndexedDB");
       }
-      const unlockedJson = wasm_unlock_vault(stored.vaultJson, msg.passphrase);
-      const parsed = JSON.parse(unlockedJson) as PublicWalletIdentity;
+      const signer = WasmUnlockedSigner.unlock(stored.vaultJson, msg.passphrase);
+      let parsed: PublicWalletIdentity;
+      try {
+        parsed = JSON.parse(signer.public_identity_json()) as PublicWalletIdentity;
+      } catch (err) {
+        signer.lock();
+        signer.free();
+        throw err;
+      }
       const identity: PublicWalletIdentity = {
         ...parsed,
         factory_contract_id: stored.factoryContractId,
       };
-      unlockedSession = { record: stored, passphrase: msg.passphrase, identity };
-      resetAutoLockTimer();
+      replaceUnlockedSession({ record: stored, passphrase: msg.passphrase, identity, signer });
       return buildStatusSnapshot();
     }
 
@@ -258,20 +276,14 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
 
     case "SIGN_SOROBAN_AUTH": {
       const session = requireUnlocked();
-      return wasm_sign_soroban_auth(
-        session.record.vaultJson,
-        session.passphrase,
-        msg.signaturePayloadHex,
-      );
+      return session.signer.sign_soroban_auth(msg.signaturePayloadHex);
     }
 
     case "SIGN_OFFCHAIN_MESSAGE": {
       const session = requireUnlocked();
       const ts = msg.timestamp ?? Math.floor(Date.now() / 1000);
       const tsBig = BigInt(ts);
-      const signatureHex = wasm_sign_offchain_message(
-        session.record.vaultJson,
-        session.passphrase,
+      const signatureHex = session.signer.sign_offchain_message(
         msg.domain,
         tsBig,
         msg.message,
@@ -299,9 +311,7 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
       const session = requireUnlocked();
       const ts = Math.floor(Date.now() / 1000);
       const nonce = randomAdminNonceHex();
-      const signatureHex = wasm_sign_admin_proof(
-        session.record.vaultJson,
-        session.passphrase,
+      const signatureHex = session.signer.sign_admin_proof(
         BigInt(ts),
         msg.method.toUpperCase(),
         msg.pathAndQuery,

@@ -1,22 +1,37 @@
 "use client";
 
 import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AccountMenu } from "@/components/account-menu";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
-import {
-  FullPauseApprovalView,
-  FullTxApprovalView,
-} from "@/components/full-approval-screen";
-import { OnboardingStudio } from "@/components/onboarding-studio";
-import { ReceiveModal } from "@/components/receive-modal";
 import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UnlockScreen } from "@/components/unlock-screen";
-import { WalletTour } from "@/components/wallet-tour";
 import { useWallet } from "@/context/wallet-context";
+
+const FullPauseApprovalView = dynamic(
+  () => import("@/components/full-approval-screen").then((m) => m.FullPauseApprovalView),
+  { ssr: false },
+);
+const FullTxApprovalView = dynamic(
+  () => import("@/components/full-approval-screen").then((m) => m.FullTxApprovalView),
+  { ssr: false },
+);
+const OnboardingStudio = dynamic(
+  () => import("@/components/onboarding-studio").then((m) => m.OnboardingStudio),
+  { ssr: false },
+);
+const ReceiveModal = dynamic(
+  () => import("@/components/receive-modal").then((m) => m.ReceiveModal),
+  { ssr: false },
+);
+const WalletTour = dynamic(
+  () => import("@/components/wallet-tour").then((m) => m.WalletTour),
+  { ssr: false },
+);
 
 const NAV_ITEMS = [
   { href: "/", label: "Wallet", icon: Home, tourId: undefined },
@@ -35,7 +50,9 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     pendingCount,
     modalTarget,
     freezeModalOpen,
+    receiveModalOpen,
     onboardingCompletePending,
+    tourOpen,
     openFreezeModal,
   } = useWallet();
 
@@ -88,41 +105,22 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
   if (status === "loading") {
     return (
-      <>
-        <main
-          id="main-workspace"
-          tabIndex={-1}
-          className="flex min-h-screen items-center justify-center bg-surface text-ink"
-        >
-          <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
-        </main>
-        <div hidden aria-hidden="true">
-          {children}
-        </div>
-      </>
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex min-h-screen items-center justify-center bg-surface text-ink"
+      >
+        <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
+      </main>
     );
   }
 
   if (status === "no_vault" || onboardingCompletePending) {
-    return (
-      <>
-        <OnboardingStudio />
-        <div hidden aria-hidden="true">
-          {children}
-        </div>
-      </>
-    );
+    return <OnboardingStudio />;
   }
 
   if (status === "locked") {
-    return (
-      <>
-        <UnlockScreen />
-        <div hidden aria-hidden="true">
-          {children}
-        </div>
-      </>
-    );
+    return <UnlockScreen />;
   }
 
   const isFrozen = accountInfo?.is_frozen ?? false;
@@ -262,8 +260,8 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        <ReceiveModal />
-        <WalletTour />
+        {receiveModalOpen && <ReceiveModal />}
+        {tourOpen && <WalletTour />}
       </div>
     </>
   );

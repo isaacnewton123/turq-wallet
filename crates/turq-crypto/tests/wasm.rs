@@ -83,4 +83,78 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     )
     .expect("wasm_compute_offchain_digest");
     assert_eq!(digest_hex.len(), 64);
+
+    // WasmUnlockedSigner lifecycle: unlock once, sign all types, lock, and reject post-lock calls.
+    let vault_json = serde_json::to_string(&vault).expect("serialize vault");
+    assert!(turq_crypto::wasm::WasmUnlockedSigner::unlock(&vault_json, "wrong-pass").is_err());
+
+    let mut signer = turq_crypto::wasm::WasmUnlockedSigner::unlock(&vault_json, "browser-pass")
+        .expect("unlock signer");
+    let identity_json = signer.public_identity_json().expect("public_identity_json");
+    let identity: serde_json::Value =
+        serde_json::from_str(&identity_json).expect("parse identity json");
+    assert_eq!(identity["c_address"].as_str(), Some(c_addr.as_str()));
+    assert_eq!(
+        identity["public_key_hex"].as_str(),
+        Some(kp.public_key_hex().as_str())
+    );
+
+    let payload_hex = hex::encode(payload);
+    let cached_soroban_sig = signer
+        .sign_soroban_auth(&payload_hex)
+        .expect("sign_soroban_auth");
+    let stateless_soroban_sig =
+        turq_crypto::wasm::wasm_sign_soroban_auth(&vault_json, "browser-pass", &payload_hex)
+            .expect("wasm_sign_soroban_auth");
+    assert_eq!(cached_soroban_sig, stateless_soroban_sig);
+
+    let cached_msg_sig = signer
+        .sign_offchain_message("turq.local", 1_790_000_000, "hello wasm")
+        .expect("sign_offchain_message");
+    let stateless_msg_sig = turq_crypto::wasm::wasm_sign_offchain_message(
+        &vault_json,
+        "browser-pass",
+        "turq.local",
+        1_790_000_000,
+        "hello wasm",
+    )
+    .expect("wasm_sign_offchain_message");
+    assert_eq!(cached_msg_sig, stateless_msg_sig);
+
+    let cached_admin_sig = signer
+        .sign_admin_proof(
+            1_790_000_000,
+            "POST",
+            "/api/v1/tokens",
+            "{}",
+            "nonce_wasm_test",
+        )
+        .expect("sign_admin_proof");
+    let stateless_admin_sig = turq_crypto::wasm::wasm_sign_admin_proof(
+        &vault_json,
+        "browser-pass",
+        1_790_000_000,
+        "POST",
+        "/api/v1/tokens",
+        "{}",
+        "nonce_wasm_test",
+    )
+    .expect("wasm_sign_admin_proof");
+    assert_eq!(cached_admin_sig, stateless_admin_sig);
+
+    signer.lock();
+    assert!(signer.public_identity_json().is_err());
+    assert!(signer.sign_soroban_auth(&payload_hex).is_err());
+    assert!(signer
+        .sign_offchain_message("turq.local", 1_790_000_000, "hello wasm")
+        .is_err());
+    assert!(signer
+        .sign_admin_proof(
+            1_790_000_000,
+            "POST",
+            "/api/v1/tokens",
+            "{}",
+            "nonce_wasm_test",
+        )
+        .is_err());
 }

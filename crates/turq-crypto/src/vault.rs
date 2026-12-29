@@ -157,8 +157,12 @@ impl EncryptedVault {
         })
     }
 
-    /// Decrypts the mnemonic and verifies it re-derives the bound `ml_dsa_pk_hex`.
-    pub fn decrypt_mnemonic(&self, passphrase: &str) -> Result<SecretMnemonic, CryptoError> {
+    /// Decrypts the vault, verifies `ml_dsa_pk_hex` integrity, and returns both the
+    /// `SecretMnemonic` and derived `TurqKeypair` from a single derivation.
+    pub fn decrypt_keypair(
+        &self,
+        passphrase: &str,
+    ) -> Result<(SecretMnemonic, TurqKeypair), CryptoError> {
         if self.version != VAULT_VERSION {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
@@ -212,6 +216,66 @@ impl EncryptedVault {
         if keypair.public_key_hex() != self.ml_dsa_pk_hex {
             return Err(CryptoError::VaultIntegrityMismatch);
         }
+        Ok((mnemonic, keypair))
+    }
+
+    /// Decrypts the mnemonic and verifies it re-derives the bound `ml_dsa_pk_hex`.
+    pub fn decrypt_mnemonic(&self, passphrase: &str) -> Result<SecretMnemonic, CryptoError> {
+        let (mnemonic, _keypair) = self.decrypt_keypair(passphrase)?;
         Ok(mnemonic)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::derive_smart_account_address;
+
+    #[test]
+    fn decrypt_keypair_rejects_mismatched_ml_dsa_pk_hex_even_with_valid_aead() {
+        let mnemonic_a = SecretMnemonic::generate_24_words().unwrap();
+        let mnemonic_b = SecretMnemonic::generate_24_words().unwrap();
+        let keypair_a = TurqKeypair::from_mnemonic(&mnemonic_a).unwrap();
+        let c_address = derive_smart_account_address(
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+            "Test SDF Network ; September 2015",
+            keypair_a.public_key_bytes(),
+        )
+        .unwrap();
+        let params = VaultParams {
+            m_cost_kib: MIN_ARGON2_M_COST_KIB,
+            t_cost: MIN_ARGON2_T_COST,
+            p_cost: MIN_ARGON2_P_COST,
+        };
+        let salt = [7u8; SALT_LEN];
+        let nonce_bytes = [9u8; NONCE_LEN];
+        let kek = params.derive_kek("passphrase", &salt).unwrap();
+        let cipher = Aes256Gcm::new_from_slice(&*kek).unwrap();
+        let ml_dsa_pk_hex = keypair_a.public_key_hex();
+        let aad = build_aad(VAULT_VERSION, &c_address, &ml_dsa_pk_hex, params);
+        let ciphertext = cipher
+            .encrypt(
+                &Nonce::from(nonce_bytes),
+                Payload {
+                    msg: mnemonic_b.phrase().as_bytes(),
+                    aad: &aad,
+                },
+            )
+            .unwrap();
+
+        let forged = EncryptedVault {
+            version: VAULT_VERSION,
+            c_address,
+            ml_dsa_pk_hex,
+            params,
+            salt_b64: BASE64.encode(salt),
+            nonce_b64: BASE64.encode(nonce_bytes),
+            ciphertext_b64: BASE64.encode(ciphertext),
+        };
+
+        assert_eq!(
+            forged.decrypt_keypair("passphrase").unwrap_err(),
+            CryptoError::VaultIntegrityMismatch
+        );
     }
 }

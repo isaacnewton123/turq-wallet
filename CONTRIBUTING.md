@@ -10,12 +10,16 @@ Required tools:
 - Stellar CLI `30.0.0+`
 - `wasm-pack` `0.13+`
 - Node.js `22+`, `pnpm`, and `bun`
+- [`lefthook`](https://github.com/evilmartians/lefthook) for local pre-commit checks
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
+lefthook install
 stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
 ```
+
+Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.yml`, which automatically runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`/`.tsx` files in `apps/web`, `apps/extension`, and `apps/pulse`.
 
 ## Workspace Structure
 
@@ -42,8 +46,8 @@ For web, extension, and pulse changes:
 
 ```bash
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run wasm:sync && bun run compile && bun run test && bun run build:all && bun run test:e2e
-cd apps/pulse && bun run typecheck && bun run test && bun run build
+cd apps/extension && bun run wasm:sync && bun run lint && bun run compile && bun run test && bun run build:all && bun run test:e2e
+cd apps/pulse && bun run lint && bun run typecheck && bun run test && bun run build
 ```
 
 ## Security Rules
