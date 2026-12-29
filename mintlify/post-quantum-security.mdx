@@ -13,7 +13,7 @@ Classical Stellar accounts rely on Ed25519, whose security depends on the Ellipt
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used |
 | `ML-DSA-65` | Category 3 (~AES-192) | 1,952 bytes | 4,032 bytes | 3,309 bytes | Default signer |
-| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported via `rotate_signer` |
+| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Future upgrade path via `TurqAccount::upgrade` |
 
 `ML-DSA-65` provides NIST Category 3 post-quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions on Stellar Protocol 30 (`tx_max_instructions = 400M`).
 

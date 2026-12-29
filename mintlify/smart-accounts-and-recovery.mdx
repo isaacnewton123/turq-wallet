@@ -39,7 +39,7 @@ Every `TurqAccount` stores three fields in Soroban `instance()` storage: `OwnerP
     Restoring a wallet with your 24 BIP-39 words on any device recomputes the exact HKDF-SHA256 `ML-DSA-65` keypair and `TurqFactory` address, discovering your on-chain `C...` Smart Account and balances.
   </Accordion>
   <Accordion title="In-place signer rotation (rotate_signer)">
-    Even after rotating your signing key to a new `ML-DSA-65` (or higher) public key via self-authorized `rotate_signer(new_pk)`, your `C...` Smart Account address and held XLM/USDC/vault positions remain unchanged. After rotation, only the new key can sign; keep the corresponding mnemonic backed up.
+    Even after rotating your signing key to a new 1,952-byte `ML-DSA-65` public key (`BytesN<1952>`) via self-authorized `rotate_signer(new_pk)`, your `C...` Smart Account address and held XLM/USDC/vault positions remain unchanged. After rotation, only the new key can sign; keep the corresponding mnemonic backed up. Migrating to `ML-DSA-87` requires a contract executable upgrade through `TurqAccount::upgrade(new_wasm_hash)`.
   </Accordion>
   <Accordion title="Dual-layer emergency pause">
     Triggering **Emergency pause** in Turq Wallet freezes AI agent tokens and cancels all `PENDING_APPROVAL` requests in `turq-server`, and optionally submits `TurqAccount::set_frozen(true)` on-chain so no token transfers can pass `__check_auth` until you explicitly unpause (`set_frozen(false)`).

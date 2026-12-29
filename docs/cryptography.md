@@ -16,7 +16,7 @@ Stellar Protocol 30 ("Bell") enacted [CAP-0087](https://github.com/stellar/stell
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used by default |
 | **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default Turq Smart Account signer** |
-| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported future upgrade path via `rotate_signer` |
+| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Future upgrade path via `TurqAccount::upgrade` |
 
 ML-DSA-65 provides NIST Category 3 quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions inside the `CAP-0087` `verify_sig_ml_dsa_65` host function (invoked in Rust via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify`).
 
