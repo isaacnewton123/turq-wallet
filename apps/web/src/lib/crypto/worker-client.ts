@@ -143,17 +143,6 @@ class CryptoWorkerClient {
     return this.call({ type: "SIGN_OFFCHAIN_MESSAGE", domain, message, timestamp });
   }
 
-  verifyOffchainMessage(params: {
-    publicKeyHex: string;
-    domain: string;
-    cAddress: string;
-    timestamp: number;
-    message: string;
-    signatureHex: string;
-  }): Promise<boolean> {
-    return this.call({ type: "VERIFY_OFFCHAIN_MESSAGE", ...params });
-  }
-
   signAdminProof(
     method: string,
     pathAndQuery: string,
