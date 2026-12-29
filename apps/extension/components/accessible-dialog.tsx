@@ -44,10 +44,6 @@ export function AccessibleDialog({
     focusKey,
   });
 
-  if (typeof document === "undefined") {
-    return null;
-  }
-
   const dialogElement = (
     <div
       ref={dialogRef}
@@ -64,16 +60,11 @@ export function AccessibleDialog({
     </div>
   );
 
-  if (!modal) {
-    return createPortal(
-      <div ref={portalRef} data-turq-dialog-portal="true">
-        {dialogElement}
-      </div>,
-      document.body,
-    );
-  }
-
-  return createPortal(
+  const portalContent = !modal ? (
+    <div ref={portalRef} data-turq-dialog-portal="true">
+      {dialogElement}
+    </div>
+  ) : (
     <div
       ref={portalRef}
       data-turq-dialog-portal="true"
@@ -91,7 +82,12 @@ export function AccessibleDialog({
       }}
     >
       {dialogElement}
-    </div>,
-    document.body,
+    </div>
   );
+
+  if (typeof document === "undefined") {
+    return portalContent;
+  }
+
+  return createPortal(portalContent, document.body);
 }
