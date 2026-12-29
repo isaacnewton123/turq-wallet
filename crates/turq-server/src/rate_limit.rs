@@ -4,7 +4,7 @@ use std::{
     collections::{HashMap, VecDeque},
     hash::Hash,
     net::IpAddr,
-    sync::Mutex,
+    sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -33,6 +33,10 @@ pub struct RateLimitConfig {
     pub sponsor_wallet_hourly_limit: usize,
     /// Global hourly cap on sponsored transactions.
     pub sponsor_global_hourly_limit: usize,
+    /// Per-IP hourly cap on transaction preparation requests.
+    pub prepare_ip_hourly_limit: usize,
+    /// Global hourly cap on transaction preparation requests.
+    pub prepare_global_hourly_limit: usize,
     /// Per-IP hourly cap on browser pairing session starts.
     pub pairing_ip_hourly_limit: usize,
     /// Global hourly cap on browser pairing session starts.
@@ -50,10 +54,20 @@ impl From<&ServerConfig> for RateLimitConfig {
             sponsor_ip_hourly_limit: cfg.sponsor_ip_hourly_limit,
             sponsor_wallet_hourly_limit: cfg.sponsor_wallet_hourly_limit,
             sponsor_global_hourly_limit: cfg.sponsor_global_hourly_limit,
+            prepare_ip_hourly_limit: cfg.prepare_ip_hourly_limit,
+            prepare_global_hourly_limit: cfg.prepare_global_hourly_limit,
             pairing_ip_hourly_limit: cfg.pairing_ip_hourly_limit,
             pairing_global_hourly_limit: cfg.pairing_global_hourly_limit,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct GlobalIpLimit {
+    global_limit: usize,
+    global_msg: &'static str,
+    ip_limit: usize,
+    ip_msg: &'static str,
 }
 
 #[derive(Debug)]
@@ -68,6 +82,8 @@ struct RateLimitState {
     sponsor_global: VecDeque<Instant>,
     sponsor_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     sponsor_by_wallet: HashMap<String, VecDeque<Instant>>,
+    prepare_global: VecDeque<Instant>,
+    prepare_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     pairing_global: VecDeque<Instant>,
     pairing_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
 }
@@ -85,6 +101,8 @@ impl Default for RateLimitState {
             sponsor_global: VecDeque::new(),
             sponsor_by_ip: HashMap::new(),
             sponsor_by_wallet: HashMap::new(),
+            prepare_global: VecDeque::new(),
+            prepare_by_ip: HashMap::new(),
             pairing_global: VecDeque::new(),
             pairing_by_ip: HashMap::new(),
         }
@@ -147,6 +165,7 @@ impl EndpointRateLimiter {
             + guard.fund_by_account.len()
             + guard.sponsor_by_ip.len()
             + guard.sponsor_by_wallet.len()
+            + guard.prepare_by_ip.len()
             + guard.pairing_by_ip.len()
     }
 
@@ -154,12 +173,14 @@ impl EndpointRateLimiter {
         Self::prune_window(&mut guard.deploy_global, now, HOUR);
         Self::prune_window(&mut guard.fund_global, now, HOUR);
         Self::prune_window(&mut guard.sponsor_global, now, HOUR);
+        Self::prune_window(&mut guard.prepare_global, now, HOUR);
         Self::prune_window(&mut guard.pairing_global, now, HOUR);
 
         Self::sweep_window_map(&mut guard.deploy_by_ip, now);
         Self::sweep_window_map(&mut guard.fund_by_ip, now);
         Self::sweep_window_map(&mut guard.sponsor_by_ip, now);
         Self::sweep_window_map(&mut guard.sponsor_by_wallet, now);
+        Self::sweep_window_map(&mut guard.prepare_by_ip, now);
         Self::sweep_window_map(&mut guard.pairing_by_ip, now);
 
         let cooldown = self.limits.fund_cooldown;
@@ -242,6 +263,58 @@ impl EndpointRateLimiter {
         map.entry(key).or_default().push_back(now);
     }
 
+    fn lock_state(&self) -> Result<MutexGuard<'_, RateLimitState>, AppError> {
+        self.state
+            .lock()
+            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))
+    }
+
+    fn lock_and_sweep(&self, now: Instant) -> Result<MutexGuard<'_, RateLimitState>, AppError> {
+        let mut guard = self.lock_state()?;
+        self.maybe_sweep(&mut guard, now);
+        Ok(guard)
+    }
+
+    fn check_global_and_ip(
+        global: &mut VecDeque<Instant>,
+        by_ip: &mut HashMap<IpAddr, VecDeque<Instant>>,
+        ip: IpAddr,
+        now: Instant,
+        limit: GlobalIpLimit,
+    ) -> Result<(), AppError> {
+        Self::check_global(global, limit.global_limit, now, limit.global_msg)?;
+        Self::check_keyed(by_ip, &ip, limit.ip_limit, now, limit.ip_msg)
+    }
+
+    fn record_global_and_ip(
+        global: &mut VecDeque<Instant>,
+        by_ip: &mut HashMap<IpAddr, VecDeque<Instant>>,
+        ip: IpAddr,
+        now: Instant,
+    ) {
+        global.push_back(now);
+        Self::record_keyed(by_ip, ip, now);
+    }
+
+    fn check_and_record_global_and_ip(
+        &self,
+        ip: IpAddr,
+        now: Instant,
+        limit: GlobalIpLimit,
+        buckets: impl FnOnce(
+            &mut RateLimitState,
+        ) -> (
+            &mut VecDeque<Instant>,
+            &mut HashMap<IpAddr, VecDeque<Instant>>,
+        ),
+    ) -> Result<(), AppError> {
+        let mut guard = self.lock_and_sweep(now)?;
+        let (global, by_ip) = buckets(&mut guard);
+        Self::check_global_and_ip(global, by_ip, ip, now, limit)?;
+        Self::record_global_and_ip(global, by_ip, ip, now);
+        Ok(())
+    }
+
     /// Consumes a deployment slot for `ip` using current wall clock if within ceilings.
     pub fn check_deploy(&self, ip: IpAddr) -> Result<(), AppError> {
         self.check_deploy_at(ip, Instant::now())
@@ -249,29 +322,17 @@ impl EndpointRateLimiter {
 
     /// Consumes a deployment slot for `ip` at `now` if within per-IP and global hourly ceilings.
     pub fn check_deploy_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
-        self.maybe_sweep(&mut guard, now);
-
-        Self::check_global(
-            &mut guard.deploy_global,
-            self.limits.deploy_global_hourly_limit,
+        self.check_and_record_global_and_ip(
+            ip,
             now,
-            "global deployment rate limit exceeded",
-        )?;
-        Self::check_keyed(
-            &mut guard.deploy_by_ip,
-            &ip,
-            self.limits.deploy_ip_hourly_limit,
-            now,
-            "per-IP deployment rate limit exceeded",
-        )?;
-
-        guard.deploy_global.push_back(now);
-        Self::record_keyed(&mut guard.deploy_by_ip, ip, now);
-        Ok(())
+            GlobalIpLimit {
+                global_limit: self.limits.deploy_global_hourly_limit,
+                global_msg: "global deployment rate limit exceeded",
+                ip_limit: self.limits.deploy_ip_hourly_limit,
+                ip_msg: "per-IP deployment rate limit exceeded",
+            },
+            |state| (&mut state.deploy_global, &mut state.deploy_by_ip),
+        )
     }
 
     /// Consumes a Testnet faucet drip slot using current wall clock if within cooldown and hourly limits.
@@ -281,11 +342,7 @@ impl EndpointRateLimiter {
 
     /// Consumes a Testnet faucet drip slot at `now` if `ip` and `c_address` satisfy limits.
     pub fn check_fund_at(&self, ip: IpAddr, c_address: &str, now: Instant) -> Result<(), AppError> {
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
-        self.maybe_sweep(&mut guard, now);
+        let mut guard = self.lock_and_sweep(now)?;
 
         if let Some(&last_funded) = guard.fund_by_account.get(c_address) {
             let elapsed = now.saturating_duration_since(last_funded);
@@ -304,23 +361,22 @@ impl EndpointRateLimiter {
             guard.fund_by_account.remove(c_address);
         }
 
-        Self::check_global(
-            &mut guard.fund_global,
-            self.limits.fund_global_hourly_limit,
+        let state = &mut *guard;
+        Self::check_global_and_ip(
+            &mut state.fund_global,
+            &mut state.fund_by_ip,
+            ip,
             now,
-            "global faucet rate limit exceeded",
-        )?;
-        Self::check_keyed(
-            &mut guard.fund_by_ip,
-            &ip,
-            self.limits.fund_ip_hourly_limit,
-            now,
-            "per-IP faucet rate limit exceeded",
+            GlobalIpLimit {
+                global_limit: self.limits.fund_global_hourly_limit,
+                global_msg: "global faucet rate limit exceeded",
+                ip_limit: self.limits.fund_ip_hourly_limit,
+                ip_msg: "per-IP faucet rate limit exceeded",
+            },
         )?;
 
-        guard.fund_global.push_back(now);
-        guard.fund_by_account.insert(c_address.to_owned(), now);
-        Self::record_keyed(&mut guard.fund_by_ip, ip, now);
+        Self::record_global_and_ip(&mut state.fund_global, &mut state.fund_by_ip, ip, now);
+        state.fund_by_account.insert(c_address.to_owned(), now);
         Ok(())
     }
 
@@ -336,6 +392,42 @@ impl EndpointRateLimiter {
         c_address: &str,
         now: Instant,
     ) -> Result<(), AppError> {
+        let mut guard = self.lock_and_sweep(now)?;
+        let state = &mut *guard;
+
+        Self::check_global_and_ip(
+            &mut state.sponsor_global,
+            &mut state.sponsor_by_ip,
+            ip,
+            now,
+            GlobalIpLimit {
+                global_limit: self.limits.sponsor_global_hourly_limit,
+                global_msg: "global transaction sponsorship rate limit exceeded",
+                ip_limit: self.limits.sponsor_ip_hourly_limit,
+                ip_msg: "per-IP transaction sponsorship rate limit exceeded",
+            },
+        )?;
+
+        Self::check_keyed(
+            &mut state.sponsor_by_wallet,
+            c_address,
+            self.limits.sponsor_wallet_hourly_limit,
+            now,
+            "per-wallet transaction sponsorship rate limit exceeded",
+        )?;
+
+        Self::record_global_and_ip(&mut state.sponsor_global, &mut state.sponsor_by_ip, ip, now);
+        Self::record_keyed(&mut state.sponsor_by_wallet, c_address.to_owned(), now);
+        Ok(())
+    }
+
+    /// Consumes a transaction preparation slot for `ip` using current wall clock.
+    pub fn check_prepare(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.check_prepare_at(ip, Instant::now())
+    }
+
+    /// Consumes a transaction preparation slot at `now` if per-IP and global ceilings allow.
+    pub fn check_prepare_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
         let mut guard = self
             .state
             .lock()
@@ -343,30 +435,21 @@ impl EndpointRateLimiter {
         self.maybe_sweep(&mut guard, now);
 
         Self::check_global(
-            &mut guard.sponsor_global,
-            self.limits.sponsor_global_hourly_limit,
+            &mut guard.prepare_global,
+            self.limits.prepare_global_hourly_limit,
             now,
-            "global transaction sponsorship rate limit exceeded",
+            "global transaction prepare rate limit exceeded",
         )?;
         Self::check_keyed(
-            &mut guard.sponsor_by_ip,
+            &mut guard.prepare_by_ip,
             &ip,
-            self.limits.sponsor_ip_hourly_limit,
+            self.limits.prepare_ip_hourly_limit,
             now,
-            "per-IP transaction sponsorship rate limit exceeded",
+            "per-IP transaction prepare rate limit exceeded",
         )?;
 
-        Self::check_keyed(
-            &mut guard.sponsor_by_wallet,
-            c_address,
-            self.limits.sponsor_wallet_hourly_limit,
-            now,
-            "per-wallet transaction sponsorship rate limit exceeded",
-        )?;
-
-        guard.sponsor_global.push_back(now);
-        Self::record_keyed(&mut guard.sponsor_by_ip, ip, now);
-        Self::record_keyed(&mut guard.sponsor_by_wallet, c_address.to_owned(), now);
+        guard.prepare_global.push_back(now);
+        Self::record_keyed(&mut guard.prepare_by_ip, ip, now);
         Ok(())
     }
 
@@ -377,42 +460,28 @@ impl EndpointRateLimiter {
 
     /// Consumes a browser pairing session slot at `now` if per-IP and global ceilings allow.
     pub fn check_pairing_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
-        self.maybe_sweep(&mut guard, now);
-
-        Self::check_global(
-            &mut guard.pairing_global,
-            self.limits.pairing_global_hourly_limit,
+        self.check_and_record_global_and_ip(
+            ip,
             now,
-            "global pairing rate limit exceeded",
-        )?;
-        Self::check_keyed(
-            &mut guard.pairing_by_ip,
-            &ip,
-            self.limits.pairing_ip_hourly_limit,
-            now,
-            "per-IP pairing rate limit exceeded",
-        )?;
-
-        guard.pairing_global.push_back(now);
-        Self::record_keyed(&mut guard.pairing_by_ip, ip, now);
-        Ok(())
+            GlobalIpLimit {
+                global_limit: self.limits.pairing_global_hourly_limit,
+                global_msg: "global pairing rate limit exceeded",
+                ip_limit: self.limits.pairing_ip_hourly_limit,
+                ip_msg: "per-IP pairing rate limit exceeded",
+            },
+            |state| (&mut state.pairing_global, &mut state.pairing_by_ip),
+        )
     }
 
     /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
     pub fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
+        let mut guard = self.lock_state()?;
         self.sweep_expired(&mut guard, now);
         let count = Self::total_map_keys(&guard)
             + usize::from(!guard.deploy_global.is_empty())
             + usize::from(!guard.fund_global.is_empty())
             + usize::from(!guard.sponsor_global.is_empty())
+            + usize::from(!guard.prepare_global.is_empty())
             + usize::from(!guard.pairing_global.is_empty());
         Ok(count)
     }
@@ -434,6 +503,8 @@ mod tests {
             sponsor_ip_hourly_limit: 3,
             sponsor_wallet_hourly_limit: 2,
             sponsor_global_hourly_limit: 4,
+            prepare_ip_hourly_limit: 2,
+            prepare_global_hourly_limit: 4,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 4,
         })
@@ -539,6 +610,33 @@ mod tests {
     }
 
     #[test]
+    fn prepare_limits_enforce_per_ip_and_global_caps() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip1 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 20));
+        let ip2 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 21));
+
+        limiter.check_prepare_at(ip1, t0).unwrap();
+        limiter.check_prepare_at(ip1, t0).unwrap();
+        assert!(matches!(
+            limiter.check_prepare_at(ip1, t0),
+            Err(AppError::RateLimited { .. })
+        ));
+
+        limiter.check_prepare_at(ip2, t0).unwrap();
+        limiter.check_prepare_at(ip2, t0).unwrap();
+
+        let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 22));
+        assert!(matches!(
+            limiter.check_prepare_at(ip3, t0),
+            Err(AppError::RateLimited { .. })
+        ));
+
+        let later = t0 + Duration::from_secs(3_660);
+        assert_eq!(limiter.sweep_and_count_at(later).unwrap(), 0);
+    }
+
+    #[test]
     fn dynamic_sweep_watermark_doubles_during_burst_without_sweeping_every_request() {
         let limiter = EndpointRateLimiter::with_limits(RateLimitConfig {
             deploy_ip_hourly_limit: 2,
@@ -549,6 +647,8 @@ mod tests {
             sponsor_ip_hourly_limit: 3,
             sponsor_wallet_hourly_limit: 2,
             sponsor_global_hourly_limit: 2_000,
+            prepare_ip_hourly_limit: 2,
+            prepare_global_hourly_limit: 2_000,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 2_000,
         });
@@ -600,6 +700,8 @@ mod tests {
             sponsor_ip_hourly_limit: 3,
             sponsor_wallet_hourly_limit: 2,
             sponsor_global_hourly_limit: 2_000,
+            prepare_ip_hourly_limit: 2,
+            prepare_global_hourly_limit: 2_000,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 2_000,
         });
