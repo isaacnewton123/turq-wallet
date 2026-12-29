@@ -320,6 +320,11 @@ async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
     let harness = spawn_test_server(|cfg| {
         cfg.public_api_url = Some("https://api.turqwallet.xyz".to_owned());
         cfg.trust_proxy_headers = true;
+        cfg.trusted_proxies = vec![
+            "127.0.0.1".parse().expect("localhost proxy"),
+            "10.0.0.0/8".parse().expect("internal proxy cidr"),
+        ];
+        cfg.proxy_header_mode = turq_server::config::ProxyHeaderMode::XForwardedFor;
         cfg.pairing_ip_hourly_limit = 1;
     })
     .await;
@@ -338,11 +343,11 @@ async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
         .expect("deploy json");
     let c_address = deploy_resp["c_address"].as_str().expect("c_address");
 
-    // Distinct CF-Connecting-IP values receive separate per-IP buckets when trust_proxy_headers = true.
+    // Exhaust the per-IP limit (1) for real client 198.51.100.10 behind a trusted proxy chain.
     let start1: Value = harness
         .http
         .post(format!("{}/api/v1/pairing/start", harness.base_url))
-        .header("cf-connecting-ip", "198.51.100.10")
+        .header("x-forwarded-for", "198.51.100.10, 10.0.0.5")
         .json(&json!({ "client_name": "Claude Code" }))
         .send()
         .await
@@ -353,20 +358,45 @@ async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
     let pid1 = start1["pairing_id"].as_str().expect("pid1");
     let secret1 = start1["poll_secret"].as_str().expect("secret1");
 
+    // Repeating with the same real client IP hits 429.
     let start1_second = harness
         .http
         .post(format!("{}/api/v1/pairing/start", harness.base_url))
-        .header("cf-connecting-ip", "198.51.100.10")
+        .header("x-forwarded-for", "198.51.100.10")
         .json(&json!({ "client_name": "Claude Code" }))
         .send()
         .await
         .expect("start 1 repeat");
     assert_eq!(start1_second.status(), StatusCode::TOO_MANY_REQUESTS);
 
+    // Spoofing a leftmost X-Forwarded-For entry must still bucket under rightmost untrusted 198.51.100.10.
+    let spoofed_xff = harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", harness.base_url))
+        .header("x-forwarded-for", "203.0.113.1, 198.51.100.10, 10.0.0.7")
+        .json(&json!({ "client_name": "Spoofed XFF" }))
+        .send()
+        .await
+        .expect("spoofed xff");
+    assert_eq!(spoofed_xff.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Spoofing CF-Connecting-IP behind a non-Cloudflare XFF proxy must be ignored and still hit 429.
+    let spoofed_cf = harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", harness.base_url))
+        .header("x-forwarded-for", "198.51.100.10")
+        .header("cf-connecting-ip", "198.51.100.201")
+        .json(&json!({ "client_name": "Spoofed CF" }))
+        .send()
+        .await
+        .expect("spoofed cf");
+    assert_eq!(spoofed_cf.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A genuinely different client IP receives its own rate-limit bucket.
     let start2 = harness
         .http
         .post(format!("{}/api/v1/pairing/start", harness.base_url))
-        .header("cf-connecting-ip", "198.51.100.11")
+        .header("x-forwarded-for", "203.0.113.1, 198.51.100.11, 10.0.0.5")
         .json(&json!({ "client_name": "Cursor" }))
         .send()
         .await
@@ -407,4 +437,83 @@ async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
         .await
         .expect("poll json");
     assert_eq!(poll_json["mcp_url"], "https://api.turqwallet.xyz/mcp");
+}
+
+#[tokio::test]
+async fn pairing_ignores_proxy_headers_when_peer_untrusted_and_honors_explicit_cloudflare_mode() {
+    // 1. trust_proxy_headers=true without matching trusted_proxies ignores forwarded headers.
+    let untrusted_harness = spawn_test_server(|cfg| {
+        cfg.trust_proxy_headers = true;
+        cfg.trusted_proxies = vec!["10.0.0.0/8".parse().expect("non-localhost cidr")];
+        cfg.pairing_ip_hourly_limit = 1;
+    })
+    .await;
+
+    let first = untrusted_harness
+        .http
+        .post(format!(
+            "{}/api/v1/pairing/start",
+            untrusted_harness.base_url
+        ))
+        .header("x-forwarded-for", "198.51.100.10")
+        .json(&json!({ "client_name": "Direct 1" }))
+        .send()
+        .await
+        .expect("first");
+    assert_eq!(first.status(), StatusCode::OK);
+
+    // Different XFF and CF-Connecting-IP headers still share the direct 127.0.0.1 peer bucket.
+    let second = untrusted_harness
+        .http
+        .post(format!(
+            "{}/api/v1/pairing/start",
+            untrusted_harness.base_url
+        ))
+        .header("x-forwarded-for", "198.51.100.11")
+        .header("cf-connecting-ip", "198.51.100.12")
+        .json(&json!({ "client_name": "Direct 2" }))
+        .send()
+        .await
+        .expect("second");
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // 2. Explicit Cloudflare mode with trusted peer honors CF-Connecting-IP.
+    let cf_harness = spawn_test_server(|cfg| {
+        cfg.trust_proxy_headers = true;
+        cfg.trusted_proxies = vec!["127.0.0.1".parse().expect("localhost proxy")];
+        cfg.proxy_header_mode = turq_server::config::ProxyHeaderMode::CfConnectingIp;
+        cfg.pairing_ip_hourly_limit = 1;
+    })
+    .await;
+
+    let cf1 = cf_harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", cf_harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.10")
+        .json(&json!({ "client_name": "CF 1" }))
+        .send()
+        .await
+        .expect("cf1");
+    assert_eq!(cf1.status(), StatusCode::OK);
+
+    let cf1_repeat = cf_harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", cf_harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.10")
+        .header("x-forwarded-for", "198.51.100.99")
+        .json(&json!({ "client_name": "CF 1 repeat" }))
+        .send()
+        .await
+        .expect("cf1 repeat");
+    assert_eq!(cf1_repeat.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let cf2 = cf_harness
+        .http
+        .post(format!("{}/api/v1/pairing/start", cf_harness.base_url))
+        .header("cf-connecting-ip", "198.51.100.11")
+        .json(&json!({ "client_name": "CF 2" }))
+        .send()
+        .await
+        .expect("cf2");
+    assert_eq!(cf2.status(), StatusCode::OK);
 }
