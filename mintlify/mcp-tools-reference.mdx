@@ -67,7 +67,7 @@ Returns token scopes, per-transaction ceiling, rolling 24h usage/remaining stroo
 <ResponseField name="scopes" type="string[]" required>Granted scopes (`read:*`, `propose:*`).</ResponseField>
 <ResponseField name="per_tx_limit_stroops" type="string" required>Maximum single-proposal stroop limit.</ResponseField>
 <ResponseField name="daily_limit_stroops" type="string" required>Rolling 24h stroop ceiling.</ResponseField>
-<ResponseField name="daily_spent_or_pending_stroops" type="string" required>Total settled plus active pending stroops in the last 24 hours.</ResponseField>
+<ResponseField name="daily_spent_or_pending_stroops" type="string" required>Total stroops across `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows in the last 24 hours.</ResponseField>
 <ResponseField name="daily_remaining_stroops" type="string" required>Remaining 24h stroop budget.</ResponseField>
 <ResponseField name="allowed_recipients" type="string[]" required>Configured `G...`/`C...` destination allowlist (empty = unrestricted with risk flags).</ResponseField>
 <ResponseField name="allowed_contracts" type="string[]" required>Configured `C...` contract allowlist (empty = unrestricted with risk flags).</ResponseField>
@@ -148,6 +148,12 @@ Validates token policy caps, runs **Recording Mode** simulation on Soroban RPC f
 
 Validates contract allowlists and estimated spend, simulates any Soroban contract invocation in Recording Mode, and queues it for human ML-DSA-65 approval.
 
+Server-side policy enforcement on `turq_propose_contract_call`:
+- Blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`).
+- Extracts `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), rejecting missing or negative amounts with `INVALID_INPUT`.
+- Walks Recording Mode `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) up to depth `16`, blocking self-calls to `wallet_c_address` and unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`) and rejecting deeper nesting or malformed entries (`INVALID_INPUT`).
+- Enforces `per_tx_limit_stroops` and rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows) against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`).
+
 <ParamField body="contract_id" type="string" required>
   Target Soroban `C...` contract address.
 </ParamField>
@@ -170,7 +176,7 @@ Validates contract allowlists and estimated spend, simulates any Soroban contrac
 
 <Badge color="blue">read:activity</Badge>
 
-Polls an `approval_id` until terminal status (`APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`, `FAILED_ONCHAIN`).
+Polls an `approval_id` across non-terminal states (`PENDING_APPROVAL`, `SUBMITTING`) until terminal status (`APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`, `FAILED_ONCHAIN`).
 
 <ParamField body="approval_id" type="string" required>
   Approval request identifier (`apr_...`) returned by a propose tool.

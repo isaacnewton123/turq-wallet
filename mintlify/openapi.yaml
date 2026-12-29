@@ -78,6 +78,7 @@ components:
       type: string
       enum:
         - PENDING_APPROVAL
+        - SUBMITTING
         - APPROVED_SETTLED
         - REJECTED
         - EXPIRED
