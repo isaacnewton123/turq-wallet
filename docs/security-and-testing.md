@@ -69,8 +69,8 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
   - `proptest` property tests cover policy caps, stroop parsing/formatting, and `turq-crypto` vault bounds.
 
 ### Layer 3: `crates/turq-server` & `crates/turq-agent-demo`
-- **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (including pending requests to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
-- **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
+- **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
+- **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `SUBMITTING` → `APPROVED_SETTLED`, `FAILED_ONCHAIN`, or pre-broadcast rollback to `PENDING_APPROVAL`; and `PENDING_APPROVAL` → `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
 - **Relayer XDR Security Tests:** Reject malformed XDR, multi-op envelopes, and payloads attempting to inject the fee-payer's `G...` address into `SorobanAuthorizationEntry`.
 - **Admin Proof Replay & Binding Tests:** Reject reused nonces (`ADMIN_PROOF_REPLAYED`), mutated HTTP method/path/body hashes, and expired timestamps (`> 60s`).
 - **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions, plus `429 Too Many Requests` enforcement on `/api/v1/accounts/deploy` and `/api/v1/accounts/{c_address}/fund`.

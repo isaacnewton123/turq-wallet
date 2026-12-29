@@ -153,6 +153,12 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
     "reason": "Record post-quantum attestation on TurqPulse"
   }
   ```
+- **Server Pre-Flight & Policy Enforcement:**
+  1. Verifies token active/unexpired, `is_frozen == false`, scope `propose:contract_call`, and blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`).
+  2. Checks `allowed_contracts` (if non-empty, rejects unlisted contracts with `CONTRACT_NOT_ALLOWLISTED`).
+  3. Extracts `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), rejecting missing or negative amounts with `INVALID_INPUT`, and checks preliminary caps against `max(estimated_value_stroops, top_level_sep41_amount)`.
+  4. Runs Recording Mode simulation on Stellar Testnet RPC and walks all `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) referencing `wallet_c_address` up to depth `16`, blocking self-calls to `wallet_c_address` or unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`) and rejecting deeper nesting or malformed entries (`INVALID_INPUT`).
+  5. Enforces `per_tx_limit_stroops` and rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows) against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`), evaluates **Risk Flags**, and inserts a `PENDING_APPROVAL` row.
 - **Output:** Same structured approval response (`approval_id`, `status`, `approval_url`, `risk_flags`, `expires_at`, `summary`).
 
 ### 3.7 `turq_get_approval_status`
@@ -186,11 +192,13 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING_APPROVAL: Agent calls turq_propose_*
-    PENDING_APPROVAL --> APPROVED_SETTLED: Owner signs ML-DSA-65 & relayer confirms SUCCESS
-    PENDING_APPROVAL --> FAILED_ONCHAIN: Owner signed, but simulation/ledger returned error
+    PENDING_APPROVAL --> SUBMITTING: Owner signs ML-DSA-65 & server claims under wallet_lock (emits SSE)
+    SUBMITTING --> APPROVED_SETTLED: Relayer confirms SUCCESS (or startup RPC reconciliation)
+    SUBMITTING --> FAILED_ONCHAIN: Simulation, ledger, or post-broadcast error
+    SUBMITTING --> PENDING_APPROVAL: Retryable pre-broadcast error rollback (or pre-broadcast restart)
     PENDING_APPROVAL --> REJECTED: Owner clicks Reject in Turq Wallet
     PENDING_APPROVAL --> EXPIRED: TTL elapsed (default 10 min) without signature
-    PENDING_APPROVAL --> CANCELLED_BY_FREEZE: Owner activates Emergency Pause or revokes token
+    PENDING_APPROVAL --> CANCELLED_BY_FREEZE: Owner activates Emergency Pause or revokes token (including after rollback)
 ```
 
 ### Standard MCP Error Codes

@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     c_address           TEXT NOT NULL REFERENCES wallets(c_address),
     token_id            TEXT NOT NULL REFERENCES scoped_tokens(token_id),
     kind                TEXT NOT NULL,         -- 'transfer' | 'contract_call'
-    status              TEXT NOT NULL,         -- 'PENDING_APPROVAL' | 'APPROVED_SETTLED' | 'REJECTED' | 'EXPIRED' | 'FAILED_ONCHAIN' | 'CANCELLED_BY_FREEZE'
+    status              TEXT NOT NULL,         -- 'PENDING_APPROVAL' | 'SUBMITTING' | 'APPROVED_SETTLED' | 'REJECTED' | 'EXPIRED' | 'FAILED_ONCHAIN' | 'CANCELLED_BY_FREEZE'
     asset_or_contract   TEXT NOT NULL,         -- SAC address or target dApp C... address
     method              TEXT NOT NULL,         -- 'transfer' or Soroban function symbol
     recipient           TEXT,                  -- Destination G.../C... if transfer
