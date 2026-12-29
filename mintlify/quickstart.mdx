@@ -46,8 +46,7 @@ Get started in the browser on Stellar Testnet (Protocol 30) or run the full Rust
 | Rust targets | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
 | Stellar CLI | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | `wasm-pack` | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
-| Node.js and pnpm | Node `22+` | Running and testing `apps/web` |
-| Bun | `1.2+` | Running, testing, and building `apps/extension` and `apps/pulse` |
+| Node.js and pnpm | Node `22+`, pnpm `12+` | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
 
 ```bash Install Rust WASM Targets
 rustup target add wasm32v1-none wasm32-unknown-unknown
@@ -61,8 +60,8 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     # Compile Soroban contracts (TurqAccount, TurqFactory, TurqPulse)
     stellar contract build
 
-    # Build browser WASM package for apps/web
-    wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+    # Build browser WASM package in packages/wallet-core/wasm
+    wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
     ```
   </Tab>
   <Tab title="2. Start backend and MCP">
@@ -74,9 +73,11 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
   </Tab>
   <Tab title="3. Start web wallet">
     ```bash Run Next.js Wallet
-    cd apps/web
+    # Install workspace dependencies from the repository root
     pnpm install
-    pnpm dev
+
+    # Start the web wallet (or run `cd apps/web && pnpm dev`)
+    pnpm --filter turq-wallet-web dev
     ```
     Open `http://localhost:3000`.
   </Tab>

@@ -74,9 +74,13 @@ flowchart TB
 | `crates/turq-types` | Rust | Shared domain types, stroop arithmetic (`i128`), error codes, and risk flags |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer/faucet, classic `G...` auditor, SQLite queue, pairing, REST/SSE, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising pairing, audits, proposals, and polling |
+| `packages/wallet-core` | TypeScript (`@turq/wallet-core`) | Shared domain types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker (`@turq/wallet-core/crypto/worker`), and `turq-crypto` WASM bindings |
+| `packages/wallet-ui` | React + TypeScript (`@turq/wallet-ui`) | Shared wallet views, review screens, `WalletProvider`, and `PlatformAdapterProvider` boundary for `apps/web` and `apps/extension` |
 | `apps/web` | Next.js 16 (TypeScript) | Non-custodial browser wallet UI, Web Worker WASM signer, `/agent-setup/prompt.md`, `/pair/[id]`, `/approve/[id]` |
 | `apps/extension` | WXT + React + Vite | Browser extension for Chrome, Brave, Edge, Opera, and Firefox injecting `window.turq` |
 | `apps/pulse` | Vite + React (TypeScript) | Standalone TurqPulse savings UI at `https://pulse.turqwallet.xyz` (`deposit` and `withdraw` only) |
+
+`apps/web` and `apps/extension` share wallet views from `@turq/wallet-ui` through `PlatformAdapterProvider` (`packages/wallet-ui/src/index.ts`), which bridges host-specific navigation, assets, surface layout, crypto worker/API/XDR services, and extension adapters into a single shared React UI layer.
 
 ## Two-pass Soroban simulation
 

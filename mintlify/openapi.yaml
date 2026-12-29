@@ -52,7 +52,7 @@ components:
       type: apiKey
       in: header
       name: X-Turq-Signature
-      description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`).
+      description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:admin-proof:v1"` (`domain = "turq-admin:v1"`), verified against the live on-chain `OwnerPk` before single-use nonce consumption.
   schemas:
     StroopAmount:
       type: string
@@ -78,6 +78,7 @@ components:
       type: string
       enum:
         - PENDING_APPROVAL
+        - SUBMITTING
         - APPROVED_SETTLED
         - REJECTED
         - EXPIRED
@@ -928,7 +929,17 @@ paths:
       operationId: sponsorTx
       tags: [Transactions]
       summary: Sponsor & Submit Signed Soroban XDR
-      description: Validates `InvokeHostFunction` XDR bounds, confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+      description: |
+        Validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+
+        - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`).
+        - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, so they require the four HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
+      security:
+        - {}
+        - TurqAddress: []
+          TurqTimestamp: []
+          TurqNonce: []
+          TurqSignature: []
       requestBody:
         required: true
         content:
@@ -942,6 +953,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SponsorTxResponse"
+        "401":
+          description: Missing or invalid ML-DSA-65 authorization or admin proof headers (required for `ExtendFootprintTtl` / `RestoreFootprint`)
+        "403":
+          description: Forbidden operation, wallet mismatch, or Emergency Freeze active (`WALLET_FROZEN`)
   /api/v1/audit/{g_address}:
     get:
       operationId: auditAccount

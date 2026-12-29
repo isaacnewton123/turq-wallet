@@ -1,13 +1,13 @@
 # Turq Web Wallet (`apps/web`)
 
-Next.js App Router frontend for Turq Wallet. Runs all BIP-39, HKDF-SHA256, ML-DSA-65, and Argon2id/AES-256-GCM cryptography inside a browser Web Worker via `src/lib/wasm`.
+Next.js App Router frontend for Turq Wallet. Runs all BIP-39, HKDF-SHA256, ML-DSA-65, and Argon2id/AES-256-GCM cryptography inside a browser Web Worker via `@turq/wallet-core/wasm`.
 
 ## Prerequisites
 
 - Node.js 22+ and `pnpm` 12+
-- Compiled browser WASM package in `src/lib/wasm` (built from `crates/turq-crypto` with `wasm-pack`):
+- Compiled browser WASM package in `packages/wallet-core/wasm` (built from `crates/turq-crypto` with `wasm-pack`):
   ```bash
-  wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+  wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
   ```
 
 ## Environment Variables

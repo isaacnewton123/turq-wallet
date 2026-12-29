@@ -7,6 +7,8 @@ Briefly describe what this pull request changes and why.
 - [ ] `contracts/` (Soroban smart contracts)
 - [ ] `crates/turq-crypto` (cryptography and WASM vault)
 - [ ] `crates/turq-server` / `crates/turq-types` (relayer, auditor, MCP server)
+- [ ] `packages/wallet-core` (`@turq/wallet-core` shared core, crypto worker, and WASM bindings)
+- [ ] `packages/wallet-ui` (`@turq/wallet-ui` shared UI views and `PlatformAdapterProvider`)
 - [ ] `apps/web` (web wallet)
 - [ ] `apps/extension` (browser extension)
 - [ ] `apps/pulse` (TurqPulse savings app)

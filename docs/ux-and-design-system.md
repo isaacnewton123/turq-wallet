@@ -8,20 +8,26 @@
 
 Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app supports both a deep-slate **dark theme** (default) and a porcelain **light theme**.
 
-### Color Palette Tokens (`apps/web/src/app/globals.css`)
+### Color Palette Tokens (`packages/wallet-ui/src/styles/base.css`)
+
+Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/base.css` and are imported by both `apps/web/src/app/globals.css` and `apps/extension/assets/globals.css` (`@import "@turq/wallet-ui/styles/base.css";`).
 
 | CSS Token | Dark Mode | Light Mode | Usage |
 | :--- | :--- | :--- | :--- |
 | `--surface` | `#0b0f14` | `#f5f7fa` | Root viewport canvas |
-| `--card` | `#121820` | `#ffffff` | Primary cards, sheets, dialogs |
-| `--surface-well` | `#18202a` | `#eef2f6` | Recessed inputs, pills, nested rows |
-| `--hairline` | `#24303e` | `#dde4ec` | `1px` structural borders and dividers |
-| `--primary` | `#38bdf8` | `#0284c7` | Primary buttons, active highlights, links |
-| `--accent` | `#34d399` | `#059669` | Live Testnet dot and active assistant indicator |
-| `--ink` | `#eef3f7` | `#0f172a` | Primary headings, balances, body copy |
-| `--muted` | `#8ea0b3` | `#526071` | Secondary labels and metadata |
-| `--caution` | `#f59e0b` | `#b45309` | Risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `AUTH_CLAWBACK_ENABLED`) |
-| `--danger` | `#f87171` | `#b91c1c` | `EXPOSED_ACTIVE_ED25519`, paused wallet, emergency pause |
+| `--surface-card` | `#11161d` | `#ffffff` | Primary cards, sheets, dialogs |
+| `--surface-well` | `#171e27` | `#edf1f6` | Recessed inputs, pills, nested rows |
+| `--outline-variant` | `rgba(255, 255, 255, 0.1)` | `rgba(15, 23, 32, 0.1)` | `1px` structural borders and dividers |
+| `--input-border` | `#64748b` | `#6b7c8e` | Form input and control borders |
+| `--primary` | `#38bdf8` | `#0369a1` | Primary buttons, active highlights, links |
+| `--accent` | `#38bdf8` | `#0ea5e9` | Secondary accent highlights |
+| `--success` | `#34d399` | `#047857` | Live Testnet dot, active assistant indicator, and success states |
+| `--on-surface` | `#f1f5f9` | `#0f1720` | Primary headings, balances, body copy |
+| `--on-surface-variant` | `#94a3b8` | `#526273` | Secondary labels and metadata |
+| `--warning` | `#fbbf24` | `#92400e` | Risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `AUTH_CLAWBACK_ENABLED`) |
+| `--error` | `#fb7185` | `#be123c` | `EXPOSED_ACTIVE_ED25519`, paused wallet, emergency pause, validation errors |
+
+> **Tailwind Utility Aliases:** `@theme inline` in `packages/wallet-ui/src/styles/base.css` maps these tokens to Tailwind v4 color aliases — including `--color-card` (`bg-card`), `--color-hairline` (`border-hairline`), `--color-input-border` (`border-input-border`), `--color-ink` (`text-ink`), `--color-muted` (`text-muted`), `--color-caution` (`text-caution`), and `--color-danger` (`text-danger`) — so components use semantic utility classes backed by the same variables.
 
 ### Typography & Numeric Discipline
 
@@ -51,9 +57,9 @@ Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-con
 +-----------------------------------------------------------------------------+
 ```
 
-- **Top Navigation Bar:** Brand logo, 5-route centered pill switcher (`Wallet`, `Send`, `Explore`, `Assistants`, `Upgrade`), and the right-hand **`AccountMenu`** dropdown (copy address, Receive QR code, Dark/Light theme toggle, Wallet tour, Settings, Emergency pause, Lock wallet).
+- **Top Navigation Bar:** Brand logo, 5-route centered pill switcher (`Wallet`, `Send`, `Explore`, `Assistants`, `Upgrade`), and the right-hand **`AccountMenu`** dropdown (`Explorer` StellarExpert link, copy address, Receive QR code, extension-only `Open full view` and `Connected websites` actions, Dark/Light theme toggle, Wallet tour, Settings, Emergency pause, Lock wallet).
 - **Mobile & Tablet Bottom Dock:** Mirrors the same 5 routes with safe-area padding.
-- **Standalone Review Routes:** `/connect`, `/sign`, `/approve/[approvalId]`, `/pair/[sessionId]`, and `/agent-setup` render in a focused centered shell with minimal chrome.
+- **Standalone Review Routes:** `/connect`, `/sign`, `/approve/[approvalId]`, `/pair/[pairingId]`, and `/agent-setup` render in a focused centered shell with minimal chrome.
 
 ### Route Map
 
@@ -77,7 +83,7 @@ The browser extension (`apps/extension`) mirrors these same views across a `380x
 
 ### Flow B: Full-View Approval Screens (`FullReviewScaffold`)
 
-All confirmation surfaces (in-wallet transactions, emergency pause, `/approve/[approvalId]`, `/pair/[sessionId]`, `/connect`, `/sign`, and extension `confirm.html`) render in a dedicated full-viewport screen with primary navigation hidden and a sticky bottom action footer.
+All confirmation surfaces (in-wallet transactions, emergency pause, `/approve/[approvalId]`, `/pair/[pairingId]`, `/connect`, `/sign`, and extension `confirm.html`) render in a dedicated full-viewport screen with primary navigation hidden and a sticky bottom action footer.
 
 - Displays exact recipient/contract, method, human-readable balance delta, risk flags, and fee sponsorship note (`0 XLM from user`).
 - Runs Recording Mode simulation to extract auth entries, signs with ML-DSA-65 (`3,309` bytes, `CAP-0087`) in the Web Worker, and runs Enforcing Mode simulation before relaying.
@@ -91,6 +97,13 @@ All confirmation surfaces (in-wallet transactions, emergency pause, `/approve/[a
 
 ## 4. Accessibility & Error Handling Standards
 
-- **Keyboard & Focus:** Clear `Tab` order, visible focus rings, `Esc` dismissal on modals and menus, and `aria-live` announcements for toasts and status updates.
-- **Form Integrity:** Disabled + loading button states during WASM signing and relay submission, explicit `<label>` associations, and inline validation errors.
+Shared accessibility primitives are exported from `packages/wallet-ui` (`packages/wallet-ui/src/index.ts`) and reused across the web wallet and browser extension:
+
+- **Dialogs & Focus Management (`AccessibleDialog`):** Use `AccessibleDialog` (`packages/wallet-ui/src/components/accessible-dialog.tsx`) for modal and non-modal dialogs. It renders via portal with `role="dialog"`, `aria-modal`, `aria-labelledby`/`aria-describedby`, background `inert` isolation, focus trapping, `Esc` and backdrop dismissal, and focus restoration to the trigger on close.
+- **Disclosure Popovers & Keyboard Navigation (`useDisclosurePopover`, `SkipLink`):**
+  - Use `useDisclosurePopover` (`packages/wallet-ui/src/lib/use-disclosure-popover.ts`) for dropdowns and menus such as `AccountMenu` to wire `aria-expanded`, `aria-controls`, `role="region"`, `aria-labelledby`, outside-pointer dismissal, and `Esc` dismissal with trigger focus restoration.
+  - Render `SkipLink` (`packages/wallet-ui/src/components/skip-link.tsx`) so keyboard users can jump directly to `#main-workspace` on focus, paired with clear `Tab` order and visible `:focus-visible` rings.
+- **Forms & Validation (`FormField`, `FieldsetGroup`, `useFormErrors`, `focusFirstInvalidField`):** Use `FormField` and `FieldsetGroup` (`packages/wallet-ui/src/components/form-field.tsx`) to enforce explicit `<label>` / `<fieldset>`+`<legend>` associations, `aria-invalid`, and `aria-describedby` wiring for hints and inline errors. Manage field errors with `useFormErrors` and move focus to the first invalid control with `focusFirstInvalidField`, while keeping submit actions disabled with loading states during WASM signing and relay submission.
+- **Live Status Announcements (`StatusBanner`):** Use `StatusBanner` (`packages/wallet-ui/src/components/status-banner.tsx`) for inline alerts (`tone="alert"` → `role="alert"`, `aria-live="assertive"`) and polite status updates (`tone="status"` → `role="status"`, `aria-live="polite"`) with `aria-atomic="true"`, complementing `aria-live` toast notifications.
+- **Minimum Hit Targets (`touch-target-24`, `CompactIconButton`, `CompactActionLink`, `CompactTextButton`):** Enforce WCAG 2.2 SC 2.5.8 `24x24px` minimum target sizes via the `touch-target-24` CSS utility (`packages/wallet-ui/src/styles/base.css`) and the shared compact target primitives (`packages/wallet-ui/src/components/compact-target.tsx`).
 - **Actionable Errors:** Surface clear remediation steps in `formatActionableError` instead of raw RPC or hex error strings.

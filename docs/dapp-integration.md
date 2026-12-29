@@ -28,10 +28,31 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 - `isConnected()` -> `{ connected: boolean }`
 - `getAccount()` -> `{ cAddress, publicKeyHex, network } | null`
 - `getNetwork()` -> `{ network, networkPassphrase }`
-- `signMessage(message, { appName?, summary? })` -> domain-separated `turq:message:v1` ML-DSA-65 proof
-- `signAuthEntry(preimageXdr, { appName?, summary? })` -> `{ cAddress, payloadHex, signatureHex }`
+- `signMessage(message, { appName?, summary? })` -> domain-separated `turq:message:v1` ML-DSA-65 proof (rejects any domain prefixed with `turq-admin:` in both TypeScript and Rust)
+- `signAuthEntry(preimageXdr, { appName?, summary? })` -> `{ cAddress, payloadHex, signatureHex }` (validates strict base64 without trailing bytes and accepts only `HashIdPreimage::SorobanAuthorization` or CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress`)
 - `signTransaction(unsignedXdr, { networkPassphrase?, appName?, summary? })` -> `{ cAddress, signedXdr, minResourceFeeStroops }`
 - Events: `accountsChanged`, `disconnect`
+
+### Connection Gate & Popup Lifecycle
+
+- **Active-connection gate:** `turq:sign_message`, `turq:sign_auth_entry`, and `turq:sign_transaction` require an active site connection and immediately reject with error `4100` without opening an approval popup when the origin is disconnected. Calling `connect({ onlyIfTrusted: true })` on an unconnected site also returns `4100`.
+- **Disconnect cancellation:** Disconnecting a site (or disconnecting all sites) immediately cancels any open signing popups for that site with error `4100`. The background worker also re-checks site connection before resolving signing requests and returns `4100` if disconnected.
+- **Pending popup queue limits:** The extension allows at most **1** pending approval popup per origin and **5** globally across all origins, with a **5-minute TTL** (expired requests reject with `4001`).
+
+### JSON-RPC Error Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `4100` | Site is not connected, origin is disallowed (non-`http://`/`https://`), or site was disconnected during signing. |
+| `4001` | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired. |
+| `-32002` | Pending approval popup limit reached (max 1 per origin or 5 globally). |
+| `-32601` | Unsupported JSON-RPC method. |
+| `-32603` | Failed to open the approval popup window. |
+
+### Signing Validation & Security Rules
+
+- **`signAuthEntry` preimage validation:** `inspectSorobanAuthPreimageXdr` rejects malformed base64 and unexpected trailing bytes after the decoded XDR payload, and accepts only `HashIdPreimage::SorobanAuthorization` or CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress`. Both the extension and web wallet approval views flag self-calls targeting the user's own Smart Account (`rotate_signer`, `upgrade`, `set_frozen`, `set_max_per_tx`, or other direct calls, including nested sub-invocations), network mismatches, and authorizing-address mismatches.
+- **Reserved admin domain blocking:** Off-chain message signing (`signMessage` / `turq:sign_message`) rejects any domain prefixed with `turq-admin:` in both TypeScript (`packages/wallet-core/src/turq-connect.ts`) and Rust (`crates/turq-crypto/src/signing.rs`).
 
 ---
 

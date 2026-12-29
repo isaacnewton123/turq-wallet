@@ -15,7 +15,7 @@ Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** 
 
 ## Administrative proof headers
 
-Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`):
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` transactions) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:admin-proof:v1"` (`domain = "turq-admin:v1"`). Signatures are verified against the wallet's live on-chain `OwnerPk` before the nonce is consumed:
 
 | Header | Format & Constraints |
 | :--- | :--- |
@@ -36,7 +36,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
 | `GET /api/v1/accounts/{c_address}/activity` | Public | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
 | `POST /api/v1/tx/prepare` | Public (stateless simulation) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR |
-| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias), requires the 4 admin proof headers and rejects with `WALLET_FROZEN` if Emergency Freeze is active for footprint-only operations, runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata (including `app_url`) |
 | `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |

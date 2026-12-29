@@ -124,6 +124,9 @@ turq-wallet/
 │   ├── turq-types/                # Shared domain types, policy schemas, and risk flags
 │   ├── turq-server/               # Axum REST/SSE API, Testnet fee-payer relayer, auditor, and rmcp MCP server
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
+├── packages/
+│   ├── wallet-core/               # Shared @turq/wallet-core types, stroops, API client, crypto worker & WASM bindings
+│   └── wallet-ui/                 # Shared @turq/wallet-ui views, components & PlatformAdapterProvider boundary
 ├── apps/
 │   ├── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
 │   ├── extension/                 # Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox)
@@ -164,8 +167,7 @@ Turq runs locally with no paid or external API keys required. On first startup, 
 | **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
 | **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | **wasm-pack** | `0.13+` | Packaging `crates/turq-crypto` for Next.js browser execution |
-| **Node.js & pnpm** | Node `22+` | Running the `apps/web` Next.js Web Wallet |
-| **Bun** | `1.2+` | Building and testing `apps/extension` and `apps/pulse` |
+| **Node.js & pnpm** | Node `22+`, pnpm `12+` | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
@@ -178,7 +180,7 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
 stellar contract build
 
 # Build browser WASM bindings for crates/turq-crypto
-wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
 ### 2. Run the Backend, Relayer & Turq MCP Server
@@ -192,9 +194,11 @@ cargo run -p turq-server
 ### 3. Run the Turq Web Wallet
 
 ```bash
-cd apps/web
+# Install workspace dependencies from the repository root
 pnpm install
-pnpm dev
+
+# Start the web wallet (or run `cd apps/web && pnpm dev`)
+pnpm --filter turq-wallet-web dev
 ```
 
 Open **`http://localhost:3000`** to create or restore a 24-word quantum wallet, fund your `C...` Smart Account via Turq's Testnet XLM Faucet (Native XLM SAC drip), send ML-DSA-65 transfers, explore Soroban dApps, audit classic `G...` accounts, or pair an AI agent.

@@ -85,9 +85,13 @@ flowchart TB
 | `crates/turq-types` | Rust Shared Types | `serde`, `schemars`, `thiserror` | Shared structs for wallet status, scoped tokens, policy limits, risk flags, approval states, and quantum audit reports. |
 | `crates/turq-server` | Rust Async Service | `tokio`, `axum`, `rmcp`, `sqlx` (SQLite), `reqwest`, `ed25519-dalek` | Hosts REST/SSE endpoints, `/mcp` Streamable HTTP & `--mcp-stdio`, SQLite persistence, classic `G...` auditor, and Testnet fee-payer relayer. |
 | `crates/turq-agent-demo` | Rust CLI Binary | `rmcp` (client), `tokio`, `reqwest` | Command-line MCP client executing the full pairing, audit, proposal, approval polling, and revocation flow. |
-| `apps/web` | Next.js App Router (TS) | `next`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone consumer Web Wallet (dark & light themes) hosting the WASM signer, Explore/dApps hub, Safety Check & Upgrade, and Agent Approval Queue. |
-| `apps/extension` | WXT Extension (TS) | `wxt`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) injecting `window.turq` and providing popup, side panel/sidebar, full-tab, and `confirm.html` views. |
+| `packages/wallet-core` | Shared TypeScript Package (`@turq/wallet-core`) | `@stellar/stellar-sdk`, `qrcode` | Shared domain types, stroop formatting, XDR/API client, IndexedDB vault, Web Worker crypto handler (`@turq/wallet-core/crypto/worker`), and `turq-crypto` WASM bindings. |
+| `packages/wallet-ui` | Shared React UI Package (`@turq/wallet-ui`) | `@turq/wallet-core`, `react`, `lucide-react`, `@stellar/stellar-sdk` | Shared wallet views (`PortfolioView`, `SendSignView`, `ExploreView`, `AuditView`, `AgentsView`, `SettingsView`, approval/onboarding flows), `WalletProvider`, and `PlatformAdapterProvider`. |
+| `apps/web` | Next.js App Router (TS) | `next`, `react`, `@turq/wallet-core`, `@turq/wallet-ui`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone consumer Web Wallet (dark & light themes) hosting the WASM signer, Explore/dApps hub, Safety Check & Upgrade, and Agent Approval Queue. |
+| `apps/extension` | WXT Extension (TS) | `wxt`, `react`, `@turq/wallet-core`, `@turq/wallet-ui`, `@stellar/stellar-sdk`, Tailwind CSS | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) injecting `window.turq` and providing popup, side panel/sidebar, full-tab, and `confirm.html` views. |
 | `apps/pulse` | React + Vite (TS) | `vite`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone TurqPulse XLM and USDC savings vault app (`https://pulse.turqwallet.xyz`). |
+
+`apps/web` and `apps/extension` share their wallet screens through `packages/wallet-ui` (`@turq/wallet-ui`) via the `PlatformAdapterProvider` boundary exported from `packages/wallet-ui/src/index.ts`. Each host application supplies a concrete `PlatformAdapter` implementing navigation, static assets, surface layout (`web` vs. extension popup/side panel/full-tab), API/crypto-worker/XDR/stroops services, and optional extension-specific hooks so shared views stay host-agnostic.
 
 ---
 
@@ -184,7 +188,7 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     c_address           TEXT NOT NULL REFERENCES wallets(c_address),
     token_id            TEXT NOT NULL REFERENCES scoped_tokens(token_id),
     kind                TEXT NOT NULL,         -- 'transfer' | 'contract_call'
-    status              TEXT NOT NULL,         -- 'PENDING_APPROVAL' | 'APPROVED_SETTLED' | 'REJECTED' | 'EXPIRED' | 'FAILED_ONCHAIN' | 'CANCELLED_BY_FREEZE'
+    status              TEXT NOT NULL,         -- 'PENDING_APPROVAL' | 'SUBMITTING' | 'APPROVED_SETTLED' | 'REJECTED' | 'EXPIRED' | 'FAILED_ONCHAIN' | 'CANCELLED_BY_FREEZE'
     asset_or_contract   TEXT NOT NULL,         -- SAC address or target dApp C... address
     method              TEXT NOT NULL,         -- 'transfer' or Soroban function symbol
     recipient           TEXT,                  -- Destination G.../C... if transfer
@@ -269,7 +273,7 @@ CREATE INDEX IF NOT EXISTS idx_pairing_sessions_expires
 
 ## 6. Backend REST & SSE API Surface (`turq-server`)
 
-All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `GET /api/v1/approvals/{c_address}`, `GET /api/v1/approvals/{c_address}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require a short-lived, single-use ML-DSA-65 administrative proof signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography: Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
+All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `GET /api/v1/approvals/{c_address}`, `GET /api/v1/approvals/{c_address}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` operations) require a short-lived, single-use ML-DSA-65 administrative proof signed in the browser under `b"turq:admin-proof:v1"` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce`, verified against the live on-chain `OwnerPk` with post-verification replay rejection inside the `60s` validity window (see [Cryptography: Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
@@ -279,7 +283,7 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `GET /api/v1/accounts/{c_address}` | Public | Queries on-chain deployment status, XLM/SAC balances, `TurqAccount` policy config, and freeze status. |
 | `GET /api/v1/accounts/{c_address}/activity` | Public | Returns recent wallet activity items (optional `?limit=` clamped to `1..=100`, default `50`). |
 | `POST /api/v1/tx/prepare` | Public (stateless) | Runs Recording Mode simulation for a single Soroban contract call and returns validated `unsigned_tx_xdr` and `latest_ledger`. |
-| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates, Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, submits to Soroban RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet. |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or Owner ML-DSA proof for footprint ops) | Validates `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint` XDR (footprint-only operations require the four `turq:admin-proof:v1` headers and fail with `WALLET_FROZEN` if Emergency Freeze is active), Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, submits to Soroban RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet. |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` quantum exposure and asset compliance audit (see [Quantum Audit & Migration](./quantum-audit-and-migration.md)). |
 | `GET /api/v1/dapps` | Public | Serves curated Explore / dApps metadata and live Testnet `TurqPulse` deployment IDs. |
 | `POST /api/v1/tokens` | Owner ML-DSA proof | Issues a new `turq_tok_...` scoped agent token and persists its SHA-256 hash and policy limits. |
