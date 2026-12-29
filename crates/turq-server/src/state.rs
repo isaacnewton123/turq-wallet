@@ -242,40 +242,21 @@ impl AppState {
             "memo": &input.memo,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::Transfer,
-                asset_or_contract: input.asset_sac.clone(),
-                method: "transfer".to_owned(),
-                recipient: Some(input.recipient.clone()),
-                amount_stroops: input.amount_stroops,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
-                )
-            })?;
-
-        self.emit_approval_event(&record);
-
-        Ok(ProposeActionOutput {
-            approval_url: self.approval_url(&record.approval_id),
-            approval_id: record.approval_id,
-            status: ApprovalStatus::PendingApproval,
-            risk_flags: record.risk_flags,
-            expires_at: record.expires_at,
-            summary: record.summary,
+        self.persist_and_emit_proposal(NewApprovalParams {
+            c_address: token.c_address.clone(),
+            token_id: token.token_id.clone(),
+            kind: ApprovalKind::Transfer,
+            asset_or_contract: input.asset_sac.clone(),
+            method: "transfer".to_owned(),
+            recipient: Some(input.recipient.clone()),
+            amount_stroops: input.amount_stroops,
+            args_json,
+            unsigned_xdr,
+            risk_flags,
+            summary,
+            ttl_secs: self.config.approval_ttl_secs,
         })
+        .await
     }
 
     /// Evaluates policy, simulates in Recording Mode, and queues a Soroban contract-call approval.
@@ -381,29 +362,33 @@ impl AppState {
             "reason": &input.reason,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::ContractCall,
-                asset_or_contract: input.contract_id.clone(),
-                method: input.method.clone(),
-                recipient: None,
-                amount_stroops: effective_value,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
-                )
-            })?;
+        self.persist_and_emit_proposal(NewApprovalParams {
+            c_address: token.c_address.clone(),
+            token_id: token.token_id.clone(),
+            kind: ApprovalKind::ContractCall,
+            asset_or_contract: input.contract_id.clone(),
+            method: input.method.clone(),
+            recipient: None,
+            amount_stroops: effective_value,
+            args_json,
+            unsigned_xdr,
+            risk_flags,
+            summary,
+            ttl_secs: self.config.approval_ttl_secs,
+        })
+        .await
+    }
+
+    async fn persist_and_emit_proposal(
+        &self,
+        params: NewApprovalParams,
+    ) -> Result<ProposeActionOutput, (McpErrorCode, String)> {
+        let record = self.db.insert_approval(params).await.map_err(|_| {
+            (
+                McpErrorCode::InvalidInput,
+                "failed to persist proposal".to_owned(),
+            )
+        })?;
 
         self.emit_approval_event(&record);
 
@@ -431,7 +416,7 @@ pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
     format!("https://stellar.expert/explorer/testnet/tx/{tx_hash}")
 }
 
-fn short_addr(addr: &str) -> String {
+pub(crate) fn short_addr(addr: &str) -> String {
     if addr.len() <= 12 {
         addr.to_owned()
     } else {

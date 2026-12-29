@@ -1,6 +1,5 @@
 "use client";
 
-import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -14,11 +13,17 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "@/components/review-card";
+import {
+  SorobanAuthReviewRows,
+  SorobanAuthRiskBanners,
+  UnverifiedAppSummaryNote,
+} from "@/components/soroban-auth-review";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
+  inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
@@ -171,6 +176,18 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     return inspectSorobanTransactionXdr(activeRequest.unsignedXdr);
   }, [activeRequest]);
 
+  const authPreimageCheck = useMemo(() => {
+    if (activeRequest?.method !== "turq:sign_auth_entry") return null;
+    return inspectSorobanAuthPreimageXdr(activeRequest.preimageXdr ?? "", {
+      walletCAddress: identity?.c_address,
+      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+  }, [activeRequest, identity?.c_address]);
+
+  const inspectedAuth = authPreimageCheck?.ok ? authPreimageCheck.data : null;
+  const authPreimageError =
+    authPreimageCheck && !authPreimageCheck.ok ? authPreimageCheck.error : null;
+
   const resolveReplyTarget = () =>
     resolvePopupReplyTarget({
       opener: typeof window !== "undefined" ? ((window.opener as WindowProxy | null) ?? null) : null,
@@ -233,15 +250,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           break;
         }
         case "turq:sign_auth_entry": {
-          const preimageB64 = activeRequest.preimageXdr ?? "";
-          if (!preimageB64) {
-            throw new Error("Missing preimageXdr in request");
+          const parsedAuth = inspectSorobanAuthPreimageXdr(activeRequest.preimageXdr ?? "", {
+            walletCAddress: identity.c_address,
+            expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          });
+          if (!parsedAuth.ok) {
+            throw new Error(parsedAuth.error);
           }
-          const raw = Uint8Array.from(atob(preimageB64), (c) => c.charCodeAt(0));
-          const digest = stellarSha256(Buffer.from(raw));
-          const payloadHex = Array.from(digest, (b: number) =>
-            b.toString(16).padStart(2, "0"),
-          ).join("");
+          const payloadHex = parsedAuth.data.payloadHex;
           const sigHex = await cryptoWorker.signSorobanAuth(payloadHex);
           result = {
             cAddress: identity.c_address,
@@ -385,7 +401,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             confirmLabel={busy ? "Signing…" : copy.confirmLabel}
             onConfirm={() => void handleApprove()}
             cancelDisabled={busy}
-            confirmDisabled={busy || Boolean(callbackValidation.blockedError)}
+            confirmDisabled={
+              busy || Boolean(callbackValidation.blockedError) || Boolean(authPreimageError)
+            }
+            confirmDanger={Boolean(inspectedAuth?.risks.isHighRisk)}
             confirmTestId="turq-connect-approve-btn"
           />
         ) : undefined
@@ -401,9 +420,20 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
       {activeRequest && (
         <>
-          {!callbackValidation.blockedError && !signedOutput && !rejected && (
-            <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
-          )}
+          {authPreimageError ? (
+            <ReviewErrorBox
+              title="Invalid Authorization Preimage"
+              testId="invalid-auth-preimage-alert"
+            >
+              {authPreimageError}
+            </ReviewErrorBox>
+          ) : !callbackValidation.blockedError && !signedOutput && !rejected ? (
+            inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
+              <SorobanAuthRiskBanners inspected={inspectedAuth} />
+            ) : (
+              <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
+            )
+          ) : null}
 
           <ReviewSummaryWell>
             <ReviewRow
@@ -413,6 +443,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               breakAll
               testId="connect-origin"
             />
+            {inspectedAuth && (
+              <SorobanAuthReviewRows
+                inspected={inspectedAuth}
+                walletCAddress={identity.c_address}
+              />
+            )}
             {inspectedTx?.contractId && (
               <ReviewRow
                 label="Contract"
@@ -423,11 +459,16 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             {inspectedTx?.method && (
               <ReviewRow label="Method" value={inspectedTx.method} mono />
             )}
-            {activeRequest.summary && (
-              <p className="py-3 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
-                {activeRequest.summary}
-              </p>
-            )}
+            {activeRequest.method === "turq:sign_auth_entry"
+              ? inspectedAuth &&
+                activeRequest.summary && (
+                  <UnverifiedAppSummaryNote summary={activeRequest.summary} />
+                )
+              : activeRequest.summary && (
+                  <p className="py-3 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
+                    {activeRequest.summary}
+                  </p>
+                )}
             {activeRequest.message && (
               <div className="min-w-0 py-3">
                 <span className="text-muted">Message</span>
@@ -448,6 +489,34 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 <span className="text-ink">Signature:</span>{" "}
                 <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
               </p>
+              {inspectedAuth && (
+                <>
+                  <p>
+                    <span className="text-ink">Payload SHA-256:</span>{" "}
+                    <code
+                      className="break-all font-mono text-ink"
+                      data-testid="soroban-auth-payload-hex"
+                    >
+                      {inspectedAuth.payloadHex}
+                    </code>
+                  </p>
+                  <p>
+                    <span className="text-ink">Network ID:</span>{" "}
+                    <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
+                  </p>
+                </>
+              )}
+              {activeRequest.preimageXdr && (
+                <div className="space-y-1">
+                  <p className="text-ink">Preimage XDR (base64):</p>
+                  <pre
+                    data-testid="soroban-auth-raw-xdr"
+                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted"
+                  >
+                    {activeRequest.preimageXdr}
+                  </pre>
+                </div>
+              )}
               {activeRequest.unsignedXdr && (
                 <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
                   {activeRequest.unsignedXdr}

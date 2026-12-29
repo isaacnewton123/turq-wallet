@@ -1,4 +1,3 @@
-import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { FullReviewScaffold } from "@/components/full-approval-screen";
@@ -10,6 +9,11 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "@/components/review-card";
+import {
+  SorobanAuthReviewRows,
+  SorobanAuthRiskBanners,
+  UnverifiedAppSummaryNote,
+} from "@/components/soroban-auth-review";
 import { TechDetails } from "@/components/tech-details";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError, turqApi } from "@/lib/api-client";
@@ -20,7 +24,7 @@ import {
 } from "@/lib/extension-bridge";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
-  bytesToHex,
+  inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
@@ -116,6 +120,18 @@ export function ConfirmDappView() {
     return inspectSorobanTransactionXdr(request.params.unsignedXdr);
   }, [request]);
 
+  const authPreimageCheck = useMemo(() => {
+    if (request?.method !== "turq:sign_auth_entry") return null;
+    return inspectSorobanAuthPreimageXdr(request.params.preimageXdr ?? "", {
+      walletCAddress: identity?.c_address,
+      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+  }, [request, identity?.c_address]);
+
+  const inspectedAuth = authPreimageCheck?.ok ? authPreimageCheck.data : null;
+  const authPreimageError =
+    authPreimageCheck && !authPreimageCheck.ok ? authPreimageCheck.error : null;
+
   const handleReject = async () => {
     if (!request || busy) return;
     setBusy(true);
@@ -154,13 +170,14 @@ export function ConfirmDappView() {
           break;
         }
         case "turq:sign_auth_entry": {
-          const preimageB64 = request.params.preimageXdr ?? "";
-          if (!preimageB64) {
-            throw new Error("Missing preimageXdr in signing request.");
+          const parsedAuth = inspectSorobanAuthPreimageXdr(request.params.preimageXdr ?? "", {
+            walletCAddress: identity.c_address,
+            expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          });
+          if (!parsedAuth.ok) {
+            throw new Error(parsedAuth.error);
           }
-          const raw = Uint8Array.from(atob(preimageB64), (c) => c.charCodeAt(0));
-          const digest = stellarSha256(raw);
-          const payloadHex = bytesToHex(digest);
+          const payloadHex = parsedAuth.data.payloadHex;
           const signatureHex = await cryptoWorker.signSorobanAuth(payloadHex);
           result = {
             cAddress: identity.c_address,
@@ -298,12 +315,24 @@ export function ConfirmDappView() {
           confirmLabel={busy ? "Signing…" : copy.confirmLabel}
           onConfirm={() => void handleApprove()}
           cancelDisabled={busy}
-          confirmDisabled={busy}
+          confirmDisabled={busy || Boolean(authPreimageError)}
+          confirmDanger={Boolean(inspectedAuth?.risks.isHighRisk)}
           confirmTestId="dapp-confirm-approve-btn"
         />
       }
     >
-      <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
+      {authPreimageError ? (
+        <ReviewErrorBox
+          title="Invalid Authorization Preimage"
+          testId="invalid-auth-preimage-alert"
+        >
+          {authPreimageError}
+        </ReviewErrorBox>
+      ) : inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
+        <SorobanAuthRiskBanners inspected={inspectedAuth} />
+      ) : (
+        <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
+      )}
 
       <ReviewSummaryWell>
         <ReviewRow
@@ -313,6 +342,12 @@ export function ConfirmDappView() {
           breakAll
           testId="dapp-confirm-origin"
         />
+        {inspectedAuth && (
+          <SorobanAuthReviewRows
+            inspected={inspectedAuth}
+            walletCAddress={identity.c_address}
+          />
+        )}
         {inspectedTx?.contractId && (
           <ReviewRow
             label="Contract"
@@ -323,11 +358,16 @@ export function ConfirmDappView() {
         {inspectedTx?.method && (
           <ReviewRow label="Method" value={inspectedTx.method} mono />
         )}
-        {request.params.summary && (
-          <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
-            {request.params.summary}
-          </p>
-        )}
+        {request.method === "turq:sign_auth_entry"
+          ? inspectedAuth &&
+            request.params.summary && (
+              <UnverifiedAppSummaryNote summary={request.params.summary} />
+            )
+          : request.params.summary && (
+              <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
+                {request.params.summary}
+              </p>
+            )}
         {request.params.message && (
           <div className="min-w-0 py-2.5">
             <span className="text-muted">Message</span>
@@ -348,6 +388,34 @@ export function ConfirmDappView() {
             <span className="text-ink">Signature:</span>{" "}
             <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
           </p>
+          {inspectedAuth && (
+            <>
+              <p>
+                <span className="text-ink">Payload SHA-256:</span>{" "}
+                <code
+                  className="break-all font-mono text-ink"
+                  data-testid="soroban-auth-payload-hex"
+                >
+                  {inspectedAuth.payloadHex}
+                </code>
+              </p>
+              <p>
+                <span className="text-ink">Network ID:</span>{" "}
+                <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
+              </p>
+            </>
+          )}
+          {request.params.preimageXdr && (
+            <div className="space-y-1">
+              <p className="text-ink">Preimage XDR (base64):</p>
+              <pre
+                data-testid="soroban-auth-raw-xdr"
+                className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted"
+              >
+                {request.params.preimageXdr}
+              </pre>
+            </div>
+          )}
           {request.params.unsignedXdr && (
             <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted">
               {request.params.unsignedXdr}

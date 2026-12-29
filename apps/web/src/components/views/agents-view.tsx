@@ -169,7 +169,7 @@ export function AgentsView() {
     }
   };
 
-  const handleCreateToken = async (e: React.FormEvent) => {
+  const handleCreateToken = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (createBusy) return;
 
