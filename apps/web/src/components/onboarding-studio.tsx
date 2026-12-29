@@ -134,7 +134,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handlePasswordContinue = (e: React.FormEvent) => {
+  const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (passphrase.length < 8) {
@@ -152,7 +152,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleImportPhraseContinue = (e: React.FormEvent) => {
+  const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (importWordCount !== 24) {
