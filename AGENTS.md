@@ -175,6 +175,25 @@ cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 cd mintlify && mint validate && mint broken-links
 ```
 
+#### Path-Scoped CI Job Matrix
+
+`.github/workflows/ci.yml` always runs the lightweight `changes` job and the final `ci-status` aggregator gate (`if: always()`), and scopes the heavy CI jobs to the monorepo areas touched by each pull request or `main` push:
+
+| Changed Paths (`changes` output) | CI Jobs Triggered | Matching Local Verification Steps |
+| :--- | :--- | :--- |
+| `contracts/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` (`rust`) | `rust-soroban-wasm`, `web-wallet`, `extension-e2e` | Steps 1–4 (Rust, Soroban, WASM) plus `apps/web` & `apps/extension` checks in Step 5 |
+| `packages/wallet-core/**` (`wallet_core`) | `rust-soroban-wasm`, `web-wallet`, `extension-e2e`, `pulse` | Steps 1–4 (for `turq-crypto` WASM / `turq-server` artifacts) plus all Step 5 workspace checks |
+| `packages/wallet-ui/**` (`wallet_ui`) | `rust-soroban-wasm`, `web-wallet`, `extension-e2e` | `packages/wallet-ui`, `apps/web`, and `apps/extension` checks in Step 5 (with fresh WASM/server artifacts from Steps 1 & 3) |
+| `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (`workspace_js`) | `rust-soroban-wasm`, `web-wallet`, `extension-e2e`, `pulse` | All Step 5 frontend workspace checks |
+| `apps/web/**` (`web`) | `rust-soroban-wasm`, `web-wallet` | `apps/web` lint, typecheck, unit, build, and E2E commands in Step 5 |
+| `apps/extension/**` (`extension`) | `rust-soroban-wasm`, `extension-e2e` | `packages/wallet-core`, `packages/wallet-ui`, and `apps/extension` commands in Step 5 |
+| `apps/pulse/**` (`pulse`) | `pulse` | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build` |
+| `mintlify/**` (`docs`) | `docs` | Step 6 (`cd mintlify && mint validate && mint broken-links`) |
+| `.github/workflows/ci.yml` (`ci_config`) or missing `push` base history | All 5 jobs (`rust-soroban-wasm`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) | Full Pre-Commit Verification Gate (Steps 1–6) |
+| Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`) | `changes` and `ci-status` only (heavy jobs skipped) | Verify Markdown/links as appropriate |
+
+`ci-status` passes only when every upstream job (`changes`, `rust-soroban-wasm`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) finishes with `success` or `skipped`, and fails on any `failure` or `cancelled` result.
+
 ### Extension Release Flow & Artifact Verification
 
 Extension releases are published automatically by `.github/workflows/release.yml` when a semver tag (`vX.Y.Z`) matching `apps/extension/package.json` `"version"` is pushed. The workflow validates tag/version parity, rebuilds `crates/turq-crypto` WASM from tagged source, runs `pnpm compile && pnpm test`, packages all 5 browser ZIPs (`chrome`, `brave`, `edge`, `opera`, `firefox`) plus the Firefox `sources` ZIP, generates `SHA256SUMS.txt`, signs SLSA build provenance attestations (`actions/attest-build-provenance`), and creates the GitHub Release.
