@@ -65,7 +65,7 @@ Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address
 
 NIST FIPS 204 Pure ML-DSA accepts a domain-separation **context string** `ctx` (`0..=255` bytes). As documented in Stellar's CAP-0087 specification, the VM host function `verify_sig_ml_dsa_65` (exposed in `soroban-sdk` 30 as `env.crypto().ml_dsa_65_verify(public_key, message, signature, context)`) enforces an exact byte-for-byte match between signer `ctx` and verifier `ctx`.
 
-Turq defines **two separate contexts** so a signature from one protocol cannot replay in the other:
+Turq defines **three separate contexts** so a signature from one protocol cannot replay in another:
 
 ### 3.1 On-Chain Soroban Authorization (`CONTEXT_ONCHAIN_AUTH`)
 
@@ -77,7 +77,7 @@ Turq defines **two separate contexts** so a signature from one protocol cannot r
   4. `invocation` (exact `SorobanAuthorizedInvocation` call tree and arguments)
 - **Signing Mode:** Deterministic FIPS 204 signing (`SigningKey::sign_deterministic(&signature_payload, b"turq:soroban-auth:v1")`) over the raw 32-byte digest (pure ML-DSA, not HashML-DSA).
 
-### 3.2 Off-Chain Message & Admin Proof Signing (`CONTEXT_OFFCHAIN_MSG`)
+### 3.2 Off-Chain Message Signing (`CONTEXT_OFFCHAIN_MSG`)
 
 - **Context String:** `b"turq:message:v1"` (`15` bytes)
 - **Preimage Construction:**
@@ -86,7 +86,7 @@ Turq defines **two separate contexts** so a signature from one protocol cannot r
 msg_digest = SHA-256(
     b"Turq Signed Message:\n"
     || (domain.len() as u16).to_be_bytes()
-    || domain.as_bytes()          -- e.g. "app.turqwallet.xyz", "pulse.turqwallet.xyz", or "turq-admin:v1"
+    || domain.as_bytes()          -- e.g. "app.turqwallet.xyz" or "pulse.turqwallet.xyz"
     || c_address.as_bytes()       -- 56-byte C... StrKey
     || timestamp_unix_secs.to_be_bytes()  -- 8-byte u64 big-endian
     || (payload.len() as u32).to_be_bytes()
@@ -94,12 +94,18 @@ msg_digest = SHA-256(
 )
 ```
 
-- **Use Cases:** User-initiated message signing in Turq Wallet, `Turq Connect` external dApp authentication challenges, and browser-to-`turq-server` administrative proofs.
+- **Reserved Domain Guard:** `sign_offchain_message` rejects `"turq-admin:v1"` and any `"turq-admin:"` prefix (trimmed, case-insensitive) with `CryptoError::InvalidProof`, preventing off-chain dApp or personal message signing from crafting admin-domain payloads.
+- **Use Cases:** User-initiated message signing in Turq Wallet and `Turq Connect` external dApp authentication challenges.
 - **Verification:** Verifiable offline by any client using `turq-crypto` or `@noble/post-quantum` (`ml_dsa65.verify(pk, msg_digest, sig, { context: utf8("turq:message:v1") })`).
+
+### 3.3 Administrative Proofs (`CONTEXT_ADMIN_PROOF`)
 
 #### Browser-to-Server Administrative Proofs (Replay-Protected)
 
-Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `GET /api/v1/approvals/*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
+- **Context String:** `b"turq:admin-proof:v1"` (`19` bytes)
+- **Domain Label:** `ADMIN_PROOF_DOMAIN = "turq-admin:v1"`
+
+Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `GET /api/v1/approvals/{c_address}`, `GET /api/v1/approvals/{c_address}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` for footprint-only `ExtendFootprintTtl` / `RestoreFootprint` operations) compute the same `Turq Signed Message` digest with `domain = "turq-admin:v1"` and sign it under `CONTEXT_ADMIN_PROOF` (`b"turq:admin-proof:v1"`), binding the exact HTTP request and a single-use nonce:
 
 ```text
 admin_payload =
@@ -113,10 +119,11 @@ admin_payload =
 ```
 
 Requests carry `X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, and `X-Turq-Signature` headers. `turq-server`:
-1. Enforces `|server_now - timestamp| <= 60` seconds,
-2. Recomputes `SHA-256(raw_body)` and reconstructs `admin_payload` from the live HTTP method, path/query, body hash, and `X-Turq-Nonce`,
-3. Atomically inserts `(c_address, nonce, expires_at)` into SQLite `admin_nonces`, rejecting any duplicate `(c_address, nonce)` within the 60s window (`401 Unauthorized` / `ADMIN_PROOF_REPLAYED`), and
-4. Verifies the 3,309-byte ML-DSA-65 signature against the wallet's registered `ml_dsa_pk_hex`.
+1. Validates header formats, enforces `|server_now - timestamp| <= 60` seconds, checks `X-Turq-Nonce` length/ASCII bounds (`8..=128`), and decodes the 3,309-byte ML-DSA-65 signature (prior to querying RPC to prevent unauthenticated RPC amplification),
+2. Resolves the wallet's live on-chain `OwnerPk` via `resolve_active_wallet_pk` and atomically syncs any rotated key into SQLite (`wallets.ml_dsa_pk_hex`),
+3. Recomputes `SHA-256(raw_body)` and reconstructs `admin_payload` from the live HTTP method, canonical path/query, body hash, and `X-Turq-Nonce`,
+4. Verifies the 3,309-byte ML-DSA-65 signature under `CONTEXT_ADMIN_PROOF` (`b"turq:admin-proof:v1"`) against the live on-chain `OwnerPk`, and
+5. Only after signature verification passes, atomically inserts `(c_address, nonce, expires_at)` into SQLite `admin_nonces` (`db.consume_admin_nonce`), rejecting any duplicate `(c_address, nonce)` within the 60s window (`401 Unauthorized` / `ADMIN_PROOF_REPLAYED`).
 
 ---
 

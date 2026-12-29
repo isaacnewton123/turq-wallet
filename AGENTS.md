@@ -124,7 +124,8 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 1. **Zero Server Custody:** Never accept, log, transmit, or store a 24-word mnemonic, BIP-39 seed, HKDF output, or ML-DSA-65 secret key in `crates/turq-server`, SQLite, URLs, or server logs.
 2. **Strict FIPS 204 Context Separation:**
    - Soroban on-chain `__check_auth` MUST use `b"turq:soroban-auth:v1"` (`20` bytes) over the 32-byte host `signature_payload`.
-   - Off-chain personal/dApp message signing MUST use `b"turq:message:v1"` (`15` bytes) over the domain-bound `Turq Signed Message` digest.
+   - Off-chain personal/dApp message signing MUST use `b"turq:message:v1"` (`15` bytes) over the domain-bound `Turq Signed Message` digest and MUST reject reserved `turq-admin:` domains.
+   - Browser-to-server administrative proofs MUST use `b"turq:admin-proof:v1"` (`19` bytes) over the domain-bound `Turq Signed Message` digest (`domain = "turq-admin:v1"`).
    - Never pass an empty context or share a context string across protocols.
 3. **Two-Pass Soroban Simulation:** Always run **Recording Mode** simulation first to extract `SorobanAuthorizationEntry` preimages, sign with ML-DSA-65 (`3,309` bytes) in the browser, and then run **Enforcing Mode** simulation before submission so CPU instructions (~2.74M) and footprint bytes (~5.3 KB) are accurately metered.
 4. **Secret Zeroization:** Wrap all mnemonic buffers, HKDF seeds, expanded signing keys (`4,032` bytes), and Argon2id wrapping keys in `Zeroize` / `ZeroizeOnDrop` types in `crates/turq-crypto`.
