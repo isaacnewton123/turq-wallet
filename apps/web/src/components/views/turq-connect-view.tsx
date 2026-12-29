@@ -18,6 +18,7 @@ import {
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
+  SorobanTransactionReviewRows,
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
 import { formatActionableError, turqApi } from "@/lib/api-client";
@@ -25,11 +26,11 @@ import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   inspectSorobanAuthPreimageXdr,
-  inspectSorobanTransactionXdr,
+  inspectSorobanTransactionEnvelopeXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
+  STELLAR_TESTNET_PASSPHRASE,
 } from "@turq/wallet-core";
-import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@turq/wallet-core";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -172,10 +173,18 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     activeRequest?.appName ??
     "External App";
 
-  const inspectedTx = useMemo(() => {
-    if (!activeRequest?.unsignedXdr) return null;
-    return inspectSorobanTransactionXdr(activeRequest.unsignedXdr);
-  }, [activeRequest]);
+  const txInspection = useMemo(() => {
+    if (activeRequest?.method !== "turq:sign_transaction") return null;
+    return inspectSorobanTransactionEnvelopeXdr(activeRequest.unsignedXdr ?? "", {
+      walletCAddress: identity?.c_address,
+      networkPassphrase: activeRequest.networkPassphrase,
+      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+  }, [activeRequest, identity?.c_address]);
+
+  const inspectedTx = txInspection?.ok ? txInspection.data : null;
+  const txInspectionError =
+    txInspection && !txInspection.ok ? txInspection.error : null;
 
   const authPreimageCheck = useMemo(() => {
     if (activeRequest?.method !== "turq:sign_auth_entry") return null;
@@ -262,10 +271,18 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           break;
         }
         case "turq:sign_transaction": {
-          const unsignedXdr = activeRequest.unsignedXdr ?? "";
-          if (!unsignedXdr) {
-            throw new Error("Missing unsignedXdr in request");
+          const parsedTx = inspectSorobanTransactionEnvelopeXdr(
+            activeRequest.unsignedXdr ?? "",
+            {
+              walletCAddress: identity.c_address,
+              networkPassphrase: activeRequest.networkPassphrase,
+              expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+            },
+          );
+          if (!parsedTx.ok) {
+            throw new Error(parsedTx.error);
           }
+          const unsignedXdr = (activeRequest.unsignedXdr ?? "").trim();
           const rpcUrl = getStellarRpcUrl();
           const expLedger = await resolveExpirationLedger(rpcUrl);
           const signOnce = () =>
@@ -273,7 +290,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               rpcUrl,
               assembledXdrB64: unsignedXdr,
               walletCAddress: identity.c_address,
-              networkPassphrase: activeRequest.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
+              networkPassphrase: parsedTx.data.networkPassphrase,
               expirationLedger: expLedger,
               signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
             });
@@ -397,9 +414,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             onConfirm={() => void handleApprove()}
             cancelDisabled={busy}
             confirmDisabled={
-              busy || Boolean(callbackValidation.blockedError) || Boolean(authPreimageError)
+              busy ||
+              Boolean(callbackValidation.blockedError) ||
+              Boolean(authPreimageError) ||
+              Boolean(txInspectionError)
             }
-            confirmDanger={Boolean(inspectedAuth?.risks.isHighRisk)}
+            confirmDanger={Boolean(
+              inspectedAuth?.risks.isHighRisk || inspectedTx?.risks.isHighRisk,
+            )}
             confirmTestId="turq-connect-approve-btn"
           />
         ) : undefined
@@ -422,9 +444,18 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             >
               {authPreimageError}
             </ReviewErrorBox>
+          ) : txInspectionError ? (
+            <ReviewErrorBox
+              title="Invalid Soroban Transaction"
+              testId="invalid-soroban-tx-alert"
+            >
+              {txInspectionError}
+            </ReviewErrorBox>
           ) : !callbackValidation.blockedError && !signedOutput && !rejected ? (
             inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
               <SorobanAuthRiskBanners inspected={inspectedAuth} />
+            ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
+              <SorobanAuthRiskBanners inspected={inspectedTx} />
             ) : (
               <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
             )
@@ -444,18 +475,15 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 walletCAddress={identity.c_address}
               />
             )}
-            {inspectedTx?.contractId && (
-              <ReviewRow
-                label="Contract"
-                value={truncateStrKey(inspectedTx.contractId, 6, 5)}
-                mono
+            {inspectedTx && (
+              <SorobanTransactionReviewRows
+                inspected={inspectedTx}
+                walletCAddress={identity.c_address}
               />
             )}
-            {inspectedTx?.method && (
-              <ReviewRow label="Method" value={inspectedTx.method} mono />
-            )}
-            {activeRequest.method === "turq:sign_auth_entry"
-              ? inspectedAuth &&
+            {activeRequest.method === "turq:sign_auth_entry" ||
+            activeRequest.method === "turq:sign_transaction"
+              ? (inspectedAuth || inspectedTx) &&
                 activeRequest.summary && (
                   <UnverifiedAppSummaryNote summary={activeRequest.summary} />
                 )
@@ -511,6 +539,24 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                     {activeRequest.preimageXdr}
                   </pre>
                 </div>
+              )}
+              {inspectedTx && (
+                <>
+                  <p>
+                    <span className="text-ink">Network ID:</span>{" "}
+                    <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
+                  </p>
+                  <p>
+                    <span className="text-ink">Network Passphrase:</span>{" "}
+                    <code className="break-all font-mono">{inspectedTx.networkPassphrase}</code>
+                  </p>
+                  <p>
+                    <span className="text-ink">Auth Entries:</span>{" "}
+                    <span className="font-mono text-ink">
+                      {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
+                    </span>
+                  </p>
+                </>
               )}
               {activeRequest.unsignedXdr && (
                 <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">

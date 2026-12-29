@@ -4,13 +4,14 @@ import {
   truncateStrKey,
   type DecodedSorobanInvocation,
   type InspectedSorobanAuthPreimage,
+  type InspectedSorobanTransaction,
 } from "@turq/wallet-core";
 import { ReviewErrorBox, ReviewRow, ReviewWarningBox } from "@turq/wallet-ui";
 
 export function SorobanAuthRiskBanners({
   inspected,
 }: {
-  inspected: InspectedSorobanAuthPreimage;
+  inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
 }) {
   if (inspected.risks.warnings.length === 0) {
     return null;
@@ -232,6 +233,162 @@ export function SorobanAuthReviewRows({
 
       {inspected.hasTruncatedValues && (
         <p className="py-2.5 text-[11px] text-caution" data-testid="soroban-auth-truncated-note">
+          Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function SorobanTransactionReviewRows({
+  inspected,
+  walletCAddress,
+}: {
+  inspected: InspectedSorobanTransaction;
+  walletCAddress?: string | null;
+}) {
+  const { outerInvocation, authEntries } = inspected;
+  const isOuterSelfCall = Boolean(
+    walletCAddress && outerInvocation.contractId === walletCAddress,
+  );
+
+  return (
+    <>
+      <ReviewRow
+        label="Network"
+        value={
+          inspected.networkMatchesExpected
+            ? `${inspected.networkName} (Verified)`
+            : `${inspected.networkName} (Mismatch)`
+        }
+        valueClassName={inspected.networkMatchesExpected ? "text-ink" : "text-danger"}
+        testId="soroban-tx-network"
+      />
+
+      {outerInvocation.contractId ? (
+        <ReviewRow
+          label="Contract"
+          value={
+            <span title={outerInvocation.contractId}>
+              {truncateStrKey(outerInvocation.contractId, 6, 5)}
+              {isOuterSelfCall ? " (Your Smart Account)" : ""}
+            </span>
+          }
+          valueClassName={isOuterSelfCall ? "text-danger" : "text-ink"}
+          mono
+          testId="soroban-tx-contract"
+        />
+      ) : (
+        <ReviewRow
+          label="Action"
+          value={
+            outerInvocation.kind === "upload_contract_wasm"
+              ? "Upload Contract WASM"
+              : "Create Contract (Host Function)"
+          }
+          testId="soroban-tx-contract"
+        />
+      )}
+
+      <ReviewRow
+        label="Function"
+        value={outerInvocation.functionName}
+        valueClassName={isOuterSelfCall ? "text-danger" : "text-ink"}
+        mono
+        testId="soroban-tx-function"
+      />
+
+      {outerInvocation.createContractDetails?.deployerAddress && (
+        <ReviewRow
+          label="Deployer"
+          value={truncateStrKey(outerInvocation.createContractDetails.deployerAddress, 6, 5)}
+          mono
+        />
+      )}
+
+      {outerInvocation.createContractDetails?.wasmHashHex && (
+        <ReviewRow
+          label="WASM Hash"
+          value={truncateStrKey(outerInvocation.createContractDetails.wasmHashHex, 8, 8)}
+          mono
+        />
+      )}
+
+      {outerInvocation.args.length > 0 ? (
+        <div className="min-w-0 py-3" data-testid="soroban-tx-args">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted">Arguments ({outerInvocation.args.length})</span>
+            {outerInvocation.argsTruncated && (
+              <span className="text-[10px] font-medium text-caution">Truncated</span>
+            )}
+          </div>
+          <ol className="mt-1.5 max-h-36 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+            {outerInvocation.args.map((arg, idx) => (
+              <li key={idx} className="break-words [overflow-wrap:anywhere]">
+                <span className="text-muted">#{idx + 1}:</span> {arg}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
+      )}
+
+      {authEntries.length > 0 ? (
+        <div className="min-w-0 py-3" data-testid="soroban-tx-auth-entries">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-muted">
+              Authorizations ({inspected.totalAuthEntryCount})
+            </span>
+            {inspected.matchingWalletAuthEntryCount > 0 && (
+              <span className="text-[10px] font-semibold text-primary">
+                {inspected.matchingWalletAuthEntryCount} for your Smart Account
+              </span>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            {authEntries.map((entry, idx) => (
+              <div
+                key={`${idx}-${entry.credentialAddress ?? entry.credentialsType}`}
+                className="space-y-1.5 rounded-xl border border-hairline bg-well/60 p-2.5"
+                data-testid={`soroban-tx-auth-entry-${idx}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                  <span className="font-semibold text-muted">
+                    Auth #{idx + 1}
+                    {entry.matchesWallet ? " · Your Smart Account" : ""}
+                  </span>
+                  {entry.credentialAddress ? (
+                    <span
+                      className={`font-mono ${entry.matchesWallet ? "text-primary" : "text-muted"}`}
+                      title={entry.credentialAddress}
+                      translate="no"
+                    >
+                      {truncateStrKey(entry.credentialAddress, 6, 5)}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-muted">{entry.credentialsType}</span>
+                  )}
+                </div>
+                <SubInvocationTree
+                  invocations={[entry.rootInvocation]}
+                  walletCAddress={walletCAddress}
+                />
+              </div>
+            ))}
+          </div>
+          {inspected.authEntriesTruncated && (
+            <p className="mt-1.5 text-[10px] text-caution">
+              Additional authorization entries were truncated. Inspect the raw XDR in View Details.
+            </p>
+          )}
+        </div>
+      ) : (
+        <ReviewRow label="Authorizations" value="None" valueClassName="text-muted" />
+      )}
+
+      {inspected.hasTruncatedValues && (
+        <p className="py-2.5 text-[11px] text-caution" data-testid="soroban-tx-truncated-note">
           Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.
         </p>
       )}
