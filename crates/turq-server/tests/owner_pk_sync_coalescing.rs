@@ -44,10 +44,11 @@ async fn concurrent_admin_burst_coalesces_owner_pk_rpc_without_caching_across_ba
     let kp = generate_test_keypair();
     let (c_address, _pk_hex) = deploy_test_wallet(&harness, &kp).await;
 
-    // Configure a 100ms mock Soroban RPC delay on getLedgerEntries.
+    // Configure a 200ms mock Soroban RPC delay on getLedgerEntries so serialized 4x execution
+    // would take >=800ms while coalesced 1x execution stays well below 550ms even on debug CI runners.
     harness
         .stellar
-        .set_ledger_entries_delay(Some(Duration::from_millis(100)), None, None)
+        .set_ledger_entries_delay(Some(Duration::from_millis(200)), None, None)
         .await;
 
     let calls_before = harness.stellar.ledger_entries_calls().await;
@@ -94,8 +95,8 @@ async fn concurrent_admin_burst_coalesces_owner_pk_rpc_without_caching_across_ba
         "expected 4 concurrent admin requests to coalesce into 1 getLedgerEntries RPC call, got {burst_rpc_calls}"
     );
     assert!(
-        elapsed < Duration::from_millis(200),
-        "expected 4 concurrent admin requests with 100ms mock RTT to complete in <200ms, took {elapsed:?}"
+        elapsed < Duration::from_millis(550),
+        "expected 4 concurrent admin requests with 200ms mock RTT to complete in <550ms, took {elapsed:?}"
     );
 
     // A subsequent request after the batch completed MUST trigger a fresh getLedgerEntries call
