@@ -5,6 +5,7 @@ use std::{collections::HashMap, time::Duration};
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use stellar_xdr::{LedgerEntryData, Limits, ReadXdr, ScVal};
+use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_types::StroopAmount;
 
 use crate::{
@@ -345,6 +346,45 @@ impl StellarRpcClient {
         Ok(res.entries.is_some_and(|list| !list.is_empty()))
     }
 
+    /// Checks whether a Soroban `C...` contract instance currently exists on ledger and, if
+    /// present, attempts to extract its 1,952-byte `DataKey::OwnerPk` from the same
+    /// `getLedgerEntries` response without issuing a second RPC call.
+    pub async fn inspect_contract_instance(
+        &self,
+        c_address: &str,
+    ) -> Result<(bool, Option<[u8; ML_DSA_65_PK_LEN]>), AppError> {
+        let key = contract_instance_ledger_key_b64(c_address)?;
+        let res = self.get_ledger_entries(&[key]).await?;
+        let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
+            return Ok((false, None));
+        };
+        let owner_pk = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+            .ok()
+            .and_then(|data| extract_owner_pk_from_ledger_entry(&data).ok());
+        Ok((true, owner_pk))
+    }
+
+    /// Reads the authoritative 1,952-byte ML-DSA-65 `DataKey::OwnerPk` from a deployed
+    /// `TurqAccount` contract instance ledger entry via `getLedgerEntries`.
+    ///
+    /// Returns `Ok(None)` when no contract instance exists on-chain for `c_address`.
+    /// Fails closed with [`AppError::UpstreamRpc`] if RPC fails or if a deployed instance
+    /// contains a missing, malformed, or all-zero `OwnerPk`.
+    pub async fn get_account_owner_pk(
+        &self,
+        c_address: &str,
+    ) -> Result<Option<[u8; ML_DSA_65_PK_LEN]>, AppError> {
+        let key = contract_instance_ledger_key_b64(c_address)?;
+        let res = self.get_ledger_entries(&[key]).await?;
+        let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
+            return Ok(None);
+        };
+        let data = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+            .map_err(|e| AppError::UpstreamRpc(format!("invalid ContractDataEntry XDR: {e}")))?;
+        let pk = extract_owner_pk_from_ledger_entry(&data)?;
+        Ok(Some(pk))
+    }
+
     /// Checks whether multiple Soroban `C...` contract instances exist on ledger using batched
     /// `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`] keys each.
     ///
@@ -592,5 +632,128 @@ impl StellarRpcClient {
         };
 
         Ok((is_frozen, max_per_tx))
+    }
+}
+
+/// Extracts and validates the 1,952-byte non-zero `DataKey::OwnerPk` value from a decoded
+/// `TurqAccount` contract instance `LedgerEntryData`.
+pub fn extract_owner_pk_from_ledger_entry(
+    data: &LedgerEntryData,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let LedgerEntryData::ContractData(cd) = data else {
+        return Err(AppError::UpstreamRpc(
+            "unexpected LedgerEntryData variant for contract instance key".to_owned(),
+        ));
+    };
+    let ScVal::ContractInstance(instance) = &cd.val else {
+        return Err(AppError::UpstreamRpc(
+            "contract instance ledger entry did not contain ScVal::ContractInstance".to_owned(),
+        ));
+    };
+    let Some(storage) = &instance.storage else {
+        return Err(AppError::UpstreamRpc(
+            "contract instance storage is empty; missing DataKey::OwnerPk".to_owned(),
+        ));
+    };
+
+    for entry in storage.0.iter() {
+        if !is_owner_pk_data_key(&entry.key) {
+            continue;
+        }
+        let ScVal::Bytes(pk_bytes) = &entry.val else {
+            return Err(AppError::UpstreamRpc(
+                "on-chain DataKey::OwnerPk value is not ScVal::Bytes".to_owned(),
+            ));
+        };
+        let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().map_err(|_| {
+            AppError::UpstreamRpc(format!(
+                "on-chain DataKey::OwnerPk has invalid length {} (expected {ML_DSA_65_PK_LEN})",
+                pk_bytes.len()
+            ))
+        })?;
+        if pk_arr.iter().all(|&b| b == 0) {
+            return Err(AppError::UpstreamRpc(
+                "on-chain DataKey::OwnerPk is all zeros".to_owned(),
+            ));
+        }
+        return Ok(pk_arr);
+    }
+
+    Err(AppError::UpstreamRpc(
+        "contract instance storage does not contain DataKey::OwnerPk".to_owned(),
+    ))
+}
+
+fn is_owner_pk_data_key(key: &ScVal) -> bool {
+    match key {
+        // `#[contracttype] pub enum DataKey { OwnerPk, ... }` encodes unit variants as
+        // a 1-element `ScVec` containing `ScVal::Symbol("OwnerPk")`.
+        ScVal::Vec(Some(vec)) if vec.0.len() == 1 => {
+            matches!(&vec.0[0], ScVal::Symbol(sym) if sym.0.as_slice() == b"OwnerPk")
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use stellar_xdr::{
+        ContractDataDurability, ContractDataEntry, ContractExecutable, ContractId, ExtensionPoint,
+        Hash, ScAddress, ScBytes, ScContractInstance, ScMap, ScMapEntry, ScSymbol, ScVec,
+    };
+
+    use super::*;
+
+    fn make_instance_entry(storage: Option<Vec<ScMapEntry>>) -> LedgerEntryData {
+        let storage_map = storage.map(|entries| ScMap(entries.try_into().expect("ScMap")));
+        LedgerEntryData::ContractData(ContractDataEntry {
+            ext: ExtensionPoint::V0,
+            contract: ScAddress::Contract(ContractId(Hash([1u8; 32]))),
+            key: ScVal::LedgerKeyContractInstance,
+            durability: ContractDataDurability::Persistent,
+            val: ScVal::ContractInstance(ScContractInstance {
+                executable: ContractExecutable::Wasm(Hash([2u8; 32])),
+                storage: storage_map,
+            }),
+        })
+    }
+
+    fn owner_pk_key() -> ScVal {
+        ScVal::Vec(Some(ScVec(
+            vec![ScVal::Symbol(ScSymbol("OwnerPk".try_into().expect("sym")))]
+                .try_into()
+                .expect("ScVec"),
+        )))
+    }
+
+    #[test]
+    fn extract_owner_pk_succeeds_for_valid_instance_storage() {
+        let expected = [0x42u8; ML_DSA_65_PK_LEN];
+        let entry = make_instance_entry(Some(vec![ScMapEntry {
+            key: owner_pk_key(),
+            val: ScVal::Bytes(ScBytes(expected.to_vec().try_into().expect("bytes"))),
+        }]));
+        let actual = extract_owner_pk_from_ledger_entry(&entry).expect("valid OwnerPk");
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn extract_owner_pk_rejects_all_zero_and_malformed_values() {
+        let zero_entry = make_instance_entry(Some(vec![ScMapEntry {
+            key: owner_pk_key(),
+            val: ScVal::Bytes(ScBytes(
+                vec![0u8; ML_DSA_65_PK_LEN].try_into().expect("bytes"),
+            )),
+        }]));
+        assert!(extract_owner_pk_from_ledger_entry(&zero_entry).is_err());
+
+        let short_entry = make_instance_entry(Some(vec![ScMapEntry {
+            key: owner_pk_key(),
+            val: ScVal::Bytes(ScBytes(vec![1u8; 32].try_into().expect("bytes"))),
+        }]));
+        assert!(extract_owner_pk_from_ledger_entry(&short_entry).is_err());
+
+        let missing_entry = make_instance_entry(None);
+        assert!(extract_owner_pk_from_ledger_entry(&missing_entry).is_err());
     }
 }

@@ -129,7 +129,15 @@ function makeAccountEntryXdrB64(gAddress, balance, seqNum) {
   return entry.toXDR("base64");
 }
 
-function makeContractDataEntryXdrB64(scAddr) {
+function makeContractDataEntryXdrB64(scAddr, ownerPkHex = null) {
+  const storage = ownerPkHex
+    ? [
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("OwnerPk")]),
+          val: xdr.ScVal.scvBytes(Buffer.from(ownerPkHex, "hex")),
+        }),
+      ]
+    : null;
   const entry = xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
       ext: xdr.ExtensionPoint.v0(),
@@ -139,7 +147,7 @@ function makeContractDataEntryXdrB64(scAddr) {
       val: xdr.ScVal.scvContractInstance(
         new xdr.ScContractInstance({
           executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.alloc(32, 7)),
-          storage: null,
+          storage,
         }),
       ),
     }),
@@ -650,9 +658,13 @@ export async function startMockStellarTestnet(options = {}) {
             } else if (key.type === "contractData") {
               const cid = scAddressToStr(key.contractData.contract);
               if (cid && state.deployedContracts.has(cid)) {
+                const acct = state.smartAccounts.get(cid);
                 entries.push({
                   key: keyB64,
-                  xdr: makeContractDataEntryXdrB64(key.contractData.contract),
+                  xdr: makeContractDataEntryXdrB64(
+                    key.contractData.contract,
+                    acct?.ownerPkHex ?? null,
+                  ),
                   lastModifiedLedgerSeq: state.ledgerSeq,
                 });
               }

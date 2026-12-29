@@ -117,12 +117,26 @@ impl AppState {
         ),
         AppError,
     > {
-        let (wallet_res, deployed_res) = tokio::join!(
+        let (wallet_res, instance_res) = tokio::join!(
             self.db.get_wallet(c_address),
-            self.rpc.is_contract_deployed(c_address),
+            self.rpc.inspect_contract_instance(c_address),
         );
-        let wallet = wallet_res?;
-        let deployed = deployed_res.unwrap_or(false);
+        let mut wallet = wallet_res?;
+        let (deployed, onchain_owner_pk) = instance_res.unwrap_or((false, None));
+
+        if deployed {
+            if let (Some(ref mut existing), Some(onchain_pk)) = (&mut wallet, onchain_owner_pk) {
+                let onchain_pk_hex = hex::encode(onchain_pk);
+                if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+                    let sync_lock = self.db.pk_sync_lock(c_address).await;
+                    let _sync_guard = sync_lock.lock().await;
+                    if let Ok(updated) = self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
+                    {
+                        *existing = updated;
+                    }
+                }
+            }
+        }
 
         let mut is_frozen = wallet.as_ref().is_some_and(|w| w.is_frozen);
         let mut max_per_tx = None;
