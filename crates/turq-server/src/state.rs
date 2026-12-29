@@ -54,6 +54,12 @@ pub struct AppState {
 impl AppState {
     /// Constructs `AppState` from validated configuration and initializes DB + Relayer.
     pub async fn initialize(config: ServerConfig) -> Result<Arc<Self>, AppError> {
+        if config.trust_proxy_headers && config.trusted_proxies.is_empty() {
+            tracing::warn!(
+                "TURQ_TRUST_PROXY_HEADERS=true is set without TURQ_TRUSTED_PROXIES; \
+                 ignoring forwarded client IP headers and falling back to direct peer IP"
+            );
+        }
         let db = TurqDb::connect(&config.db_path).await?;
         let rpc =
             StellarRpcClient::new(config.stellar_rpc_url.clone(), config.friendbot_url.clone())?;
