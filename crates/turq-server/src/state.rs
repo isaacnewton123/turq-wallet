@@ -17,12 +17,12 @@ use crate::{
     auditor::ClassicAuditor,
     config::ServerConfig,
     dapps::is_verified_contract,
-    db::{ApprovalSseEvent, AuthenticatedToken, NewApprovalParams, TurqDb},
+    db::{ApprovalRecord, ApprovalSseEvent, AuthenticatedToken, NewApprovalParams, TurqDb},
     error::AppError,
     rate_limit::EndpointRateLimiter,
     relayer::Relayer,
     stellar_rpc::StellarRpcClient,
-    tx_builder::{encode_contract_call_arg, i128_to_scval, scval_to_i128, strkey_to_sc_address},
+    tx_builder::{encode_contract_call_args, i128_to_scval, scval_to_i128, strkey_to_sc_address},
 };
 
 /// Shared thread-safe state passed across Axum REST routes and Turq MCP sessions.
@@ -291,31 +291,32 @@ impl AppState {
         ),
         AppError,
     > {
-        let wallet = self.db.get_wallet(c_address).await?;
-        let deployed = self
-            .rpc
-            .is_contract_deployed(c_address)
-            .await
-            .unwrap_or(false);
+        let (wallet_res, deployed_res) = tokio::join!(
+            self.db.get_wallet(c_address),
+            self.rpc.is_contract_deployed(c_address),
+        );
+        let wallet = wallet_res?;
+        let deployed = deployed_res.unwrap_or(false);
 
         let mut is_frozen = wallet.as_ref().is_some_and(|w| w.is_frozen);
         let mut max_per_tx = None;
         let mut balances = Vec::new();
         if deployed {
-            if let Ok((chain_frozen, chain_max)) = self
-                .rpc
-                .read_turq_account_policy(self.relayer.g_address(), c_address)
-                .await
-            {
+            let caller = self.relayer.g_address();
+            let (policy_res, xlm_res, usdc_res) = tokio::join!(
+                self.rpc.read_turq_account_policy(caller, c_address),
+                self.rpc
+                    .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
+                self.rpc
+                    .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
+            );
+
+            if let Ok((chain_frozen, chain_max)) = policy_res {
                 is_frozen = is_frozen || chain_frozen;
                 max_per_tx = chain_max;
             }
 
-            if let Ok(xlm_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), NATIVE_XLM_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(xlm_bal) = xlm_res {
                 balances.push(BalanceEntry {
                     asset: "XLM".to_owned(),
                     sac_address: NATIVE_XLM_SAC_TESTNET.to_owned(),
@@ -324,11 +325,7 @@ impl AppState {
                 });
             }
 
-            if let Ok(usdc_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), USDC_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(usdc_bal) = usdc_res {
                 if usdc_bal.as_i128() > 0 {
                     balances.push(BalanceEntry {
                         asset: "USDC".to_owned(),
@@ -475,16 +472,7 @@ impl AppState {
                 })?
         };
 
-        self.emit_approval_event(&record);
-
-        Ok(ProposeActionOutput {
-            approval_url: self.approval_url(&record.approval_id),
-            approval_id: record.approval_id,
-            status: ApprovalStatus::PendingApproval,
-            risk_flags: record.risk_flags,
-            expires_at: record.expires_at,
-            summary: record.summary,
-        })
+        Ok(self.emit_and_format_proposal(record))
     }
 
     /// Evaluates policy, simulates in Recording Mode, and queues a Soroban contract-call approval.
@@ -521,12 +509,8 @@ impl AppState {
             ));
         }
 
-        let mut encoded_args = Vec::with_capacity(input.args.len());
-        for arg in &input.args {
-            let val = encode_contract_call_arg(arg)
-                .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
-            encoded_args.push(val);
-        }
+        let encoded_args = encode_contract_call_args(&input.args)
+            .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
 
         // Bind value for SEP-41 transfer/approve/deposit to max(estimated, arg[2]).
         let mut effective_value = input.estimated_value_stroops;
@@ -634,16 +618,20 @@ impl AppState {
                 })?
         };
 
+        Ok(self.emit_and_format_proposal(record))
+    }
+
+    fn emit_and_format_proposal(&self, record: ApprovalRecord) -> ProposeActionOutput {
         self.emit_approval_event(&record);
 
-        Ok(ProposeActionOutput {
+        ProposeActionOutput {
             approval_url: self.approval_url(&record.approval_id),
             approval_id: record.approval_id,
             status: ApprovalStatus::PendingApproval,
             risk_flags: record.risk_flags,
             expires_at: record.expires_at,
             summary: record.summary,
-        })
+        }
     }
 
     /// Formats the browser approval link for an `approval_id`.
@@ -674,7 +662,7 @@ fn preflight_guardrails(token: &AuthenticatedToken, now: DateTime<Utc>) -> Polic
     }
 }
 
-fn short_addr(addr: &str) -> String {
+pub(crate) fn short_addr(addr: &str) -> String {
     if addr.len() <= 12 {
         addr.to_owned()
     } else {

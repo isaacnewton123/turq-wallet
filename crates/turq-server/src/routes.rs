@@ -17,14 +17,13 @@ use axum::{
 };
 use futures::stream::Stream;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     set_header::SetResponseHeaderLayer,
     trace::TraceLayer,
 };
-use turq_crypto::ML_DSA_65_PK_LEN;
+use turq_crypto::hash_scoped_token;
 use turq_types::{
     validate_c_address, validate_g_address, validate_recipient_address, ApprovalStatus,
     BalanceEntry, ClassicAuditReport, DappEntry, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET,
@@ -34,7 +33,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
-        verify_admin_request, HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
+        decode_stored_ml_dsa_pk_hex, decode_user_ml_dsa_pk_hex, verify_admin_request,
+        HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
     },
     dapps::filter_dapps,
     db::{
@@ -295,7 +295,7 @@ async fn deploy_account_handler(
     ClientIp(ip): ClientIp,
     Json(req): Json<DeployAccountRequest>,
 ) -> Result<Json<DeployAccountResponse>, AppError> {
-    let pk_arr = decode_ml_dsa_pk_hex(&req.ml_dsa_public_key_hex)?;
+    let pk_arr = decode_user_ml_dsa_pk_hex(&req.ml_dsa_public_key_hex)?;
     let (c_address, factory_id, already_deployed) = state
         .relayer
         .check_account_deployed_or_resolve(&pk_arr)
@@ -470,8 +470,10 @@ struct PrepareTxResponse {
 
 async fn prepare_tx_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<PrepareTxRequest>,
 ) -> Result<Json<PrepareTxResponse>, AppError> {
+    state.rate_limiter.check_prepare(ip)?;
     validate_c_address(&req.contract_id)?;
     let method = req.method.trim();
     if method.is_empty() || method.len() > 32 {
@@ -479,15 +481,7 @@ async fn prepare_tx_handler(
             "method must be 1 to 32 ASCII characters",
         ));
     }
-    if req.args.len() > 16 {
-        return Err(AppError::invalid_input(
-            "contract call exceeds 16 arguments",
-        ));
-    }
-    let mut encoded_args = Vec::with_capacity(req.args.len());
-    for arg in &req.args {
-        encoded_args.push(crate::tx_builder::encode_contract_call_arg(arg)?);
-    }
+    let encoded_args = crate::tx_builder::encode_contract_call_args(&req.args)?;
     let (unsigned_tx_xdr, latest_ledger) = state
         .relayer
         .prepare_recording_proposal_xdr(&req.contract_id, method, encoded_args)
@@ -518,15 +512,42 @@ struct SponsorTxResponse {
 async fn sponsor_tx_handler(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
-    Json(req): Json<SponsorTxRequest>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    raw_body: Bytes,
 ) -> Result<Json<SponsorTxResponse>, AppError> {
-    let c_address = verify_sponsored_wallet_transaction(
+    let req: SponsorTxRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid sponsor tx JSON: {e}")))?;
+
+    let verified = verify_sponsored_wallet_transaction(
         &state.db,
         &req.signed_tx_xdr,
         &state.config.network_passphrase,
         &state.relayer.public_key_bytes(),
     )
     .await?;
+
+    if verified.requires_admin_proof {
+        verify_admin_request(
+            &state.db,
+            &headers,
+            &method,
+            &uri,
+            &raw_body,
+            Some(&verified.c_address),
+        )
+        .await?;
+
+        if verified.is_frozen {
+            return Err(AppError::forbidden(
+                "WALLET_FROZEN",
+                "cannot sponsor footprint operation while Emergency Freeze is active",
+            ));
+        }
+    }
+
+    let c_address = verified.c_address;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
     let factory_id = state.relayer.current_factory_id().await.ok().flatten();
@@ -865,7 +886,7 @@ async fn submit_approval_handler(
             ));
         }
 
-        let pk_arr = decode_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
+        let pk_arr = decode_stored_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
         verify_approval_submission_xdr(
             &rec.unsigned_xdr,
             &req.signed_tx_xdr,
@@ -1496,23 +1517,9 @@ fn generate_pairing_secrets() -> Result<(String, Zeroizing<String>, String), App
         AppError::Internal(format!("CSPRNG failed generating pairing poll secret: {e}"))
     })?;
     let poll_secret = Zeroizing::new(hex::encode(*secret_bytes));
-    let poll_secret_hash = hex::encode(Sha256::digest(poll_secret.as_bytes()));
+    let poll_secret_hash = hex::encode(hash_scoped_token(poll_secret.as_str()));
 
     Ok((user_code, poll_secret, poll_secret_hash))
-}
-
-fn decode_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    let bytes = hex::decode(hex_str.trim())
-        .map_err(|_| AppError::invalid_input("ml_dsa_public_key_hex must be valid hex"))?;
-    let arr: [u8; ML_DSA_65_PK_LEN] = bytes.try_into().map_err(|_| {
-        AppError::invalid_input("ml_dsa_public_key_hex must decode to exactly 1,952 bytes")
-    })?;
-    if arr.iter().all(|&b| b == 0) {
-        return Err(AppError::invalid_input(
-            "ML-DSA-65 public key must not be all zeros",
-        ));
-    }
-    Ok(arr)
 }
 
 fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppError> {
@@ -1521,7 +1528,7 @@ fn generate_scoped_bearer_token() -> Result<(Zeroizing<String>, String), AppErro
         .map_err(|e| AppError::Internal(format!("CSPRNG failed generating scoped token: {e}")))?;
     let secret_hex = Zeroizing::new(hex::encode(*secret));
     let raw_token = Zeroizing::new(format!("turq_tok_{}", secret_hex.as_str()));
-    let hash_hex = hex::encode(Sha256::digest(raw_token.as_bytes()));
+    let hash_hex = hex::encode(hash_scoped_token(raw_token.as_str()));
     Ok((raw_token, hash_hex))
 }
 
@@ -1613,5 +1620,19 @@ mod tests {
             "chrome-extension://abc/evil.html",
             &cfg
         ));
+    }
+
+    #[test]
+    fn generated_tokens_and_pairing_secrets_match_turq_crypto_hash_scoped_token() {
+        let (raw_token, token_hash) = generate_scoped_bearer_token().unwrap();
+        assert!(raw_token.starts_with("turq_tok_"));
+        assert_eq!(token_hash, hex::encode(hash_scoped_token(&raw_token)));
+
+        let (user_code, poll_secret, poll_secret_hash) = generate_pairing_secrets().unwrap();
+        assert!(user_code.starts_with("TRQ-"));
+        assert_eq!(
+            poll_secret_hash,
+            hex::encode(hash_scoped_token(&poll_secret))
+        );
     }
 }
