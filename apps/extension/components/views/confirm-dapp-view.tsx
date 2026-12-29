@@ -14,6 +14,7 @@ import {
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
+  SorobanTransactionReviewRows,
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
 import { formatActionableError, turqApi } from "@/lib/api-client";
@@ -25,11 +26,11 @@ import {
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   inspectSorobanAuthPreimageXdr,
-  inspectSorobanTransactionXdr,
+  inspectSorobanTransactionEnvelopeXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
+  STELLAR_TESTNET_PASSPHRASE,
 } from "@turq/wallet-core";
-import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@turq/wallet-core";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 function getCopyForRequest(req: PendingDappApproval) {
@@ -75,10 +76,14 @@ function getCopyForRequest(req: PendingDappApproval) {
   }
 }
 
-export function ConfirmDappView() {
+export function ConfirmDappView({
+  initialRequest,
+}: {
+  initialRequest?: PendingDappApproval;
+} = {}) {
   const { status, identity, announceNotice } = useWallet();
-  const [request, setRequest] = useState<PendingDappApproval | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [request, setRequest] = useState<PendingDappApproval | null>(initialRequest ?? null);
+  const [loading, setLoading] = useState(!initialRequest);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [doneText, setDoneText] = useState<string | null>(null);
@@ -89,7 +94,7 @@ export function ConfirmDappView() {
       : "";
 
   useEffect(() => {
-    if (!reqId) {
+    if (initialRequest || !reqId) {
       return;
     }
     let active = true;
@@ -111,12 +116,20 @@ export function ConfirmDappView() {
     return () => {
       active = false;
     };
-  }, [reqId]);
+  }, [initialRequest, reqId]);
 
-  const inspectedTx = useMemo(() => {
-    if (!request?.params.unsignedXdr) return null;
-    return inspectSorobanTransactionXdr(request.params.unsignedXdr);
-  }, [request]);
+  const txInspection = useMemo(() => {
+    if (request?.method !== "turq:sign_transaction") return null;
+    return inspectSorobanTransactionEnvelopeXdr(request.params.unsignedXdr ?? "", {
+      walletCAddress: identity?.c_address,
+      networkPassphrase: request.params.networkPassphrase,
+      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+  }, [request, identity?.c_address]);
+
+  const inspectedTx = txInspection?.ok ? txInspection.data : null;
+  const txInspectionError =
+    txInspection && !txInspection.ok ? txInspection.error : null;
 
   const authPreimageCheck = useMemo(() => {
     if (request?.method !== "turq:sign_auth_entry") return null;
@@ -185,10 +198,18 @@ export function ConfirmDappView() {
           break;
         }
         case "turq:sign_transaction": {
-          const unsignedXdr = request.params.unsignedXdr ?? "";
-          if (!unsignedXdr) {
-            throw new Error("Missing unsignedXdr in signing request.");
+          const parsedTx = inspectSorobanTransactionEnvelopeXdr(
+            request.params.unsignedXdr ?? "",
+            {
+              walletCAddress: identity.c_address,
+              networkPassphrase: request.params.networkPassphrase,
+              expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+            },
+          );
+          if (!parsedTx.ok) {
+            throw new Error(parsedTx.error);
           }
+          const unsignedXdr = (request.params.unsignedXdr ?? "").trim();
           const rpcUrl = getStellarRpcUrl();
           const expLedger = await resolveExpirationLedger(rpcUrl);
           const signOnce = () =>
@@ -196,7 +217,7 @@ export function ConfirmDappView() {
               rpcUrl,
               assembledXdrB64: unsignedXdr,
               walletCAddress: identity.c_address,
-              networkPassphrase: request.params.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE,
+              networkPassphrase: parsedTx.data.networkPassphrase,
               expirationLedger: expLedger,
               signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
             });
@@ -240,8 +261,12 @@ export function ConfirmDappView() {
     }
   };
 
-  const effectiveLoading = Boolean(reqId) && loading;
-  const effectiveErrorMsg = reqId ? errorMsg : "Missing approval request identifier.";
+  const effectiveLoading = !initialRequest && Boolean(reqId) && loading;
+  const effectiveErrorMsg = initialRequest
+    ? errorMsg
+    : reqId
+      ? errorMsg
+      : "Missing approval request identifier.";
 
   if (effectiveLoading) {
     return (
@@ -316,8 +341,8 @@ export function ConfirmDappView() {
           confirmLabel={busy ? "Signing…" : copy.confirmLabel}
           onConfirm={() => void handleApprove()}
           cancelDisabled={busy}
-          confirmDisabled={busy || Boolean(authPreimageError)}
-          confirmDanger={Boolean(inspectedAuth?.risks.isHighRisk)}
+          confirmDisabled={busy || Boolean(authPreimageError) || Boolean(txInspectionError)}
+          confirmDanger={Boolean(inspectedAuth?.risks.isHighRisk || inspectedTx?.risks.isHighRisk)}
           confirmTestId="dapp-confirm-approve-btn"
         />
       }
@@ -329,8 +354,17 @@ export function ConfirmDappView() {
         >
           {authPreimageError}
         </ReviewErrorBox>
+      ) : txInspectionError ? (
+        <ReviewErrorBox
+          title="Invalid Soroban Transaction"
+          testId="invalid-soroban-tx-alert"
+        >
+          {txInspectionError}
+        </ReviewErrorBox>
       ) : inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
         <SorobanAuthRiskBanners inspected={inspectedAuth} />
+      ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
+        <SorobanAuthRiskBanners inspected={inspectedTx} />
       ) : (
         <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
       )}
@@ -349,18 +383,14 @@ export function ConfirmDappView() {
             walletCAddress={identity.c_address}
           />
         )}
-        {inspectedTx?.contractId && (
-          <ReviewRow
-            label="Contract"
-            value={truncateStrKey(inspectedTx.contractId, 6, 5)}
-            mono
+        {inspectedTx && (
+          <SorobanTransactionReviewRows
+            inspected={inspectedTx}
+            walletCAddress={identity.c_address}
           />
         )}
-        {inspectedTx?.method && (
-          <ReviewRow label="Method" value={inspectedTx.method} mono />
-        )}
-        {request.method === "turq:sign_auth_entry"
-          ? inspectedAuth &&
+        {request.method === "turq:sign_auth_entry" || request.method === "turq:sign_transaction"
+          ? (inspectedAuth || inspectedTx) &&
             request.params.summary && (
               <UnverifiedAppSummaryNote summary={request.params.summary} />
             )
@@ -416,6 +446,24 @@ export function ConfirmDappView() {
                 {request.params.preimageXdr}
               </pre>
             </div>
+          )}
+          {inspectedTx && (
+            <>
+              <p>
+                <span className="text-ink">Network ID:</span>{" "}
+                <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
+              </p>
+              <p>
+                <span className="text-ink">Network Passphrase:</span>{" "}
+                <code className="break-all font-mono">{inspectedTx.networkPassphrase}</code>
+              </p>
+              <p>
+                <span className="text-ink">Auth Entries:</span>{" "}
+                <span className="font-mono text-ink">
+                  {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
+                </span>
+              </p>
+            </>
           )}
           {request.params.unsignedXdr && (
             <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted">

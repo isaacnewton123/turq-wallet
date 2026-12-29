@@ -531,7 +531,7 @@ export interface DecodedCreateContractDetails {
 }
 
 export interface DecodedSorobanInvocation {
-  kind: "contract_fn" | "create_contract" | "create_contract_v2";
+  kind: "contract_fn" | "create_contract" | "create_contract_v2" | "upload_contract_wasm";
   contractId: string | null;
   functionName: string;
   args: string[];
@@ -585,6 +585,35 @@ export type InspectSorobanAuthPreimageResult =
   | { ok: true; data: InspectedSorobanAuthPreimage }
   | { ok: false; error: string };
 
+export interface DecodedSorobanTxAuthEntry {
+  credentialsType: string;
+  credentialAddress: string | null;
+  matchesWallet: boolean;
+  nonce: string | null;
+  signatureExpirationLedger: number | null;
+  rootInvocation: DecodedSorobanInvocation;
+}
+
+export interface InspectedSorobanTransaction {
+  networkPassphrase: string;
+  networkIdHex: string;
+  networkName: string;
+  expectedNetworkName: string;
+  networkMatchesExpected: boolean;
+  outerInvocation: DecodedSorobanInvocation;
+  authEntries: DecodedSorobanTxAuthEntry[];
+  totalAuthEntryCount: number;
+  matchingWalletAuthEntryCount: number;
+  authEntriesTruncated: boolean;
+  totalInvocationCount: number;
+  hasTruncatedValues: boolean;
+  risks: SorobanAuthRiskAssessment;
+}
+
+export type InspectSorobanTransactionResult =
+  | { ok: true; data: InspectedSorobanTransaction }
+  | { ok: false; error: string };
+
 const MAX_SCVAL_DEPTH = 6;
 const MAX_COLLECTION_ITEMS = 32;
 const MAX_INVOCATION_DEPTH = 8;
@@ -614,22 +643,22 @@ function resolveNetworkName(networkIdHex: string): string {
   return "Unknown network";
 }
 
-function decodeStrictBase64(input: string): Uint8Array {
+function decodeStrictBase64(input: string, fieldName = "preimageXdr"): Uint8Array {
   const trimmed = input.trim();
   if (!trimmed) {
-    throw new Error("Missing preimageXdr in authorization request.");
+    throw new Error(`Missing ${fieldName} in request.`);
   }
   if (trimmed.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
-    throw new Error("Malformed base64 encoding in preimageXdr.");
+    throw new Error(`Malformed base64 encoding in ${fieldName}.`);
   }
   let binary: string;
   try {
     binary = atob(trimmed);
   } catch {
-    throw new Error("Malformed base64 encoding in preimageXdr.");
+    throw new Error(`Malformed base64 encoding in ${fieldName}.`);
   }
   if (binary.length === 0) {
-    throw new Error("Empty preimageXdr payload.");
+    throw new Error(`Empty ${fieldName} payload.`);
   }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -838,15 +867,19 @@ function decodeInvocationTree(
 
 function collectRawContractCalls(
   root: xdr.SorobanAuthorizedInvocation,
+  options?: {
+    scanState?: { visited: number };
+    treatRootAsNested?: boolean;
+  },
 ): Array<{ contractId: string; functionName: string; isNested: boolean }> {
   const out: Array<{ contractId: string; functionName: string; isNested: boolean }> = [];
   const queue: Array<{ inv: xdr.SorobanAuthorizedInvocation; isNested: boolean }> = [
-    { inv: root, isNested: false },
+    { inv: root, isNested: Boolean(options?.treatRootAsNested) },
   ];
-  let visited = 0;
-  while (queue.length > 0 && visited < MAX_RISK_SCAN_NODES) {
+  const scanState = options?.scanState ?? { visited: 0 };
+  while (queue.length > 0 && scanState.visited < MAX_RISK_SCAN_NODES) {
     const next = queue.shift()!;
-    visited += 1;
+    scanState.visited += 1;
     if (next.inv.function.type === "sorobanAuthorizedFunctionTypeContractFn") {
       try {
         const contractId = Address.fromScAddress(
@@ -1078,6 +1111,238 @@ export function inspectSorobanAuthPreimageXdr(
     return {
       ok: false,
       error: `Invalid Soroban authorization preimage XDR: ${detail}`,
+    };
+  }
+}
+
+function decodeOuterHostFunction(
+  hostFn: xdr.HostFunction,
+  state: { truncated: boolean; count: number },
+): DecodedSorobanInvocation {
+  state.count += 1;
+  let kind: DecodedSorobanInvocation["kind"] = "contract_fn";
+  let contractId: string | null = null;
+  let functionName = "";
+  let rawArgs: xdr.ScVal[] = [];
+  let createContractDetails: DecodedCreateContractDetails | undefined;
+
+  switch (hostFn.type) {
+    case "hostFunctionTypeInvokeContract": {
+      kind = "contract_fn";
+      contractId = Address.fromScAddress(hostFn.invokeContract.contractAddress).toString();
+      functionName = hostFn.invokeContract.functionName.toString();
+      rawArgs = hostFn.invokeContract.args;
+      break;
+    }
+    case "hostFunctionTypeCreateContract": {
+      kind = "create_contract";
+      functionName = "create_contract";
+      createContractDetails = decodeCreateContractDetails(
+        hostFn.createContract.contractIdPreimage,
+        hostFn.createContract.executable,
+      );
+      break;
+    }
+    case "hostFunctionTypeCreateContractV2": {
+      kind = "create_contract_v2";
+      functionName = "create_contract_v2";
+      createContractDetails = decodeCreateContractDetails(
+        hostFn.createContractV2.contractIdPreimage,
+        hostFn.createContractV2.executable,
+      );
+      rawArgs = hostFn.createContractV2.constructorArgs;
+      break;
+    }
+    case "hostFunctionTypeUploadContractWasm": {
+      kind = "upload_contract_wasm";
+      functionName = "upload_contract_wasm";
+      return {
+        kind,
+        contractId: null,
+        functionName,
+        args: [`${hostFn.wasm.length} bytes`],
+        argsTruncated: false,
+        subInvocations: [],
+        subInvocationsTruncated: false,
+      };
+    }
+  }
+
+  let argsTruncated = false;
+  const argSlice = rawArgs.slice(0, MAX_COLLECTION_ITEMS);
+  if (rawArgs.length > MAX_COLLECTION_ITEMS) {
+    argsTruncated = true;
+    state.truncated = true;
+  }
+  const argState = { truncated: false };
+  const args = argSlice.map((a) => formatScValBounded(a, 0, argState));
+  if (argState.truncated) {
+    argsTruncated = true;
+    state.truncated = true;
+  }
+
+  return {
+    kind,
+    contractId,
+    functionName,
+    args,
+    argsTruncated,
+    createContractDetails,
+    subInvocations: [],
+    subInvocationsTruncated: false,
+  };
+}
+
+/**
+ * Strictly decodes and risk-checks a base64-encoded Soroban TransactionV1Envelope
+ * for `turq:sign_transaction`. Validates strict base64, rejects trailing bytes and
+ * non-single-InvokeHostFunction envelopes, decodes outer host function details and
+ * every `SorobanAuthorizationEntry` tree, and runs `evaluateSorobanAuthRisks` across
+ * the outer call, all auth entries matching `walletCAddress`, and `networkPassphrase`.
+ */
+export function inspectSorobanTransactionEnvelopeXdr(
+  unsignedXdrB64: string,
+  options?: {
+    walletCAddress?: string | null;
+    networkPassphrase?: string | null;
+    expectedNetworkPassphrase?: string;
+  },
+): InspectSorobanTransactionResult {
+  try {
+    const rawBytes = decodeStrictBase64(unsignedXdrB64, "unsignedXdr");
+    const trimmed = unsignedXdrB64.trim();
+    const env = xdr.TransactionEnvelope.fromXDR(trimmed, "base64");
+
+    // Belt-and-suspenders check against trailing bytes beyond the decoded XDR structure.
+    const reencoded = env.toXDR();
+    if (reencoded.length !== rawBytes.length) {
+      return {
+        ok: false,
+        error: "Invalid unsignedXdr: unexpected trailing bytes after XDR payload.",
+      };
+    }
+
+    if (env.type !== "envelopeTypeTx") {
+      return {
+        ok: false,
+        error: `Unsupported TransactionEnvelope type "${env.type}". Only TransactionV1Envelope is supported.`,
+      };
+    }
+
+    const ops = env.v1.tx.operations;
+    const firstOp = ops[0];
+    if (ops.length !== 1 || !firstOp) {
+      return {
+        ok: false,
+        error: `Unsupported transaction operation count (${ops.length}). Expected exactly 1 invokeHostFunction operation.`,
+      };
+    }
+
+    if (firstOp.body.type !== "invokeHostFunction") {
+      return {
+        ok: false,
+        error: `Unsupported operation type "${firstOp.body.type}". Only invokeHostFunction operations are supported.`,
+      };
+    }
+
+    const invokeOp = firstOp.body.invokeHostFunctionOp;
+    const normalizedWallet = options?.walletCAddress?.trim() || null;
+
+    const treeState = { truncated: false, count: 0 };
+    const outerInvocation = decodeOuterHostFunction(invokeOp.hostFunction, treeState);
+
+    const rawCalls: Array<{ contractId: string; functionName: string; isNested: boolean }> = [];
+    if (outerInvocation.kind === "contract_fn" && outerInvocation.contractId) {
+      rawCalls.push({
+        contractId: outerInvocation.contractId,
+        functionName: outerInvocation.functionName,
+        isNested: false,
+      });
+    }
+
+    const totalAuthEntryCount = invokeOp.auth.length;
+    const authEntriesTruncated = totalAuthEntryCount > MAX_COLLECTION_ITEMS;
+    if (authEntriesTruncated) {
+      treeState.truncated = true;
+    }
+
+    const authEntries: DecodedSorobanTxAuthEntry[] = [];
+    let matchingWalletAuthEntryCount = 0;
+    const riskScanState = { visited: 0 };
+
+    for (let i = 0; i < totalAuthEntryCount; i++) {
+      const entry = invokeOp.auth[i];
+      if (!entry) continue;
+      const credentialAddress = getCredentialAddressStr(entry);
+      const matchesWallet = Boolean(normalizedWallet && credentialAddress === normalizedWallet);
+      if (matchesWallet) {
+        matchingWalletAuthEntryCount += 1;
+        const entryCalls = collectRawContractCalls(entry.rootInvocation, {
+          scanState: riskScanState,
+          treatRootAsNested: true,
+        });
+        rawCalls.push(...entryCalls);
+      }
+
+      if (i < MAX_COLLECTION_ITEMS) {
+        const creds = getAddressCreds(entry.credentials);
+        authEntries.push({
+          credentialsType: entry.credentials.type,
+          credentialAddress,
+          matchesWallet,
+          nonce: creds ? creds.nonce.toString() : null,
+          signatureExpirationLedger: creds ? creds.signatureExpirationLedger : null,
+          rootInvocation: decodeInvocationTree(entry.rootInvocation, 0, treeState),
+        });
+      }
+    }
+
+    const expectedPassphrase =
+      options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+    const effectivePassphrase =
+      options?.networkPassphrase !== undefined && options.networkPassphrase !== null
+        ? options.networkPassphrase
+        : expectedPassphrase;
+    const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
+    const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
+    const networkIdHex = computeNetworkIdHex(effectivePassphrase);
+    const networkName = resolveNetworkName(networkIdHex);
+    const networkMatchesExpected =
+      networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+
+    const risks = evaluateSorobanAuthRisks({
+      networkIdHex,
+      networkName,
+      expectedNetworkName,
+      networkMatchesExpected,
+      authorizingAddress: null,
+      calls: rawCalls,
+      walletCAddress: normalizedWallet,
+    });
+
+    return {
+      ok: true,
+      data: {
+        networkPassphrase: effectivePassphrase,
+        networkIdHex,
+        networkName,
+        expectedNetworkName,
+        networkMatchesExpected,
+        outerInvocation,
+        authEntries,
+        totalAuthEntryCount,
+        matchingWalletAuthEntryCount,
+        authEntriesTruncated,
+        totalInvocationCount: treeState.count,
+        hasTruncatedValues: treeState.truncated,
+        risks,
+      },
+    };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      error: `Invalid Soroban transaction XDR: ${detail}`,
     };
   }
 }
