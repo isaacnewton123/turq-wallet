@@ -20,6 +20,10 @@ use crate::{
 };
 
 const MAX_ARG_DEPTH: usize = 8;
+/// Maximum number of top-level arguments accepted for a Soroban contract invocation.
+pub const MAX_CONTRACT_CALL_ARGS: usize = 16;
+const MAX_VEC_ARG_LEN: usize = 128;
+const MAX_TOTAL_ARG_NODES: usize = 256;
 
 /// Encodes a 32-byte Ed25519 public key as a classic `G...` StrKey.
 #[must_use]
@@ -176,16 +180,43 @@ pub fn u128_to_scval(value: u128) -> ScVal {
     })
 }
 
-/// Encodes a typed MCP `ContractCallArg` into a Soroban `ScVal`.
-pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError> {
-    encode_contract_call_arg_depth(arg, 0)
+/// Encodes a slice of typed `ContractCallArg` values into Soroban `ScVal`s with a shared
+/// total encoded-element budget across all top-level and nested arguments.
+pub fn encode_contract_call_args(args: &[ContractCallArg]) -> Result<Vec<ScVal>, AppError> {
+    if args.len() > MAX_CONTRACT_CALL_ARGS {
+        return Err(AppError::invalid_input(format!(
+            "contract call exceeds {MAX_CONTRACT_CALL_ARGS} arguments"
+        )));
+    }
+    let mut node_count = 0usize;
+    let mut encoded = Vec::with_capacity(args.len());
+    for arg in args {
+        encoded.push(encode_contract_call_arg_depth(arg, 0, &mut node_count)?);
+    }
+    Ok(encoded)
 }
 
-fn encode_contract_call_arg_depth(arg: &ContractCallArg, depth: usize) -> Result<ScVal, AppError> {
+/// Encodes a typed MCP `ContractCallArg` into a Soroban `ScVal`.
+pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError> {
+    let mut node_count = 0usize;
+    encode_contract_call_arg_depth(arg, 0, &mut node_count)
+}
+
+fn encode_contract_call_arg_depth(
+    arg: &ContractCallArg,
+    depth: usize,
+    node_count: &mut usize,
+) -> Result<ScVal, AppError> {
     if depth > MAX_ARG_DEPTH {
         return Err(AppError::invalid_input(
             "nested vec argument exceeds maximum allowed depth",
         ));
+    }
+    *node_count = node_count.saturating_add(1);
+    if *node_count > MAX_TOTAL_ARG_NODES {
+        return Err(AppError::invalid_input(format!(
+            "contract call arguments exceed maximum allowed {MAX_TOTAL_ARG_NODES} encoded elements"
+        )));
     }
     match arg.arg_type.as_str() {
         "address" => {
@@ -277,11 +308,25 @@ fn encode_contract_call_arg_depth(arg: &ContractCallArg, depth: usize) -> Result
                 .value
                 .as_array()
                 .ok_or_else(|| AppError::invalid_input("vec arg requires a JSON array"))?;
+            if arr.len() > MAX_VEC_ARG_LEN {
+                return Err(AppError::invalid_input(format!(
+                    "vec argument exceeds maximum allowed length of {MAX_VEC_ARG_LEN}"
+                )));
+            }
+            if node_count.saturating_add(arr.len()) > MAX_TOTAL_ARG_NODES {
+                return Err(AppError::invalid_input(format!(
+                    "contract call arguments exceed maximum allowed {MAX_TOTAL_ARG_NODES} encoded elements"
+                )));
+            }
             let mut items = Vec::with_capacity(arr.len());
             for item in arr {
                 let nested: ContractCallArg = serde::Deserialize::deserialize(item)
                     .map_err(|e| AppError::invalid_input(format!("invalid nested vec arg: {e}")))?;
-                items.push(encode_contract_call_arg_depth(&nested, depth + 1)?);
+                items.push(encode_contract_call_arg_depth(
+                    &nested,
+                    depth + 1,
+                    node_count,
+                )?);
             }
             let vec_m = items
                 .try_into()
@@ -600,4 +645,94 @@ fn address_credentials_mut(
 pub fn decode_scval_b64(raw: &str) -> Result<ScVal, AppError> {
     ScVal::from_xdr_base64(raw.trim(), Limits::none())
         .map_err(|e| AppError::UpstreamRpc(format!("invalid ScVal XDR from RPC: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn void_arg() -> ContractCallArg {
+        ContractCallArg {
+            arg_type: "void".to_owned(),
+            value: serde_json::Value::Null,
+        }
+    }
+
+    fn vec_of_voids(count: usize) -> ContractCallArg {
+        ContractCallArg {
+            arg_type: "vec".to_owned(),
+            value: serde_json::Value::Array(
+                (0..count)
+                    .map(|_| json!({ "type": "void", "value": null }))
+                    .collect(),
+            ),
+        }
+    }
+
+    #[test]
+    fn encode_contract_call_args_accepts_reasonable_nested_vec() {
+        let args = vec![vec_of_voids(16), void_arg()];
+        let encoded = encode_contract_call_args(&args).expect("reasonable args should encode");
+        assert_eq!(encoded.len(), 2);
+    }
+
+    #[test]
+    fn encode_contract_call_args_rejects_oversized_single_vec() {
+        let args = vec![vec_of_voids(MAX_VEC_ARG_LEN + 1)];
+        let err = encode_contract_call_args(&args).unwrap_err();
+        assert!(matches!(
+            err,
+            AppError::BadRequest {
+                code: "INVALID_INPUT",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn encode_contract_call_args_enforces_shared_total_node_budget_across_top_level_args() {
+        // Three top-level vectors of 100 elements each = 303 nodes > MAX_TOTAL_ARG_NODES (256),
+        // even though each vector individually is below MAX_VEC_ARG_LEN (128).
+        let args = vec![vec_of_voids(100), vec_of_voids(100), vec_of_voids(100)];
+        let err = encode_contract_call_args(&args).unwrap_err();
+        assert!(matches!(
+            err,
+            AppError::BadRequest {
+                code: "INVALID_INPUT",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn encode_contract_call_args_rejects_too_many_top_level_args() {
+        let args = vec![void_arg(); MAX_CONTRACT_CALL_ARGS + 1];
+        let err = encode_contract_call_args(&args).unwrap_err();
+        assert!(matches!(
+            err,
+            AppError::BadRequest {
+                code: "INVALID_INPUT",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn encode_contract_call_arg_rejects_excessive_nesting_depth() {
+        let mut current = json!({ "type": "void", "value": null });
+        for _ in 0..=MAX_ARG_DEPTH {
+            current = json!({ "type": "vec", "value": [current] });
+        }
+        let arg: ContractCallArg = serde_json::from_value(current).expect("valid json");
+        let err = encode_contract_call_arg(&arg).unwrap_err();
+        assert!(matches!(
+            err,
+            AppError::BadRequest {
+                code: "INVALID_INPUT",
+                ..
+            }
+        ));
+    }
 }
