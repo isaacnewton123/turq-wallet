@@ -8,6 +8,7 @@
 .mintlify/
 .mcp.json
 .template/
+.stitch/
 skills-lock.json
 
 # Rust, Soroban & WASM build artifacts
