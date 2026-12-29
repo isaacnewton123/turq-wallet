@@ -310,10 +310,11 @@ impl AppState {
             self.rpc.inspect_contract_instance(c_address),
         );
         let mut wallet = wallet_res?;
-        let (deployed, onchain_owner_pk) = instance_res.unwrap_or((false, None));
+        let instance = instance_res.unwrap_or_default();
+        let deployed = instance.deployed;
 
         if deployed {
-            if let (Some(ref mut existing), Some(onchain_pk)) = (&mut wallet, onchain_owner_pk) {
+            if let (Some(ref mut existing), Some(onchain_pk)) = (&mut wallet, instance.owner_pk) {
                 let onchain_pk_hex = hex::encode(onchain_pk);
                 if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
                     let sync_lock = self.db.pk_sync_lock(c_address).await;
@@ -331,18 +332,29 @@ impl AppState {
         let mut balances = Vec::new();
         if deployed {
             let caller = self.relayer.g_address();
-            let (policy_res, xlm_res, usdc_res) = tokio::join!(
-                self.rpc.read_turq_account_policy(caller, c_address),
-                self.rpc
-                    .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
-                self.rpc
-                    .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
-            );
-
-            if let Ok((chain_frozen, chain_max)) = policy_res {
-                is_frozen = is_frozen || chain_frozen;
-                max_per_tx = chain_max;
-            }
+            let (xlm_res, usdc_res) = if let Some(decoded_policy) = instance.policy {
+                is_frozen = is_frozen || decoded_policy.is_frozen;
+                max_per_tx = decoded_policy.max_per_tx;
+                tokio::join!(
+                    self.rpc
+                        .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
+                    self.rpc
+                        .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
+                )
+            } else {
+                let (policy_res, xlm_res, usdc_res) = tokio::join!(
+                    self.rpc.read_turq_account_policy(caller, c_address),
+                    self.rpc
+                        .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
+                    self.rpc
+                        .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
+                );
+                if let Ok((chain_frozen, chain_max)) = policy_res {
+                    is_frozen = is_frozen || chain_frozen;
+                    max_per_tx = chain_max;
+                }
+                (xlm_res, usdc_res)
+            };
 
             if let Ok(xlm_bal) = xlm_res {
                 balances.push(BalanceEntry {

@@ -347,21 +347,27 @@ impl StellarRpcClient {
     }
 
     /// Checks whether a Soroban `C...` contract instance currently exists on ledger and, if
-    /// present, attempts to extract its 1,952-byte `DataKey::OwnerPk` from the same
-    /// `getLedgerEntries` response without issuing a second RPC call.
+    /// present, attempts to extract its 1,952-byte `DataKey::OwnerPk` and on-chain policy
+    /// (`DataKey::Frozen`, optional `DataKey::MaxPerTx`) from the same `getLedgerEntries`
+    /// response without issuing additional RPC calls.
     pub async fn inspect_contract_instance(
         &self,
         c_address: &str,
-    ) -> Result<(bool, Option<[u8; ML_DSA_65_PK_LEN]>), AppError> {
+    ) -> Result<ContractInstanceInspection, AppError> {
         let key = contract_instance_ledger_key_b64(c_address)?;
         let res = self.get_ledger_entries(&[key]).await?;
         let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
-            return Ok((false, None));
+            return Ok(ContractInstanceInspection::default());
         };
-        let owner_pk = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+        let (owner_pk, policy) = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
             .ok()
-            .and_then(|data| extract_owner_pk_from_ledger_entry(&data).ok());
-        Ok((true, owner_pk))
+            .map(|data| decode_contract_instance_from_ledger_entry(&data))
+            .unwrap_or((None, None));
+        Ok(ContractInstanceInspection {
+            deployed: true,
+            owner_pk,
+            policy,
+        })
     }
 
     /// Reads the authoritative 1,952-byte ML-DSA-65 `DataKey::OwnerPk` from a deployed
@@ -688,15 +694,99 @@ pub fn extract_owner_pk_from_ledger_entry(
     ))
 }
 
-fn is_owner_pk_data_key(key: &ScVal) -> bool {
-    match key {
-        // `#[contracttype] pub enum DataKey { OwnerPk, ... }` encodes unit variants as
-        // a 1-element `ScVec` containing `ScVal::Symbol("OwnerPk")`.
-        ScVal::Vec(Some(vec)) if vec.0.len() == 1 => {
-            matches!(&vec.0[0], ScVal::Symbol(sym) if sym.0.as_slice() == b"OwnerPk")
+/// Decoded on-chain `TurqAccount` policy fields extracted from `ContractInstance` storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodedAccountPolicy {
+    /// Whether the on-chain `DataKey::Frozen` emergency kill switch is active.
+    pub is_frozen: bool,
+    /// Optional per-transaction stroop cap stored under `DataKey::MaxPerTx`.
+    pub max_per_tx: Option<StroopAmount>,
+}
+
+/// Result of inspecting a Soroban `C...` contract instance via `getLedgerEntries`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ContractInstanceInspection {
+    /// Whether a `LedgerKeyContractInstance` entry exists on ledger.
+    pub deployed: bool,
+    /// Validated 1,952-byte non-zero `DataKey::OwnerPk`, if present and well-formed.
+    pub owner_pk: Option<[u8; ML_DSA_65_PK_LEN]>,
+    /// Decoded `(is_frozen, max_per_tx)` policy, if `DataKey::Frozen` is present and valid
+    /// and `DataKey::MaxPerTx` (when present) is a valid `ScVal::I128`.
+    pub policy: Option<DecodedAccountPolicy>,
+}
+
+/// Decodes optional `DataKey::OwnerPk` and optional `TurqAccount` policy (`DataKey::Frozen`,
+/// optional `DataKey::MaxPerTx`) in a single pass over `ScVal::ContractInstance` storage.
+///
+/// Returns `policy: None` whenever `instance.storage` is empty, `DataKey::Frozen` is absent
+/// or not `ScVal::Bool`, or `DataKey::MaxPerTx` is present with a non-`i128` value.
+pub fn decode_contract_instance_from_ledger_entry(
+    data: &LedgerEntryData,
+) -> (Option<[u8; ML_DSA_65_PK_LEN]>, Option<DecodedAccountPolicy>) {
+    let LedgerEntryData::ContractData(cd) = data else {
+        return (None, None);
+    };
+    let ScVal::ContractInstance(instance) = &cd.val else {
+        return (None, None);
+    };
+    let Some(storage) = &instance.storage else {
+        return (None, None);
+    };
+
+    let mut owner_pk: Option<[u8; ML_DSA_65_PK_LEN]> = None;
+    let mut frozen: Option<bool> = None;
+    let mut max_per_tx: Option<StroopAmount> = None;
+    let mut policy_malformed = false;
+
+    for entry in storage.0.iter() {
+        match data_key_symbol(&entry.key) {
+            Some(b"OwnerPk") => {
+                if let ScVal::Bytes(pk_bytes) = &entry.val {
+                    if let Ok(pk_arr) = <[u8; ML_DSA_65_PK_LEN]>::try_from(pk_bytes.as_slice()) {
+                        if !pk_arr.iter().all(|&b| b == 0) {
+                            owner_pk = Some(pk_arr);
+                        }
+                    }
+                }
+            }
+            Some(b"Frozen") => match &entry.val {
+                ScVal::Bool(flag) => frozen = Some(*flag),
+                _ => policy_malformed = true,
+            },
+            Some(b"MaxPerTx") => match scval_to_i128(&entry.val) {
+                Some(cap) => max_per_tx = Some(StroopAmount(cap)),
+                None => policy_malformed = true,
+            },
+            _ => {}
         }
-        _ => false,
     }
+
+    let policy = if policy_malformed {
+        None
+    } else {
+        frozen.map(|is_frozen| DecodedAccountPolicy {
+            is_frozen,
+            max_per_tx,
+        })
+    };
+
+    (owner_pk, policy)
+}
+
+fn data_key_symbol(key: &ScVal) -> Option<&[u8]> {
+    match key {
+        // `#[contracttype] pub enum DataKey { OwnerPk, Frozen, MaxPerTx }` encodes unit
+        // variants as a 1-element `ScVec` containing `ScVal::Symbol(<variant>)`.
+        ScVal::Vec(Some(vec)) if vec.0.len() == 1 => match &vec.0[0] {
+            ScVal::Symbol(sym) => Some(sym.0.as_slice()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn is_owner_pk_data_key(key: &ScVal) -> bool {
+    data_key_symbol(key) == Some(b"OwnerPk")
 }
 
 #[cfg(test)]
@@ -707,6 +797,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::tx_builder::i128_to_scval;
 
     fn make_instance_entry(storage: Option<Vec<ScMapEntry>>) -> LedgerEntryData {
         let storage_map = storage.map(|entries| ScMap(entries.try_into().expect("ScMap")));
@@ -722,12 +813,16 @@ mod tests {
         })
     }
 
-    fn owner_pk_key() -> ScVal {
+    fn data_key(variant: &str) -> ScVal {
         ScVal::Vec(Some(ScVec(
-            vec![ScVal::Symbol(ScSymbol("OwnerPk".try_into().expect("sym")))]
+            vec![ScVal::Symbol(ScSymbol(variant.try_into().expect("sym")))]
                 .try_into()
                 .expect("ScVec"),
         )))
+    }
+
+    fn owner_pk_key() -> ScVal {
+        data_key("OwnerPk")
     }
 
     #[test]
@@ -759,5 +854,149 @@ mod tests {
 
         let missing_entry = make_instance_entry(None);
         assert!(extract_owner_pk_from_ledger_entry(&missing_entry).is_err());
+    }
+
+    #[test]
+    fn decode_contract_instance_extracts_owner_pk_frozen_and_max_per_tx() {
+        let expected_pk = [0x55u8; ML_DSA_65_PK_LEN];
+        let entry = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("OwnerPk"),
+                val: ScVal::Bytes(ScBytes(expected_pk.to_vec().try_into().expect("bytes"))),
+            },
+            ScMapEntry {
+                key: data_key("Frozen"),
+                val: ScVal::Bool(true),
+            },
+            ScMapEntry {
+                key: data_key("MaxPerTx"),
+                val: i128_to_scval(750_000_000),
+            },
+        ]));
+
+        let (owner_pk, policy) = decode_contract_instance_from_ledger_entry(&entry);
+        assert_eq!(owner_pk, Some(expected_pk));
+        assert_eq!(
+            policy,
+            Some(DecodedAccountPolicy {
+                is_frozen: true,
+                max_per_tx: Some(StroopAmount(750_000_000)),
+            })
+        );
+    }
+
+    #[test]
+    fn decode_contract_instance_treats_absent_max_per_tx_as_none() {
+        let expected_pk = [0x33u8; ML_DSA_65_PK_LEN];
+        let entry = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("OwnerPk"),
+                val: ScVal::Bytes(ScBytes(expected_pk.to_vec().try_into().expect("bytes"))),
+            },
+            ScMapEntry {
+                key: data_key("Frozen"),
+                val: ScVal::Bool(false),
+            },
+        ]));
+
+        let (owner_pk, policy) = decode_contract_instance_from_ledger_entry(&entry);
+        assert_eq!(owner_pk, Some(expected_pk));
+        assert_eq!(
+            policy,
+            Some(DecodedAccountPolicy {
+                is_frozen: false,
+                max_per_tx: None,
+            })
+        );
+    }
+
+    #[test]
+    fn decode_contract_instance_returns_none_policy_on_empty_missing_or_malformed_fields() {
+        let valid_pk = [0x77u8; ML_DSA_65_PK_LEN];
+
+        // storage: None
+        let none_storage = make_instance_entry(None);
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&none_storage),
+            (None, None)
+        );
+
+        // storage: Some([])
+        let empty_storage = make_instance_entry(Some(vec![]));
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&empty_storage),
+            (None, None)
+        );
+
+        // Missing DataKey::Frozen (even when OwnerPk and MaxPerTx are present)
+        let missing_frozen = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("OwnerPk"),
+                val: ScVal::Bytes(ScBytes(valid_pk.to_vec().try_into().expect("bytes"))),
+            },
+            ScMapEntry {
+                key: data_key("MaxPerTx"),
+                val: i128_to_scval(100_000_000),
+            },
+        ]));
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&missing_frozen),
+            (Some(valid_pk), None)
+        );
+
+        // Malformed DataKey::Frozen (non-Bool)
+        let bad_frozen = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("OwnerPk"),
+                val: ScVal::Bytes(ScBytes(valid_pk.to_vec().try_into().expect("bytes"))),
+            },
+            ScMapEntry {
+                key: data_key("Frozen"),
+                val: ScVal::U32(1),
+            },
+            ScMapEntry {
+                key: data_key("MaxPerTx"),
+                val: i128_to_scval(100_000_000),
+            },
+        ]));
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&bad_frozen),
+            (Some(valid_pk), None)
+        );
+
+        // Malformed DataKey::MaxPerTx (non-i128)
+        let bad_max_per_tx = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("OwnerPk"),
+                val: ScVal::Bytes(ScBytes(valid_pk.to_vec().try_into().expect("bytes"))),
+            },
+            ScMapEntry {
+                key: data_key("Frozen"),
+                val: ScVal::Bool(false),
+            },
+            ScMapEntry {
+                key: data_key("MaxPerTx"),
+                val: ScVal::Void,
+            },
+        ]));
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&bad_max_per_tx),
+            (Some(valid_pk), None)
+        );
+
+        let bad_max_per_tx_u64 = make_instance_entry(Some(vec![
+            ScMapEntry {
+                key: data_key("Frozen"),
+                val: ScVal::Bool(true),
+            },
+            ScMapEntry {
+                key: data_key("MaxPerTx"),
+                val: ScVal::U64(500),
+            },
+        ]));
+        assert_eq!(
+            decode_contract_instance_from_ledger_entry(&bad_max_per_tx_u64),
+            (None, None)
+        );
     }
 }
