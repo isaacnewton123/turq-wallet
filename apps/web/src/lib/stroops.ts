@@ -84,6 +84,8 @@ export function friendlyApprovalStatus(status: ApprovalStatus): string {
       return "Completed";
     case "PENDING_APPROVAL":
       return "Waiting for approval";
+    case "SUBMITTING":
+      return "Submitting";
     case "REJECTED":
       return "Declined";
     case "CANCELLED_BY_FREEZE":

@@ -181,12 +181,24 @@ fn risk_flags_trigger_at_exact_integer_boundaries() {
 fn approval_state_machine_enforces_valid_transitions() {
     use ApprovalStatus::*;
     assert!(!PendingApproval.is_terminal());
+    assert!(!Submitting.is_terminal());
+    assert_eq!(Submitting.as_str(), "SUBMITTING");
+
+    assert!(PendingApproval.can_transition_to(Submitting));
     assert!(PendingApproval.can_transition_to(ApprovedSettled));
     assert!(PendingApproval.can_transition_to(Rejected));
     assert!(PendingApproval.can_transition_to(Expired));
     assert!(PendingApproval.can_transition_to(FailedOnchain));
     assert!(PendingApproval.can_transition_to(CancelledByFreeze));
     assert!(!PendingApproval.can_transition_to(PendingApproval));
+
+    assert!(Submitting.can_transition_to(ApprovedSettled));
+    assert!(Submitting.can_transition_to(FailedOnchain));
+    assert!(Submitting.can_transition_to(PendingApproval));
+    assert!(!Submitting.can_transition_to(Submitting));
+    assert!(!Submitting.can_transition_to(Rejected));
+    assert!(!Submitting.can_transition_to(Expired));
+    assert!(!Submitting.can_transition_to(CancelledByFreeze));
 
     for terminal in [
         ApprovedSettled,
@@ -197,6 +209,7 @@ fn approval_state_machine_enforces_valid_transitions() {
     ] {
         assert!(terminal.is_terminal());
         assert!(!terminal.can_transition_to(PendingApproval));
+        assert!(!terminal.can_transition_to(Submitting));
         assert!(!terminal.can_transition_to(ApprovedSettled));
     }
 }

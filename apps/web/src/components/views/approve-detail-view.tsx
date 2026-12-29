@@ -193,7 +193,7 @@ export function ApproveDetailView() {
           className={`inline-flex rounded-full border border-hairline bg-well px-3 py-1 text-xs font-semibold ${
             item.status === "APPROVED_SETTLED"
               ? "text-success"
-              : item.status === "PENDING_APPROVAL"
+              : item.status === "PENDING_APPROVAL" || item.status === "SUBMITTING"
                 ? "text-caution"
                 : "text-danger"
           }`}

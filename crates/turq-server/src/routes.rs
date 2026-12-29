@@ -830,53 +830,74 @@ async fn submit_approval_handler(
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
 
     let wallet_lock = state.db.wallet_lock(&initial_rec.c_address).await;
+    {
+        let _wallet_guard = wallet_lock.lock().await;
+
+        // Re-read after acquiring wallet_lock to observe concurrent freeze/revoke/submit.
+        let rec = state
+            .db
+            .get_approval(&approval_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+        if rec.status != ApprovalStatus::PendingApproval {
+            return Err(AppError::conflict(
+                "APPROVAL_NOT_PENDING",
+                format!("approval request is in non-pending status {:?}", rec.status),
+            ));
+        }
+
+        let wallet = state
+            .db
+            .get_wallet(&rec.c_address)
+            .await?
+            .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
+        if wallet.is_frozen {
+            return Err(AppError::forbidden(
+                "WALLET_FROZEN",
+                "cannot submit approval while Emergency Freeze is active",
+            ));
+        }
+        if state.db.is_token_revoked(&rec.token_id).await? {
+            return Err(AppError::forbidden(
+                "TOKEN_REVOKED",
+                "cannot submit approval created by a revoked agent token",
+            ));
+        }
+
+        let pk_arr = decode_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
+        verify_approval_submission_xdr(
+            &rec.unsigned_xdr,
+            &req.signed_tx_xdr,
+            &rec.c_address,
+            &pk_arr,
+            &state.config.network_passphrase,
+            &state.relayer.public_key_bytes(),
+        )?;
+
+        state.rate_limiter.check_sponsor(ip, &rec.c_address)?;
+
+        // Claim the approval durably under wallet_lock, then release the lock before network I/O.
+        let submitting = state
+            .db
+            .transition_approval(
+                &approval_id,
+                ApprovalStatus::Submitting,
+                None,
+                None,
+                "owner",
+            )
+            .await?;
+        state.emit_approval_event(&submitting);
+    }
+
+    let submit_result = state
+        .relayer
+        .sponsor_and_submit_for_approval(&req.signed_tx_xdr, &approval_id)
+        .await;
+
     let _wallet_guard = wallet_lock.lock().await;
-
-    // Re-read after acquiring wallet_lock to observe concurrent freeze/revoke.
-    let rec = state
-        .db
-        .get_approval(&approval_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
-
-    if rec.status != ApprovalStatus::PendingApproval {
-        return Err(AppError::conflict(
-            "APPROVAL_NOT_PENDING",
-            format!("approval request is in terminal status {:?}", rec.status),
-        ));
-    }
-
-    let wallet = state
-        .db
-        .get_wallet(&rec.c_address)
-        .await?
-        .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
-    if wallet.is_frozen {
-        return Err(AppError::forbidden(
-            "WALLET_FROZEN",
-            "cannot submit approval while Emergency Freeze is active",
-        ));
-    }
-    if state.db.is_token_revoked(&rec.token_id).await? {
-        return Err(AppError::forbidden(
-            "TOKEN_REVOKED",
-            "cannot submit approval created by a revoked agent token",
-        ));
-    }
-
-    let pk_arr = decode_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
-    verify_approval_submission_xdr(
-        &rec.unsigned_xdr,
-        &req.signed_tx_xdr,
-        &rec.c_address,
-        &pk_arr,
-        &state.config.network_passphrase,
-        &state.relayer.public_key_bytes(),
-    )?;
-
-    state.rate_limiter.check_sponsor(ip, &rec.c_address)?;
-
-    match state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await {
+    match submit_result {
         Ok(receipt) => {
             let stellar_lab_url = stellar_lab_tx_url(&receipt.tx_hash);
             let updated = state
@@ -896,8 +917,18 @@ async fn submit_approval_handler(
             }))
         }
         Err(err) => {
-            // Only mark FAILED_ONCHAIN for on-chain/simulation rejections after a valid ML-DSA signature.
-            if matches!(err, AppError::Unprocessable { .. }) {
+            // Only mark FAILED_ONCHAIN for on-chain/simulation rejections or post-broadcast errors
+            // (where tx_hash was already persisted before sendTransaction). Retryable pre-broadcast
+            // errors safely revert SUBMITTING -> PENDING_APPROVAL.
+            let was_broadcast = state
+                .db
+                .get_approval(&approval_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|r| r.tx_hash.is_some());
+
+            if matches!(err, AppError::Unprocessable { .. }) || was_broadcast {
                 if let Ok(updated) = state
                     .db
                     .transition_approval(
@@ -910,6 +941,53 @@ async fn submit_approval_handler(
                     .await
                 {
                     state.emit_approval_event(&updated);
+                }
+            } else if let Ok(reverted) = state
+                .db
+                .transition_approval(
+                    &approval_id,
+                    ApprovalStatus::PendingApproval,
+                    None,
+                    None,
+                    "system",
+                )
+                .await
+            {
+                // If the wallet was frozen or the token was revoked while the pre-broadcast call
+                // was in flight, immediately cancel the reverted approval instead of leaving it pending.
+                let wallet_frozen = state
+                    .db
+                    .get_wallet(&reverted.c_address)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|w| w.is_frozen);
+                let token_revoked = state
+                    .db
+                    .is_token_revoked(&reverted.token_id)
+                    .await
+                    .unwrap_or(false);
+                if wallet_frozen || token_revoked {
+                    let cancel_reason = if wallet_frozen {
+                        "cancelled due to emergency wallet freeze"
+                    } else {
+                        "scoped agent token was revoked by wallet owner"
+                    };
+                    if let Ok(cancelled) = state
+                        .db
+                        .transition_approval(
+                            &approval_id,
+                            ApprovalStatus::CancelledByFreeze,
+                            None,
+                            Some(cancel_reason.to_owned()),
+                            "system",
+                        )
+                        .await
+                    {
+                        state.emit_approval_event(&cancelled);
+                    }
+                } else {
+                    state.emit_approval_event(&reverted);
                 }
             }
             Err(err)

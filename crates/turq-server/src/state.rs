@@ -6,9 +6,11 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use tokio::sync::broadcast;
 use turq_types::{
-    ApprovalKind, ApprovalStatus, BalanceEntry, GetWalletOverviewOutput, McpErrorCode,
-    ProposeActionOutput, ProposeContractCallInput, ProposeTransferInput, StroopAmount,
-    NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2, USDC_SAC_TESTNET,
+    validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,
+    BalanceEntry, ContractCallEvaluationInput, GetWalletOverviewOutput, McpErrorCode,
+    PolicyGuardrails, ProposeActionOutput, ProposeContractCallInput, ProposeTransferInput,
+    StroopAmount, TransferEvaluationInput, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2,
+    USDC_SAC_TESTNET,
 };
 
 use crate::{
@@ -57,7 +59,7 @@ impl AppState {
         let rate_limiter = Arc::new(EndpointRateLimiter::from_config(&config));
         let (sse_tx, _) = broadcast::channel(256);
 
-        Ok(Arc::new(Self {
+        let state = Arc::new(Self {
             config,
             db,
             rpc,
@@ -65,7 +67,194 @@ impl AppState {
             auditor,
             rate_limiter,
             sse_tx,
-        }))
+        });
+        state.recover_submitting_approvals().await?;
+        Ok(state)
+    }
+
+    /// Reconciles or safely reverts any approval left in `SUBMITTING` after an unexpected restart.
+    pub async fn recover_submitting_approvals(&self) -> Result<usize, AppError> {
+        let stuck = self.db.list_submitting_approvals().await?;
+        if stuck.is_empty() {
+            return Ok(0);
+        }
+
+        let mut recovered = 0usize;
+        for rec in stuck {
+            // Query Soroban RPC outside wallet_lock so no lock guard is ever held across network I/O.
+            let rpc_outcome = match rec.tx_hash.as_deref() {
+                Some(tx_hash) => {
+                    Some((tx_hash.to_owned(), self.rpc.get_transaction(tx_hash).await))
+                }
+                None => None,
+            };
+
+            let lock = self.db.wallet_lock(&rec.c_address).await;
+            let _guard = lock.lock().await;
+
+            // Re-read under wallet_lock in case another task already finalized it.
+            let Some(current) = self.db.get_approval(&rec.approval_id).await? else {
+                continue;
+            };
+            if current.status != ApprovalStatus::Submitting {
+                continue;
+            }
+
+            if let Some((tx_hash, tx_lookup)) = rpc_outcome {
+                match tx_lookup {
+                    Ok(tx_res) if tx_res.status == "SUCCESS" => {
+                        let updated = self
+                            .db
+                            .transition_approval(
+                                &current.approval_id,
+                                ApprovalStatus::ApprovedSettled,
+                                Some(tx_hash.clone()),
+                                None,
+                                "system",
+                            )
+                            .await?;
+                        self.emit_approval_event(&updated);
+                        tracing::info!(
+                            approval_id = %current.approval_id,
+                            tx_hash = %tx_hash,
+                            "startup recovery reconciled SUBMITTING approval to APPROVED_SETTLED"
+                        );
+                    }
+                    Ok(tx_res) if tx_res.status == "FAILED" => {
+                        let msg = format!(
+                            "recovered failed on-chain transaction {tx_hash} ({})",
+                            tx_res
+                                .result_xdr
+                                .unwrap_or_else(|| "no resultXdr".to_owned())
+                        );
+                        let updated = self
+                            .db
+                            .transition_approval(
+                                &current.approval_id,
+                                ApprovalStatus::FailedOnchain,
+                                Some(tx_hash.clone()),
+                                Some(msg),
+                                "system",
+                            )
+                            .await?;
+                        self.emit_approval_event(&updated);
+                        tracing::warn!(
+                            approval_id = %current.approval_id,
+                            tx_hash = %tx_hash,
+                            "startup recovery reconciled SUBMITTING approval to FAILED_ONCHAIN"
+                        );
+                    }
+                    Ok(tx_res) => {
+                        // Transaction hash was persisted right before sendTransaction; never revert
+                        // to PENDING_APPROVAL to avoid double-spending if the ledger later accepts it.
+                        let msg = format!(
+                            "submission interrupted by server restart; transaction {tx_hash} status was {}",
+                            tx_res.status
+                        );
+                        let updated = self
+                            .db
+                            .transition_approval(
+                                &current.approval_id,
+                                ApprovalStatus::FailedOnchain,
+                                Some(tx_hash.clone()),
+                                Some(msg),
+                                "system",
+                            )
+                            .await?;
+                        self.emit_approval_event(&updated);
+                        tracing::warn!(
+                            approval_id = %current.approval_id,
+                            tx_hash = %tx_hash,
+                            status = %tx_res.status,
+                            "startup recovery marked interrupted broadcast as FAILED_ONCHAIN"
+                        );
+                    }
+                    Err(err) => {
+                        let msg = format!(
+                            "submission interrupted by server restart; unable to verify transaction {tx_hash} ({err})"
+                        );
+                        let updated = self
+                            .db
+                            .transition_approval(
+                                &current.approval_id,
+                                ApprovalStatus::FailedOnchain,
+                                Some(tx_hash.clone()),
+                                Some(msg),
+                                "system",
+                            )
+                            .await?;
+                        self.emit_approval_event(&updated);
+                        tracing::warn!(
+                            approval_id = %current.approval_id,
+                            tx_hash = %tx_hash,
+                            error = %err,
+                            "startup recovery failed closed to FAILED_ONCHAIN after RPC error"
+                        );
+                    }
+                }
+            } else {
+                // No tx_hash was recorded, so the crash occurred strictly before sendTransaction.
+                let reverted = self
+                    .db
+                    .transition_approval(
+                        &current.approval_id,
+                        ApprovalStatus::PendingApproval,
+                        None,
+                        None,
+                        "system",
+                    )
+                    .await?;
+
+                let now = Utc::now();
+                let is_expired = DateTime::parse_from_rfc3339(&reverted.expires_at)
+                    .is_ok_and(|exp| now >= exp.with_timezone(&Utc));
+                let wallet_frozen = self
+                    .db
+                    .get_wallet(&reverted.c_address)
+                    .await?
+                    .is_some_and(|w| w.is_frozen);
+                let token_revoked = self.db.is_token_revoked(&reverted.token_id).await?;
+
+                if is_expired {
+                    let expired = self
+                        .db
+                        .transition_approval(
+                            &reverted.approval_id,
+                            ApprovalStatus::Expired,
+                            None,
+                            Some("approval request TTL elapsed".to_owned()),
+                            "system",
+                        )
+                        .await?;
+                    self.emit_approval_event(&expired);
+                } else if wallet_frozen || token_revoked {
+                    let reason = if wallet_frozen {
+                        "cancelled due to emergency wallet freeze"
+                    } else {
+                        "scoped agent token was revoked by wallet owner"
+                    };
+                    let cancelled = self
+                        .db
+                        .transition_approval(
+                            &reverted.approval_id,
+                            ApprovalStatus::CancelledByFreeze,
+                            None,
+                            Some(reason.to_owned()),
+                            "system",
+                        )
+                        .await?;
+                    self.emit_approval_event(&cancelled);
+                } else {
+                    self.emit_approval_event(&reverted);
+                }
+                tracing::info!(
+                    approval_id = %current.approval_id,
+                    "startup recovery safely reverted pre-broadcast SUBMITTING approval"
+                );
+            }
+            recovered += 1;
+        }
+        Ok(recovered)
     }
 
     /// Emits a real-time SSE approval lifecycle event to subscribed browser tabs.
@@ -179,28 +368,18 @@ impl AppState {
             ));
         }
 
-        let lock = self.db.wallet_lock(&token.c_address).await;
-        let _wallet_guard = lock.lock().await;
-
-        let is_regulated = if input.asset_sac == NATIVE_XLM_SAC_TESTNET {
-            false
-        } else {
-            self.auditor
-                .is_sac_regulated_asset(self.relayer.g_address(), &input.asset_sac)
-                .await
-        };
-
-        let risk_flags = self
-            .db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                &input.recipient,
-                input.amount_stroops,
-                is_regulated,
-                now,
-            )
-            .await
-            .map_err(|code| (code, format_policy_rejection(code)))?;
+        // Fast zero-lock preflight against immutable token limits/allowlists before external I/O.
+        let preflight_policy = preflight_guardrails(token, now);
+        validate_transfer_policy(
+            &preflight_policy,
+            &TransferEvaluationInput {
+                recipient: input.recipient.clone(),
+                amount_stroops: input.amount_stroops,
+                is_known_recipient: true,
+                is_regulated_asset: false,
+            },
+        )
+        .map_err(|code| (code, format_policy_rejection(code)))?;
 
         let from_sc = strkey_to_sc_address(&token.c_address)
             .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
@@ -211,6 +390,15 @@ impl AppState {
             stellar_xdr::ScVal::Address(to_sc),
             i128_to_scval(input.amount_stroops.as_i128()),
         ];
+
+        // Perform Horizon asset lookup and Soroban RPC Recording simulation OUTSIDE wallet_lock.
+        let is_regulated = if input.asset_sac == NATIVE_XLM_SAC_TESTNET {
+            false
+        } else {
+            self.auditor
+                .is_sac_regulated_asset(self.relayer.g_address(), &input.asset_sac)
+                .await
+        };
 
         let (unsigned_xdr, _latest_ledger) = self
             .relayer
@@ -245,29 +433,47 @@ impl AppState {
             "memo": &input.memo,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::Transfer,
-                asset_or_contract: input.asset_sac.clone(),
-                method: "transfer".to_owned(),
-                recipient: Some(input.recipient.clone()),
-                amount_stroops: input.amount_stroops,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
+        // Acquire wallet_lock ONLY for the authoritative local SQLite policy check and insert.
+        let record = {
+            let lock = self.db.wallet_lock(&token.c_address).await;
+            let _wallet_guard = lock.lock().await;
+            let check_now = Utc::now();
+
+            let risk_flags = self
+                .db
+                .evaluate_transfer_under_lock(
+                    &token.token_id,
+                    &input.recipient,
+                    input.amount_stroops,
+                    is_regulated,
+                    check_now,
                 )
-            })?;
+                .await
+                .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            self.db
+                .insert_approval(NewApprovalParams {
+                    c_address: token.c_address.clone(),
+                    token_id: token.token_id.clone(),
+                    kind: ApprovalKind::Transfer,
+                    asset_or_contract: input.asset_sac.clone(),
+                    method: "transfer".to_owned(),
+                    recipient: Some(input.recipient.clone()),
+                    amount_stroops: input.amount_stroops,
+                    args_json,
+                    unsigned_xdr,
+                    risk_flags,
+                    summary,
+                    ttl_secs: self.config.approval_ttl_secs,
+                })
+                .await
+                .map_err(|_| {
+                    (
+                        McpErrorCode::InvalidInput,
+                        "failed to persist proposal".to_owned(),
+                    )
+                })?
+        };
 
         self.emit_approval_event(&record);
 
@@ -338,23 +544,21 @@ impl AppState {
             }
         }
 
-        let lock = self.db.wallet_lock(&token.c_address).await;
-        let _wallet_guard = lock.lock().await;
+        // Fast zero-lock preflight against immutable token limits/allowlists before external I/O.
+        let preflight_policy = preflight_guardrails(token, now);
+        validate_contract_call_policy(
+            &preflight_policy,
+            &ContractCallEvaluationInput {
+                contract_id: input.contract_id.clone(),
+                estimated_value_stroops: effective_value,
+                is_verified_dapp: true,
+            },
+        )
+        .map_err(|code| (code, format_policy_rejection(code)))?;
 
+        // Perform pulse ID lookup and Soroban RPC Recording simulation OUTSIDE wallet_lock.
         let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
         let is_verified = is_verified_contract(pulse_id.as_deref(), &input.contract_id);
-
-        let risk_flags = self
-            .db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                &input.contract_id,
-                effective_value,
-                is_verified,
-                now,
-            )
-            .await
-            .map_err(|code| (code, format_policy_rejection(code)))?;
 
         let (unsigned_xdr, _latest_ledger) = self
             .relayer
@@ -388,29 +592,47 @@ impl AppState {
             "reason": &input.reason,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::ContractCall,
-                asset_or_contract: input.contract_id.clone(),
-                method: input.method.clone(),
-                recipient: None,
-                amount_stroops: effective_value,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
+        // Acquire wallet_lock ONLY for the authoritative local SQLite policy check and insert.
+        let record = {
+            let lock = self.db.wallet_lock(&token.c_address).await;
+            let _wallet_guard = lock.lock().await;
+            let check_now = Utc::now();
+
+            let risk_flags = self
+                .db
+                .evaluate_contract_call_under_lock(
+                    &token.token_id,
+                    &input.contract_id,
+                    effective_value,
+                    is_verified,
+                    check_now,
                 )
-            })?;
+                .await
+                .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            self.db
+                .insert_approval(NewApprovalParams {
+                    c_address: token.c_address.clone(),
+                    token_id: token.token_id.clone(),
+                    kind: ApprovalKind::ContractCall,
+                    asset_or_contract: input.contract_id.clone(),
+                    method: input.method.clone(),
+                    recipient: None,
+                    amount_stroops: effective_value,
+                    args_json,
+                    unsigned_xdr,
+                    risk_flags,
+                    summary,
+                    ttl_secs: self.config.approval_ttl_secs,
+                })
+                .await
+                .map_err(|_| {
+                    (
+                        McpErrorCode::InvalidInput,
+                        "failed to persist proposal".to_owned(),
+                    )
+                })?
+        };
 
         self.emit_approval_event(&record);
 
@@ -436,6 +658,20 @@ impl AppState {
 
 pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
     format!("https://stellar.expert/explorer/testnet/tx/{tx_hash}")
+}
+
+fn preflight_guardrails(token: &AuthenticatedToken, now: DateTime<Utc>) -> PolicyGuardrails {
+    PolicyGuardrails {
+        is_frozen: token.wallet_is_frozen,
+        is_revoked: token.revoked_at.is_some(),
+        is_expired: token.is_expired_at(now),
+        scopes: token.scopes.clone(),
+        per_tx_limit_stroops: token.per_tx_limit_stroops,
+        daily_limit_stroops: token.daily_limit_stroops,
+        daily_spent_or_pending_stroops: StroopAmount::ZERO,
+        allowed_recipients: token.allowed_recipients.clone(),
+        allowed_contracts: token.allowed_contracts.clone(),
+    }
 }
 
 fn short_addr(addr: &str) -> String {

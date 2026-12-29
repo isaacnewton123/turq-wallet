@@ -951,7 +951,7 @@ impl TurqDb {
         })
     }
 
-    /// Computes exact rolling 24h `PENDING_APPROVAL` + `APPROVED_SETTLED` stroop usage in Rust (`i128`).
+    /// Computes exact rolling 24h `PENDING_APPROVAL` + `SUBMITTING` + `APPROVED_SETTLED` stroop usage in Rust (`i128`).
     pub async fn compute_rolling_24h_used(
         &self,
         token_id: &str,
@@ -962,7 +962,7 @@ impl TurqDb {
             "SELECT amount_stroops
              FROM approval_requests
              WHERE token_id = ?
-               AND status IN ('PENDING_APPROVAL', 'APPROVED_SETTLED')
+               AND status IN ('PENDING_APPROVAL', 'SUBMITTING', 'APPROVED_SETTLED')
                AND created_at >= ?",
         )
         .bind(token_id)
@@ -1351,7 +1351,8 @@ impl TurqDb {
             .collect()
     }
 
-    /// Transitions a `PENDING_APPROVAL` request to a terminal state atomically.
+    /// Transitions an approval request to `next_status` atomically using compare-and-swap
+    /// on the observed current status.
     pub async fn transition_approval(
         &self,
         approval_id: &str,
@@ -1376,25 +1377,27 @@ impl TurqDb {
         }
 
         let now_str = now_rfc3339();
+        let current_str = approval_status_to_str(existing.status);
         let next_str = approval_status_to_str(next_status);
         let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE approval_requests
              SET status = ?, tx_hash = COALESCE(?, tx_hash), error_message = ?, updated_at = ?
-             WHERE approval_id = ? AND status = 'PENDING_APPROVAL'",
+             WHERE approval_id = ? AND status = ?",
         )
         .bind(next_str)
         .bind(&tx_hash)
         .bind(&error_message)
         .bind(&now_str)
         .bind(approval_id)
+        .bind(current_str)
         .execute(&mut *tx)
         .await?;
 
         if res.rows_affected() != 1 {
             return Err(AppError::conflict(
                 "APPROVAL_ALREADY_FINALIZED",
-                "approval request is no longer pending",
+                "approval request status changed concurrently",
             ));
         }
 
@@ -1420,6 +1423,39 @@ impl TurqDb {
         self.get_approval_raw(approval_id)
             .await?
             .ok_or_else(|| AppError::Internal("approval disappeared after update".to_owned()))
+    }
+
+    /// Persists the deterministic transaction hash on a `SUBMITTING` approval right before
+    /// broadcasting to Soroban RPC so startup recovery can reconcile on-chain finality.
+    pub async fn record_submitting_tx_hash(
+        &self,
+        approval_id: &str,
+        tx_hash: &str,
+    ) -> Result<(), AppError> {
+        let now_str = now_rfc3339();
+        sqlx::query(
+            "UPDATE approval_requests
+             SET tx_hash = ?, updated_at = ?
+             WHERE approval_id = ? AND status = 'SUBMITTING'",
+        )
+        .bind(tx_hash)
+        .bind(&now_str)
+        .bind(approval_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Returns all approval requests currently left in `SUBMITTING` state (used by startup recovery).
+    pub async fn list_submitting_approvals(&self) -> Result<Vec<ApprovalRecord>, AppError> {
+        let rows = sqlx::query(
+            "SELECT * FROM approval_requests
+             WHERE status = 'SUBMITTING'
+             ORDER BY updated_at ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Self::row_to_approval).collect()
     }
 
     /// Revokes a scoped token owned by `owner_c_address` and cancels its pending approvals.
@@ -2206,6 +2242,7 @@ fn approval_status_to_str(status: ApprovalStatus) -> &'static str {
 pub fn str_to_approval_status(raw: &str) -> Result<ApprovalStatus, AppError> {
     match raw {
         "PENDING_APPROVAL" => Ok(ApprovalStatus::PendingApproval),
+        "SUBMITTING" => Ok(ApprovalStatus::Submitting),
         "APPROVED_SETTLED" => Ok(ApprovalStatus::ApprovedSettled),
         "REJECTED" => Ok(ApprovalStatus::Rejected),
         "EXPIRED" => Ok(ApprovalStatus::Expired),

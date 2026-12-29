@@ -50,6 +50,8 @@ pub enum ApprovalKind {
 pub enum ApprovalStatus {
     /// Queued and awaiting browser ML-DSA-65 signature.
     PendingApproval,
+    /// Owner signature verified and relayer submission is currently in flight.
+    Submitting,
     /// Signed by owner and confirmed on Stellar Testnet.
     ApprovedSettled,
     /// Explicitly rejected by the wallet owner.
@@ -68,6 +70,7 @@ impl ApprovalStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::PendingApproval => "PENDING_APPROVAL",
+            Self::Submitting => "SUBMITTING",
             Self::ApprovedSettled => "APPROVED_SETTLED",
             Self::Rejected => "REJECTED",
             Self::Expired => "EXPIRED",
@@ -79,7 +82,7 @@ impl ApprovalStatus {
     /// Returns `true` if no further state transitions are permitted.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
-        !matches!(self, Self::PendingApproval)
+        !matches!(self, Self::PendingApproval | Self::Submitting)
     }
 
     /// Validates whether `self -> next` is a permitted state machine transition.
@@ -89,11 +92,15 @@ impl ApprovalStatus {
             (self, next),
             (
                 Self::PendingApproval,
-                Self::ApprovedSettled
+                Self::Submitting
+                    | Self::ApprovedSettled
                     | Self::Rejected
                     | Self::Expired
                     | Self::FailedOnchain
                     | Self::CancelledByFreeze
+            ) | (
+                Self::Submitting,
+                Self::ApprovedSettled | Self::FailedOnchain | Self::PendingApproval
             )
         )
     }

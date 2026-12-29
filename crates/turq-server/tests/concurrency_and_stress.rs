@@ -3,14 +3,22 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use futures::future::join_all;
 use rmcp::{model::CallToolRequestParams, ServiceExt};
 use serde_json::{json, Value};
-use turq_server::tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address};
+use tokio::sync::Notify;
+use turq_server::{
+    tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
+    AppState,
+};
 use turq_types::{
-    McpErrorCode, McpErrorPayload, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
+    ApprovalStatus, McpErrorCode, McpErrorPayload, ProposeContractCallInput, ProposeTransferInput,
+    StroopAmount, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
 };
 
 use common::{apply_headers, generate_test_keypair, sign_admin_headers, spawn_test_server};
@@ -596,4 +604,826 @@ async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement(
         assert_eq!(cancelled, 1);
         assert_eq!(final_bal, 975_000_000);
     }
+}
+
+async fn issue_test_token(
+    harness: &common::TestHarness,
+    kp: &turq_crypto::TurqKeypair,
+    c_address: &str,
+    label: &str,
+    scopes: &[&str],
+) -> (String, turq_server::db::AuthenticatedToken) {
+    let body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "label": label,
+        "scopes": scopes,
+        "per_tx_limit_stroops": "200000000",
+        "daily_limit_stroops": "500000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let headers = sign_admin_headers(kp, c_address, "POST", "/api/v1/tokens", &body);
+    let resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(body),
+        headers,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(resp.status(), 200);
+    let tok_json: Value = resp.json().await.unwrap();
+    let raw_token = tok_json["raw_token"].as_str().unwrap();
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(raw_token)
+        .await
+        .unwrap();
+    (auth_tok.token_id.clone(), auth_tok)
+}
+
+#[tokio::test]
+async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
+        .await;
+
+    // Issue two scoped agent tokens for the same wallet.
+    let (_tok1_id, auth_tok1) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Primary Agent",
+        &["propose:transfer", "read:activity"],
+    )
+    .await;
+    let (tok2_id, auth_tok2) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Secondary Agent",
+        &["propose:transfer", "read:activity"],
+    )
+    .await;
+
+    let recipient = common::dummy_g_address(0xD1);
+
+    // Queue 4 approvals:
+    // A (tok1): will be submitted and held in 2s RPC finality poll (SUBMITTING).
+    // B (tok1): will be rejected while A is submitting.
+    // C (tok2): will be cancelled when tok2 is revoked while A is submitting.
+    // D (tok1): will be cancelled when wallet is frozen while A is submitting.
+    let prop_a = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok1,
+            &ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(50_000_000),
+                memo: Some("slow submit A".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let prop_b = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok1,
+            &ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(10_000_000),
+                memo: Some("reject B".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let prop_c = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok2,
+            &ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(10_000_000),
+                memo: Some("revoke C".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let prop_d = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok1,
+            &ProposeTransferInput {
+                recipient,
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(10_000_000),
+                memo: Some("freeze D".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let item_a: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, prop_a.approval_id
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signed_a = sign_soroban_auth_entries(
+        item_a["unsigned_xdr"].as_str().unwrap(),
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .unwrap();
+
+    // Inject a 2-second delay into mock RPC getTransaction finality polling.
+    let poll_started = Arc::new(Notify::new());
+    harness
+        .stellar
+        .set_get_tx_delay(Some(Duration::from_secs(2)), Some(poll_started.clone()))
+        .await;
+
+    let http_a = harness.http.clone();
+    let url_a = format!(
+        "{}/api/v1/approvals/{}/submit",
+        harness.base_url, prop_a.approval_id
+    );
+    let signed_a_dup = signed_a.clone();
+    let submit_a_handle = tokio::spawn(async move {
+        http_a
+            .post(url_a)
+            .json(&json!({ "signed_tx_xdr": signed_a }))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    });
+
+    // Wait deterministically until submission A is inside the 2s getTransaction finality poll.
+    poll_started.notified().await;
+
+    // Verify A is durably in SUBMITTING state and counted in rolling 24h budget.
+    let mid_a = harness
+        .state
+        .db
+        .get_approval(&prop_a.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(mid_a.status, ApprovalStatus::Submitting);
+    let used_while_submitting = harness
+        .state
+        .db
+        .compute_rolling_24h_used(&auth_tok1.token_id, chrono::Utc::now())
+        .await
+        .unwrap();
+    // A (50M SUBMITTING) + B (10M PENDING) + D (10M PENDING) = 70M.
+    assert_eq!(used_while_submitting.as_i128(), 70_000_000);
+
+    // Duplicate concurrent submit of A must fail fast with 409.
+    let dup_start = Instant::now();
+    let dup_status = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop_a.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": signed_a_dup }))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16();
+    assert_eq!(dup_status, 409);
+    assert!(
+        dup_start.elapsed() < Duration::from_millis(100),
+        "duplicate submit stalled for {:?}",
+        dup_start.elapsed()
+    );
+
+    // 1. reject_approval_handler on B must finish in < 100ms while A is polling.
+    let reject_body = serde_json::to_vec(&json!({ "reason": "not needed" })).unwrap();
+    let reject_path = format!("/api/v1/approvals/{}/reject", prop_b.approval_id);
+    let reject_headers = sign_admin_headers(&kp, &c_address, "POST", &reject_path, &reject_body);
+    let reject_start = Instant::now();
+    let reject_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}{}", harness.base_url, reject_path))
+            .header("content-type", "application/json")
+            .body(reject_body),
+        reject_headers,
+    )
+    .send()
+    .await
+    .unwrap();
+    let reject_elapsed = reject_start.elapsed();
+    assert_eq!(reject_resp.status(), 200);
+    assert!(
+        reject_elapsed < Duration::from_millis(100),
+        "reject_approval_handler took {reject_elapsed:?} during 2s RPC poll (expected < 100ms)"
+    );
+
+    // 2. revoke_token on tok2 must finish in < 100ms while A is polling.
+    let revoke_path = format!("/api/v1/tokens/{tok2_id}");
+    let revoke_headers = sign_admin_headers(&kp, &c_address, "DELETE", &revoke_path, b"");
+    let revoke_start = Instant::now();
+    let revoke_resp = apply_headers(
+        harness
+            .http
+            .delete(format!("{}{}", harness.base_url, revoke_path)),
+        revoke_headers,
+    )
+    .send()
+    .await
+    .unwrap();
+    let revoke_elapsed = revoke_start.elapsed();
+    assert_eq!(revoke_resp.status(), 200);
+    assert!(
+        revoke_elapsed < Duration::from_millis(100),
+        "revoke_token took {revoke_elapsed:?} during 2s RPC poll (expected < 100ms)"
+    );
+    let rec_c = harness
+        .state
+        .db
+        .get_approval(&prop_c.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_c.status, ApprovalStatus::CancelledByFreeze);
+
+    // 3. set_wallet_frozen must finish in < 100ms while A is polling, cancelling D but NOT A.
+    let freeze_body = serde_json::to_vec(&json!({ "is_frozen": true })).unwrap();
+    let freeze_path = format!("/api/v1/wallets/{c_address}/freeze");
+    let freeze_headers = sign_admin_headers(&kp, &c_address, "POST", &freeze_path, &freeze_body);
+    let freeze_start = Instant::now();
+    let freeze_resp = apply_headers(
+        harness
+            .http
+            .post(format!("{}{}", harness.base_url, freeze_path))
+            .header("content-type", "application/json")
+            .body(freeze_body),
+        freeze_headers,
+    )
+    .send()
+    .await
+    .unwrap();
+    let freeze_elapsed = freeze_start.elapsed();
+    assert_eq!(freeze_resp.status(), 200);
+    assert!(
+        freeze_elapsed < Duration::from_millis(100),
+        "set_wallet_frozen took {freeze_elapsed:?} during 2s RPC poll (expected < 100ms)"
+    );
+    let freeze_json: Value = freeze_resp.json().await.unwrap();
+    assert_eq!(
+        freeze_json["cancelled_approvals"].as_u64().unwrap(),
+        1,
+        "only pending approval D should be cancelled; SUBMITTING approval A must be excluded"
+    );
+
+    let rec_d = harness
+        .state
+        .db
+        .get_approval(&prop_d.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_d.status, ApprovalStatus::CancelledByFreeze);
+
+    // A finishes its 2s poll and settles cleanly as APPROVED_SETTLED.
+    let sub_a_status = submit_a_handle.await.unwrap();
+    assert_eq!(sub_a_status, 200);
+    let final_a = harness
+        .state
+        .db
+        .get_approval(&prop_a.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(final_a.status, ApprovalStatus::ApprovedSettled);
+    assert!(final_a.tx_hash.is_some());
+}
+
+#[tokio::test]
+async fn held_wallet_lock_regression_check_exceeds_latency_threshold() {
+    // Regression control proving that if wallet_lock were held across a slow RPC poll
+    // (as before the short-lock refactor), set_wallet_frozen would exceed the 100ms threshold.
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+
+    let lock = harness.state.db.wallet_lock(&c_address).await;
+    let guard = lock.lock_owned().await;
+    let holder = tokio::spawn(async move {
+        let _held_across_poll = guard;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    });
+
+    let start = Instant::now();
+    harness
+        .state
+        .db
+        .set_wallet_frozen(&c_address, true, None)
+        .await
+        .unwrap();
+    let elapsed = start.elapsed();
+    holder.await.unwrap();
+
+    assert!(
+        elapsed >= Duration::from_millis(200),
+        "holding wallet_lock across RPC I/O must stall set_wallet_frozen past 100ms (got {elapsed:?})"
+    );
+}
+
+#[tokio::test]
+async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_final_policy_check() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
+        .await;
+
+    let recipient = common::dummy_g_address(0xE1);
+
+    // 1. Slow transfer Recording Mode simulation vs immediate revoke_token.
+    let (tok1_id, auth_tok1) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Slow Transfer Agent",
+        &["propose:transfer", "propose:contract_call"],
+    )
+    .await;
+
+    let sim_started = Arc::new(Notify::new());
+    harness
+        .stellar
+        .set_simulate_tx_delay(Some(Duration::from_millis(600)), Some(sim_started.clone()))
+        .await;
+
+    let state_clone = harness.state.clone();
+    let recipient_clone = recipient.clone();
+    let propose_handle = tokio::spawn(async move {
+        state_clone
+            .propose_transfer_action(
+                &auth_tok1,
+                &ProposeTransferInput {
+                    recipient: recipient_clone,
+                    asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                    amount_stroops: StroopAmount(25_000_000),
+                    memo: Some("slow sim transfer".to_owned()),
+                },
+            )
+            .await
+    });
+
+    sim_started.notified().await;
+
+    let revoke_start = Instant::now();
+    harness
+        .state
+        .db
+        .revoke_token(&c_address, &tok1_id)
+        .await
+        .unwrap();
+    let revoke_elapsed = revoke_start.elapsed();
+    assert!(
+        revoke_elapsed < Duration::from_millis(100),
+        "revoke_token stalled during transfer simulation ({revoke_elapsed:?})"
+    );
+
+    let err = propose_handle
+        .await
+        .unwrap()
+        .expect_err("in-flight transfer proposal must fail final policy check after revocation");
+    assert_eq!(err.0, McpErrorCode::TokenRevoked);
+    assert!(harness
+        .state
+        .db
+        .list_approvals_for_wallet(&c_address, None, 20)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 2. Slow contract_call Recording Mode simulation vs immediate revoke_token.
+    let (tok2_id, auth_tok2) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Slow Contract Agent",
+        &["propose:contract_call"],
+    )
+    .await;
+
+    let sim2_started = Arc::new(Notify::new());
+    harness
+        .stellar
+        .set_simulate_tx_delay(Some(Duration::from_millis(600)), Some(sim2_started.clone()))
+        .await;
+
+    let state_clone2 = harness.state.clone();
+    let c_addr_clone = c_address.clone();
+    let call_handle = tokio::spawn(async move {
+        state_clone2
+            .propose_contract_call_action(
+                &auth_tok2,
+                &ProposeContractCallInput {
+                    contract_id: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                    method: "transfer".to_owned(),
+                    args: vec![
+                        turq_types::ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(c_addr_clone),
+                        },
+                        turq_types::ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(recipient),
+                        },
+                        turq_types::ContractCallArg {
+                            arg_type: "i128".to_owned(),
+                            value: json!("10000000"),
+                        },
+                    ],
+                    estimated_value_stroops: StroopAmount(10_000_000),
+                    reason: Some("slow sim contract call".to_owned()),
+                },
+            )
+            .await
+    });
+
+    sim2_started.notified().await;
+
+    let revoke2_start = Instant::now();
+    harness
+        .state
+        .db
+        .revoke_token(&c_address, &tok2_id)
+        .await
+        .unwrap();
+    let revoke2_elapsed = revoke2_start.elapsed();
+    assert!(
+        revoke2_elapsed < Duration::from_millis(100),
+        "revoke_token stalled during contract call simulation ({revoke2_elapsed:?})"
+    );
+
+    let err2 = call_handle
+        .await
+        .unwrap()
+        .expect_err("in-flight contract call proposal must fail final policy check");
+    assert_eq!(err2.0, McpErrorCode::TokenRevoked);
+    assert!(harness
+        .state
+        .db
+        .list_approvals_for_wallet(&c_address, None, 20)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn pre_broadcast_rpc_error_reverts_submitting_to_pending_for_clean_retry() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
+        .await;
+
+    let (_tok_id, auth_tok) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Retry Agent",
+        &["propose:transfer"],
+    )
+    .await;
+
+    let prop = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &ProposeTransferInput {
+                recipient: common::dummy_g_address(0xF1),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(20_000_000),
+                memo: Some("retry test".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let item: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, prop.approval_id
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signed_xdr = sign_soroban_auth_entries(
+        item["unsigned_xdr"].as_str().unwrap(),
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .unwrap();
+
+    // Inject a transient pre-broadcast simulation outage.
+    harness.stellar.set_fail_next_simulate_rpc(true).await;
+
+    let first_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": signed_xdr }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(first_resp.status(), 502);
+
+    // Must have reverted cleanly from SUBMITTING back to PENDING_APPROVAL.
+    let after_err = harness
+        .state
+        .db
+        .get_approval(&prop.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_err.status, ApprovalStatus::PendingApproval);
+    assert!(after_err.tx_hash.is_none());
+
+    // Retrying now succeeds and settles on-chain.
+    let retry_resp = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, prop.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": signed_xdr }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry_resp.status(), 200);
+    let settled = harness
+        .state
+        .db
+        .get_approval(&prop.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(settled.status, ApprovalStatus::ApprovedSettled);
+    assert!(settled.tx_hash.is_some());
+}
+
+#[tokio::test]
+async fn startup_recovery_reconciles_and_reverts_submitting_approvals_without_double_spend() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
+        .await;
+
+    let (_tok_id, auth_tok) = issue_test_token(
+        &harness,
+        &kp,
+        &c_address,
+        "Recovery Agent",
+        &["propose:transfer"],
+    )
+    .await;
+
+    let recipient = common::dummy_g_address(0xF2);
+
+    // Create 3 approvals and leave them in SUBMITTING to simulate an unexpected restart:
+    // 1. apr_settled: tx_hash recorded and confirmed SUCCESS on ledger -> APPROVED_SETTLED.
+    // 2. apr_unknown: tx_hash recorded but NOT_FOUND on ledger -> FAILED_ONCHAIN (no double-spend).
+    // 3. apr_pre_broadcast: no tx_hash recorded (crashed before broadcast) -> PENDING_APPROVAL.
+    let apr_settled = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(15_000_000),
+                memo: Some("settled crash".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let apr_unknown = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &ProposeTransferInput {
+                recipient: recipient.clone(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(15_000_000),
+                memo: Some("unknown crash".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    let apr_pre_broadcast = harness
+        .state
+        .propose_transfer_action(
+            &auth_tok,
+            &ProposeTransferInput {
+                recipient,
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: StroopAmount(15_000_000),
+                memo: Some("pre-broadcast crash".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let settled_hash = "a".repeat(64);
+    let unknown_hash = "b".repeat(64);
+    harness
+        .stellar
+        .record_settled_tx(&settled_hash, 50_010)
+        .await;
+
+    for id in [
+        &apr_settled.approval_id,
+        &apr_unknown.approval_id,
+        &apr_pre_broadcast.approval_id,
+    ] {
+        harness
+            .state
+            .db
+            .transition_approval(id, ApprovalStatus::Submitting, None, None, "owner")
+            .await
+            .unwrap();
+    }
+    harness
+        .state
+        .db
+        .record_submitting_tx_hash(&apr_settled.approval_id, &settled_hash)
+        .await
+        .unwrap();
+    harness
+        .state
+        .db
+        .record_submitting_tx_hash(&apr_unknown.approval_id, &unknown_hash)
+        .await
+        .unwrap();
+
+    // Simulate server restart by initializing a fresh AppState against the same SQLite DB & mock RPC.
+    let restarted_state = AppState::initialize(harness.state.config.clone())
+        .await
+        .expect("AppState restart");
+
+    let rec_settled = restarted_state
+        .db
+        .get_approval(&apr_settled.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_settled.status, ApprovalStatus::ApprovedSettled);
+    assert_eq!(rec_settled.tx_hash.as_deref(), Some(settled_hash.as_str()));
+
+    let rec_unknown = restarted_state
+        .db
+        .get_approval(&apr_unknown.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_unknown.status, ApprovalStatus::FailedOnchain);
+    assert_eq!(rec_unknown.tx_hash.as_deref(), Some(unknown_hash.as_str()));
+
+    let rec_pre = restarted_state
+        .db
+        .get_approval(&apr_pre_broadcast.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_pre.status, ApprovalStatus::PendingApproval);
+    assert!(rec_pre.tx_hash.is_none());
+
+    // Verify no SUBMITTING rows remain after startup recovery.
+    assert!(restarted_state
+        .db
+        .list_submitting_approvals()
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Verify settled and failed-unknown approvals cannot be double-submitted (409).
+    let item_settled: Value = harness
+        .http
+        .get(format!(
+            "{}/api/v1/approvals/item/{}",
+            harness.base_url, apr_settled.approval_id
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signed_settled = sign_soroban_auth_entries(
+        item_settled["unsigned_xdr"].as_str().unwrap(),
+        STELLAR_TESTNET_PASSPHRASE,
+        &c_address,
+        &kp,
+        55_000,
+    )
+    .unwrap();
+    let dup_after_restart = harness
+        .http
+        .post(format!(
+            "{}/api/v1/approvals/{}/submit",
+            harness.base_url, apr_settled.approval_id
+        ))
+        .json(&json!({ "signed_tx_xdr": signed_settled }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup_after_restart.status(), 409);
 }

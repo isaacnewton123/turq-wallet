@@ -363,7 +363,20 @@ impl Relayer {
         signed_client_xdr: &str,
     ) -> Result<SponsoredTxReceipt, AppError> {
         validate_sponsored_xdr(signed_client_xdr, &self.public_key_bytes)?;
-        self.submit_validated_xdr_internal(signed_client_xdr, true)
+        self.submit_validated_xdr_internal(signed_client_xdr, true, None)
+            .await
+    }
+
+    /// Same as [`Self::sponsor_and_submit`], additionally recording the deterministic `tx_hash`
+    /// onto the `SUBMITTING` approval row immediately before calling `sendTransaction` so crash
+    /// recovery can distinguish pre-broadcast vs post-broadcast failures.
+    pub async fn sponsor_and_submit_for_approval(
+        &self,
+        signed_client_xdr: &str,
+        approval_id: &str,
+    ) -> Result<SponsoredTxReceipt, AppError> {
+        validate_sponsored_xdr(signed_client_xdr, &self.public_key_bytes)?;
+        self.submit_validated_xdr_internal(signed_client_xdr, true, Some(approval_id))
             .await
     }
 
@@ -432,7 +445,7 @@ impl Relayer {
             100,
         )?;
         let receipt = self
-            .submit_validated_xdr_internal(&unsigned_b64, false)
+            .submit_validated_xdr_internal(&unsigned_b64, false, None)
             .await?;
         if !self.rpc.is_contract_deployed(&c_address).await? {
             return Err(AppError::UpstreamRpc(format!(
@@ -472,13 +485,16 @@ impl Relayer {
             Vec::new(),
             100,
         )?;
-        let receipt = self.submit_validated_xdr_internal(&drip_b64, false).await?;
+        let receipt = self
+            .submit_validated_xdr_internal(&drip_b64, false, None)
+            .await?;
         Ok((receipt, amount))
     }
 
     async fn upload_wasm_bytes(&self, wasm: Vec<u8>) -> Result<(), AppError> {
         let tx_b64 = build_upload_wasm_envelope_b64(&self.relayer_g_address, 1, wasm, 100)?;
-        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        self.submit_validated_xdr_internal(&tx_b64, false, None)
+            .await?;
         Ok(())
     }
 
@@ -499,7 +515,8 @@ impl Relayer {
             wasm_hash,
             100,
         )?;
-        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        self.submit_validated_xdr_internal(&tx_b64, false, None)
+            .await?;
         Ok(expected_id)
     }
 
@@ -522,7 +539,8 @@ impl Relayer {
             constructor_args,
             100,
         )?;
-        self.submit_validated_xdr_internal(&tx_b64, false).await?;
+        self.submit_validated_xdr_internal(&tx_b64, false, None)
+            .await?;
         Ok(expected_id)
     }
 
@@ -545,6 +563,7 @@ impl Relayer {
         &self,
         input_xdr_b64: &str,
         enforce_existing_auth: bool,
+        approval_id: Option<&str>,
     ) -> Result<SponsoredTxReceipt, AppError> {
         let _seq_guard = self.submit_mutex.lock().await;
         let (current_seq, _) = self.ensure_funded_locked().await?;
@@ -671,8 +690,14 @@ impl Relayer {
         let signed_b64 = tx_env
             .to_xdr_base64(Limits::none())
             .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))?;
+        let computed_tx_hash = hex::encode(tx_hash_bytes);
+        if let Some(aid) = approval_id {
+            self.db
+                .record_submitting_tx_hash(aid, &computed_tx_hash)
+                .await?;
+        }
         let send_res = self.rpc.send_transaction(&signed_b64).await?;
-        let tx_hash_hex = send_res.hash.unwrap_or_else(|| hex::encode(tx_hash_bytes));
+        let tx_hash_hex = send_res.hash.unwrap_or(computed_tx_hash);
 
         match send_res.status.as_str() {
             "PENDING" | "DUPLICATE" => {
