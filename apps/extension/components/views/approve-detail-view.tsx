@@ -28,7 +28,7 @@ import type { ApprovalItemResponse } from "@/lib/types";
 export function ApproveDetailView() {
   const { searchParams, push } = useExtensionRouter();
   const approvalId = searchParams.get("id")?.trim() ?? "";
-  const { identity, approvals, refreshWalletState, announceNotice } = useWallet();
+  const { status, identity, approvals, refreshWalletState, announceNotice } = useWallet();
 
   const [item, setItem] = useState<ApprovalItemResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,9 +39,10 @@ export function ApproveDetailView() {
     if (!approvalId) {
       return;
     }
+    if (status !== "unlocked" || !identity) return;
     let active = true;
     void turqApi
-      .getApprovalItem(approvalId)
+      .getApprovalItem(approvalId, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
       .then((res) => {
         if (active) {
           setItem(res);
@@ -57,7 +58,7 @@ export function ApproveDetailView() {
     return () => {
       active = false;
     };
-  }, [approvalId, approvals]);
+  }, [approvalId, approvals, identity, status]);
 
   if (!identity) return null;
 

@@ -46,7 +46,7 @@ For web, extension, and pulse changes:
 
 ```bash
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run lint && bun run compile && bun run test && bun run build:all && bun run test:e2e
+cd apps/extension && bun run wasm:sync && bun run lint && bun run compile && bun run test && bun run build:all && bun run test:e2e
 cd apps/pulse && bun run lint && bun run typecheck && bun run test && bun run build
 ```
 

@@ -104,8 +104,18 @@ function verifyAllManifests() {
 }
 
 function resolvePlaywrightCore() {
+  const require = createRequire(import.meta.url);
+  try {
+    return require("playwright-core");
+  } catch {
+    // Fallback to apps/web pnpm store when playwright-core is not installed in apps/extension
+  }
+
   const pnpmDir = path.join(REPO_ROOT, "apps", "web", "node_modules", ".pnpm");
-  assert.ok(fs.existsSync(pnpmDir), `Missing pnpm store dir: ${pnpmDir}`);
+  assert.ok(
+    fs.existsSync(pnpmDir),
+    `Could not resolve playwright-core from apps/extension and missing pnpm store dir: ${pnpmDir}`,
+  );
   const candidates = fs
     .readdirSync(pnpmDir)
     .filter((name) => name.startsWith("playwright-core@"))
@@ -114,11 +124,10 @@ function resolvePlaywrightCore() {
   for (const dir of candidates) {
     const entry = path.join(pnpmDir, dir, "node_modules", "playwright-core", "index.js");
     if (fs.existsSync(entry)) {
-      const require = createRequire(import.meta.url);
       return require(entry);
     }
   }
-  throw new Error(`Could not locate playwright-core inside ${pnpmDir}`);
+  throw new Error(`Could not locate playwright-core in apps/extension or inside ${pnpmDir}`);
 }
 
 function findFullChromiumExecutable() {
@@ -142,6 +151,7 @@ function findFullChromiumExecutable() {
       const candidates = [
         path.join(root, dir, "chrome-win64", "chrome.exe"),
         path.join(root, dir, "chrome-win", "chrome.exe"),
+        path.join(root, dir, "chrome-linux64", "chrome"),
         path.join(root, dir, "chrome-linux", "chrome"),
         path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
       ];
@@ -152,7 +162,7 @@ function findFullChromiumExecutable() {
       }
     }
   }
-  throw new Error("Could not locate full Chromium binary (chrome.exe) for MV3 extension testing");
+  throw new Error("Could not locate full Chromium binary (set CHROME_PATH) for MV3 extension testing");
 }
 
 async function getFreePort() {
@@ -278,6 +288,7 @@ async function main() {
       headless: false,
       args: [
         "--headless=new",
+        ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
         `--disable-extensions-except=${CHROME_EXT_DIR}`,
         `--load-extension=${CHROME_EXT_DIR}`,
       ],
@@ -422,6 +433,118 @@ async function main() {
         undefined,
         { timeout: 20_000 },
       );
+      if (surfacePath === "wallet.html") {
+        // 1. ReceiveModal: initial focus, inert background, Tab/Shift+Tab trap, Escape focus restoration
+        await p.getByRole("button", { name: "Receive" }).click();
+        await p.getByRole("heading", { name: "Receive tokens" }).waitFor({ state: "visible" });
+        const receiveState = await p.evaluate(() => {
+          const dialog = document.querySelector('[role="dialog"]');
+          const root = document.getElementById("root");
+          return {
+            ariaModal: dialog?.getAttribute("aria-modal"),
+            ariaLabelledBy: dialog?.getAttribute("aria-labelledby"),
+            activeIsDialog: document.activeElement === dialog,
+            rootInert: Boolean(root?.inert) && root?.getAttribute("aria-hidden") === "true",
+          };
+        });
+        assert.deepEqual(receiveState, {
+          ariaModal: "true",
+          ariaLabelledBy: "receive-modal-title",
+          activeIsDialog: true,
+          rootInert: true,
+        });
+        await p.keyboard.press("Tab");
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "Close receive modal",
+        );
+        await p.keyboard.press("Shift+Tab");
+        assert.ok(
+          await p.evaluate(() =>
+            (document.activeElement?.textContent ?? "").includes("View on StellarExpert"),
+          ),
+        );
+        await p.keyboard.press("Tab");
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "Close receive modal",
+        );
+        await p.keyboard.press("Escape");
+        await p.getByRole("heading", { name: "Receive tokens" }).waitFor({ state: "detached" });
+        assert.equal(
+          await p.evaluate(() => ({
+            rootInert: Boolean(document.getElementById("root")?.inert),
+            activeText: document.activeElement?.textContent?.trim(),
+          })).then((r) => `${r.rootInert}:${r.activeText}`),
+          "false:Receive",
+        );
+
+        // 2. TokenDetailSheet: initial focus, inert background, Shift+Tab wrap, Escape focus restoration
+        const tokenCardId = `balance-card-${NATIVE_XLM_SAC_TESTNET}`;
+        await p.getByTestId(tokenCardId).click();
+        await p.getByTestId("token-detail-sheet").waitFor({ state: "visible" });
+        assert.equal(
+          await p.evaluate(() => Boolean(document.getElementById("root")?.inert)),
+          true,
+        );
+        await p.keyboard.press("Tab");
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "Close token details",
+        );
+        await p.keyboard.press("Shift+Tab");
+        assert.equal(
+          await p.evaluate(() => {
+            const dialog = document.querySelector('[data-testid="token-detail-sheet"]');
+            return Boolean(dialog?.contains(document.activeElement)) && document.activeElement !== dialog;
+          }),
+          true,
+        );
+        await p.keyboard.press("Escape");
+        await p.getByTestId("token-detail-sheet").waitFor({ state: "detached" });
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          tokenCardId,
+        );
+
+        // 3. WalletTour: non-modal (background not inert), refocuses on Next/Back, Escape restores focus
+        await p.getByTestId("account-menu-trigger").click();
+        await p.getByRole("menuitem", { name: /guided tour|wallet tour/i }).click();
+        await p.getByTestId("wallet-tour-card").waitFor({ state: "visible" });
+        const tourState = await p.evaluate(() => {
+          const dialog = document.querySelector('[data-testid="wallet-tour-card"]');
+          return {
+            ariaModal: dialog?.getAttribute("aria-modal"),
+            ariaLabelledBy: dialog?.getAttribute("aria-labelledby"),
+            activeIsDialog: document.activeElement === dialog,
+            rootInert: Boolean(document.getElementById("root")?.inert),
+          };
+        });
+        assert.deepEqual(tourState, {
+          ariaModal: "false",
+          ariaLabelledBy: "wallet-tour-title",
+          activeIsDialog: true,
+          rootInert: false,
+        });
+        await p.getByTestId("wallet-tour-card").getByRole("button", { name: "Next" }).click();
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "wallet-tour-card",
+        );
+        await p.getByTestId("wallet-tour-card").getByRole("button", { name: "Back" }).click();
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "wallet-tour-card",
+        );
+        await p.keyboard.press("Escape");
+        await p.getByTestId("wallet-tour-card").waitFor({ state: "detached" });
+        assert.equal(
+          await p.evaluate(() => document.activeElement?.tagName),
+          "H1",
+        );
+        console.log("  ✓ Extension ReceiveModal, TokenDetailSheet, and WalletTour keyboard accessibility verified");
+      }
+
       await p.close();
       console.log(`  ✓ ${surfacePath} rendered unlocked with 87.5 XLM`);
     }

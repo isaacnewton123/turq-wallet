@@ -6,9 +6,9 @@ use turq_crypto::{
     derive_smart_account_address, hash_scoped_token, sign_admin_proof, verify_admin_proof,
     verify_offchain_message, verify_scoped_token_hash, verify_soroban_auth_payload, CryptoError,
     EncryptedVault, MlDsaSeed, SecretMnemonic, TurqKeypair, VaultParams, ADMIN_PROOF_DOMAIN,
-    CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST,
-    MAX_ARGON2_T_COST, MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST, MIN_ARGON2_T_COST,
-    ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN,
+    CONTEXT_ADMIN_PROOF, CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH, MAX_ARGON2_M_COST_KIB,
+    MAX_ARGON2_P_COST, MAX_ARGON2_T_COST, MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST,
+    MIN_ARGON2_T_COST, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN,
 };
 
 // Standard BIP-39 24-word test vector ("abandon" x23 + "art")
@@ -230,6 +230,78 @@ fn admin_proof_binds_method_path_body_nonce_and_time_window() {
     )
     .is_err());
     assert_eq!(ADMIN_PROOF_DOMAIN, "turq-admin:v1");
+}
+
+#[test]
+fn offchain_signing_rejects_reserved_admin_domains_and_separates_fips204_context() {
+    assert_ne!(CONTEXT_ADMIN_PROOF, CONTEXT_OFFCHAIN_MSG);
+    assert_ne!(CONTEXT_ADMIN_PROOF, CONTEXT_ONCHAIN_AUTH);
+
+    let m = SecretMnemonic::parse_24_words(TEST_MNEMONIC_24).unwrap();
+    let kp = TurqKeypair::from_mnemonic(&m).unwrap();
+    let pk = kp.public_key_bytes();
+    let c_addr = derive_smart_account_address(TEST_FACTORY_C, TEST_NETWORK_PASSPHRASE, pk).unwrap();
+
+    let ts = 1_790_000_200;
+    let nonce = "a1b2c3d4e5f60708090a0b0c0d0e0f10";
+    let path = format!("/api/v1/tokens/{c_addr}");
+    let payload = build_admin_proof_payload("GET", &path, &[], nonce).unwrap();
+
+    for reserved in [
+        ADMIN_PROOF_DOMAIN,
+        "turq-admin:v1",
+        "TURQ-ADMIN:v1",
+        "  turq-admin:v2  ",
+        "\tturq-admin:custom\n",
+        "turq-admin:",
+    ] {
+        let err = kp
+            .sign_offchain_message(reserved, &c_addr, ts, &payload)
+            .unwrap_err();
+        assert!(
+            matches!(err, CryptoError::InvalidProof(_)),
+            "expected InvalidProof for reserved domain {reserved:?}, got {err:?}"
+        );
+    }
+
+    // Any signature created under CONTEXT_OFFCHAIN_MSG MUST fail verify_admin_proof.
+    let offchain_sig = kp
+        .sign_offchain_message("example.org", &c_addr, ts, &payload)
+        .unwrap();
+    assert_eq!(
+        verify_admin_proof(
+            pk,
+            &c_addr,
+            ts,
+            ts + 5,
+            "GET",
+            &path,
+            &[],
+            nonce,
+            &offchain_sig
+        ),
+        Err(CryptoError::InvalidSignature)
+    );
+
+    // Conversely, an admin proof signed under CONTEXT_ADMIN_PROOF MUST fail verify_offchain_message
+    // even when given ADMIN_PROOF_DOMAIN.
+    let admin_sig = sign_admin_proof(&kp, &c_addr, ts, "GET", &path, &[], nonce).unwrap();
+    assert!(verify_admin_proof(
+        pk,
+        &c_addr,
+        ts,
+        ts + 5,
+        "GET",
+        &path,
+        &[],
+        nonce,
+        &admin_sig
+    )
+    .is_ok());
+    assert_eq!(
+        verify_offchain_message(pk, ADMIN_PROOF_DOMAIN, &c_addr, ts, &payload, &admin_sig),
+        Err(CryptoError::InvalidSignature)
+    );
 }
 
 #[test]

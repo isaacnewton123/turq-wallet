@@ -26,6 +26,8 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:e2e": "node scripts/verify-extension-e2e.mjs",
+    "wasm:sync": "node scripts/sync-wasm.mjs",
+    "wasm:check": "node scripts/sync-wasm.mjs --check",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -45,6 +47,7 @@
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.1",
+    "playwright-core": "^1.66.1",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.79.0",

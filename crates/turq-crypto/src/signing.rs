@@ -11,11 +11,16 @@ use crate::keys::{TurqKeypair, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 /// FIPS 204 context string reserved for Soroban `TurqAccount::__check_auth`.
 pub const CONTEXT_ONCHAIN_AUTH: &[u8] = b"turq:soroban-auth:v1";
 
-/// FIPS 204 context string reserved for off-chain messages and admin proofs.
+/// FIPS 204 context string reserved for off-chain personal and dApp messages.
 pub const CONTEXT_OFFCHAIN_MSG: &[u8] = b"turq:message:v1";
+
+/// FIPS 204 context string reserved for browser-to-server administrative proofs.
+pub const CONTEXT_ADMIN_PROOF: &[u8] = b"turq:admin-proof:v1";
 
 /// Domain label used inside browser-to-server administrative proofs.
 pub const ADMIN_PROOF_DOMAIN: &str = "turq-admin:v1";
+
+const ADMIN_PROOF_DOMAIN_PREFIX: &str = "turq-admin:";
 
 /// Maximum allowed clock skew/validity window (in seconds) for admin proofs.
 pub const ADMIN_PROOF_MAX_SKEW_SECS: u64 = 60;
@@ -55,10 +60,23 @@ impl TurqKeypair {
         timestamp_unix_secs: u64,
         payload: &[u8],
     ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
+        if is_reserved_admin_domain(domain) {
+            return Err(CryptoError::InvalidProof(
+                "reserved admin domain cannot be used for off-chain message signing",
+            ));
+        }
         let digest =
             compute_offchain_message_digest(domain, c_address, timestamp_unix_secs, payload)?;
         self.sign_with_context(&digest, CONTEXT_OFFCHAIN_MSG)
     }
+}
+
+fn is_reserved_admin_domain(domain: &str) -> bool {
+    let trimmed = domain.trim();
+    trimmed.eq_ignore_ascii_case(ADMIN_PROOF_DOMAIN)
+        || trimmed
+            .get(..ADMIN_PROOF_DOMAIN_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(ADMIN_PROOF_DOMAIN_PREFIX))
 }
 
 fn verify_raw_with_context(
@@ -170,7 +188,7 @@ pub fn build_admin_proof_payload(
     Ok(canonical.into_bytes())
 }
 
-/// Signs an HTTP administrative proof under `CONTEXT_OFFCHAIN_MSG` and `ADMIN_PROOF_DOMAIN`.
+/// Signs an HTTP administrative proof under `CONTEXT_ADMIN_PROOF` and `ADMIN_PROOF_DOMAIN`.
 pub fn sign_admin_proof(
     keypair: &TurqKeypair,
     c_address: &str,
@@ -182,10 +200,16 @@ pub fn sign_admin_proof(
 ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
     let payload =
         build_admin_proof_payload(http_method, canonical_path_and_query, raw_body, nonce)?;
-    keypair.sign_offchain_message(ADMIN_PROOF_DOMAIN, c_address, timestamp_unix_secs, &payload)
+    let digest = compute_offchain_message_digest(
+        ADMIN_PROOF_DOMAIN,
+        c_address,
+        timestamp_unix_secs,
+        &payload,
+    )?;
+    keypair.sign_with_context(&digest, CONTEXT_ADMIN_PROOF)
 }
 
-/// Verifies an HTTP administrative proof including the `<= 60s` timestamp window.
+/// Verifies an HTTP administrative proof under `CONTEXT_ADMIN_PROOF` including the `<= 60s` timestamp window.
 #[expect(
     clippy::too_many_arguments,
     reason = "admin proof verification binds all HTTP request components explicitly"
@@ -206,14 +230,13 @@ pub fn verify_admin_proof(
     }
     let payload =
         build_admin_proof_payload(http_method, canonical_path_and_query, raw_body, nonce)?;
-    verify_offchain_message(
-        public_key,
+    let digest = compute_offchain_message_digest(
         ADMIN_PROOF_DOMAIN,
         c_address,
         timestamp_unix_secs,
         &payload,
-        signature,
-    )
+    )?;
+    verify_raw_with_context(public_key, &digest, CONTEXT_ADMIN_PROOF, signature)
 }
 
 /// Computes the SHA-256 hash stored for a `turq_tok_...` scoped agent bearer token.
@@ -227,4 +250,57 @@ pub fn hash_scoped_token(raw_token: &str) -> [u8; 32] {
 pub fn verify_scoped_token_hash(raw_token: &str, expected_hash: &[u8; 32]) -> bool {
     let computed = hash_scoped_token(raw_token);
     computed.ct_eq(expected_hash).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::derive_smart_account_address;
+    use crate::keys::MlDsaSeed;
+
+    #[test]
+    fn offchain_context_signature_over_admin_digest_fails_verify_admin_proof() {
+        let kp = TurqKeypair::from_seed(&MlDsaSeed::from_bytes([0x11u8; 32]));
+        let c_addr = derive_smart_account_address(
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+            "Test SDF Network ; September 2015",
+            kp.public_key_bytes(),
+        )
+        .expect("derive address");
+        let ts = 1_790_000_100;
+        let nonce = "nonce_context_separation_1234";
+        let path = format!("/api/v1/tokens/{c_addr}");
+        let payload = build_admin_proof_payload("GET", &path, &[], nonce).expect("payload");
+        let digest =
+            compute_offchain_message_digest(ADMIN_PROOF_DOMAIN, &c_addr, ts, &payload).unwrap();
+
+        let offchain_ctx_sig = kp
+            .sign_with_context(&digest, CONTEXT_OFFCHAIN_MSG)
+            .expect("sign under CONTEXT_OFFCHAIN_MSG");
+
+        // Valid under CONTEXT_OFFCHAIN_MSG, but MUST fail verify_admin_proof (CONTEXT_ADMIN_PROOF).
+        assert!(verify_offchain_message(
+            kp.public_key_bytes(),
+            ADMIN_PROOF_DOMAIN,
+            &c_addr,
+            ts,
+            &payload,
+            &offchain_ctx_sig
+        )
+        .is_ok());
+        assert_eq!(
+            verify_admin_proof(
+                kp.public_key_bytes(),
+                &c_addr,
+                ts,
+                ts + 5,
+                "GET",
+                &path,
+                &[],
+                nonce,
+                &offchain_ctx_sig,
+            ),
+            Err(CryptoError::InvalidSignature)
+        );
+    }
 }
