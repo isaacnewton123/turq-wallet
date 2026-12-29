@@ -8,11 +8,12 @@ Standalone Stellar Protocol 30 savings vault app for Native XLM SAC and Circle U
 
 ## Environment variables
 
-Optional Vite build/runtime overrides:
+Optional Vite build/runtime overrides (unset or empty values fall back to the defaults below):
 
 ```env
 VITE_TURQ_API_URL=https://api.turqwallet.xyz
 VITE_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+VITE_WEB_WALLET_URL=https://app.turqwallet.xyz
 ```
 
 ## Scripts
