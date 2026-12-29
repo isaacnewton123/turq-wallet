@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Turq Wallet Relayer, Auditor & Pairing API
-  version: "0.1.3"
+  version: "0.1.0"
   summary: Non-custodial post-quantum Stellar Protocol 30 API exposed by turq-server.
   description: |
     HTTP REST and Server-Sent Events (SSE) API exposed by `turq-server` for deterministic
@@ -54,6 +54,25 @@ components:
       name: X-Turq-Signature
       description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:admin-proof:v1"` (`domain = "turq-admin:v1"`), verified against the live on-chain `OwnerPk` before single-use nonce consumption.
   schemas:
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code (e.g. `INVALID_INPUT`, `UNAUTHORIZED`, `WALLET_FROZEN`, `RATE_LIMITED`).
+          example: INVALID_INPUT
+        message:
+          type: string
+          description: Caller-safe human-readable explanation of the error.
+          example: invalid Stellar C... address
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      description: Machine-readable REST error envelope returned on all non-2xx responses.
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
     StroopAmount:
       type: string
       pattern: "^-?[0-9]+$"
@@ -300,13 +319,30 @@ components:
     ContractCallArg:
       type: object
       required: [type, value]
+      description: Typed Soroban contract argument encoded to `ScVal`. Nested `vec` arguments enforce max depth `8`, max `vec` length `128`, and `256` total encoded argument nodes across the invocation.
       properties:
         type:
           type: string
-          description: Soroban argument type (address, i128, u128, i64, u64, i32, u32, bool, symbol, string, bytesN32, bytes, void, vec).
+          enum:
+            - address
+            - i128
+            - u128
+            - i64
+            - u64
+            - i32
+            - u32
+            - bool
+            - symbol
+            - string
+            - bytesN32
+            - bytes_n_32
+            - bytes
+            - void
+            - vec
+          description: Soroban argument type (`address`, `i128`, `u128`, `i64`, `u64`, `i32`, `u32`, `bool`, `symbol`, `string`, `bytesN32`, `bytes_n_32`, `bytes`, `void`, `vec`). Both `bytesN32` and `bytes_n_32` accept 32-byte hex or base64 payloads.
           example: address
         value:
-          description: JSON-encoded argument value.
+          description: JSON-encoded argument value (ignored for `void`; JSON array of `ContractCallArg` objects for `vec`, max length `128`).
     PrepareTxRequest:
       type: object
       required: [contract_id, method]
@@ -320,6 +356,7 @@ components:
         args:
           type: array
           maxItems: 16
+          description: Ordered Soroban arguments (max `16` top-level args, max nesting depth `8`, max `vec` length `128`, and `256` total encoded argument nodes).
           items:
             $ref: "#/components/schemas/ContractCallArg"
     PrepareTxResponse:
@@ -338,6 +375,13 @@ components:
         signed_tx_xdr:
           type: string
           description: Base64 Soroban TransactionEnvelope XDR signed by the owner's ML-DSA-65 key. The server also accepts `signed_xdr` as a serde alias.
+    SubmitApprovalRequest:
+      type: object
+      required: [signed_tx_xdr]
+      properties:
+        signed_tx_xdr:
+          type: string
+          description: Base64 Soroban TransactionEnvelope XDR signed by the owner's ML-DSA-65 key. Only `signed_tx_xdr` is accepted (the `signed_xdr` alias is not supported on this endpoint).
     SponsorTxResponse:
       type: object
       required: [tx_hash, status, ledger, fee_stroops, stellar_lab_url]
@@ -772,7 +816,7 @@ components:
         raw_token:
           type: string
           nullable: true
-          description: Returned once on transition to `CLAIMED`, then scrubbed from memory.
+          description: "Returned once when `status` is `APPROVED` on the claiming poll, then scrubbed from server memory; subsequent polls return `status` `CLAIMED` with `raw_token` null."
         token:
           $ref: "#/components/schemas/ScopedTokenSummary"
         c_address:
@@ -787,6 +831,68 @@ components:
           nullable: true
         expires_at:
           type: string
+  responses:
+    BadRequest:
+      description: Bad Request — structural validation error or malformed payload (`INVALID_INPUT`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Unauthorized — missing, invalid, or replayed authentication proof (`UNAUTHORIZED`, `ADMIN_PROOF_REPLAYED`, `INVALID_ML_DSA_SIGNATURE`, `INVALID_POLL_SECRET`, `UNAUTHORIZED_SPONSOR_REQUEST`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Forbidden — operation blocked by wallet freeze, revoked token, or relayer security guard (`WALLET_FROZEN`, `TOKEN_REVOKED`, `RELAYER_OPERATION_FORBIDDEN`, `UNAUTHORIZED_FOOTPRINT_TARGET`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Not Found — target account, approval, token, or pairing session does not exist (`NOT_FOUND`, `ACCOUNT_NOT_DEPLOYED`, `PAIRING_NOT_FOUND`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: Conflict — invalid state transition, already-settled approval, or duplicate submission (`APPROVAL_NOT_PENDING`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    UnprocessableEntity:
+      description: Unprocessable Entity — Soroban RPC simulation or on-chain validation failure (`SIMULATION_FAILED`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    TooManyRequests:
+      description: Too Many Requests — rate limit or cooldown exceeded (`RATE_LIMITED`).
+      headers:
+        Retry-After:
+          description: Suggested retry delay in seconds (minimum `1`).
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    InternalServerError:
+      description: Internal Server Error — unexpected server or persistence failure (`INTERNAL_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    BadGateway:
+      description: Bad Gateway — upstream Soroban RPC, Horizon, or Friendbot failure (`UPSTREAM_STELLAR_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
 paths:
   /api/v1/health:
     get:
@@ -801,6 +907,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /api/v1/dapps:
     get:
       operationId: listDapps
@@ -821,6 +929,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DappsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /api/v1/accounts/deploy:
     post:
       operationId: deployAccount
@@ -840,6 +952,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeployAccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/accounts/{c_address}/fund:
     post:
       operationId: fundAccount
@@ -859,6 +981,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FundAccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/accounts/{c_address}:
     get:
       operationId: getAccount
@@ -878,6 +1012,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccountInfoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/accounts/{c_address}/activity:
     get:
       operationId: getAccountActivity
@@ -905,12 +1045,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccountActivityResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/tx/prepare:
     post:
       operationId: prepareTx
       tags: [Transactions]
       summary: Prepare Unsigned Soroban Transaction
-      description: Runs stateless Recording Mode simulation for a single Soroban contract call and validates the assembled unsigned envelope for client-side ML-DSA-65 signing.
+      description: Runs Recording Mode simulation for a single Soroban contract call and validates the assembled unsigned envelope for client-side ML-DSA-65 signing. Rate-limited to `60/h` per IP and `300/h` global (returns `429` with `Retry-After`). Enforces ScVal argument bounds (`16` top-level args, nesting depth `8`, `vec` length `128`, `256` total encoded nodes) and supports `void` and `bytes_n_32` types.
       requestBody:
         required: true
         content:
@@ -924,6 +1070,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrepareTxResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/tx/sponsor:
     post:
       operationId: sponsorTx
@@ -932,8 +1090,8 @@ paths:
       description: |
         Validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
 
-        - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`).
-        - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, so they require the four HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
+        - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`) from a registered Turq Smart Account (frozen wallets only allow self-targeted `set_frozen` or `rotate_signer` calls).
+        - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, must touch exclusively `LedgerKey::ContractData` belonging to a single registered Smart Account, require the four single-use replay-protected HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account, and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
       security:
         - {}
         - TurqAddress: []
@@ -953,10 +1111,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SponsorTxResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: Missing or invalid ML-DSA-65 authorization or admin proof headers (required for `ExtendFootprintTtl` / `RestoreFootprint`)
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden operation, wallet mismatch, or Emergency Freeze active (`WALLET_FROZEN`)
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/audit/{g_address}:
     get:
       operationId: auditAccount
@@ -976,6 +1144,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClassicAuditReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/pairing/start:
     post:
       operationId: startPairing
@@ -995,6 +1169,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StartPairingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /api/v1/pairing/{pairing_id}:
     get:
       operationId: getPairing
@@ -1014,6 +1194,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PairingSessionPublic"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /api/v1/pairing/{pairing_id}/approve:
     post:
       operationId: approvePairing
@@ -1050,6 +1234,20 @@ paths:
                     $ref: "#/components/schemas/PairingSessionPublic"
                   token:
                     $ref: "#/components/schemas/ScopedTokenSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/pairing/{pairing_id}/reject:
     post:
       operationId: rejectPairing
@@ -1083,12 +1281,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PairingSessionPublic"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/pairing/{pairing_id}/poll:
     post:
       operationId: pollPairing
       tags: [Agent Pairing]
       summary: Poll & Claim Scoped Token Once
-      description: Polled by the AI client with `poll_secret`. Returns `raw_token` once upon `APPROVED`, scrubs it from server memory, and marks the session `CLAIMED`.
+      description: "Polled by the AI client with `poll_secret`. Returns `raw_token` once when `status` is `APPROVED` on the claiming poll, scrubs it from server memory, and marks the session `CLAIMED` so subsequent polls return `status` `CLAIMED` with `raw_token` null."
       parameters:
         - name: pairing_id
           in: path
@@ -1108,6 +1320,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PollPairingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /api/v1/tokens:
     post:
       operationId: createToken
@@ -1132,6 +1352,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateTokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/tokens/{target}:
     get:
       operationId: listTokens
@@ -1163,6 +1393,16 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ScopedTokenSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
     delete:
       operationId: revokeToken
       tags: [Scoped Tokens]
@@ -1195,6 +1435,16 @@ paths:
                     type: boolean
                   cancelled_approvals:
                     type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/approvals/{target}:
     get:
       operationId: listApprovals
@@ -1238,6 +1488,16 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ApprovalRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/approvals/{target}/stream:
     get:
       operationId: streamApprovals
@@ -1263,6 +1523,16 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/approvals/item/{approval_id}:
     get:
       operationId: getApprovalItem
@@ -1287,6 +1557,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApprovalItemResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/approvals/{target}/submit:
     post:
       operationId: submitApproval
@@ -1305,7 +1585,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SponsorTxRequest"
+              $ref: "#/components/schemas/SubmitApprovalRequest"
       responses:
         "200":
           description: Approval settled on-chain
@@ -1320,6 +1600,24 @@ paths:
                   stellar_lab_url:
                     type: string
                     description: StellarExpert Testnet transaction URL (field name kept for compatibility).
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/approvals/{target}/reject:
     post:
       operationId: rejectApproval
@@ -1354,6 +1652,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApprovalRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /api/v1/wallets/{c_address}/freeze:
     post:
       operationId: freezeWallet
@@ -1399,3 +1711,15 @@ paths:
                     type: boolean
                   cancelled_approvals:
                     type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"

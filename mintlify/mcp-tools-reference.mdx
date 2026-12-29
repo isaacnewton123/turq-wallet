@@ -161,7 +161,7 @@ Server-side policy enforcement on `turq_propose_contract_call`:
   Exported Soroban contract function name (e.g., `attest`, `deposit`, `withdraw`).
 </ParamField>
 <ParamField body="args" type="object[]">
-  Ordered typed arguments (`{"type": "address" | "i128" | "u128" | "i64" | "u64" | "i32" | "u32" | "bool" | "symbol" | "string" | "bytesN32" | "bytes" | "vec", "value": ...}`).
+  Ordered typed arguments (`{"type": "address" | "i128" | "u128" | "i64" | "u64" | "i32" | "u32" | "bool" | "symbol" | "string" | "bytesN32" | "bytes_n_32" | "bytes" | "void" | "vec", "value": ...}`). Enforces ScVal bounds: up to `16` top-level arguments, max nesting depth `8`, max `vec` length `128`, and `256` total encoded argument nodes.
 </ParamField>
 <ParamField body="estimated_value_stroops" type="string" default="0">
   Estimated value at risk in stroops counted against policy caps.
