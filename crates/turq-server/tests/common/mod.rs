@@ -87,6 +87,7 @@ pub struct MockLedgerState {
     pub horizon_txs: HashMap<String, Vec<Value>>,
     pub fail_ledger_entries: bool,
     pub ledger_entries_calls: usize,
+    pub custom_recorded_auth: HashMap<(String, String), Vec<SorobanAuthorizationEntry>>,
 }
 
 impl Default for MockLedgerState {
@@ -118,6 +119,7 @@ impl Default for MockLedgerState {
             horizon_txs: HashMap::new(),
             fail_ledger_entries: false,
             ledger_entries_calls: 0,
+            custom_recorded_auth: HashMap::new(),
         }
     }
 }
@@ -215,6 +217,19 @@ impl MockStellarControl {
 
     pub async fn ledger_entries_calls(&self) -> usize {
         self.ledger.lock().await.ledger_entries_calls
+    }
+
+    pub async fn set_custom_recorded_auth(
+        &self,
+        contract: &str,
+        method: &str,
+        entries: Vec<SorobanAuthorizationEntry>,
+    ) {
+        self.ledger
+            .lock()
+            .await
+            .custom_recorded_auth
+            .insert((contract.to_owned(), method.to_owned()), entries);
     }
 }
 
@@ -1004,6 +1019,14 @@ fn execute_or_sim_host_fn(
                         .insert((target, author_str), "attested".to_owned());
                 }
                 return Ok((ScVal::Void, recorded));
+            }
+
+            if let Some(custom_entries) = state
+                .custom_recorded_auth
+                .get(&(target.clone(), method.clone()))
+                .cloned()
+            {
+                return Ok((ScVal::Void, custom_entries));
             }
 
             // Generic contract simulation for unknown test contracts (e.g. UNVERIFIED_CONTRACT risk test).

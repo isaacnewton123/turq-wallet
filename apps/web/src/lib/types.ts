@@ -240,11 +240,6 @@ export interface WalletActivityItem {
   created_at: string;
 }
 
-export interface AccountActivityResponse {
-  c_address: string;
-  items: WalletActivityItem[];
-}
-
 export interface PublicWalletIdentity {
   c_address: string;
   public_key_hex: string;
