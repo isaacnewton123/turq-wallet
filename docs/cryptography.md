@@ -99,7 +99,7 @@ msg_digest = SHA-256(
 
 #### Browser-to-Server Administrative Proofs (Replay-Protected)
 
-Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
+Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `GET /api/v1/approvals/*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
 
 ```text
 admin_payload =

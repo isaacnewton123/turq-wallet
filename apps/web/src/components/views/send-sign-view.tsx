@@ -2,7 +2,13 @@
 
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import {
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "@/components/form-field";
 import { formatActionableError } from "@/lib/api-client";
 import { encodeTypedScVal } from "@/lib/stellar-xdr";
 import {
@@ -34,7 +40,6 @@ export function SendSignView() {
     approvals,
     activity,
     requestTxApproval,
-    announceNotice,
   } = useWallet();
 
   const initialAsset = searchParams.get("asset")?.trim() ?? "";
@@ -45,6 +50,13 @@ export function SendSignView() {
   const [recipient, setRecipient] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [memoNote, setMemoNote] = useState("");
+
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "customSac" | "recipient" | "amount"
+  >();
+  const customSacRef = useRef<HTMLInputElement>(null);
+  const recipientRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
 
   const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
@@ -120,10 +132,12 @@ export function SendSignView() {
   const isStepForm = activeChoice !== null;
 
   const handleSelectKnownToken = (sac: string) => {
+    clearAllErrors();
     setSelectedChoice(sac);
   };
 
   const handleSelectCustomToken = (prefillSac?: string) => {
+    clearAllErrors();
     if (prefillSac !== undefined) {
       setCustomAssetSac(prefillSac);
     }
@@ -131,6 +145,7 @@ export function SendSignView() {
   };
 
   const handleBackToTokens = () => {
+    clearAllErrors();
     setSelectedChoice(null);
     setDidClearInitialAsset(true);
     if (initialAsset) {
@@ -140,6 +155,7 @@ export function SendSignView() {
 
   const handlePresetPercent = (pct: number) => {
     if (availableStroops <= 0n) return;
+    clearError("amount");
     const part = (availableStroops * BigInt(pct)) / 100n;
     if (part <= 0n) {
       setAmountInput("0");
@@ -148,26 +164,36 @@ export function SendSignView() {
     setAmountInput(formatStroopsToUnits7(part).replace(/\.?0+$/, ""));
   };
 
-  const handleTransferSubmit = async (e: React.FormEvent) => {
+  const handleTransferSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    const nextErrors: FieldErrors<"customSac" | "recipient" | "amount"> = {};
     if (!isValidCAddress(selectedSac)) {
-      announceNotice("error", "Enter a valid token contract address starting with C.");
-      return;
+      nextErrors.customSac = "Enter a valid token contract address starting with C.";
     }
     const cleanRecipient = recipient.trim();
     if (!isValidRecipientAddress(cleanRecipient)) {
-      announceNotice("error", "Enter a valid Stellar wallet address starting with G or C.");
-      return;
+      nextErrors.recipient = "Enter a valid Stellar wallet address starting with G or C.";
     }
 
-    let stroops: bigint;
+    let stroops: bigint | null = null;
     try {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
-      announceNotice("error", formatActionableError(err));
+      nextErrors.amount = formatActionableError(err);
+    }
+
+    if (Object.keys(nextErrors).length > 0 || stroops === null) {
+      setErrors(nextErrors);
+      focusFirstInvalidField(["customSac", "recipient", "amount"], nextErrors, {
+        customSac: customSacRef,
+        recipient: recipientRef,
+        amount: amountRef,
+      });
       return;
     }
+
+    clearAllErrors();
 
     const riskFlags: RiskFlag[] = [];
     if (!knownRecipients.has(cleanRecipient) && activity.length > 0) {
@@ -228,7 +254,7 @@ export function SendSignView() {
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
               spellCheck={false}
-              className="w-full min-w-0 rounded-2xl border border-hairline bg-well py-2.5 pl-10 pr-9 text-sm text-ink placeholder:text-muted/60"
+              className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-sm text-ink placeholder:text-muted"
             />
             {tokenSearch && (
               <button
@@ -357,76 +383,106 @@ export function SendSignView() {
             </button>
           </div>
 
-          <form onSubmit={(e) => void handleTransferSubmit(e)} className="min-w-0 space-y-5">
+          <form onSubmit={(e) => void handleTransferSubmit(e)} noValidate className="min-w-0 space-y-5">
             {activeChoice === "custom" && (
-              <div className="min-w-0">
-                <label htmlFor="custom-sac-input" className="block text-xs font-medium text-ink">
-                  Token contract address (C…)
-                </label>
-                <input
-                  id="custom-sac-input"
-                  type="text"
-                  value={effectiveCustomSac}
-                  onChange={(e) => setCustomAssetSac(e.target.value)}
-                  placeholder="C…"
-                  spellCheck={false}
-                  className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink"
-                />
-              </div>
+              <FormField
+                id="custom-sac-input"
+                label="Token contract address (C…)"
+                error={errors.customSac}
+              >
+                {(fieldProps) => (
+                  <input
+                    {...fieldProps}
+                    ref={customSacRef}
+                    type="text"
+                    value={effectiveCustomSac}
+                    onChange={(e) => {
+                      setCustomAssetSac(e.target.value);
+                      clearError("customSac");
+                    }}
+                    placeholder="C…"
+                    spellCheck={false}
+                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted ${
+                      errors.customSac ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                )}
+              </FormField>
             )}
 
-            <div className="min-w-0">
-              <label htmlFor="transfer-recipient" className="block text-xs font-medium text-ink">
-                Recipient address
-              </label>
-              <input
-                id="transfer-recipient"
-                type="text"
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-                placeholder="Paste G… or C… Stellar address"
-                spellCheck={false}
-                required
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60"
-              />
-            </div>
+            <FormField
+              id="transfer-recipient"
+              label="Recipient address"
+              error={errors.recipient}
+            >
+              {(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  ref={recipientRef}
+                  type="text"
+                  value={recipient}
+                  onChange={(e) => {
+                    setRecipient(e.target.value);
+                    clearError("recipient");
+                  }}
+                  placeholder="Paste G… or C… Stellar address"
+                  spellCheck={false}
+                  required
+                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted ${
+                    errors.recipient ? "border-danger" : "border-input-border"
+                  }`}
+                />
+              )}
+            </FormField>
 
-            <div className="min-w-0 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="transfer-amount" className="text-xs font-medium text-ink">
-                  Amount ({selectedMeta.symbol})
-                </label>
+            <FormField
+              id="transfer-amount"
+              label={`Amount (${selectedMeta.symbol})`}
+              labelClassName="text-xs font-medium text-ink"
+              labelTrailing={
                 <span className="text-xs font-medium tabular-nums text-muted">
                   Available: {formatFriendlyAmount(selectedBalance)} {selectedMeta.symbol}
                 </span>
-              </div>
+              }
+              error={errors.amount}
+              className="min-w-0 space-y-2"
+            >
+              {(fieldProps) => (
+                <>
+                  <input
+                    {...fieldProps}
+                    ref={amountRef}
+                    type="text"
+                    inputMode="decimal"
+                    value={amountInput}
+                    onChange={(e) => {
+                      setAmountInput(e.target.value);
+                      clearError("amount");
+                    }}
+                    placeholder="0.00"
+                    required
+                    className={`w-full min-w-0 rounded-2xl border bg-well px-4 py-3.5 text-xl font-semibold tabular-nums text-ink placeholder:text-muted ${
+                      errors.amount ? "border-danger" : "border-input-border"
+                    }`}
+                  />
 
-              <input
-                id="transfer-amount"
-                type="text"
-                inputMode="decimal"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="0.00"
-                required
-                className="w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3.5 text-xl font-semibold tabular-nums text-ink placeholder:text-muted/50"
-              />
-
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {AMOUNT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.pct}
-                    type="button"
-                    data-testid={`amount-preset-${preset.pct}`}
-                    disabled={availableStroops <= 0n}
-                    onClick={() => handlePresetPercent(preset.pct)}
-                    className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {AMOUNT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.pct}
+                        type="button"
+                        data-testid={`amount-preset-${preset.pct}`}
+                        disabled={availableStroops <= 0n}
+                        onClick={() => handlePresetPercent(preset.pct)}
+                        className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </FormField>
 
             <div className="min-w-0">
               <label htmlFor="transfer-memo" className="block text-xs font-medium text-ink">
@@ -438,7 +494,7 @@ export function SendSignView() {
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?"
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted"
               />
             </div>
 

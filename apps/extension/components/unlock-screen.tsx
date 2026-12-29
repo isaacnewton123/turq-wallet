@@ -1,5 +1,5 @@
 import { KeyRound, Maximize2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -13,10 +13,17 @@ export function UnlockScreen() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const errorId = useId();
+  const passphraseRef = useRef<HTMLInputElement>(null);
 
-  const handleUnlock = async (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !passphrase) return;
+    if (busy) return;
+    if (!passphrase) {
+      setErrorMsg("Enter your password to unlock your wallet.");
+      passphraseRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -24,6 +31,7 @@ export function UnlockScreen() {
       setPassphrase("");
     } catch (err) {
       setErrorMsg(formatActionableError(err));
+      passphraseRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -82,26 +90,35 @@ export function UnlockScreen() {
             </div>
           )}
 
-          <form onSubmit={(e) => void handleUnlock(e)} className="mt-4 space-y-3.5">
+          <form noValidate onSubmit={(e) => void handleUnlock(e)} className="mt-4 space-y-3.5">
             <div>
               <label htmlFor="unlock-passphrase" className="block text-xs font-medium text-ink">
                 Password
               </label>
               <input
+                ref={passphraseRef}
                 id="unlock-passphrase"
                 type="password"
                 value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
+                onChange={(e) => {
+                  setPassphrase(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 placeholder="Enter password"
                 autoComplete="current-password"
                 autoFocus
                 required
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60"
+                aria-invalid={Boolean(errorMsg)}
+                aria-describedby={errorMsg ? errorId : undefined}
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted ${
+                  errorMsg ? "border-danger" : "border-input-border"
+                }`}
               />
             </div>
 
             {errorMsg && (
               <div
+                id={errorId}
                 role="alert"
                 className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
               >

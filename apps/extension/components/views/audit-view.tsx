@@ -8,7 +8,8 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { FormField, focusFirstInvalidField, useFormErrors } from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -78,8 +79,11 @@ export function AuditView() {
 
   const [selectedAssetSac, setSelectedAssetSac] = useState<string>(NATIVE_XLM_SAC_TESTNET);
   const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
+  const tokenGroupName = useId();
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
+  const { errors, setError, clearError } = useFormErrors<"gAddress">();
+  const gAddressRef = useRef<HTMLInputElement>(null);
 
   const applyAuditReport = useCallback((res: ClassicAuditReport) => {
     setReport(res);
@@ -91,9 +95,12 @@ export function AuditView() {
     async (targetG: string) => {
       const clean = targetG.trim();
       if (!isValidGAddress(clean)) {
-        announceNotice("error", "Enter a classic Stellar address starting with G.");
+        const message = "Enter a classic Stellar address starting with G.";
+        setError("gAddress", message);
+        focusFirstInvalidField(["gAddress"], { gAddress: message }, { gAddress: gAddressRef });
         return;
       }
+      clearError("gAddress");
       setLoading(true);
       try {
         applyAuditReport(await turqApi.auditClassicAccount(clean));
@@ -103,7 +110,7 @@ export function AuditView() {
         setLoading(false);
       }
     },
-    [announceNotice, applyAuditReport],
+    [announceNotice, applyAuditReport, clearError, setError],
   );
 
   useEffect(() => {
@@ -184,30 +191,43 @@ export function AuditView() {
             e.preventDefault();
             void runAudit(gAddressInput);
           }}
+          noValidate
           className="space-y-3"
         >
-          <label htmlFor="audit-g-input" className="block text-xs font-medium text-ink">
-            Classic Stellar address (G…)
-          </label>
-          <div className={`flex gap-2.5 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"}`}>
-            <input
-              id="audit-g-input"
-              type="text"
-              value={gAddressInput}
-              onChange={(e) => setGAddressInput(e.target.value)}
-              placeholder="Paste G… address to check"
-              spellCheck={false}
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:flex-1 sm:text-sm"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:text-sm"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              {loading ? "Checking…" : "Check account"}
-            </button>
-          </div>
+          <FormField
+            id="audit-g-input"
+            label="Classic Stellar address (G…)"
+            error={errors.gAddress}
+            className="space-y-3"
+          >
+            {(fieldProps) => (
+              <div className={`flex gap-2.5 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"}`}>
+                <input
+                  {...fieldProps}
+                  ref={gAddressRef}
+                  type="text"
+                  value={gAddressInput}
+                  onChange={(e) => {
+                    setGAddressInput(e.target.value);
+                    clearError("gAddress");
+                  }}
+                  placeholder="Paste G… address to check"
+                  spellCheck={false}
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:text-sm ${
+                    errors.gAddress ? "border-danger" : "border-input-border"
+                  }`}
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:text-sm"
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  {loading ? "Checking…" : "Check account"}
+                </button>
+              </div>
+            )}
+          </FormField>
         </form>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -403,53 +423,61 @@ export function AuditView() {
             </p>
 
             <div className="space-y-4">
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-ink">1. Choose token to move</span>
-                <div
-                  role="radiogroup"
-                  aria-label="Choose token to move"
-                  className="flex flex-wrap gap-2"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedAssetSac === NATIVE_XLM_SAC_TESTNET}
-                    onClick={() => {
-                      setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
-                      setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
-                    }}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-2 block text-xs font-medium text-ink">
+                  1. Choose token to move
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  <label
+                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
                       selectedAssetSac === NATIVE_XLM_SAC_TESTNET
                         ? "border-primary bg-secondary-container text-on-secondary-container"
                         : "border-hairline bg-well text-ink hover:bg-container-high"
                     }`}
                   >
-                    XLM ({formatFriendlyAmount(report.xlm_migratable_stroops)})
-                  </button>
+                    <input
+                      type="radio"
+                      name={tokenGroupName}
+                      value={NATIVE_XLM_SAC_TESTNET}
+                      checked={selectedAssetSac === NATIVE_XLM_SAC_TESTNET}
+                      onChange={() => {
+                        setSelectedAssetSac(NATIVE_XLM_SAC_TESTNET);
+                        setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
+                      }}
+                      className="sr-only"
+                    />
+                    <span>XLM ({formatFriendlyAmount(report.xlm_migratable_stroops)})</span>
+                  </label>
                   {report.assets.map((a) => {
                     const active = selectedAssetSac === a.sac_address;
                     return (
-                      <button
+                      <label
                         key={a.sac_address}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => {
-                          setSelectedAssetSac(a.sac_address);
-                          setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
-                        }}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
                           active
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
                         }`}
                       >
-                        {a.code} ({formatFriendlyAmount(a.migratable_stroops)})
-                      </button>
+                        <input
+                          type="radio"
+                          name={tokenGroupName}
+                          value={a.sac_address}
+                          checked={active}
+                          onChange={() => {
+                            setSelectedAssetSac(a.sac_address);
+                            setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
+                          }}
+                          className="sr-only"
+                        />
+                        <span>
+                          {a.code} ({formatFriendlyAmount(a.migratable_stroops)})
+                        </span>
+                      </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -470,7 +498,7 @@ export function AuditView() {
                   inputMode="decimal"
                   value={migrationUnitsInput}
                   onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink"
+                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink"
                 />
               </div>
             </div>

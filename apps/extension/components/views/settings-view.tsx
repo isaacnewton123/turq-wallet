@@ -10,8 +10,9 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
+import { FormField, focusFirstInvalidField, useFormErrors } from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
@@ -43,6 +44,7 @@ const AUTO_LOCK_OPTIONS = [
 
 export function SettingsView() {
   const { push, searchParams } = useExtensionRouter();
+  const autoLockGroupName = useId();
   const {
     isCompact,
     identity,
@@ -69,6 +71,12 @@ export function SettingsView() {
   const [rotateAck, setRotateAck] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [showFullPk, setShowFullPk] = useState(false);
+
+  type SettingsField = "maxPerTx" | "rotatePkHex" | "rotateAck";
+  const { errors, setError, setErrors, clearError } = useFormErrors<SettingsField>();
+  const maxPerTxRef = useRef<HTMLInputElement>(null);
+  const rotatePkHexRef = useRef<HTMLInputElement>(null);
+  const rotateAckRef = useRef<HTMLInputElement>(null);
 
   const [sites, setSites] = useState<ConnectedSiteRecord[]>([]);
   const [apiUrlInput, setApiUrlInput] = useState(() => getCachedEndpoints().apiUrl);
@@ -100,7 +108,7 @@ export function SettingsView() {
     push("/");
   };
 
-  const handleExportMnemonic = async (e: React.FormEvent) => {
+  const handleExportMnemonic = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       const phrase = await cryptoWorker.exportMnemonic(revealPassphrase);
@@ -115,15 +123,19 @@ export function SettingsView() {
     let scArg;
     let summary: string;
     if (clear) {
+      clearError("maxPerTx");
       scArg = encodeTypedScVal("option_i128", "none");
       summary = "Remove per-transaction spending limit";
     } else {
       try {
         const stroops = parseUnits7ToStroops(maxPerTxInput);
+        clearError("maxPerTx");
         scArg = encodeTypedScVal("option_i128", stroops.toString());
         summary = `Set per-transaction spending limit to ${formatFriendlyAmount(stroops)} XLM`;
       } catch (err) {
-        announceNotice("error", formatActionableError(err));
+        const msg = formatActionableError(err);
+        setError("maxPerTx", msg);
+        focusFirstInvalidField(["maxPerTx"], { maxPerTx: msg }, { maxPerTx: maxPerTxRef });
         return;
       }
     }
@@ -138,17 +150,29 @@ export function SettingsView() {
     });
   };
 
-  const handleRotateSigner = async (e: React.FormEvent) => {
+  const handleRotateSigner = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
+    const nextErrors: Partial<Record<SettingsField, string>> = {};
     if (!/^[0-9a-fA-F]{3904}$/.test(cleanHex)) {
-      announceNotice("error", "Replacement public key must be 3,904 hex characters (1,952 bytes).");
-      return;
+      nextErrors.rotatePkHex = "Replacement public key must be 3,904 hex characters (1,952 bytes).";
     }
     if (!rotateAck) {
-      announceNotice("error", "Confirm that you hold the recovery phrase for the replacement key.");
+      nextErrors.rotateAck = "Confirm that you hold the recovery phrase for the replacement key.";
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors({
+        ...(errors.maxPerTx ? { maxPerTx: errors.maxPerTx } : {}),
+        ...nextErrors,
+      });
+      focusFirstInvalidField(["rotatePkHex", "rotateAck"], nextErrors, {
+        rotatePkHex: rotatePkHexRef,
+        rotateAck: rotateAckRef,
+      });
       return;
     }
+    clearError("rotatePkHex");
+    clearError("rotateAck");
 
     const receipt = await requestTxApproval({
       originLabel: "Key rotation",
@@ -178,7 +202,7 @@ export function SettingsView() {
     announceNotice("info", "Disconnected all websites.");
   };
 
-  const handleSaveEndpoints = async (e: React.FormEvent) => {
+  const handleSaveEndpoints = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (endpointBusy) return;
     setEndpointBusy(true);
@@ -251,28 +275,34 @@ export function SettingsView() {
             <p className="text-xs text-muted">Lock automatically when inactive.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-label="Auto-lock timer"
-              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
-            >
-              {AUTO_LOCK_OPTIONS.map((opt) => (
-                <button
-                  key={opt.minutes}
-                  type="button"
-                  role="radio"
-                  aria-checked={autoLockMinutes === opt.minutes}
-                  onClick={() => void setAutoLockMinutes(opt.minutes)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                    autoLockMinutes === opt.minutes
-                      ? "bg-tab-active text-ink"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <fieldset className="min-w-0 border-0 p-0">
+              <legend className="sr-only">Auto-lock timer</legend>
+              <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+                {AUTO_LOCK_OPTIONS.map((opt) => {
+                  const active = autoLockMinutes === opt.minutes;
+                  return (
+                    <label
+                      key={opt.minutes}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
+                        active
+                          ? "bg-tab-active text-ink"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={autoLockGroupName}
+                        value={opt.minutes}
+                        checked={active}
+                        onChange={() => void setAutoLockMinutes(opt.minutes)}
+                        className="sr-only"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
             <button
               type="button"
               onClick={() => void lock()}
@@ -288,9 +318,9 @@ export function SettingsView() {
           <div className="flex items-center gap-2.5">
             <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
-              <h3 className="text-sm font-semibold text-ink">
+              <h2 className="text-sm font-semibold text-ink">
                 {isFrozen ? "Wallet is paused" : "Emergency pause"}
-              </h3>
+              </h2>
               <p className="text-xs text-muted">
                 Block outgoing transfers and AI assistant requests.
               </p>
@@ -377,18 +407,31 @@ export function SettingsView() {
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <label htmlFor="max-pertx-input" className="sr-only">
-            Spending limit in XLM
-          </label>
-          <input
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+          <FormField
             id="max-pertx-input"
-            type="text"
-            inputMode="decimal"
-            value={maxPerTxInput}
-            onChange={(e) => setMaxPerTxInput(e.target.value)}
-            className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink sm:flex-1"
-          />
+            label="Spending limit in XLM"
+            srOnlyLabel
+            error={errors.maxPerTx}
+            className="min-w-0 w-full sm:flex-1"
+          >
+            {(props) => (
+              <input
+                {...props}
+                ref={maxPerTxRef}
+                type="text"
+                inputMode="decimal"
+                value={maxPerTxInput}
+                onChange={(e) => {
+                  setMaxPerTxInput(e.target.value);
+                  clearError("maxPerTx");
+                }}
+                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink ${
+                  errors.maxPerTx ? "border-danger" : "border-input-border"
+                }`}
+              />
+            )}
+          </FormField>
           <button
             type="button"
             onClick={() => void handleSetMaxPerTx(false)}
@@ -442,7 +485,7 @@ export function SettingsView() {
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words"
               required
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2 text-xs text-ink sm:flex-1"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink sm:flex-1 placeholder:text-muted"
             />
             <button
               type="submit"
@@ -496,7 +539,7 @@ export function SettingsView() {
                   value={apiUrlInput}
                   onChange={(e) => setApiUrlInput(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                 />
               </div>
               <div>
@@ -509,7 +552,7 @@ export function SettingsView() {
                   value={rpcUrlInput}
                   onChange={(e) => setRpcUrlInput(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                 />
               </div>
               <button
@@ -568,41 +611,78 @@ export function SettingsView() {
             </div>
             <button
               type="button"
+              aria-expanded={showFullPk}
+              aria-controls="full-public-key-hex"
               onClick={() => setShowFullPk((v) => !v)}
               className="font-semibold text-primary hover:underline"
             >
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="max-h-28 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
+              <pre
+                id="full-public-key-hex"
+                className="max-h-28 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
+              >
                 {identity.public_key_hex}
               </pre>
             )}
           </div>
 
-          <form onSubmit={(e) => void handleRotateSigner(e)} className="space-y-3 rounded-2xl bg-card p-3.5">
+          <form
+            noValidate
+            onSubmit={(e) => void handleRotateSigner(e)}
+            className="space-y-3 rounded-2xl bg-card p-3.5"
+          >
             <p className="font-semibold text-ink">Rotate ML-DSA-65 signing key</p>
-            <label htmlFor="rotate-pk-hex" className="sr-only">
-              Replacement 1952-byte ML-DSA-65 public key hex
-            </label>
-            <input
+            <FormField
               id="rotate-pk-hex"
-              type="text"
-              value={rotatePkHex}
-              onChange={(e) => setRotatePkHex(e.target.value)}
-              placeholder="3,904 hex chars (1,952 bytes)"
-              className="w-full rounded-xl border border-hairline bg-well px-3 py-2 font-mono text-xs text-ink"
-            />
-            <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">
-              <input
-                id="rotate-ack"
-                type="checkbox"
-                checked={rotateAck}
-                onChange={(e) => setRotateAck(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[var(--primary)]"
-              />
-              I hold the recovery phrase for this replacement key.
-            </label>
+              label="Replacement 1952-byte ML-DSA-65 public key hex"
+              srOnlyLabel
+              error={errors.rotatePkHex}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  ref={rotatePkHexRef}
+                  type="text"
+                  value={rotatePkHex}
+                  onChange={(e) => {
+                    setRotatePkHex(e.target.value);
+                    clearError("rotatePkHex");
+                  }}
+                  placeholder="3,904 hex chars (1,952 bytes)"
+                  className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                    errors.rotatePkHex ? "border-danger" : "border-input-border"
+                  }`}
+                />
+              )}
+            </FormField>
+            <div className="space-y-1">
+              <label
+                htmlFor="rotate-ack"
+                className="flex cursor-pointer items-center gap-2 text-[11px] text-muted"
+              >
+                <input
+                  ref={rotateAckRef}
+                  id="rotate-ack"
+                  type="checkbox"
+                  checked={rotateAck}
+                  aria-invalid={Boolean(errors.rotateAck)}
+                  aria-describedby={errors.rotateAck ? "rotate-ack-error" : undefined}
+                  onChange={(e) => {
+                    setRotateAck(e.target.checked);
+                    clearError("rotateAck");
+                  }}
+                  className="h-3.5 w-3.5 accent-[var(--primary)]"
+                />
+                I hold the recovery phrase for this replacement key.
+              </label>
+              {errors.rotateAck && (
+                <p id="rotate-ack-error" className="text-xs font-medium text-danger">
+                  {errors.rotateAck}
+                </p>
+              )}
+            </div>
             <button
               type="submit"
               className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution hover:bg-container-high"

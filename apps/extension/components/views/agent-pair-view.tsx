@@ -1,5 +1,12 @@
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  FieldsetGroup,
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "@/components/form-field";
 import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
   ReviewErrorBox,
@@ -48,6 +55,15 @@ export function AgentPairView() {
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
+  const expirationGroupName = useId();
+
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "perTx" | "daily" | "scopes"
+  >();
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const perTxRef = useRef<HTMLInputElement>(null);
+  const dailyRef = useRef<HTMLInputElement>(null);
+  const firstScopeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!pairingId) {
@@ -126,6 +142,7 @@ export function AgentPairView() {
     scopes.includes("propose:transfer") || scopes.includes("propose:contract_call");
 
   const toggleScope = (scope: TokenScope) => {
+    clearError("scopes");
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
@@ -133,24 +150,44 @@ export function AgentPairView() {
 
   const handleApprove = async () => {
     if (busy || !isPending) return;
+    const nextErrors: FieldErrors<"perTx" | "daily" | "scopes"> = {};
+
+    let perTxStroops: bigint | null = null;
+    try {
+      perTxStroops = parseUnits7ToStroops(perTxXlm);
+    } catch (err) {
+      nextErrors.perTx = formatActionableError(err);
+    }
+
+    let dailyStroops: bigint | null = null;
+    try {
+      dailyStroops = parseUnits7ToStroops(dailyXlm);
+    } catch (err) {
+      nextErrors.daily = formatActionableError(err);
+    }
+
+    if (perTxStroops !== null && dailyStroops !== null && perTxStroops > dailyStroops) {
+      nextErrors.perTx = "Max per request cannot be higher than the daily limit.";
+    }
+
     if (scopes.length === 0) {
-      announceNotice("error", "Select at least one permission before connecting.");
+      nextErrors.scopes = "Select at least one permission before connecting.";
+    }
+
+    if (Object.keys(nextErrors).length > 0 || perTxStroops === null || dailyStroops === null) {
+      setErrors(nextErrors);
+      if (detailsRef.current) {
+        detailsRef.current.open = true;
+      }
+      focusFirstInvalidField(["perTx", "daily", "scopes"], nextErrors, {
+        perTx: perTxRef,
+        daily: dailyRef,
+        scopes: firstScopeRef,
+      });
       return;
     }
 
-    let perTxStroops: bigint;
-    let dailyStroops: bigint;
-    try {
-      perTxStroops = parseUnits7ToStroops(perTxXlm);
-      dailyStroops = parseUnits7ToStroops(dailyXlm);
-    } catch (err) {
-      announceNotice("error", formatActionableError(err));
-      return;
-    }
-    if (perTxStroops > dailyStroops) {
-      announceNotice("error", "Max per request cannot be higher than the daily limit.");
-      return;
-    }
+    clearAllErrors();
 
     setBusy(true);
     try {
@@ -291,7 +328,10 @@ export function AgentPairView() {
         </div>
       </div>
 
-      <details className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well">
+      <details
+        ref={detailsRef}
+        className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well"
+      >
         <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-container [&::-webkit-details-marker]:hidden">
           <span>View Details &amp; Limits</span>
           <ChevronDown
@@ -330,78 +370,112 @@ export function AgentPairView() {
                   type="text"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="pair-pertx-input" className="block text-[11px] font-medium text-ink">
-                    Max per request (XLM)
-                  </label>
-                  <input
-                    id="pair-pertx-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={perTxXlm}
-                    onChange={(e) => setPerTxXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pair-daily-input" className="block text-[11px] font-medium text-ink">
-                    Daily limit (XLM)
-                  </label>
-                  <input
-                    id="pair-daily-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={dailyXlm}
-                    onChange={(e) => setDailyXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Expires after</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXPIRATION_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => setTtlSeconds(opt.seconds)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                        ttlSeconds === opt.seconds
-                          ? "bg-tab-active text-ink"
-                          : "border border-hairline bg-card text-muted hover:text-ink"
+                <FormField
+                  id="pair-pertx-input"
+                  label="Max per request (XLM)"
+                  labelClassName="block text-[11px] font-medium text-ink"
+                  error={errors.perTx}
+                >
+                  {(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      ref={perTxRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={perTxXlm}
+                      onChange={(e) => {
+                        setPerTxXlm(e.target.value);
+                        clearError("perTx");
+                      }}
+                      className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                        errors.perTx ? "border-danger" : "border-input-border"
                       }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  id="pair-daily-input"
+                  label="Daily limit (XLM)"
+                  labelClassName="block text-[11px] font-medium text-ink"
+                  error={errors.daily}
+                >
+                  {(fieldProps) => (
+                    <input
+                      {...fieldProps}
+                      ref={dailyRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={dailyXlm}
+                      onChange={(e) => {
+                        setDailyXlm(e.target.value);
+                        clearError("daily");
+                      }}
+                      className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                        errors.daily ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Granted scopes</span>
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
+                  Expires after
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
-                  {ALL_SCOPES.map((item) => (
-                    <label
-                      key={item.scope}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={scopes.includes(item.scope)}
-                        onChange={() => toggleScope(item.scope)}
-                        className="h-3 w-3 accent-[var(--primary)]"
-                      />
-                      {item.label}
-                    </label>
-                  ))}
+                  {EXPIRATION_OPTIONS.map((opt) => {
+                    const active = ttlSeconds === opt.seconds;
+                    return (
+                      <label
+                        key={opt.seconds}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
+                          active
+                            ? "bg-tab-active text-ink"
+                            : "border border-hairline bg-card text-muted hover:text-ink"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={expirationGroupName}
+                          value={opt.seconds}
+                          checked={active}
+                          onChange={() => setTtlSeconds(opt.seconds)}
+                          className="sr-only"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
-              </div>
+              </fieldset>
+
+              <FieldsetGroup
+                legend="Granted scopes"
+                legendClassName="block text-[11px] font-medium text-ink"
+                contentClassName="mt-1.5 flex flex-wrap gap-1.5"
+                error={errors.scopes}
+              >
+                {ALL_SCOPES.map((item, idx) => (
+                  <label
+                    key={item.scope}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
+                  >
+                    <input
+                      ref={idx === 0 ? firstScopeRef : undefined}
+                      type="checkbox"
+                      checked={scopes.includes(item.scope)}
+                      onChange={() => toggleScope(item.scope)}
+                      className="h-3 w-3 accent-[var(--primary)]"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </FieldsetGroup>
             </div>
           )}
         </div>
