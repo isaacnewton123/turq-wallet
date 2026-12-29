@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AgentsView } from "@/components/views/agents-view";
+import { AgentsView } from "@turq/wallet-ui";
 
 export default function AgentsPage() {
   return (

@@ -188,6 +188,9 @@ importers:
       '@stellar/stellar-sdk':
         specifier: ^17.5.0
         version: 17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      '@turq/wallet-ui':
+        specifier: file:../../packages/wallet-ui
+        version: file:../../packages/wallet-ui(@stellar/stellar-sdk@17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(lucide-react@1.93.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: ^1.93.0
         version: 1.93.0(@types/react@19.3.4)(react@19.3.1)
@@ -1306,6 +1309,14 @@ packages:
 
   '@tailwindcss/turbopack@4.3.3':
     resolution: {integrity: sha512-FgL4wRgItNdXcDjcgYUSd59gNsWqNVK4GotjZimZMmt7OOIkRNqH2QEUcRXLdBDXvwTsi5rkYxDxzfrFUkmObQ==}
+
+  '@turq/wallet-ui@file:../../packages/wallet-ui':
+    resolution: {directory: ../../packages/wallet-ui, type: directory}
+    peerDependencies:
+      '@stellar/stellar-sdk': ^17.0.0
+      lucide-react: ^1.0.0
+      react: ^19.0.0
+      react-dom: ^19.0.0
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -4059,6 +4070,13 @@ snapshots:
       '@tailwindcss/node': 4.3.3
       '@tailwindcss/oxide': 4.3.3
       tailwindcss: 4.3.3
+
+  '@turq/wallet-ui@file:../../packages/wallet-ui(@stellar/stellar-sdk@17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))(lucide-react@1.93.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@stellar/stellar-sdk': 17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      lucide-react: 1.93.0(@types/react@19.3.4)(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   '@types/chai@5.2.3':
     dependencies:

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ExploreView } from "@/components/views/explore-view";
+import { ExploreView } from "@turq/wallet-ui";
 
 export default function ExplorePage() {
   return (

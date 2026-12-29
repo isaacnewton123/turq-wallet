@@ -1,0 +1,600 @@
+"use client";
+
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePlatformAdapter } from "../../context/platform-adapter";
+import { useWallet } from "../../context/wallet-context";
+import type { ClassicAuditReport, ExposureTier } from "../../types";
+import { TechDetails } from "../tech-details";
+
+function tierSummary(tier: ExposureTier): { title: string; style: string } {
+  switch (tier) {
+    case "EXPOSED_ACTIVE_ED25519":
+      return {
+        title: "Recommend upgrading: signing key is visible on Stellar",
+        style: "border-danger/30 bg-danger-container text-on-danger-container",
+      };
+    case "EXPOSED_MULTISIG_ED25519":
+      return {
+        title: "Recommend upgrading: multisig keys are visible on Stellar",
+        style: "border-danger/30 bg-danger-container text-on-danger-container",
+      };
+    case "DORMANT_STRKEY_PUBLIC":
+      return {
+        title: "Low immediate risk: account has never signed outbound transactions",
+        style: "border-caution/30 bg-container text-caution",
+      };
+    case "LOCKED_ISSUER_OR_CONTRACT_MANAGED":
+      return {
+        title: "Locked: classic signing key is disabled",
+        style: "border-primary/25 bg-secondary-container text-on-secondary-container",
+      };
+    case "UNFUNDED":
+      return {
+        title: "Not yet activated on Stellar",
+        style: "border-hairline bg-well text-muted",
+      };
+  }
+}
+
+export function AuditView() {
+  const { navigation, services } = usePlatformAdapter();
+  const { isCompact, identity, relayerGAddress, refreshWalletState, announceNotice } = useWallet();
+
+  const stroopsToEditableUnits = useCallback(
+    (stroops: string): string => {
+      try {
+        if (BigInt(stroops || "0") <= 0n) return "0";
+        return services.stroops.formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+      } catch {
+        return "0";
+      }
+    },
+    [services.stroops],
+  );
+
+  const initialQueryG = navigation.searchParams.get("g") ?? "";
+  const [gAddressInput, setGAddressInput] = useState(initialQueryG);
+  const [loading, setLoading] = useState(false);
+  const [report, setReport] = useState<ClassicAuditReport | null>(null);
+
+  const [selectedAssetSac, setSelectedAssetSac] = useState<string>(
+    services.stroops.NATIVE_XLM_SAC_TESTNET,
+  );
+  const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
+  const [copiedXdr, setCopiedXdr] = useState(false);
+  const [copiedCli, setCopiedCli] = useState(false);
+
+  const applyAuditReport = useCallback(
+    (res: ClassicAuditReport) => {
+      setReport(res);
+      setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
+      setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
+    },
+    [services.stroops.NATIVE_XLM_SAC_TESTNET, stroopsToEditableUnits],
+  );
+
+  const runAudit = useCallback(
+    async (targetG: string) => {
+      const clean = targetG.trim();
+      if (!services.stroops.isValidGAddress(clean)) {
+        announceNotice("error", "Enter a classic Stellar address starting with G.");
+        return;
+      }
+      setLoading(true);
+      try {
+        applyAuditReport(await services.api.auditClassicAccount(clean));
+      } catch (err) {
+        announceNotice("error", services.formatActionableError(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [announceNotice, applyAuditReport, services],
+  );
+
+  useEffect(() => {
+    if (!initialQueryG || !services.stroops.isValidGAddress(initialQueryG)) return;
+    let active = true;
+    void services.api
+      .auditClassicAccount(initialQueryG.trim())
+      .then((res) => {
+        if (active) applyAuditReport(res);
+      })
+      .catch((err) => {
+        if (active) announceNotice("error", services.formatActionableError(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [announceNotice, applyAuditReport, initialQueryG, services]);
+
+  const selectedMaxStroops = useMemo(() => {
+    if (!report) return "0";
+    if (selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET) {
+      return report.xlm_migratable_stroops;
+    }
+    return (
+      report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0"
+    );
+  }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
+
+  const migrationPlan = useMemo(() => {
+    if (!report || !identity?.c_address) return null;
+    try {
+      const amt = services.stroops.parseUnits7ToStroops(migrationUnitsInput);
+      return services.stellarXdr.buildClassicMigrationXdrAndCli({
+        fromGAddress: report.g_address,
+        toCAddress: identity.c_address,
+        sacAddress: selectedAssetSac,
+        amountStroops: amt,
+        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      });
+    } catch {
+      return null;
+    }
+  }, [identity, migrationUnitsInput, report, selectedAssetSac, services]);
+
+  if (!identity) return null;
+
+  const copyText = async (text: string, which: "xdr" | "cli") => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (which === "xdr") {
+        setCopiedXdr(true);
+        setTimeout(() => setCopiedXdr(false), 1800);
+        announceNotice("success", "Transaction payload copied.", { durationMs: 2400 });
+      } else {
+        setCopiedCli(true);
+        setTimeout(() => setCopiedCli(false), 1800);
+        announceNotice("success", "CLI command copied.", { durationMs: 2400 });
+      }
+    } catch {
+      // Clipboard API can fail in restricted browser contexts.
+    }
+  };
+
+  return (
+    <div
+      className={`mx-auto w-full min-w-0 max-w-[640px] ${isCompact ? "space-y-4" : "space-y-5"}`}
+    >
+      <div>
+        <h1
+          className={
+            isCompact
+              ? "text-xl font-semibold text-ink"
+              : "text-2xl font-semibold text-ink sm:text-[28px]"
+          }
+        >
+          Safety Check &amp; Upgrade
+        </h1>
+        <p className="mt-1 text-xs text-muted sm:text-sm">
+          Check any classic <code className="font-mono text-primary">G…</code> address and prepare a safe transfer into your Turq wallet.
+        </p>
+      </div>
+
+      <section className={`surface-sheet min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runAudit(gAddressInput);
+          }}
+          className="space-y-3"
+        >
+          <label htmlFor="audit-g-input" className="block text-xs font-medium text-ink">
+            Classic Stellar address (G…)
+          </label>
+          <div
+            className={`flex gap-2.5 ${
+              isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"
+            }`}
+          >
+            <input
+              id="audit-g-input"
+              type="text"
+              value={gAddressInput}
+              onChange={(e) => setGAddressInput(e.target.value)}
+              placeholder="Paste G… address to check"
+              spellCheck={false}
+              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:flex-1 sm:px-4 sm:py-3 sm:text-sm"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:px-6 sm:text-sm"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              {loading ? "Checking…" : "Check account"}
+            </button>
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-muted">Quick check:</span>
+          {relayerGAddress && (
+            <button
+              type="button"
+              onClick={() => {
+                setGAddressInput(relayerGAddress);
+                void runAudit(relayerGAddress);
+              }}
+              className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+            >
+              Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setGAddressInput(services.stroops.USDC_ISSUER_TESTNET);
+              void runAudit(services.stroops.USDC_ISSUER_TESTNET);
+            }}
+            className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-ink transition-colors duration-150 hover:bg-container-high"
+          >
+            USDC Issuer ({services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
+          </button>
+        </div>
+      </section>
+
+      {report && (
+        <div
+          className={isCompact ? "space-y-4" : "space-y-5"}
+          data-testid="audit-report-panel"
+        >
+          <div className={`min-w-0 ${isCompact ? "space-y-4" : "space-y-5"}`}>
+            <section
+              className={`surface-sheet min-w-0 ${isCompact ? "space-y-4 p-4" : "space-y-5 p-6 sm:p-7"}`}
+            >
+              <div
+                data-testid="audit-exposure-tier"
+                className={`rounded-2xl border p-3.5 text-xs font-semibold sm:p-4 sm:text-sm ${tierSummary(report.exposure_tier).style}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-2 break-words [overflow-wrap:anywhere]">
+                    <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{tierSummary(report.exposure_tier).title}</span>
+                  </span>
+                  <a
+                    href={services.stroops.stellarExpertAccountUrl(report.g_address)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 font-mono text-xs underline-offset-2 hover:underline"
+                    translate="no"
+                  >
+                    <span>{services.stroops.truncateStrKey(report.g_address, 6, 6)}</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+
+              <p className="text-xs leading-relaxed text-ink break-words [overflow-wrap:anywhere] sm:text-sm">
+                {report.recommended_action}
+              </p>
+
+              <div
+                className={`grid grid-cols-1 gap-2.5 ${
+                  isCompact ? "" : "sm:grid-cols-3 sm:gap-3"
+                }`}
+              >
+                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+                  <span className="text-muted">Total XLM on account</span>
+                  <p className="mt-1 text-base font-semibold tabular-nums text-ink sm:text-lg">
+                    {services.stroops.formatFriendlyAmount(report.xlm_balance_stroops)} XLM
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+                  <span className="text-muted">Required Stellar reserve</span>
+                  <p className="mt-1 text-base font-semibold tabular-nums text-muted sm:text-lg">
+                    {services.stroops.formatFriendlyAmount(report.xlm_reserve_stroops)} XLM
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-2xl bg-secondary-container p-3.5 text-xs sm:p-4">
+                  <span className="font-medium text-on-secondary-container">Ready to move</span>
+                  <p
+                    data-testid="audit-migratable-xlm"
+                    className="mt-1 text-base font-semibold tabular-nums text-primary sm:text-lg"
+                  >
+                    {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)} XLM
+                  </p>
+                </div>
+              </div>
+
+              <TechDetails label="Account security details" testId="audit-tech-details">
+                <div
+                  className={`grid grid-cols-1 gap-2.5 ${
+                    isCompact ? "" : "sm:grid-cols-2 sm:gap-3"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="text-muted">Classification</span>
+                    <p className="mt-0.5 break-all font-mono text-ink">{report.exposure_tier}</p>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-muted">Master key weight</span>
+                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                      {report.master_key_weight}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-muted">Ed25519 signers</span>
+                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                      {report.ed25519_signers_count}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-muted">Thresholds (L/M/H)</span>
+                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                      {report.thresholds.low}/{report.thresholds.med}/{report.thresholds.high}
+                    </p>
+                  </div>
+                </div>
+              </TechDetails>
+            </section>
+
+            {/* Other Tokens & Restrictions */}
+            <section
+              className={`surface-sheet ${isCompact ? "space-y-3 p-4" : "space-y-4 p-6 sm:p-7"}`}
+            >
+              <h2 className="text-sm font-semibold text-ink sm:text-base">
+                Tokens &amp; issuer rules
+              </h2>
+
+              {report.assets.length === 0 ? (
+                <p className="text-xs text-muted">Only XLM is held on this classic account.</p>
+              ) : (
+                <div className="divide-y divide-hairline">
+                  {report.assets.map((asset) => (
+                    <div
+                      key={`${asset.code}-${asset.issuer}`}
+                      data-testid={`audit-asset-${asset.code}`}
+                      className="space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 sm:space-y-2.5 sm:py-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-semibold text-ink">{asset.code}</span>
+                          <span className="ml-2 text-muted" translate="no">
+                            Issued by {services.stroops.truncateStrKey(asset.issuer, 5, 5)}
+                          </span>
+                        </div>
+                        <span className="text-sm font-semibold tabular-nums text-ink">
+                          {services.stroops.formatFriendlyAmount(asset.balance_stroops)} {asset.code}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {asset.flags.auth_clawback_enabled && (
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                            Issuer can reclaim tokens (Clawback enabled)
+                          </span>
+                        )}
+                        {asset.flags.auth_required && (
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                            Issuer approval required
+                          </span>
+                        )}
+                        {asset.flags.auth_revocable && (
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                            Issuer can freeze transfers
+                          </span>
+                        )}
+                      </div>
+
+                      {asset.blocking_reasons.length > 0 && (
+                        <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 break-words [overflow-wrap:anywhere]">
+                            {asset.blocking_reasons.map((reason, idx) => (
+                              <li key={idx}>{reason}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Non-Custodial Guided Migration Steps */}
+          <section
+            data-testid="migration-wizard"
+            className={`surface-sheet h-fit min-w-0 space-y-4 ${
+              isCompact ? "p-4" : "p-6 sm:p-7"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-ink sm:text-base">
+                  Move funds to your Turq wallet
+                </h2>
+              </div>
+              <span className="rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">
+                Non-custodial
+              </span>
+            </div>
+
+            <p className="text-xs leading-relaxed text-muted">
+              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own terminal. No secret key ever enters this app.
+            </p>
+
+            <div className="space-y-4">
+              {/* Dropdown-free Pill Picker */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-ink">1. Choose token to move</span>
+                <div
+                  role="radiogroup"
+                  aria-label="Choose token to move"
+                  className="flex flex-wrap gap-2"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
+                    onClick={() => {
+                      setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
+                      setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
+                    }}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+                      selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
+                        ? "border-primary bg-secondary-container text-on-secondary-container"
+                        : "border-hairline bg-well text-ink hover:bg-container-high"
+                    }`}
+                  >
+                    XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
+                  </button>
+                  {report.assets.map((a) => {
+                    const active = selectedAssetSac === a.sac_address;
+                    return (
+                      <button
+                        key={a.sac_address}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSelectedAssetSac(a.sac_address);
+                          setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
+                        }}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+                          active
+                            ? "border-primary bg-secondary-container text-on-secondary-container"
+                            : "border-hairline bg-well text-ink hover:bg-container-high"
+                        }`}
+                      >
+                        {a.code} ({services.stroops.formatFriendlyAmount(a.migratable_stroops)})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="migrate-amount-units" className="text-xs font-medium text-ink">
+                    2. Amount to move to {services.stroops.truncateStrKey(identity.c_address, 5, 5)}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))}
+                    className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
+                  >
+                    Max
+                  </button>
+                </div>
+                <input
+                  id="migrate-amount-units"
+                  type="text"
+                  inputMode="decimal"
+                  value={migrationUnitsInput}
+                  onChange={(e) => setMigrationUnitsInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink sm:px-4"
+                />
+              </div>
+            </div>
+
+            {migrationPlan ? (
+              <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(migrationPlan.unsignedXdrB64)
+                        .catch(() => {});
+                      announceNotice(
+                        "success",
+                        "Unsigned XDR copied. Paste it in Stellar Lab to sign.",
+                      );
+                      window.open(
+                        services.stroops.STELLAR_LAB_TESTNET_IMPORT_URL,
+                        "_blank",
+                        "noopener,noreferrer",
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                  >
+                    3. Copy XDR &amp; open Stellar Lab
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void refreshWalletState()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-card px-3.5 py-2 font-medium text-ink hover:bg-container-high"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Refresh balance
+                  </button>
+                </div>
+
+                <TechDetails label="Advanced export">
+                  <div className="min-w-0 space-y-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">Command-line export</span>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(migrationPlan.cliCommand, "cli")}
+                          className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
+                        >
+                          {copiedCli ? (
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {copiedCli ? "Copied" : "Copy command"}
+                        </button>
+                      </div>
+                      <pre
+                        data-testid="migration-cli-command"
+                        className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
+                      >
+                        {migrationPlan.cliCommand}
+                      </pre>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">Transaction payload</span>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(migrationPlan.unsignedXdrB64, "xdr")}
+                          className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
+                        >
+                          {copiedXdr ? (
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {copiedXdr ? "Copied" : "Copy payload"}
+                        </button>
+                      </div>
+                      <pre
+                        data-testid="migration-unsigned-xdr"
+                        className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-muted"
+                      >
+                        {migrationPlan.unsignedXdrB64}
+                      </pre>
+                    </div>
+                  </div>
+                </TechDetails>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">
+                No funds above the minimum reserve are available to move. Choose an asset with balance above to generate your transfer.
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

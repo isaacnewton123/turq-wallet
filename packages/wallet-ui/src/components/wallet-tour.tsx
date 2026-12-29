@@ -1,0 +1,201 @@
+"use client";
+
+import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useWallet } from "../context/wallet-context";
+
+interface TourStep {
+  selector: string;
+  title: string;
+  description: string;
+}
+
+const TOUR_STEPS: TourStep[] = [
+  {
+    selector: '[data-tour="hero-balance"]',
+    title: "Your balance & address",
+    description:
+      "See your total Stellar balance here and copy or share your QR address whenever someone sends you tokens.",
+  },
+  {
+    selector: '[data-tour="action-faucet"]',
+    title: "Get free Testnet XLM",
+    description:
+      "Need test funds? Click Get Testnet XLM anytime to add 100 free XLM so you can try transfers and apps.",
+  },
+  {
+    selector: '[data-tour="action-send"]',
+    title: "Send tokens for free",
+    description: "Transfer XLM or USDC with sponsored Testnet network fees.",
+  },
+  {
+    selector: '[data-tour="nav-explore"]',
+    title: "Explore apps & savings",
+    description:
+      "Launch verified Stellar dApps like TurqPulse to save XLM or USDC and anchor notes on-chain.",
+  },
+  {
+    selector: '[data-tour="nav-agents"]',
+    title: "AI assistants & safety",
+    description:
+      "Let AI tools like Claude Desktop propose actions within daily limits. Every transaction waits for your approval.",
+  },
+];
+
+interface RectBox {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export function WalletTour() {
+  const { tourOpen, closeTour } = useWallet();
+
+  if (!tourOpen) return null;
+
+  return <WalletTourOverlay onClose={closeTour} />;
+}
+
+function WalletTourOverlay({ onClose }: { onClose: () => void }) {
+  const { isCompact } = useWallet();
+  const [stepIdx, setStepIdx] = useState(0);
+  const [targetRect, setTargetRect] = useState<RectBox | null>(null);
+
+  const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
+
+  useEffect(() => {
+    const measure = () => {
+      const candidates = document.querySelectorAll(step.selector);
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          setTargetRect({
+            top: r.top,
+            left: r.left,
+            width: r.width,
+            height: r.height,
+          });
+          return;
+        }
+      }
+      setTargetRect(null);
+    };
+
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [step.selector]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const isLast = stepIdx === TOUR_STEPS.length - 1;
+  const pad = isCompact ? 4 : 6;
+
+  return (
+    <>
+      {targetRect && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] transition-[top,left,width,height] duration-150"
+          style={{
+            top: Math.max(4, targetRect.top - pad),
+            left: Math.max(4, targetRect.left - pad),
+            width: targetRect.width + pad * 2,
+            height: targetRect.height + pad * 2,
+          }}
+        />
+      )}
+
+      <div
+        data-testid="wallet-tour-card"
+        role="dialog"
+        aria-modal="false"
+        aria-label="Wallet tour"
+        className={`surface-sheet pointer-events-auto fixed z-50 border-primary/40 ${
+          isCompact
+            ? "inset-x-3 bottom-20 p-4"
+            : "bottom-20 right-4 w-[min(22rem,calc(100vw-2rem))] p-5 md:bottom-6 md:right-6"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Step {stepIdx + 1} of {TOUR_STEPS.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close wallet tour"
+            className="rounded-full p-1 text-muted transition-colors duration-150 hover:bg-well hover:text-ink sm:p-1.5"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <h2 className="mt-2 text-sm font-semibold text-ink sm:mt-2.5 sm:text-base">{step.title}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5">{step.description}</p>
+
+        <div className="mt-3 flex items-center gap-1.5 sm:mt-4" aria-hidden="true">
+          {TOUR_STEPS.map((item, idx) => (
+            <span
+              key={item.title}
+              className={`h-1.5 rounded-full transition-colors duration-150 ${
+                idx === stepIdx ? "w-5 bg-primary" : "w-1.5 bg-hairline"
+              }`}
+            />
+          ))}
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between gap-2 sm:mt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs font-medium text-muted transition-colors duration-150 hover:text-ink"
+          >
+            Skip
+          </button>
+          <div className="flex items-center gap-2">
+            {stepIdx > 0 && (
+              <button
+                type="button"
+                onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (isLast) {
+                  onClose();
+                } else {
+                  setStepIdx((i) => Math.min(TOUR_STEPS.length - 1, i + 1));
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+            >
+              {isLast ? "Finish" : "Next"}
+              {!isLast && <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

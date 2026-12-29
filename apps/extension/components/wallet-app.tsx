@@ -1,14 +1,17 @@
+import {
+  AgentPairView,
+  AgentsView,
+  ApproveDetailView,
+  AuditView,
+  ExploreView,
+  PortfolioView,
+  SendSignView,
+  SettingsView,
+  WalletProvider,
+} from "@turq/wallet-ui";
+import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
 import { ExtensionShell } from "@/components/extension-shell";
-import { AgentPairView } from "@/components/views/agent-pair-view";
-import { AgentsView } from "@/components/views/agents-view";
-import { ApproveDetailView } from "@/components/views/approve-detail-view";
-import { AuditView } from "@/components/views/audit-view";
-import { ExploreView } from "@/components/views/explore-view";
-import { PortfolioView } from "@/components/views/portfolio-view";
-import { SendSignView } from "@/components/views/send-sign-view";
-import { SettingsView } from "@/components/views/settings-view";
 import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-context";
-import { WalletProvider } from "@/context/wallet-context";
 import type { ExtensionSurface } from "@/lib/types";
 
 function ActiveRouteView() {
@@ -38,11 +41,13 @@ function ActiveRouteView() {
 export function WalletApp({ surface }: { surface: ExtensionSurface }) {
   return (
     <ExtensionRouterProvider>
-      <WalletProvider surface={surface}>
-        <ExtensionShell>
-          <ActiveRouteView />
-        </ExtensionShell>
-      </WalletProvider>
+      <ExtensionPlatformProvider surface={surface}>
+        <WalletProvider>
+          <ExtensionShell>
+            <ActiveRouteView />
+          </ExtensionShell>
+        </WalletProvider>
+      </ExtensionPlatformProvider>
     </ExtensionRouterProvider>
   );
 }

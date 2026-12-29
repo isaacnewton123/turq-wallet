@@ -1,0 +1,261 @@
+"use client";
+
+import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import { usePlatformAdapter } from "../context/platform-adapter";
+import { useWallet } from "../context/wallet-context";
+import { AccountMenu } from "./account-menu";
+import { BrandLogo } from "./brand-logo";
+import { FullPauseApprovalView, FullTxApprovalView } from "./full-approval-screen";
+import { OnboardingStudio } from "./onboarding-studio";
+import { ReceiveModal } from "./receive-modal";
+import { UnlockScreen } from "./unlock-screen";
+import { WalletTour } from "./wallet-tour";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Wallet", icon: Home, tourId: undefined },
+  { href: "/send", label: "Send", icon: Send, tourId: undefined },
+  { href: "/explore", label: "Explore", icon: Compass, tourId: "nav-explore" },
+  { href: "/agents", label: "Assistants", icon: Bot, tourId: "nav-agents" },
+  { href: "/audit", label: "Upgrade", icon: ShieldCheck, tourId: undefined },
+];
+
+export interface WalletShellProps {
+  children: ReactNode;
+  isFullScreenRoute?: boolean;
+  headerActions?: ReactNode;
+  keepChildrenMounted?: boolean;
+}
+
+export function WalletShell({
+  children,
+  isFullScreenRoute = false,
+  headerActions,
+  keepChildrenMounted = false,
+}: WalletShellProps) {
+  const { navigation } = usePlatformAdapter();
+  const {
+    surface,
+    isCompact,
+    status,
+    accountInfo,
+    pendingCount,
+    modalTarget,
+    freezeModalOpen,
+    onboardingCompletePending,
+    openFreezeModal,
+  } = useWallet();
+
+  const Link = navigation.Link;
+  const pathname = navigation.pathname;
+  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
+
+  if (isFullScreenRoute) {
+    return (
+      <>
+        {modalTarget?.mode === "user" && <FullTxApprovalView />}
+        {freezeModalOpen && <FullPauseApprovalView />}
+        <div hidden={showingFullAction}>{children}</div>
+      </>
+    );
+  }
+
+  if (status === "loading") {
+    return (
+      <>
+        <div
+          className={`flex items-center justify-center bg-surface text-ink ${
+            surface === "popup" ? "h-[600px]" : "min-h-screen"
+          }`}
+        >
+          <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
+        </div>
+        {keepChildrenMounted && (
+          <div hidden aria-hidden="true">
+            {children}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (status === "no_vault" || onboardingCompletePending) {
+    return (
+      <>
+        <OnboardingStudio />
+        {keepChildrenMounted && (
+          <div hidden aria-hidden="true">
+            {children}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (status === "locked") {
+    return (
+      <>
+        <UnlockScreen />
+        {keepChildrenMounted && (
+          <div hidden aria-hidden="true">
+            {children}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const isFrozen = accountInfo?.is_frozen ?? false;
+
+  return (
+    <>
+      {modalTarget?.mode === "user" && <FullTxApprovalView />}
+      {freezeModalOpen && <FullPauseApprovalView />}
+
+      <div
+        hidden={showingFullAction}
+        className={`flex flex-col bg-surface text-ink ${
+          surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-screen"
+        }`}
+      >
+        <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
+          <div
+            className={`mx-auto flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3 ${
+              isCompact ? "h-14 px-3.5" : "h-16 max-w-[1040px] px-4 sm:px-6"
+            }`}
+          >
+            <Link href="/" className="shrink-0">
+              <BrandLogo size={isCompact ? 24 : 28} />
+            </Link>
+
+            {!isCompact && (
+              <nav
+                aria-label="Primary wallet navigation"
+                className="hidden items-center gap-0.5 rounded-full border border-hairline bg-well p-1 lg:flex"
+              >
+                {NAV_ITEMS.map((item) => {
+                  const active =
+                    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      data-tour={item.tourId}
+                      aria-current={active ? "page" : undefined}
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out ${
+                        active
+                          ? "bg-tab-active font-semibold text-ink"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.href === "/agents" && pendingCount > 0 && (
+                        <span
+                          data-testid="nav-pending-badge"
+                          className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary"
+                        >
+                          {pendingCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
+
+            <div className="flex min-w-0 items-center gap-1.5">
+              {headerActions}
+              <AccountMenu />
+            </div>
+          </div>
+        </header>
+
+        <main
+          id="main-workspace"
+          className={`mx-auto flex w-full min-w-0 flex-1 flex-col ${
+            surface === "popup"
+              ? "turq-scroll gap-4 overflow-y-auto px-3.5 pb-4 pt-4"
+              : isCompact
+                ? "gap-4 px-3.5 pb-20 pt-4"
+                : "max-w-[960px] gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
+          }`}
+        >
+          {isFrozen && (
+            <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
+                <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+                  Wallet paused. Outgoing transfers and AI assistants are disabled.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={openFreezeModal}
+                className="shrink-0 self-start rounded-full bg-danger px-3.5 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
+              >
+                Unpause wallet
+              </button>
+            </div>
+          )}
+
+          {pendingCount > 0 && (
+            <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2 text-caution sm:gap-2.5">
+                <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+                  {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
+                  confirmation
+                </span>
+              </div>
+              <Link
+                href="/agents"
+                className="shrink-0 self-start rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
+              >
+                Review
+              </Link>
+            </div>
+          )}
+
+          <div className="w-full min-w-0">{children}</div>
+        </main>
+
+        <nav
+          aria-label={isCompact ? "Wallet navigation" : "Mobile wallet navigation"}
+          className={`z-30 shrink-0 border-t border-hairline bg-card ${
+            surface === "popup" ? "" : "fixed inset-x-0 bottom-0 pb-[env(safe-area-inset-bottom)]"
+          } ${isCompact ? "" : "lg:hidden"}`}
+        >
+          <div className="mx-auto grid h-14 max-w-md grid-cols-5 items-center px-1.5 sm:h-16 sm:px-2">
+            {NAV_ITEMS.map((item) => {
+              const active =
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  data-tour={item.tourId}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[10px] font-medium transition-colors duration-150 sm:gap-1 sm:py-1.5 sm:text-[11px] ${
+                    active ? "text-primary" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                  <span className="truncate">{item.label}</span>
+                  {item.href === "/agents" && pendingCount > 0 && (
+                    <span className="absolute right-2.5 top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-on-primary sm:right-3 sm:top-1">
+                      {pendingCount}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+
+        <ReceiveModal />
+        <WalletTour />
+      </div>
+    </>
+  );
+}

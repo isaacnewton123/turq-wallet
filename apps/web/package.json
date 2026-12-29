@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
+    "@turq/wallet-ui": "file:../../packages/wallet-ui",
     "lucide-react": "^1.93.0",
     "next": "16.5.2",
     "qrcode": "^1.5.4",

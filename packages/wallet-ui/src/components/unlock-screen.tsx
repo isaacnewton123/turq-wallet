@@ -1,0 +1,165 @@
+"use client";
+
+import { KeyRound, Maximize2, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { usePlatformAdapter } from "../context/platform-adapter";
+import { useWallet } from "../context/wallet-context";
+import { AddressPill } from "./address-pill";
+import { BrandLogo } from "./brand-logo";
+import { ThemeToggle } from "./theme-toggle";
+
+export function UnlockScreen() {
+  const { extension, services } = usePlatformAdapter();
+  const { surface, isCompact, identity, unlock, wipeVault } = useWallet();
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !passphrase) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await unlock(passphrase);
+      setPassphrase("");
+    } catch (err) {
+      setErrorMsg(services.formatActionableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWipe = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await wipeVault();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showOpenFullView = Boolean(extension?.openFullTab && surface !== "tab");
+
+  return (
+    <div
+      className={`flex flex-col bg-surface text-ink ${
+        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-screen"
+      }`}
+    >
+      <header className="mx-auto flex h-14 w-full max-w-[1040px] shrink-0 items-center justify-between px-4 sm:h-16 sm:px-6">
+        <BrandLogo size={isCompact ? 24 : 26} />
+        <div className="flex items-center gap-2">
+          {showOpenFullView && (
+            <button
+              type="button"
+              onClick={() => void extension?.openFullTab?.("/")}
+              aria-label="Open full view"
+              title="Open full view"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8">
+        <article
+          className={`surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden ${
+            isCompact ? "p-5" : "p-7 sm:p-9"
+          }`}
+        >
+          <header className="flex flex-col items-center space-y-2 text-center sm:space-y-2.5">
+            <BrandLogo size={isCompact ? 36 : 38} />
+            <h1 className="pt-1 text-xl font-semibold text-ink sm:text-2xl">Welcome back</h1>
+            <p className="text-xs text-muted sm:text-sm">Enter your password to unlock Turq</p>
+          </header>
+
+          {identity?.c_address && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-well px-3.5 py-2.5 text-xs sm:mt-6 sm:px-4">
+              <span className="font-medium text-muted">Main Wallet</span>
+              <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleUnlock(e)} className="mt-4 space-y-3.5 sm:mt-5 sm:space-y-4">
+            <div>
+              <label htmlFor="unlock-passphrase" className="block text-xs font-medium text-ink">
+                Password
+              </label>
+              <input
+                id="unlock-passphrase"
+                type="password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                placeholder="Enter password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 sm:py-3"
+              />
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container break-words [overflow-wrap:anywhere] sm:p-3.5"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy || !passphrase}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {busy ? "Unlocking…" : "Unlock wallet"}
+            </button>
+          </form>
+
+          <div className="mt-5 border-t border-hairline pt-4 sm:mt-6">
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="text-xs text-muted transition-colors duration-150 hover:text-danger"
+              >
+                Forgot password? Reset wallet on this device
+              </button>
+            ) : (
+              <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container sm:p-4">
+                <p className="leading-relaxed">
+                  This removes your wallet from this browser only. You can re-import anytime using your 24-word recovery phrase.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleWipe()}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-danger px-4 py-1.5 font-semibold text-on-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Confirm reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="rounded-full bg-card px-4 py-1.5 font-medium text-ink"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </article>
+      </main>
+    </div>
+  );
+}

@@ -1,17 +1,17 @@
 import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
+  FullReviewScaffold,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
-} from "@/components/review-card";
-import { TechDetails } from "@/components/tech-details";
-import { useWallet } from "@/context/wallet-context";
+  TechDetails,
+  useWallet,
+} from "@turq/wallet-ui";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {

@@ -6,6 +6,7 @@
       "name": "wxt-react-starter",
       "dependencies": {
         "@stellar/stellar-sdk": "^17.5.0",
+        "@turq/wallet-ui": "file:../../packages/wallet-ui",
         "lucide-react": "^1.93.0",
         "qrcode": "^1.5.4",
         "react": "^19.2.4",
@@ -283,6 +284,8 @@
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
 
     "@topcli/prompts": ["@topcli/prompts@4.0.0", "", {}, "sha512-kkKYPb4k/6kRdnESt77B5vJrrYnYHIYczwv0P1c+tfN/IWEx3KZeKEHoUq7sImIyBEXWdA2uakIroD9pmRJziQ=="],
+
+    "@turq/wallet-ui": ["@turq/wallet-ui@file:../../packages/wallet-ui", { "peerDependencies": { "@stellar/stellar-sdk": "^17.0.0", "lucide-react": "^1.0.0", "react": "^19.0.0", "react-dom": "^19.0.0" } }],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AuditView } from "@/components/views/audit-view";
+import { AuditView } from "@turq/wallet-ui";
 
 export default function AuditPage() {
   return (

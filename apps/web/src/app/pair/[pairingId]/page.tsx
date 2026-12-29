@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AgentPairView } from "@/components/views/agent-pair-view";
+import { AgentPairView } from "@turq/wallet-ui";
 
 export function generateStaticParams() {
   return [{ pairingId: "pair_0" }];

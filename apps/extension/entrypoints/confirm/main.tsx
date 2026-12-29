@@ -1,10 +1,10 @@
 import "@/assets/globals.css";
+import { WalletProvider, initThemeFromStorage } from "@turq/wallet-ui";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { initThemeFromStorage } from "@/components/theme-toggle";
+import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
 import { ExtensionRouterProvider } from "@/context/router-context";
-import { WalletProvider } from "@/context/wallet-context";
 
 document.documentElement.dataset.turqSurface = "confirm";
 initThemeFromStorage();
@@ -12,9 +12,11 @@ initThemeFromStorage();
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ExtensionRouterProvider>
-      <WalletProvider surface="confirm">
-        <ConfirmDappView />
-      </WalletProvider>
+      <ExtensionPlatformProvider surface="confirm">
+        <WalletProvider>
+          <ConfirmDappView />
+        </WalletProvider>
+      </ExtensionPlatformProvider>
     </ExtensionRouterProvider>
   </React.StrictMode>,
 );

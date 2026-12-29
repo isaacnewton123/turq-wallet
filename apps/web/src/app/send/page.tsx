@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { SendSignView } from "@/components/views/send-sign-view";
+import { SendSignView } from "@turq/wallet-ui";
 
 export default function SendPage() {
   return (

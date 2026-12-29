@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { SettingsView } from "@/components/views/settings-view";
+import { SettingsView } from "@turq/wallet-ui";
 
 export default function SettingsPage() {
   return (

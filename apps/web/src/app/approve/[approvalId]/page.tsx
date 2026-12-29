@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ApproveDetailView } from "@/components/views/approve-detail-view";
+import { ApproveDetailView } from "@turq/wallet-ui";
 
 export function generateStaticParams() {
   return [{ approvalId: "apr_0" }];

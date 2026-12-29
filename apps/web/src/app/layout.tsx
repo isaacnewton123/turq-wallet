@@ -1,8 +1,9 @@
+import { WalletProvider } from "@turq/wallet-ui";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
 import { WalletShell } from "@/components/wallet-shell";
-import { WalletProvider } from "@/context/wallet-context";
+import { WebPlatformProvider } from "@/components/web-platform-provider";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -71,9 +72,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           }
         >
-          <WalletProvider>
-            <WalletShell>{children}</WalletShell>
-          </WalletProvider>
+          <WebPlatformProvider>
+            <WalletProvider>
+              <WalletShell>{children}</WalletShell>
+            </WalletProvider>
+          </WebPlatformProvider>
         </Suspense>
       </body>
     </html>

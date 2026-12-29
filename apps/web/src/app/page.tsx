@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { PortfolioView } from "@/components/views/portfolio-view";
+import { PortfolioView } from "@turq/wallet-ui";
 
 export default function HomePage() {
   return (

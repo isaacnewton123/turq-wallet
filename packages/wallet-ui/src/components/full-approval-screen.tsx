@@ -1,0 +1,567 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePlatformAdapter } from "../context/platform-adapter";
+import {
+  type ApprovalModalTarget,
+  getApprovalDefaults,
+  useWallet,
+} from "../context/wallet-context";
+import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
+import { BrandLogo } from "./brand-logo";
+import {
+  ReviewErrorBox,
+  ReviewRow,
+  ReviewSummaryWell,
+  ReviewTwoButtonFooter,
+  ReviewWarningBox,
+} from "./review-card";
+import { TechDetails } from "./tech-details";
+import { ThemeToggle } from "./theme-toggle";
+
+interface FullReviewScaffoldProps {
+  headerLabel: string;
+  title: string;
+  subtitle?: string;
+  accountAddress?: string | null;
+  statusBadge?: ReactNode;
+  onBack?: () => void;
+  backLabel?: string;
+  backDisabled?: boolean;
+  showThemeToggle?: boolean;
+  footer?: ReactNode;
+  testId?: string;
+  children: ReactNode;
+}
+
+export function FullReviewScaffold({
+  headerLabel,
+  title,
+  subtitle,
+  accountAddress,
+  statusBadge,
+  onBack,
+  backLabel = "Back",
+  backDisabled = false,
+  showThemeToggle = true,
+  footer,
+  testId = "full-approval-screen",
+  children,
+}: FullReviewScaffoldProps) {
+  const { services } = usePlatformAdapter();
+  const { surface, isCompact } = useWallet();
+  const isPopup = surface === "popup";
+
+  return (
+    <div
+      data-testid={testId}
+      className={`flex w-full flex-col bg-surface text-ink ${
+        isPopup ? "h-[600px] overflow-hidden" : "min-h-[100dvh]"
+      }`}
+    >
+      <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
+        <div
+          className={`mx-auto flex w-full max-w-[640px] min-w-0 items-center justify-between gap-2 ${
+            isCompact ? "h-13 px-3.5" : "h-14 px-4"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            {onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                disabled={backDisabled}
+                aria-label={backLabel}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-ink transition-colors hover:bg-container-high disabled:opacity-40"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : (
+              <BrandLogo size={isCompact ? 22 : 24} showWordmark={false} />
+            )}
+            <span className="truncate text-xs font-semibold text-ink">{headerLabel}</span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {!isCompact && (
+              <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-[11px] font-medium text-muted sm:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+                Testnet
+              </span>
+            )}
+            {accountAddress && (
+              <span
+                translate="no"
+                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 py-1 font-mono text-[11px] text-ink"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+                {services.stroops.truncateStrKey(accountAddress, 4, 4)}
+              </span>
+            )}
+            {showThemeToggle && <ThemeToggle />}
+          </div>
+        </div>
+      </header>
+
+      <main
+        className={`mx-auto flex w-full max-w-[500px] flex-1 flex-col px-4 ${
+          isPopup
+            ? "turq-scroll gap-3.5 overflow-y-auto pb-5 pt-4"
+            : isCompact
+              ? "gap-3.5 pb-5 pt-4"
+              : "gap-4 pb-8 pt-6"
+        }`}
+      >
+        <div className="flex flex-col items-center text-center">
+          <BrandLogo size={isCompact ? 28 : 32} showWordmark={false} />
+          {statusBadge && <div className="mt-2 sm:mt-2.5">{statusBadge}</div>}
+          <h1
+            className={`font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] ${
+              isCompact ? "mt-2.5 text-lg sm:text-xl" : "mt-3 text-xl sm:text-2xl"
+            }`}
+          >
+            {title}
+          </h1>
+          {subtitle && (
+            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted break-words [overflow-wrap:anywhere] sm:mt-1.5">
+              {subtitle}
+            </p>
+          )}
+        </div>
+
+        <div className="min-w-0 space-y-3.5 sm:space-y-4">{children}</div>
+      </main>
+
+      {footer && (
+        <footer
+          className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 px-4 backdrop-blur ${
+            isCompact
+              ? "pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
+              : "pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
+          }`}
+        >
+          <div className="mx-auto w-full max-w-[500px]">{footer}</div>
+        </footer>
+      )}
+    </div>
+  );
+}
+
+interface RecordingSimulationState {
+  assembledXdrB64: string;
+  latestLedger: number;
+  expirationLedger: number;
+  minResourceFeeStroops: string;
+  returnValue: unknown;
+}
+
+export function FullTxApprovalView() {
+  const {
+    identity,
+    relayerGAddress,
+    modalTarget,
+    closeApprovalModal,
+    completeUserApproval,
+    announceNotice,
+  } = useWallet();
+
+  if (!modalTarget || modalTarget.mode !== "user" || !identity) return null;
+
+  const screenKey = `user:${modalTarget.contractId}:${modalTarget.method}:${modalTarget.summary}`;
+  return (
+    <FullTxApprovalInner
+      key={screenKey}
+      identity={identity}
+      relayerGAddress={relayerGAddress}
+      target={modalTarget}
+      closeApprovalModal={closeApprovalModal}
+      completeUserApproval={completeUserApproval}
+      announceNotice={announceNotice}
+    />
+  );
+}
+
+function FullTxApprovalInner({
+  identity,
+  relayerGAddress,
+  target,
+  closeApprovalModal,
+  completeUserApproval,
+  announceNotice,
+}: {
+  identity: PublicWalletIdentity;
+  relayerGAddress: string | null;
+  target: Extract<ApprovalModalTarget, { mode: "user" }>;
+  closeApprovalModal: () => void;
+  completeUserApproval: (
+    res: Parameters<ReturnType<typeof useWallet>["completeUserApproval"]>[0],
+  ) => Promise<void>;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
+}) {
+  const { services } = usePlatformAdapter();
+  const { isCompact } = useWallet();
+  const [simLoading, setSimLoading] = useState(true);
+  const [simError, setSimError] = useState<string | null>(null);
+  const [simResult, setSimResult] = useState<RecordingSimulationState | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const { rpcUrl, relayerG } = getApprovalDefaults(
+      relayerGAddress,
+      services.runtime.getStellarRpcUrl(),
+    );
+
+    void services.stellarXdr
+      .runRecordingSimulation({
+        rpcUrl,
+        sourceGAddress: relayerG,
+        contractId: target.contractId,
+        method: target.method,
+        args: target.args,
+        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      })
+      .then((res) => {
+        if (active) setSimResult(res);
+      })
+      .catch((err) => {
+        if (active) setSimError(services.formatActionableError(err));
+      })
+      .finally(() => {
+        if (active) setSimLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [target, relayerGAddress, services]);
+
+  const riskFlags: RiskFlag[] = target.riskFlags ?? [];
+
+  const handleConfirm = async () => {
+    if (submitLockRef.current || submitting) return;
+    submitLockRef.current = true;
+    setSubmitting(true);
+
+    try {
+      const rpcUrl = services.runtime.getStellarRpcUrl();
+      const activeSim =
+        simResult ??
+        (await services.stellarXdr.runRecordingSimulation({
+          rpcUrl,
+          sourceGAddress: getApprovalDefaults(relayerGAddress, rpcUrl).relayerG,
+          contractId: target.contractId,
+          method: target.method,
+          args: target.args,
+          networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        }));
+
+      const signAndEnforce = () =>
+        services.stellarXdr.signAndEnforceEnvelope({
+          rpcUrl,
+          assembledXdrB64: activeSim.assembledXdrB64,
+          walletCAddress: identity.c_address,
+          networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+          expirationLedger: activeSim.expirationLedger,
+          signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
+        });
+
+      let enforced;
+      try {
+        enforced = await signAndEnforce();
+      } catch (firstErr) {
+        const msg = services.formatActionableError(firstErr).toLowerCase();
+        if (msg.includes("missing") || msg.includes("not found") || msg.includes("non-existing")) {
+          await services.api.deployAccount(identity.public_key_hex);
+          enforced = await signAndEnforce();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const receipt = await services.api.sponsorTx(enforced.enforcingTxXdr);
+      announceNotice("success", "Transaction completed on Stellar Testnet.", {
+        action: {
+          label: "View receipt",
+          href: services.stroops.stellarLabTxUrl(receipt.tx_hash),
+          external: true,
+        },
+      });
+      await completeUserApproval(receipt);
+    } catch (err) {
+      announceNotice("error", services.formatActionableError(err));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <FullReviewScaffold
+      headerLabel="Transaction Review"
+      title="Confirm transaction"
+      subtitle={target.originLabel}
+      accountAddress={identity.c_address}
+      onBack={closeApprovalModal}
+      backLabel="Cancel transaction review"
+      backDisabled={submitting}
+      testId="full-approval-screen"
+      footer={
+        <ReviewTwoButtonFooter
+          cancelLabel="Cancel"
+          onCancel={closeApprovalModal}
+          confirmLabel={submitting ? "Signing…" : "Approve & Sign"}
+          onConfirm={() => void handleConfirm()}
+          cancelDisabled={submitting}
+          confirmDisabled={submitting || simLoading || Boolean(simError)}
+          confirmTestId="approval-confirm-btn"
+        />
+      }
+    >
+      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center sm:p-4">
+        <p className="text-[11px] font-medium text-muted sm:text-xs">Estimated balance impact</p>
+        <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink sm:mt-1 sm:text-xl">
+          {target.balanceDeltaLabel}
+        </p>
+      </div>
+
+      <ReviewSummaryWell>
+        <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere] sm:py-3 sm:text-sm">
+          {target.summary}
+        </p>
+        <ReviewRow label="Action" value={target.method} mono />
+        <ReviewRow
+          label="Network fee"
+          value="Free (Sponsored)"
+          valueClassName="text-success"
+        />
+      </ReviewSummaryWell>
+
+      {riskFlags.length > 0 && (
+        <ReviewWarningBox title="Things to check">
+          <ul className="space-y-1">
+            {riskFlags.map((flag) => {
+              const info = services.stroops.friendlyRiskMeta(flag);
+              return (
+                <li key={flag}>
+                  <span className="font-semibold text-caution">{info.title}:</span>{" "}
+                  <span>{info.description}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </ReviewWarningBox>
+      )}
+
+      {simLoading && (
+        <p className="text-center text-xs text-muted">
+          Checking transaction details on Stellar Testnet…
+        </p>
+      )}
+
+      {simError && (
+        <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>
+      )}
+
+      <TechDetails label="View technical details">
+        <div className={`grid grid-cols-1 gap-2 ${isCompact ? "" : "sm:grid-cols-2"}`}>
+          <div className="min-w-0">
+            <span className="text-muted">Contract</span>
+            <p className="mt-0.5 break-all font-mono text-ink" translate="no">
+              {target.contractId}
+            </p>
+          </div>
+          <div className="min-w-0">
+            <span className="text-muted">Method</span>
+            <p className="mt-0.5 break-all font-mono text-primary">{target.method}</p>
+          </div>
+          <div className="min-w-0">
+            <span className="text-muted">Verification</span>
+            <p className="mt-0.5 font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</p>
+          </div>
+          <div className="min-w-0">
+            <span className="text-muted">Sponsored resource fee</span>
+            <p className="mt-0.5 font-mono tabular-nums text-ink">
+              {simResult
+                ? `${services.stroops.formatStroopsToUnits7(simResult.minResourceFeeStroops)} XLM`
+                : "Metered on confirmation"}
+            </p>
+          </div>
+        </div>
+      </TechDetails>
+    </FullReviewScaffold>
+  );
+}
+
+export function FullPauseApprovalView() {
+  const {
+    identity,
+    accountInfo,
+    relayerGAddress,
+    freezeModalOpen,
+    closeFreezeModal,
+    refreshWalletState,
+    announceNotice,
+  } = useWallet();
+
+  if (!freezeModalOpen || !identity) return null;
+
+  return (
+    <FullPauseApprovalInner
+      key={String(accountInfo?.is_frozen ?? false)}
+      identity={identity}
+      isFrozen={accountInfo?.is_frozen ?? false}
+      relayerGAddress={relayerGAddress}
+      closeFreezeModal={closeFreezeModal}
+      refreshWalletState={refreshWalletState}
+      announceNotice={announceNotice}
+    />
+  );
+}
+
+function FullPauseApprovalInner({
+  identity,
+  isFrozen,
+  relayerGAddress,
+  closeFreezeModal,
+  refreshWalletState,
+  announceNotice,
+}: {
+  identity: PublicWalletIdentity;
+  isFrozen: boolean;
+  relayerGAddress: string | null;
+  closeFreezeModal: () => void;
+  refreshWalletState: () => Promise<void>;
+  announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
+}) {
+  const { services } = usePlatformAdapter();
+  const targetFreezeState = !isFrozen;
+  const [syncOnChain, setSyncOnChain] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const submitOnChainFreeze = async (frozen: boolean): Promise<string> => {
+    const rpcUrl = services.runtime.getStellarRpcUrl();
+    const { relayerG } = getApprovalDefaults(relayerGAddress, rpcUrl);
+    const recording = await services.stellarXdr.runRecordingSimulation({
+      rpcUrl,
+      sourceGAddress: relayerG,
+      contractId: identity.c_address,
+      method: "set_frozen",
+      args: [services.stellarXdr.encodeTypedScVal("bool", frozen)],
+      networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+    });
+    const enforced = await services.stellarXdr.signAndEnforceEnvelope({
+      rpcUrl,
+      assembledXdrB64: recording.assembledXdrB64,
+      walletCAddress: identity.c_address,
+      networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      expirationLedger: recording.expirationLedger,
+      signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
+    });
+    const receipt = await services.api.sponsorTx(enforced.enforcingTxXdr);
+    return receipt.tx_hash;
+  };
+
+  const handleConfirm = async () => {
+    if (busy) return;
+    setBusy(true);
+
+    try {
+      let txHash: string | undefined;
+
+      if (targetFreezeState) {
+        if (syncOnChain) {
+          txHash = await submitOnChainFreeze(true);
+        }
+        const res = await services.api.freezeWallet(
+          identity.c_address,
+          true,
+          txHash,
+          (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        );
+        await refreshWalletState();
+        announceNotice(
+          "info",
+          `Wallet paused. Cancelled ${res.cancelled_approvals} pending AI request(s).`,
+        );
+      } else {
+        await services.api.freezeWallet(
+          identity.c_address,
+          false,
+          undefined,
+          (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        );
+        if (syncOnChain) {
+          txHash = await submitOnChainFreeze(false);
+        }
+        await refreshWalletState();
+        announceNotice("success", "Wallet activity resumed.");
+      }
+
+      closeFreezeModal();
+    } catch (err) {
+      announceNotice("error", services.formatActionableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FullReviewScaffold
+      headerLabel="Wallet Safety"
+      title={targetFreezeState ? "Pause wallet activity" : "Unpause wallet"}
+      subtitle="Control outgoing transfers and AI assistant access."
+      accountAddress={identity.c_address}
+      onBack={closeFreezeModal}
+      backLabel="Cancel wallet pause"
+      backDisabled={busy}
+      testId="full-pause-screen"
+      footer={
+        <ReviewTwoButtonFooter
+          cancelLabel="Cancel"
+          onCancel={closeFreezeModal}
+          confirmLabel={
+            busy
+              ? "Updating…"
+              : targetFreezeState
+                ? "Pause wallet now"
+                : "Unpause wallet"
+          }
+          onConfirm={() => void handleConfirm()}
+          cancelDisabled={busy}
+          confirmDisabled={busy}
+          confirmDanger={targetFreezeState}
+          confirmTestId="pause-confirm-btn"
+        />
+      }
+    >
+      <ReviewWarningBox
+        title={
+          targetFreezeState
+            ? "Outgoing activity stops immediately"
+            : "Restore normal wallet activity"
+        }
+      >
+        {targetFreezeState
+          ? "Pausing blocks AI assistants, cancels pending approval requests, and stops outgoing transfers until you unpause."
+          : "Resuming lets you send tokens and approve AI assistant requests normally again."}
+      </ReviewWarningBox>
+
+      <label
+        htmlFor="sync-onchain-freeze"
+        className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink sm:p-4"
+      >
+        <input
+          id="sync-onchain-freeze"
+          type="checkbox"
+          checked={syncOnChain}
+          onChange={(e) => setSyncOnChain(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+        />
+        <span>Also enforce this pause directly on the Stellar network (recommended).</span>
+      </label>
+    </FullReviewScaffold>
+  );
+}
