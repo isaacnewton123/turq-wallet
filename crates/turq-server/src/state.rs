@@ -305,6 +305,7 @@ impl AppState {
         ),
         AppError,
     > {
+        let start_gen = self.db.pk_sync_generation(c_address);
         let (wallet_res, instance_res) = tokio::join!(
             self.db.get_wallet(c_address),
             self.rpc.inspect_contract_instance(c_address),
@@ -319,9 +320,14 @@ impl AppState {
                 if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
                     let sync_lock = self.db.pk_sync_lock(c_address).await;
                     let _sync_guard = sync_lock.lock().await;
-                    if let Ok(updated) = self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
-                    {
-                        *existing = updated;
+                    if self.db.pk_sync_generation(c_address) == start_gen {
+                        if let Ok(updated) =
+                            self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
+                        {
+                            *existing = updated;
+                        }
+                    } else if let Ok(Some(fresh)) = self.db.get_wallet(c_address).await {
+                        *existing = fresh;
                     }
                 }
             }

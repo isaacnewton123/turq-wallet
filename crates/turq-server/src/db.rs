@@ -4,7 +4,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -14,7 +17,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     Row, SqlitePool,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 use turq_crypto::{hash_scoped_token, verify_scoped_token_hash, ML_DSA_65_PK_LEN};
 use turq_types::{
     validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,
@@ -498,12 +501,78 @@ pub enum PairingClaimOutcome {
 
 type EphemeralTokenMap = Arc<std::sync::Mutex<HashMap<String, (Zeroizing<String>, DateTime<Utc>)>>>;
 
+/// Coalesced result of a single in-flight Soroban RPC `OwnerPk` lookup.
+pub type OwnerPkFetchResult = Result<Option<[u8; ML_DSA_65_PK_LEN]>, AppError>;
+
+#[derive(Debug)]
+struct InFlightOwnerPkEntry {
+    flight_id: u64,
+    rx: watch::Receiver<Option<OwnerPkFetchResult>>,
+}
+
+type InFlightOwnerPkMap = Arc<std::sync::Mutex<HashMap<String, InFlightOwnerPkEntry>>>;
+
+/// Result of claiming or joining a per-wallet in-flight `OwnerPk` RPC lookup.
+pub enum OwnerPkLookupSlot {
+    /// Caller won leadership and must execute the RPC lookup, clear the slot, and publish.
+    Leader(OwnerPkLookupLeader),
+    /// Another task is already executing the RPC lookup; await the broadcast result.
+    Follower(watch::Receiver<Option<OwnerPkFetchResult>>),
+}
+
+/// RAII handle for the leader of a coalesced `OwnerPk` RPC lookup.
+///
+/// Removing the in-flight entry on completion (or on drop if cancelled/panicked) ensures no
+/// stale results are cached across completed requests and prevents leaking slots.
+pub struct OwnerPkLookupLeader {
+    c_address: String,
+    flight_id: u64,
+    tx: watch::Sender<Option<OwnerPkFetchResult>>,
+    registry: InFlightOwnerPkMap,
+    active: bool,
+}
+
+impl OwnerPkLookupLeader {
+    /// Removes this leader's in-flight entry immediately so subsequent requests start a fresh RPC.
+    pub fn finish_in_flight(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        let mut map = self
+            .registry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if map
+            .get(&self.c_address)
+            .is_some_and(|entry| entry.flight_id == self.flight_id)
+        {
+            map.remove(&self.c_address);
+        }
+    }
+
+    /// Publishes the completed lookup result to all waiters in this coalesced batch.
+    pub fn publish(mut self, result: OwnerPkFetchResult) {
+        self.finish_in_flight();
+        let _ = self.tx.send(Some(result));
+    }
+}
+
+impl Drop for OwnerPkLookupLeader {
+    fn drop(&mut self) {
+        self.finish_in_flight();
+    }
+}
+
 /// SQLite-backed persistence store with per-wallet serialization locks.
 #[derive(Clone, Debug)]
 pub struct TurqDb {
     pool: SqlitePool,
     wallet_locks: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     pk_sync_locks: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    pk_sync_generations: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    in_flight_owner_pk: InFlightOwnerPkMap,
+    next_owner_pk_flight_id: Arc<AtomicU64>,
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
     /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
@@ -550,6 +619,9 @@ impl TurqDb {
             pool,
             wallet_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             pk_sync_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            pk_sync_generations: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            in_flight_owner_pk: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            next_owner_pk_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
         };
@@ -579,8 +651,9 @@ impl TurqDb {
             .clone()
     }
 
-    /// Returns the dedicated async mutex serializing on-chain `OwnerPk` sync and SQLite key updates
-    /// for `c_address`. Always acquired strictly inside `wallet_lock` when both are held.
+    /// Returns the dedicated async mutex serializing SQLite `OwnerPk` key writes for `c_address`.
+    /// Always acquired strictly inside `wallet_lock` when both are held, and never held across
+    /// network/RPC `.await` calls.
     pub async fn pk_sync_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
         let mut map = self
             .pk_sync_locks
@@ -589,6 +662,49 @@ impl TurqDb {
         map.entry(c_address.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    /// Returns the current monotonic SQLite `OwnerPk` write generation for `c_address`.
+    #[must_use]
+    pub fn pk_sync_generation(&self, c_address: &str) -> u64 {
+        let map = self
+            .pk_sync_generations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.get(c_address).copied().unwrap_or(0)
+    }
+
+    fn bump_pk_sync_generation(&self, c_address: &str) {
+        let mut map = self
+            .pk_sync_generations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = map.entry(c_address.to_owned()).or_insert(0);
+        *entry = entry.wrapping_add(1);
+    }
+
+    /// Claims leadership for an in-flight on-chain `OwnerPk` lookup for `c_address`, or joins
+    /// an already in-flight lookup so concurrent callers share a single Soroban RPC request.
+    #[must_use]
+    pub fn claim_or_join_owner_pk_lookup(&self, c_address: &str) -> OwnerPkLookupSlot {
+        let mut map = self
+            .in_flight_owner_pk
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = map.get(c_address) {
+            return OwnerPkLookupSlot::Follower(entry.rx.clone());
+        }
+
+        let flight_id = self.next_owner_pk_flight_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = watch::channel(None);
+        map.insert(c_address.to_owned(), InFlightOwnerPkEntry { flight_id, rx });
+        OwnerPkLookupSlot::Leader(OwnerPkLookupLeader {
+            c_address: c_address.to_owned(),
+            flight_id,
+            tx,
+            registry: self.in_flight_owner_pk.clone(),
+            active: true,
+        })
     }
 
     /// Claims an exclusive in-flight submission slot for `approval_id`, failing fast with
@@ -652,7 +768,7 @@ impl TurqDb {
             return Ok(existing);
         }
 
-        sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO wallets (c_address, ml_dsa_pk_hex, is_frozen, created_at)
              VALUES (?, ?, 0, ?)
              ON CONFLICT(c_address) DO NOTHING",
@@ -662,6 +778,10 @@ impl TurqDb {
         .bind(&now)
         .execute(&self.pool)
         .await?;
+
+        if inserted.rows_affected() > 0 {
+            self.bump_pk_sync_generation(c_address);
+        }
 
         self.get_wallet(c_address).await?.ok_or_else(|| {
             AppError::Internal("wallet disappeared immediately after upsert".to_owned())
@@ -696,6 +816,8 @@ impl TurqDb {
         if result.rows_affected() == 0 {
             return Err(AppError::not_found("NOT_FOUND", "wallet not found"));
         }
+
+        self.bump_pk_sync_generation(c_address);
 
         self.get_wallet(c_address).await?.ok_or_else(|| {
             AppError::Internal("wallet disappeared immediately after pk update".to_owned())
