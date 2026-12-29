@@ -77,7 +77,7 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
 
 ### Layer 4: End-to-End Browser & Live Testnet Verification
 - **Browser E2E (e2e) (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, classic `G...` quantum audit rendering, external `/connect` + `/sign` flows, and Agent Approval Queue approval/rejection/pause.
-- **Extension & TurqPulse (`apps/extension`, `apps/pulse`):** Multi-browser manifest/unit/build checks, full Chromium MV3 E2E (`scripts/verify-extension-e2e.mjs`), and `apps/pulse` Vitest/Vite verification.
+- **Extension & TurqPulse (`apps/extension`, `apps/pulse`):** Multi-browser manifest/unit/build checks, full Chromium MV3 E2E (`apps/extension/scripts/verify-extension-e2e.mjs`), and `apps/pulse` Vitest/Vite verification.
 - **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable StellarExpert Testnet transaction hashes.
 
 ---
