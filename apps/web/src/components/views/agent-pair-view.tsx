@@ -345,7 +345,7 @@ export function AgentPairView() {
                   type="text"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                 />
               </div>
 
@@ -360,7 +360,7 @@ export function AgentPairView() {
                     inputMode="decimal"
                     value={perTxXlm}
                     onChange={(e) => setPerTxXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                   />
                 </div>
                 <div>
@@ -373,7 +373,7 @@ export function AgentPairView() {
                     inputMode="decimal"
                     value={dailyXlm}
                     onChange={(e) => setDailyXlm(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                   />
                 </div>
               </div>

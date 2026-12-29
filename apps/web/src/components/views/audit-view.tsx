@@ -199,7 +199,7 @@ export function AuditView() {
               onChange={(e) => setGAddressInput(e.target.value)}
               placeholder="Paste G… address to check"
               spellCheck={false}
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60 sm:flex-1"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted sm:flex-1"
             />
             <button
               type="submit"
@@ -469,7 +469,7 @@ export function AuditView() {
                   inputMode="decimal"
                   value={migrationUnitsInput}
                   onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-sm tabular-nums text-ink"
+                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 font-mono text-sm tabular-nums text-ink"
                 />
               </div>
             </div>

@@ -635,7 +635,7 @@ export default function App() {
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="0.00"
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted/50"
+                className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted"
               />
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {[25, 50, 75, 100].map((pct) => (
