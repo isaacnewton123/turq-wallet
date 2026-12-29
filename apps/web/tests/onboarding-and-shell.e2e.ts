@@ -115,7 +115,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
             .toLowerCase(),
         ),
       )
-      .toBe("#0284c7");
+      .toBe("#0369a1");
   });
 
   test("displays the smart account QR code and address in the receive modal", async ({
