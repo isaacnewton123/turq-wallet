@@ -254,7 +254,7 @@ export function SendSignView() {
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
               spellCheck={false}
-              className="w-full min-w-0 rounded-2xl border border-hairline bg-well py-2.5 pl-10 pr-9 text-sm text-ink placeholder:text-muted/60"
+              className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-sm text-ink placeholder:text-muted"
             />
             {tokenSearch && (
               <button
@@ -402,8 +402,8 @@ export function SendSignView() {
                     }}
                     placeholder="C…"
                     spellCheck={false}
-                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink ${
-                      errors.customSac ? "border-danger" : "border-hairline"
+                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted ${
+                      errors.customSac ? "border-danger" : "border-input-border"
                     }`}
                   />
                 )}
@@ -428,8 +428,8 @@ export function SendSignView() {
                   placeholder="Paste G… or C… Stellar address"
                   spellCheck={false}
                   required
-                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted/60 ${
-                    errors.recipient ? "border-danger" : "border-hairline"
+                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-4 py-3 font-mono text-sm text-ink placeholder:text-muted ${
+                    errors.recipient ? "border-danger" : "border-input-border"
                   }`}
                 />
               )}
@@ -461,8 +461,8 @@ export function SendSignView() {
                     }}
                     placeholder="0.00"
                     required
-                    className={`w-full min-w-0 rounded-2xl border bg-well px-4 py-3.5 text-xl font-semibold tabular-nums text-ink placeholder:text-muted/50 ${
-                      errors.amount ? "border-danger" : "border-hairline"
+                    className={`w-full min-w-0 rounded-2xl border bg-well px-4 py-3.5 text-xl font-semibold tabular-nums text-ink placeholder:text-muted ${
+                      errors.amount ? "border-danger" : "border-input-border"
                     }`}
                   />
 
@@ -494,7 +494,7 @@ export function SendSignView() {
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?"
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
+                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted"
               />
             </div>
 

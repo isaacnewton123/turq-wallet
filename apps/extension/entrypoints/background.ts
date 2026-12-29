@@ -1,6 +1,6 @@
 import { readMirroredPublicIdentity } from "@/lib/crypto/vault-db";
 import { AUTO_LOCK_STORAGE_KEY, CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
-import { getTurqApiBaseUrl, loadStoredEndpoints } from "@/lib/runtime-config";
+import { loadStoredEndpoints } from "@/lib/runtime-config";
 import {
   isAllowedDappOrigin,
   sealSessionPassphrase,
@@ -126,6 +126,8 @@ async function clearSessionEnvelope(broadcast = true): Promise<void> {
     await area.remove(SESSION_ENVELOPE_KEY);
   }
   await browser.alarms.clear(AUTO_LOCK_ALARM);
+  lastServerPendingCount = 0;
+  await updateBadge();
   if (broadcast) {
     notifyExtensionViews("TURQ_EVENT_SESSION_LOCKED");
   }
@@ -211,21 +213,17 @@ async function updateBadge(serverCountOverride?: number) {
 async function pollServerPendingApprovals() {
   try {
     await loadStoredEndpoints();
-    const identity = await readMirroredPublicIdentity();
-    if (!identity?.c_address) {
+    const [identity, session] = await Promise.all([
+      readMirroredPublicIdentity(),
+      readSessionPassphrase(),
+    ]);
+    // Approval queue reads require an owner ML-DSA-65 proof signed in the unlocked
+    // crypto Web Worker. Skip unauthenticated background polling while locked; unlocked
+    // extension views sync pending counts via TURQ_INTERNAL_SYNC_BADGE.
+    if (!identity?.c_address || !session.unlocked) {
       lastServerPendingCount = 0;
       await updateBadge();
-      return;
     }
-    const base = getTurqApiBaseUrl();
-    const resp = await fetch(
-      `${base}/api/v1/approvals/${encodeURIComponent(identity.c_address)}?status=PENDING_APPROVAL`,
-      { cache: "no-store" },
-    );
-    if (!resp.ok) return;
-    const data = (await resp.json()) as { approvals?: unknown[] };
-    lastServerPendingCount = Array.isArray(data?.approvals) ? data.approvals.length : 0;
-    await updateBadge();
   } catch {
     // Silent offline poll
   }
@@ -427,22 +425,6 @@ async function handleDappRpc(
       });
 
     case "turq:sign_auth_entry":
-      if (!isConnected) {
-        return {
-          ok: false,
-          error: {
-            code: 4100,
-            message: "Site is not connected to Turq Wallet. Connect first before requesting authorization.",
-          },
-        };
-      }
-      return queueDappApprovalPopup({
-        origin,
-        method,
-        dappParams: params,
-        tabId: sender.tab?.id,
-      });
-
     case "turq:sign_message":
     case "turq:sign_transaction":
       if (!isConnected || !identity) {

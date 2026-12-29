@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { StatusBanner } from "./components/status-banner";
+import { getToggleButtonProps, getToggleGroupProps } from "./lib/a11y-controls";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -366,6 +367,7 @@ export default function App() {
               href={stellarExpertContractUrl(pulseContractId)}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label="View TurqPulse contract on StellarExpert"
               className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-[11px] text-muted transition-colors hover:text-ink sm:inline-flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
@@ -379,7 +381,11 @@ export default function App() {
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
 
             {account ? (
@@ -387,8 +393,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void handleCopyAddress()}
+                  aria-label="Copy connected wallet address"
                   data-testid="pulse-connected-address"
-                  aria-label="Copy connected address"
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
                 >
                   <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
@@ -406,7 +412,7 @@ export default function App() {
                   data-testid="pulse-copy-status"
                   className="sr-only"
                 >
-                  {copiedAddr ? "Address copied" : ""}
+                  {copiedAddr ? "Connected wallet address copied" : ""}
                 </span>
                 <a
                   href={stellarExpertContractUrl(account.cAddress)}
@@ -545,12 +551,18 @@ export default function App() {
               aria-label="Refresh vault balances"
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
               Refresh
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div
+            {...getToggleGroupProps("Select vault asset")}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          >
             {(["xlm", "usdc"] as const).map((key) => {
               const cfg = VAULT_ASSETS[key];
               const vaultBal = key === "xlm" ? balances.vaultXlmStroops : balances.vaultUsdcStroops;
@@ -560,6 +572,7 @@ export default function App() {
                 <button
                   key={key}
                   type="button"
+                  {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
                   onClick={() => setVaultAsset(key)}
                   className={`flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors ${
@@ -591,9 +604,13 @@ export default function App() {
 
         <section className="pulse-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+            <div
+              {...getToggleGroupProps("Vault action")}
+              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
+            >
               <button
                 type="button"
+                {...getToggleButtonProps(vaultAction === "deposit")}
                 data-testid="pulse-action-deposit"
                 onClick={() => setVaultAction("deposit")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
@@ -604,6 +621,7 @@ export default function App() {
               </button>
               <button
                 type="button"
+                {...getToggleButtonProps(vaultAction === "withdraw")}
                 data-testid="pulse-action-withdraw"
                 onClick={() => setVaultAction("withdraw")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
@@ -640,8 +658,8 @@ export default function App() {
                 placeholder="0.00"
                 aria-invalid={Boolean(actionError)}
                 aria-describedby={actionError ? actionErrorId : undefined}
-                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted/50 ${
-                  actionError ? "border-danger" : "border-hairline"
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted ${
+                  actionError ? "border-danger" : "border-input-border"
                 }`}
               />
               <div className="mt-2.5 flex flex-wrap gap-2">

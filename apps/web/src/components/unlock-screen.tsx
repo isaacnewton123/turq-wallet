@@ -85,8 +85,8 @@ export function UnlockScreen() {
                 required
                 aria-invalid={Boolean(errorMsg)}
                 aria-describedby={errorMsg ? errorId : undefined}
-                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60 ${
-                  errorMsg ? "border-danger" : "border-hairline"
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted ${
+                  errorMsg ? "border-danger" : "border-input-border"
                 }`}
               />
             </div>

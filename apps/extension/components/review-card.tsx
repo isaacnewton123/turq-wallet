@@ -304,7 +304,7 @@ export function ReviewInlineGateCard({
               aria-invalid={Boolean(error)}
               aria-describedby={error ? errorId : undefined}
               className={`w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink ${
-                error ? "border-danger" : "border-hairline"
+                error ? "border-danger" : "border-input-border"
               }`}
             />
           </div>

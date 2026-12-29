@@ -3,7 +3,7 @@
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   FieldsetGroup,
   FormField,
@@ -61,6 +61,7 @@ export function AgentPairView() {
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
+  const expirationGroupName = useId();
 
   const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
     "perTx" | "daily" | "scopes"
@@ -384,7 +385,7 @@ export function AgentPairView() {
                   type="text"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-hairline bg-card px-3 py-2 text-xs text-ink"
+                  className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                 />
               </div>
 
@@ -407,7 +408,7 @@ export function AgentPairView() {
                         clearError("perTx");
                       }}
                       className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
-                        errors.perTx ? "border-danger" : "border-hairline"
+                        errors.perTx ? "border-danger" : "border-input-border"
                       }`}
                     />
                   )}
@@ -430,35 +431,43 @@ export function AgentPairView() {
                         clearError("daily");
                       }}
                       className={`mt-1 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
-                        errors.daily ? "border-danger" : "border-hairline"
+                        errors.daily ? "border-danger" : "border-input-border"
                       }`}
                     />
                   )}
                 </FormField>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Expires after</span>
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
+                  Expires after
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {EXPIRATION_OPTIONS.map((opt) => {
                     const active = ttlSeconds === opt.seconds;
                     return (
-                      <button
+                      <label
                         key={opt.seconds}
-                        type="button"
-                        onClick={() => setTtlSeconds(opt.seconds)}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-150 ${
+                        className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
                           active
                             ? "bg-tab-active text-ink"
                             : "border border-hairline bg-card text-muted hover:text-ink"
                         }`}
                       >
-                        {opt.label}
-                      </button>
+                        <input
+                          type="radio"
+                          name={expirationGroupName}
+                          value={opt.seconds}
+                          checked={active}
+                          onChange={() => setTtlSeconds(opt.seconds)}
+                          className="sr-only"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               <FieldsetGroup
                 legend="Granted scopes"

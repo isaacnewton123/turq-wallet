@@ -324,8 +324,8 @@ export function OnboardingStudio() {
                       required
                       aria-invalid={Boolean(errorMsg)}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60 ${
-                        errorMsg ? "border-danger" : "border-hairline"
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted ${
+                        errorMsg ? "border-danger" : "border-input-border"
                       }`}
                     />
                   </div>
@@ -347,8 +347,8 @@ export function OnboardingStudio() {
                       required
                       aria-invalid={Boolean(errorMsg)}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60 ${
-                        errorMsg ? "border-danger" : "border-hairline"
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted ${
+                        errorMsg ? "border-danger" : "border-input-border"
                       }`}
                     />
                   </div>
@@ -518,8 +518,8 @@ export function OnboardingStudio() {
                     autoComplete="off"
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? importErrorId : undefined}
-                    className={`mt-1.5 w-full rounded-2xl border bg-well p-4 font-mono text-sm text-ink placeholder:text-muted/60 ${
-                      errorMsg ? "border-danger" : "border-hairline"
+                    className={`mt-1.5 w-full rounded-2xl border bg-well p-4 font-mono text-sm text-ink placeholder:text-muted ${
+                      errorMsg ? "border-danger" : "border-input-border"
                     }`}
                   />
                   <StatusBanner

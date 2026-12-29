@@ -406,10 +406,10 @@ export function OnboardingStudio() {
                       required
                       aria-invalid={Boolean(errorMsg && errorTarget !== "confirm")}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 ${
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted ${
                         errorMsg && errorTarget !== "confirm"
                           ? "border-danger"
-                          : "border-hairline"
+                          : "border-input-border"
                       }`}
                     />
                   </div>
@@ -437,10 +437,10 @@ export function OnboardingStudio() {
                       required
                       aria-invalid={Boolean(errorMsg && errorTarget === "confirm")}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted/60 ${
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted ${
                         errorMsg && errorTarget === "confirm"
                           ? "border-danger"
-                          : "border-hairline"
+                          : "border-input-border"
                       }`}
                     />
                   </div>
@@ -617,8 +617,8 @@ export function OnboardingStudio() {
                     autoComplete="off"
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? importErrorId : undefined}
-                    className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted/60 ${
-                      errorMsg ? "border-danger" : "border-hairline"
+                    className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted ${
+                      errorMsg ? "border-danger" : "border-input-border"
                     }`}
                   />
                   <StatusBanner
