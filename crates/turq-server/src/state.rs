@@ -4,6 +4,10 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
+use stellar_xdr::{
+    ScAddress, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
+    SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature,
+};
 use tokio::sync::broadcast;
 use turq_types::{
     ApprovalKind, ApprovalStatus, BalanceEntry, GetWalletOverviewOutput, McpErrorCode,
@@ -20,8 +24,13 @@ use crate::{
     rate_limit::EndpointRateLimiter,
     relayer::Relayer,
     stellar_rpc::StellarRpcClient,
-    tx_builder::{encode_contract_call_arg, i128_to_scval, scval_to_i128, strkey_to_sc_address},
+    tx_builder::{
+        encode_contract_call_arg, i128_to_scval, sc_address_to_strkey, scval_to_i128,
+        strkey_to_sc_address,
+    },
 };
+
+const MAX_AUTH_INVOCATION_DEPTH: usize = 16;
 
 /// Shared thread-safe state passed across Axum REST routes and Turq MCP sessions.
 #[derive(Clone)]
@@ -315,6 +324,23 @@ impl AppState {
             ));
         }
 
+        if input.estimated_value_stroops.as_i128() < 0 {
+            return Err((
+                McpErrorCode::InvalidInput,
+                "estimated_value_stroops must be non-negative".to_owned(),
+            ));
+        }
+
+        // Preliminary non-budget allowlist check before invoking Soroban RPC simulation.
+        if !token.allowed_contracts.is_empty()
+            && !token.allowed_contracts.contains(&input.contract_id)
+        {
+            return Err((
+                McpErrorCode::ContractNotAllowlisted,
+                format_policy_rejection(McpErrorCode::ContractNotAllowlisted),
+            ));
+        }
+
         let mut encoded_args = Vec::with_capacity(input.args.len());
         for arg in &input.args {
             let val = encode_contract_call_arg(arg)
@@ -322,27 +348,61 @@ impl AppState {
             encoded_args.push(val);
         }
 
-        // Bind value for SEP-41 transfer/approve/deposit to max(estimated, arg[2]).
-        let mut effective_value = input.estimated_value_stroops;
-        if matches!(input.method.as_str(), "transfer" | "approve" | "deposit") {
-            if let Some(arg_amt) = encoded_args.get(2).and_then(scval_to_i128) {
-                if arg_amt < 0 {
-                    return Err((
-                        McpErrorCode::InvalidInput,
-                        "token operation amount must be non-negative".to_owned(),
-                    ));
-                }
-                if arg_amt > effective_value.as_i128() {
-                    effective_value = StroopAmount(arg_amt);
-                }
-            }
-        }
+        // Extract top-level amount for all SEP-41 value-moving methods and vault deposits.
+        let top_level_amount = extract_sep41_amount(&input.method, &encoded_args)?.unwrap_or(0);
+        let preliminary_value = StroopAmount(
+            input
+                .estimated_value_stroops
+                .as_i128()
+                .max(top_level_amount),
+        );
+
+        let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
+        let is_verified = is_verified_contract(pulse_id.as_deref(), &input.contract_id);
+
+        // Preliminary policy check (token access, freeze state, contract allowlist, and top-level
+        // budget) before invoking Soroban RPC simulation.
+        let _ = self
+            .db
+            .evaluate_contract_call_under_lock(
+                &token.token_id,
+                &input.contract_id,
+                preliminary_value,
+                is_verified,
+                now,
+            )
+            .await
+            .map_err(|code| (code, format_policy_rejection(code)))?;
+
+        // Simulate in Recording Mode before final budget evaluation so we can inspect the full
+        // authorization tree (root_invocation and all nested sub_invocations).
+        let (unsigned_xdr, _latest_ledger, recorded_auth) = self
+            .relayer
+            .prepare_recording_proposal_with_auth(&input.contract_id, &input.method, encoded_args)
+            .await
+            .map_err(|code| {
+                (
+                    code,
+                    "Stellar RPC Recording Mode simulation failed".to_owned(),
+                )
+            })?;
 
         let lock = self.db.wallet_lock(&token.c_address).await;
         let _wallet_guard = lock.lock().await;
 
-        let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
-        let is_verified = is_verified_contract(pulse_id.as_deref(), &input.contract_id);
+        let policy = self
+            .db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .map_err(|code| (code, format_policy_rejection(code)))?;
+
+        let recorded_auth_total = inspect_recorded_auth_entries(
+            &recorded_auth,
+            &token.c_address,
+            &policy.allowed_contracts,
+        )?;
+
+        let effective_value = StroopAmount(preliminary_value.as_i128().max(recorded_auth_total));
 
         let risk_flags = self
             .db
@@ -355,17 +415,6 @@ impl AppState {
             )
             .await
             .map_err(|code| (code, format_policy_rejection(code)))?;
-
-        let (unsigned_xdr, _latest_ledger) = self
-            .relayer
-            .prepare_recording_proposal_xdr(&input.contract_id, &input.method, encoded_args)
-            .await
-            .map_err(|code| {
-                (
-                    code,
-                    "Stellar RPC Recording Mode simulation failed".to_owned(),
-                )
-            })?;
 
         let summary = format!(
             "Invoke {}.{}() from {}{}",
@@ -446,6 +495,174 @@ fn short_addr(addr: &str) -> String {
     }
 }
 
+fn sep41_amount_arg_index(method: &str) -> Option<usize> {
+    match method {
+        "transfer" | "approve" | "deposit" | "burn_from" => Some(2),
+        "transfer_from" => Some(3),
+        "burn" => Some(1),
+        _ => None,
+    }
+}
+
+fn extract_sep41_amount(
+    method: &str,
+    args: &[ScVal],
+) -> Result<Option<i128>, (McpErrorCode, String)> {
+    let Some(idx) = sep41_amount_arg_index(method) else {
+        return Ok(None);
+    };
+    let Some(amount) = args.get(idx).and_then(scval_to_i128) else {
+        return Err((
+            McpErrorCode::InvalidInput,
+            format!("token operation '{method}' requires an i128 amount argument at index {idx}"),
+        ));
+    };
+    if amount < 0 {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "token operation amount must be non-negative".to_owned(),
+        ));
+    }
+    Ok(Some(amount))
+}
+
+fn inspect_recorded_auth_entries(
+    entries: &[SorobanAuthorizationEntry],
+    wallet_c_address: &str,
+    allowed_contracts: &[String],
+) -> Result<i128, (McpErrorCode, String)> {
+    let wallet_sc = strkey_to_sc_address(wallet_c_address)
+        .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
+
+    let mut total: i128 = 0;
+    for entry in entries {
+        if !credentials_reference_address(&entry.credentials, &wallet_sc)? {
+            continue;
+        }
+        let entry_total = inspect_authorized_invocation(
+            &entry.root_invocation,
+            wallet_c_address,
+            allowed_contracts,
+            0,
+        )?;
+        total = total.saturating_add(entry_total);
+    }
+    Ok(total)
+}
+
+fn credentials_reference_address(
+    creds: &SorobanCredentials,
+    target: &ScAddress,
+) -> Result<bool, (McpErrorCode, String)> {
+    match creds {
+        SorobanCredentials::SourceAccount => Ok(false),
+        SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
+            Ok(&c.address == target)
+        }
+        SorobanCredentials::AddressWithDelegates(d) => {
+            if &d.address_credentials.address == target {
+                return Ok(true);
+            }
+            for delegate in d.delegates.iter() {
+                if delegate_references_address(delegate, target, 0)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn delegate_references_address(
+    delegate: &SorobanDelegateSignature,
+    target: &ScAddress,
+    depth: usize,
+) -> Result<bool, (McpErrorCode, String)> {
+    if depth >= MAX_AUTH_INVOCATION_DEPTH {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "authorization delegate nesting exceeds maximum allowed depth".to_owned(),
+        ));
+    }
+    if &delegate.address == target {
+        return Ok(true);
+    }
+    for nested in delegate.nested_delegates.iter() {
+        if delegate_references_address(nested, target, depth + 1)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn inspect_authorized_invocation(
+    invocation: &SorobanAuthorizedInvocation,
+    wallet_c_address: &str,
+    allowed_contracts: &[String],
+    depth: usize,
+) -> Result<i128, (McpErrorCode, String)> {
+    if depth >= MAX_AUTH_INVOCATION_DEPTH {
+        return Err((
+            McpErrorCode::InvalidInput,
+            "recorded authorization invocation tree exceeds maximum allowed depth".to_owned(),
+        ));
+    }
+
+    let mut sub_total: i128 = 0;
+    for sub in invocation.sub_invocations.iter() {
+        let sub_amt =
+            inspect_authorized_invocation(sub, wallet_c_address, allowed_contracts, depth + 1)?;
+        sub_total = sub_total.saturating_add(sub_amt);
+    }
+
+    match &invocation.function {
+        SorobanAuthorizedFunction::ContractFn(invoke_args) => {
+            let Some(contract_str) = sc_address_to_strkey(&invoke_args.contract_address) else {
+                return Err((
+                    McpErrorCode::InvalidInput,
+                    "recorded authorization contains invalid contract address".to_owned(),
+                ));
+            };
+            if contract_str == wallet_c_address {
+                return Err((
+                    McpErrorCode::ContractNotAllowlisted,
+                    "agents cannot propose administrative calls targeting the bound Smart Account contract".to_owned(),
+                ));
+            }
+            if !allowed_contracts.is_empty() && !allowed_contracts.contains(&contract_str) {
+                return Err((
+                    McpErrorCode::ContractNotAllowlisted,
+                    format_policy_rejection(McpErrorCode::ContractNotAllowlisted),
+                ));
+            }
+            let method =
+                std::str::from_utf8(invoke_args.function_name.0.as_slice()).map_err(|_| {
+                    (
+                        McpErrorCode::InvalidInput,
+                        "recorded authorization contains non-UTF-8 method symbol".to_owned(),
+                    )
+                })?;
+            let self_amount =
+                extract_sep41_amount(method, invoke_args.args.as_slice())?.unwrap_or(0);
+            if method == "deposit" {
+                Ok(self_amount.max(sub_total))
+            } else {
+                Ok(self_amount.saturating_add(sub_total))
+            }
+        }
+        SorobanAuthorizedFunction::CreateContractHostFn(_)
+        | SorobanAuthorizedFunction::CreateContractV2HostFn(_) => {
+            if !allowed_contracts.is_empty() {
+                return Err((
+                    McpErrorCode::ContractNotAllowlisted,
+                    format_policy_rejection(McpErrorCode::ContractNotAllowlisted),
+                ));
+            }
+            Ok(sub_total)
+        }
+    }
+}
+
 fn format_policy_rejection(code: McpErrorCode) -> String {
     match code {
         McpErrorCode::TokenRevoked => "scoped agent token has been revoked by owner".to_owned(),
@@ -464,5 +681,341 @@ fn format_policy_rejection(code: McpErrorCode) -> String {
             "contract address is not in strict allowed_contracts allowlist".to_owned()
         }
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use stellar_xdr::{
+        InvokeContractArgs, ScSymbol, SorobanAddressCredentials,
+        SorobanAddressCredentialsWithDelegates, SorobanDelegateSignature,
+    };
+
+    use super::*;
+
+    fn c_addr(seed: u8) -> String {
+        stellar_strkey::Contract([seed; 32])
+            .to_string()
+            .as_str()
+            .to_owned()
+    }
+
+    fn sc_addr(addr: &str) -> ScVal {
+        ScVal::Address(strkey_to_sc_address(addr).expect("valid strkey"))
+    }
+
+    fn make_invocation(
+        contract: &str,
+        method: &str,
+        args: Vec<ScVal>,
+        sub_invocations: Vec<SorobanAuthorizedInvocation>,
+    ) -> SorobanAuthorizedInvocation {
+        SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: strkey_to_sc_address(contract).expect("contract sc"),
+                function_name: ScSymbol(method.try_into().expect("sym")),
+                args: args.try_into().expect("args"),
+            }),
+            sub_invocations: sub_invocations.try_into().expect("subs"),
+        }
+    }
+
+    fn make_auth_entry(
+        signer: &str,
+        root_invocation: SorobanAuthorizedInvocation,
+    ) -> SorobanAuthorizationEntry {
+        SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+                address: strkey_to_sc_address(signer).expect("signer sc"),
+                nonce: 1,
+                signature_expiration_ledger: 1000,
+                signature: ScVal::Void,
+            }),
+            root_invocation,
+        }
+    }
+
+    #[test]
+    fn extract_sep41_amount_covers_all_methods_and_rejects_invalid_args() {
+        let wallet = c_addr(1);
+        let other = c_addr(2);
+
+        assert_eq!(
+            extract_sep41_amount(
+                "transfer",
+                &[sc_addr(&wallet), sc_addr(&other), i128_to_scval(100)]
+            )
+            .unwrap(),
+            Some(100)
+        );
+        assert_eq!(
+            extract_sep41_amount(
+                "approve",
+                &[
+                    sc_addr(&wallet),
+                    sc_addr(&other),
+                    i128_to_scval(200),
+                    ScVal::U32(999)
+                ]
+            )
+            .unwrap(),
+            Some(200)
+        );
+        assert_eq!(
+            extract_sep41_amount(
+                "deposit",
+                &[sc_addr(&wallet), sc_addr(&other), i128_to_scval(300)]
+            )
+            .unwrap(),
+            Some(300)
+        );
+        assert_eq!(
+            extract_sep41_amount(
+                "transfer_from",
+                &[
+                    sc_addr(&other),
+                    sc_addr(&wallet),
+                    sc_addr(&other),
+                    i128_to_scval(400)
+                ]
+            )
+            .unwrap(),
+            Some(400)
+        );
+        assert_eq!(
+            extract_sep41_amount("burn", &[sc_addr(&wallet), i128_to_scval(500)]).unwrap(),
+            Some(500)
+        );
+        assert_eq!(
+            extract_sep41_amount(
+                "burn_from",
+                &[sc_addr(&other), sc_addr(&wallet), i128_to_scval(600)]
+            )
+            .unwrap(),
+            Some(600)
+        );
+        assert_eq!(
+            extract_sep41_amount("attest", &[sc_addr(&wallet)]).unwrap(),
+            None
+        );
+
+        // Reject negative amount.
+        let neg = extract_sep41_amount("burn", &[sc_addr(&wallet), i128_to_scval(-1)]);
+        assert_eq!(neg.unwrap_err().0, McpErrorCode::InvalidInput);
+
+        // Reject non-i128 amount.
+        let non_i128 = extract_sep41_amount("burn", &[sc_addr(&wallet), ScVal::U64(500)]);
+        assert_eq!(non_i128.unwrap_err().0, McpErrorCode::InvalidInput);
+
+        // Reject missing amount argument.
+        let missing = extract_sep41_amount("transfer_from", &[sc_addr(&other), sc_addr(&wallet)]);
+        assert_eq!(missing.unwrap_err().0, McpErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn inspect_recorded_auth_sums_nested_sep41_sub_invocations_with_saturation() {
+        let wallet = c_addr(10);
+        let other = c_addr(11);
+        let router = c_addr(12);
+        let token_a = c_addr(13);
+        let token_b = c_addr(14);
+
+        let burn_sub = make_invocation(
+            &token_a,
+            "burn",
+            vec![sc_addr(&wallet), i128_to_scval(4_000_000)],
+            vec![],
+        );
+        let transfer_from_sub = make_invocation(
+            &token_b,
+            "transfer_from",
+            vec![
+                sc_addr(&router),
+                sc_addr(&wallet),
+                sc_addr(&other),
+                i128_to_scval(7_000_000),
+            ],
+            vec![],
+        );
+        let root = make_invocation(
+            &router,
+            "swap_bundle",
+            vec![sc_addr(&wallet)],
+            vec![burn_sub, transfer_from_sub],
+        );
+        let entry = make_auth_entry(&wallet, root);
+
+        // Also include an unrelated signer entry that must be ignored.
+        let other_entry = make_auth_entry(
+            &other,
+            make_invocation(
+                &token_a,
+                "burn",
+                vec![sc_addr(&other), i128_to_scval(999_000_000)],
+                vec![],
+            ),
+        );
+
+        let total = inspect_recorded_auth_entries(&[entry, other_entry], &wallet, &[]).unwrap();
+        assert_eq!(total, 11_000_000);
+
+        // Verify saturating addition prevents i128 overflow wrap-around.
+        let overflow_entry = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &router,
+                "overflow_bundle",
+                vec![],
+                vec![
+                    make_invocation(
+                        &token_a,
+                        "burn",
+                        vec![sc_addr(&wallet), i128_to_scval(i128::MAX)],
+                        vec![],
+                    ),
+                    make_invocation(
+                        &token_b,
+                        "burn",
+                        vec![sc_addr(&wallet), i128_to_scval(10_000_000)],
+                        vec![],
+                    ),
+                ],
+            ),
+        );
+        let saturated = inspect_recorded_auth_entries(&[overflow_entry], &wallet, &[]).unwrap();
+        assert_eq!(saturated, i128::MAX);
+    }
+
+    #[test]
+    fn inspect_recorded_auth_rejects_self_target_allowlist_violation_and_deep_trees() {
+        let wallet = c_addr(20);
+        let router = c_addr(21);
+        let token = c_addr(22);
+
+        // 1. Nested sub-invocation targeting the bound Smart Account itself must be rejected.
+        let self_sub = make_invocation(&wallet, "set_frozen", vec![ScVal::Bool(false)], vec![]);
+        let self_entry = make_auth_entry(
+            &wallet,
+            make_invocation(&router, "wrapper", vec![], vec![self_sub]),
+        );
+        let err = inspect_recorded_auth_entries(&[self_entry], &wallet, &[]).unwrap_err();
+        assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
+
+        // 2. Nested sub-invocation targeting a contract outside allowed_contracts must be rejected.
+        let token_sub = make_invocation(
+            &token,
+            "burn",
+            vec![sc_addr(&wallet), i128_to_scval(1_000)],
+            vec![],
+        );
+        let allowlist_entry = make_auth_entry(
+            &wallet,
+            make_invocation(&router, "wrapper", vec![], vec![token_sub]),
+        );
+        let err = inspect_recorded_auth_entries(
+            std::slice::from_ref(&allowlist_entry),
+            &wallet,
+            std::slice::from_ref(&router),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
+
+        // Allowing both router and token succeeds and returns the nested burn amount.
+        let ok = inspect_recorded_auth_entries(
+            &[allowlist_entry],
+            &wallet,
+            &[router.clone(), token.clone()],
+        )
+        .unwrap();
+        assert_eq!(ok, 1_000);
+
+        // 3. Deeply nested invocation tree (> MAX_AUTH_INVOCATION_DEPTH) must be rejected.
+        let mut node = make_invocation(&router, "leaf", vec![], vec![]);
+        for _ in 0..=MAX_AUTH_INVOCATION_DEPTH {
+            node = make_invocation(&router, "wrap", vec![], vec![node]);
+        }
+        let deep_entry = make_auth_entry(&wallet, node);
+        let err = inspect_recorded_auth_entries(&[deep_entry], &wallet, &[]).unwrap_err();
+        assert_eq!(err.0, McpErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn inspect_recorded_auth_handles_deposit_wrapper_without_double_counting_and_checks_delegates()
+    {
+        let wallet = c_addr(30);
+        let other = c_addr(31);
+        let pulse = c_addr(32);
+        let token = c_addr(33);
+
+        // Legitimate deposit(10M) with child transfer(10M) must count as 10M, not 20M.
+        let legit_deposit = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &pulse,
+                "deposit",
+                vec![sc_addr(&wallet), sc_addr(&token), i128_to_scval(10_000_000)],
+                vec![make_invocation(
+                    &token,
+                    "transfer",
+                    vec![sc_addr(&wallet), sc_addr(&pulse), i128_to_scval(10_000_000)],
+                    vec![],
+                )],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[legit_deposit], &wallet, &[]).unwrap(),
+            10_000_000
+        );
+
+        // Deceptive deposit(1M) with child transfer(50M) must count as 50M.
+        let deceptive_deposit = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &pulse,
+                "deposit",
+                vec![sc_addr(&wallet), sc_addr(&token), i128_to_scval(1_000_000)],
+                vec![make_invocation(
+                    &token,
+                    "transfer",
+                    vec![sc_addr(&wallet), sc_addr(&pulse), i128_to_scval(50_000_000)],
+                    vec![],
+                )],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[deceptive_deposit], &wallet, &[]).unwrap(),
+            50_000_000
+        );
+
+        // Delegated credential referencing wallet as delegate must also be inspected.
+        let delegated_entry = SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressWithDelegates(
+                SorobanAddressCredentialsWithDelegates {
+                    address_credentials: SorobanAddressCredentials {
+                        address: strkey_to_sc_address(&other).expect("other sc"),
+                        nonce: 7,
+                        signature_expiration_ledger: 1000,
+                        signature: ScVal::Void,
+                    },
+                    delegates: vec![SorobanDelegateSignature {
+                        address: strkey_to_sc_address(&wallet).expect("wallet sc"),
+                        signature: ScVal::Void,
+                        nested_delegates: Vec::new().try_into().unwrap(),
+                    }]
+                    .try_into()
+                    .unwrap(),
+                },
+            ),
+            root_invocation: make_invocation(
+                &token,
+                "burn",
+                vec![sc_addr(&wallet), i128_to_scval(8_000_000)],
+                vec![],
+            ),
+        };
+        assert_eq!(
+            inspect_recorded_auth_entries(&[delegated_entry], &wallet, &[]).unwrap(),
+            8_000_000
+        );
     }
 }

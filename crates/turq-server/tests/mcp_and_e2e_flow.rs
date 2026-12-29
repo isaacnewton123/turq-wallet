@@ -12,11 +12,18 @@ use rmcp::{
     ServiceExt,
 };
 use serde_json::{json, Value};
+use stellar_xdr::{
+    InvokeContractArgs, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
+};
 use turq_agent_demo::{run_demo_flow, DemoConfig};
-use turq_server::{mcp::TurqMcpServer, tx_builder::sign_soroban_auth_entries};
+use turq_server::{
+    mcp::TurqMcpServer,
+    tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
+};
 use turq_types::{
-    ApprovalStatus, GetWalletOverviewOutput, McpErrorCode, McpErrorPayload, RiskFlag, StroopAmount,
-    NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
+    ApprovalStatus, GetWalletOverviewOutput, McpErrorCode, McpErrorPayload, ProposeActionOutput,
+    RiskFlag, StroopAmount, NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE,
 };
 use zeroize::Zeroizing;
 
@@ -654,6 +661,452 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
     assert_eq!(revoked_err.error_code, McpErrorCode::TokenRevoked);
 
     let _ = client.cancel().await;
+}
+
+#[tokio::test]
+async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = deploy["c_address"].as_str().unwrap().to_owned();
+    let other_addr = dummy_g_address(42);
+    let router_contract = dummy_c_address(77);
+    let unlisted_token = dummy_c_address(88);
+
+    // Create a scoped token capped at 10,000,000 stroops (1 XLM) per tx, 30,000,000 daily.
+    let create_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "SEP-41 Policy Regression Agent",
+        "scopes": ["read:balances", "read:policy", "propose:contract_call", "read:activity"],
+        "per_tx_limit_stroops": "10000000",
+        "daily_limit_stroops": "30000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(create_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &create_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
+
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {raw_token}")).unwrap(),
+    );
+    let http_client = reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap();
+    let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
+        http_client,
+        rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+            format!("{}/mcp", harness.base_url),
+        ),
+    );
+    let client = ().serve(transport).await.expect("connect mcp");
+
+    // 1. Over-cap `burn`, `burn_from`, and `transfer_from` with estimated_value_stroops="0"
+    //    must all be rejected with POLICY_LIMIT_EXCEEDED.
+    let over_cap_cases = vec![
+        (
+            "burn",
+            json!([
+                { "type": "address", "value": &c_address },
+                { "type": "i128", "value": "99999999999" }
+            ]),
+        ),
+        (
+            "burn_from",
+            json!([
+                { "type": "address", "value": &other_addr },
+                { "type": "address", "value": &c_address },
+                { "type": "i128", "value": "99999999999" }
+            ]),
+        ),
+        (
+            "transfer_from",
+            json!([
+                { "type": "address", "value": &other_addr },
+                { "type": "address", "value": &c_address },
+                { "type": "address", "value": &other_addr },
+                { "type": "i128", "value": "99999999999" }
+            ]),
+        ),
+    ];
+
+    for (method, args) in over_cap_cases {
+        let res = client
+            .call_tool(
+                CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                    json!({
+                        "contract_id": NATIVE_XLM_SAC_TESTNET,
+                        "method": method,
+                        "args": args,
+                        "estimated_value_stroops": "0"
+                    }),
+                )),
+            )
+            .await
+            .expect("call tool");
+        assert_eq!(res.is_error, Some(true), "{method} must fail above cap");
+        let err: McpErrorPayload = serde_json::from_value(res.structured_content.unwrap()).unwrap();
+        assert_eq!(
+            err.error_code,
+            McpErrorCode::PolicyLimitExceeded,
+            "{method} must return POLICY_LIMIT_EXCEEDED"
+        );
+    }
+
+    // 2. Negative and non-i128 amount arguments on SEP-41 methods must return INVALID_INPUT.
+    let neg_burn = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "burn",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "i128", "value": "-5" }
+                    ],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(neg_burn.is_error, Some(true));
+    let neg_err: McpErrorPayload =
+        serde_json::from_value(neg_burn.structured_content.unwrap()).unwrap();
+    assert_eq!(neg_err.error_code, McpErrorCode::InvalidInput);
+
+    let wrong_type_burn = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "burn",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "u64", "value": "5000000" }
+                    ],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_type_burn.is_error, Some(true));
+    let wt_err: McpErrorPayload =
+        serde_json::from_value(wrong_type_burn.structured_content.unwrap()).unwrap();
+    assert_eq!(wt_err.error_code, McpErrorCode::InvalidInput);
+
+    // 3. Below-cap `burn` with estimated_value_stroops="0" succeeds with verified amount_stroops
+    //    and LARGE_AMOUNT flag (6,000,000 >= 50% of 10,000,000).
+    let ok_burn = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "burn",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "i128", "value": "6000000" }
+                    ],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_ne!(ok_burn.is_error, Some(true));
+    let burn_out: ProposeActionOutput =
+        serde_json::from_value(ok_burn.structured_content.unwrap()).unwrap();
+    assert_eq!(burn_out.status, ApprovalStatus::PendingApproval);
+    assert!(burn_out.risk_flags.contains(&RiskFlag::LargeAmount));
+    let burn_rec = harness
+        .state
+        .db
+        .get_approval(&burn_out.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(burn_rec.amount_stroops, StroopAmount(6_000_000));
+
+    // Helper to build a recorded SorobanAuthorizationEntry for `c_address`.
+    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
+    let other_sc = strkey_to_sc_address(&other_addr).unwrap();
+    let make_sub = |contract: &str, method: &str, args: Vec<ScVal>| SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address: strkey_to_sc_address(contract).unwrap(),
+            function_name: ScSymbol(method.try_into().unwrap()),
+            args: args.try_into().unwrap(),
+        }),
+        sub_invocations: Vec::new().try_into().unwrap(),
+    };
+    let make_wrapper_auth = |method: &str, subs: Vec<SorobanAuthorizedInvocation>| {
+        vec![SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+                address: wallet_sc.clone(),
+                nonce: 101,
+                signature_expiration_ledger: 60_000,
+                signature: ScVal::Void,
+            }),
+            root_invocation: SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                    contract_address: strkey_to_sc_address(&router_contract).unwrap(),
+                    function_name: ScSymbol(method.try_into().unwrap()),
+                    args: vec![ScVal::Address(wallet_sc.clone())].try_into().unwrap(),
+                }),
+                sub_invocations: subs.try_into().unwrap(),
+            },
+        }]
+    };
+
+    // 4. Nested sub-invocations exceeding cap (7M transfer + 4M burn = 11M > 10M) must fail.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "swap_over_cap",
+            make_wrapper_auth(
+                "swap_over_cap",
+                vec![
+                    make_sub(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            ScVal::Address(wallet_sc.clone()),
+                            ScVal::Address(other_sc.clone()),
+                            i128_to_scval(7_000_000),
+                        ],
+                    ),
+                    make_sub(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "burn",
+                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(4_000_000)],
+                    ),
+                ],
+            ),
+        )
+        .await;
+    let nested_over = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": &router_contract,
+                    "method": "swap_over_cap",
+                    "args": [{ "type": "address", "value": &c_address }],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nested_over.is_error, Some(true));
+    let nested_over_err: McpErrorPayload =
+        serde_json::from_value(nested_over.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        nested_over_err.error_code,
+        McpErrorCode::PolicyLimitExceeded
+    );
+
+    // 5. Nested sub-invocations below cap (3M transfer + 3M burn = 6M <= 10M) must succeed with
+    //    verified amount_stroops=6_000_000 and LARGE_AMOUNT flag.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "swap_within_cap",
+            make_wrapper_auth(
+                "swap_within_cap",
+                vec![
+                    make_sub(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            ScVal::Address(wallet_sc.clone()),
+                            ScVal::Address(other_sc.clone()),
+                            i128_to_scval(3_000_000),
+                        ],
+                    ),
+                    make_sub(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "burn",
+                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(3_000_000)],
+                    ),
+                ],
+            ),
+        )
+        .await;
+    let nested_ok = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": &router_contract,
+                    "method": "swap_within_cap",
+                    "args": [{ "type": "address", "value": &c_address }],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_ne!(nested_ok.is_error, Some(true));
+    let nested_out: ProposeActionOutput =
+        serde_json::from_value(nested_ok.structured_content.unwrap()).unwrap();
+    assert_eq!(nested_out.status, ApprovalStatus::PendingApproval);
+    assert!(nested_out.risk_flags.contains(&RiskFlag::LargeAmount));
+    let nested_rec = harness
+        .state
+        .db
+        .get_approval(&nested_out.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(nested_rec.amount_stroops, StroopAmount(6_000_000));
+
+    // 6. Nested sub-invocation targeting the bound Smart Account itself must be rejected.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "evil_self_sub",
+            make_wrapper_auth(
+                "evil_self_sub",
+                vec![make_sub(&c_address, "set_frozen", vec![ScVal::Bool(false)])],
+            ),
+        )
+        .await;
+    let self_sub_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": &router_contract,
+                    "method": "evil_self_sub",
+                    "args": [{ "type": "address", "value": &c_address }],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_sub_res.is_error, Some(true));
+    let self_sub_err: McpErrorPayload =
+        serde_json::from_value(self_sub_res.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        self_sub_err.error_code,
+        McpErrorCode::ContractNotAllowlisted
+    );
+
+    let _ = client.cancel().await;
+
+    // 7. Token with strict allowed_contracts must reject nested sub-invocation to unlisted contract.
+    let strict_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Strict Allowlist Agent",
+        "scopes": ["propose:contract_call"],
+        "per_tx_limit_stroops": "10000000",
+        "daily_limit_stroops": "30000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [&router_contract],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let strict_tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(strict_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &strict_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let strict_token = strict_tok_resp["raw_token"].as_str().unwrap().to_owned();
+
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "unlisted_sub",
+            make_wrapper_auth(
+                "unlisted_sub",
+                vec![make_sub(
+                    &unlisted_token,
+                    "burn",
+                    vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(1_000_000)],
+                )],
+            ),
+        )
+        .await;
+
+    let mut strict_headers = reqwest::header::HeaderMap::new();
+    strict_headers.insert(
+        reqwest::header::AUTHORIZATION,
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {strict_token}")).unwrap(),
+    );
+    let strict_http = reqwest::Client::builder()
+        .default_headers(strict_headers)
+        .build()
+        .unwrap();
+    let strict_transport = rmcp::transport::StreamableHttpClientTransport::with_client(
+        strict_http,
+        rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+            format!("{}/mcp", harness.base_url),
+        ),
+    );
+    let strict_client = ().serve(strict_transport).await.expect("connect strict mcp");
+
+    let unlisted_res = strict_client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": &router_contract,
+                    "method": "unlisted_sub",
+                    "args": [{ "type": "address", "value": &c_address }],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unlisted_res.is_error, Some(true));
+    let unlisted_err: McpErrorPayload =
+        serde_json::from_value(unlisted_res.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        unlisted_err.error_code,
+        McpErrorCode::ContractNotAllowlisted
+    );
+
+    let _ = strict_client.cancel().await;
 }
 
 fn to_obj(v: Value) -> JsonObject {
