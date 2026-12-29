@@ -17,8 +17,142 @@ env:
   STELLAR_CLI_VERSION: '30.1.0'
 
 jobs:
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      wallet_core: ${{ steps.filter.outputs.wallet_core }}
+      wallet_ui: ${{ steps.filter.outputs.wallet_ui }}
+      workspace_js: ${{ steps.filter.outputs.workspace_js }}
+      web: ${{ steps.filter.outputs.web }}
+      extension: ${{ steps.filter.outputs.extension }}
+      pulse: ${{ steps.filter.outputs.pulse }}
+      docs: ${{ steps.filter.outputs.docs }}
+      ci_config: ${{ steps.filter.outputs.ci_config }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed file paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          rust=false
+          wallet_core=false
+          wallet_ui=false
+          workspace_js=false
+          web=false
+          extension=false
+          pulse=false
+          docs=false
+          ci_config=false
+          fallback=false
+
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          diff_file="$(mktemp)"
+          trap 'rm -f "${diff_file}"' EXIT
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if [ -n "${PR_BASE_SHA}" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+              if ! git -c core.quotepath=false diff --name-only --no-renames -z "${PR_BASE_SHA}...HEAD" > "${diff_file}"; then
+                echo "git diff failed for pull_request base ${PR_BASE_SHA}; falling back to full CI."
+                fallback=true
+              fi
+            else
+              echo "Missing pull_request base commit (${PR_BASE_SHA}); falling back to full CI."
+              fallback=true
+            fi
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            if [ -n "${PUSH_BEFORE_SHA}" ] && [ "${PUSH_BEFORE_SHA}" != "${ZERO_SHA}" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              if ! git -c core.quotepath=false diff --name-only --no-renames -z "${PUSH_BEFORE_SHA}" HEAD > "${diff_file}"; then
+                echo "git diff failed for push base ${PUSH_BEFORE_SHA}; falling back to full CI."
+                fallback=true
+              fi
+            else
+              echo "Missing or unavailable push base commit (${PUSH_BEFORE_SHA}); falling back to full CI."
+              fallback=true
+            fi
+          else
+            echo "Unhandled event '${EVENT_NAME}'; falling back to full CI."
+            fallback=true
+          fi
+
+          if [ "${fallback}" = "true" ]; then
+            rust=true
+            wallet_core=true
+            wallet_ui=true
+            workspace_js=true
+            web=true
+            extension=true
+            pulse=true
+            docs=true
+            ci_config=true
+          else
+            while IFS= read -r -d '' path; do
+              echo "Changed: ${path}"
+              case "${path}" in
+                contracts/*|crates/*|Cargo.toml|Cargo.lock)
+                  rust=true
+                  ;;
+                packages/wallet-core/*)
+                  wallet_core=true
+                  ;;
+                packages/wallet-ui/*)
+                  wallet_ui=true
+                  ;;
+                package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
+                  workspace_js=true
+                  ;;
+                apps/web/*)
+                  web=true
+                  ;;
+                apps/extension/*)
+                  extension=true
+                  ;;
+                apps/pulse/*)
+                  pulse=true
+                  ;;
+                mintlify/*)
+                  docs=true
+                  ;;
+                .github/workflows/ci.yml)
+                  ci_config=true
+                  ;;
+              esac
+            done < "${diff_file}"
+          fi
+
+          {
+            echo "rust=${rust}"
+            echo "wallet_core=${wallet_core}"
+            echo "wallet_ui=${wallet_ui}"
+            echo "workspace_js=${workspace_js}"
+            echo "web=${web}"
+            echo "extension=${extension}"
+            echo "pulse=${pulse}"
+            echo "docs=${docs}"
+            echo "ci_config=${ci_config}"
+          } | tee -a "${GITHUB_OUTPUT}"
+
   rust-soroban-wasm:
     name: Rust, Soroban & Browser WASM
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.extension == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -129,7 +263,14 @@ jobs:
 
   web-wallet:
     name: Web Wallet & Full-Stack E2E
-    needs: rust-soroban-wasm
+    needs: [changes, rust-soroban-wasm]
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -210,7 +351,14 @@ jobs:
 
   extension-e2e:
     name: Browser Extension & MV3 E2E
-    needs: rust-soroban-wasm
+    needs: [changes, rust-soroban-wasm]
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.extension == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -269,6 +417,12 @@ jobs:
 
   pulse:
     name: TurqPulse
+    needs: changes
+    if: >-
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.pulse == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -299,6 +453,10 @@ jobs:
 
   docs:
     name: Mintlify Docs Validation
+    needs: changes
+    if: >-
+      needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     env:
       MINT_VERSION: '4.3.206'
@@ -325,3 +483,52 @@ jobs:
 
       - name: Check Mintlify broken links
         run: npx --yes "mint@${MINT_VERSION}" broken-links
+
+  ci-status:
+    name: CI Status
+    runs-on: ubuntu-latest
+    needs:
+      - changes
+      - rust-soroban-wasm
+      - web-wallet
+      - extension-e2e
+      - pulse
+      - docs
+    if: always()
+    steps:
+      - name: Verify upstream CI job results
+        env:
+          RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_RUST: ${{ needs.rust-soroban-wasm.result }}
+          RESULT_WEB: ${{ needs.web-wallet.result }}
+          RESULT_EXTENSION: ${{ needs.extension-e2e.result }}
+          RESULT_PULSE: ${{ needs.pulse.result }}
+          RESULT_DOCS: ${{ needs.docs.result }}
+        run: |
+          set -euo pipefail
+
+          failed=0
+          check_result() {
+            local job_name="$1"
+            local job_result="$2"
+            echo "${job_name}: ${job_result}"
+            case "${job_result}" in
+              success|skipped)
+                ;;
+              *)
+                echo "::error::Upstream job '${job_name}' finished with status '${job_result}'."
+                failed=1
+                ;;
+            esac
+          }
+
+          check_result "changes" "${RESULT_CHANGES}"
+          check_result "rust-soroban-wasm" "${RESULT_RUST}"
+          check_result "web-wallet" "${RESULT_WEB}"
+          check_result "extension-e2e" "${RESULT_EXTENSION}"
+          check_result "pulse" "${RESULT_PULSE}"
+          check_result "docs" "${RESULT_DOCS}"
+
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi

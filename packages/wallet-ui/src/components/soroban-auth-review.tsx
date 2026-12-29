@@ -3,7 +3,7 @@
 import {
   truncateStrKey,
   type DecodedSorobanInvocation,
-  type DecodedSorobanTxAuthEntry,
+  type DecodedSorobanAuthReviewEntry,
   type InspectedSorobanTxAuth,
 } from "@turq/wallet-core";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
@@ -82,7 +82,7 @@ function TxAuthEntryCard({
   totalEntries,
   walletCAddress,
 }: {
-  entry: DecodedSorobanTxAuthEntry;
+  entry: DecodedSorobanAuthReviewEntry;
   totalEntries: number;
   walletCAddress?: string | null;
 }) {

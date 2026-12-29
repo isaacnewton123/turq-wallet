@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Address, hash, Networks, xdr } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Address,
+  Asset,
+  hash,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import {
   buildClassicMigrationXdrAndCli,
   buildUnsignedInvokeXdr,
@@ -9,6 +18,7 @@ import {
   hexToBytes,
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
+  inspectSorobanTransactionEnvelopeXdr,
   inspectSorobanTransactionXdr,
 } from "@turq/wallet-core";
 import {
@@ -444,5 +454,208 @@ describe("inspectSorobanTransactionAuthXdr", () => {
   it("rejects malformed transaction XDR", () => {
     expect(inspectSorobanTransactionAuthXdr("").ok).toBe(false);
     expect(inspectSorobanTransactionAuthXdr("AAAA").ok).toBe(false);
+  });
+});
+
+function buildSampleSorobanTxXdr(params: {
+  outerContractId?: string;
+  outerMethod?: string;
+  outerArgs?: xdr.ScVal[];
+  authEntries?: xdr.SorobanAuthorizationEntry[];
+  hostFunction?: xdr.HostFunction;
+}): string {
+  const hostFunction =
+    params.hostFunction ??
+    xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(
+          params.outerContractId ?? NATIVE_XLM_SAC_TESTNET,
+        ).toScAddress(),
+        functionName: params.outerMethod ?? "claim_reward",
+        args: params.outerArgs ?? [],
+      }),
+    );
+
+  const op = new xdr.Operation({
+    sourceAccount: null,
+    body: xdr.OperationBody.invokeHostFunction(
+      new xdr.InvokeHostFunctionOp({
+        hostFunction,
+        auth: params.authEntries ?? [],
+      }),
+    ),
+  });
+
+  const account = new Account(RELAYER_G, "0");
+  const tx = new TransactionBuilder(account, {
+    fee: "100",
+    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+  })
+    .addOperation(op)
+    .setTimeout(0)
+    .build();
+
+  return tx.toXDR();
+}
+
+function makeAddressAuthEntry(params: {
+  signerAddress: string;
+  contractId: string;
+  functionName: string;
+  args?: xdr.ScVal[];
+  subInvocations?: xdr.SorobanAuthorizedInvocation[];
+  nonce?: bigint;
+  expirationLedger?: number;
+}): xdr.SorobanAuthorizationEntry {
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(params.signerAddress).toScAddress(),
+        nonce: params.nonce ?? 42n,
+        signatureExpirationLedger: params.expirationLedger ?? 7_000_000,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(params.contractId).toScAddress(),
+          functionName: params.functionName,
+          args: params.args ?? [],
+        }),
+      ),
+      subInvocations: params.subInvocations ?? [],
+    }),
+  });
+}
+
+describe("inspectSorobanTransactionEnvelopeXdr", () => {
+  const WALLET_C = deriveBootstrapFactoryId(RELAYER_G, STELLAR_TESTNET_PASSPHRASE);
+
+  it("flags nested walletCAddress.rotate_signer hidden inside invokeHostFunctionOp.auth under benign claim_reward", () => {
+    const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [encodeTypedScVal("bytesN32", "cc".repeat(32))],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const authEntry = makeAddressAuthEntry({
+      signerAddress: WALLET_C,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "claim_reward",
+      args: [encodeTypedScVal("i128", "10000000")],
+      subInvocations: [hiddenRotate],
+    });
+
+    const txXdr = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "claim_reward",
+      outerArgs: [encodeTypedScVal("address", WALLET_C)],
+      authEntries: [authEntry],
+    });
+
+    const res = inspectSorobanTransactionEnvelopeXdr(txXdr, {
+      walletCAddress: WALLET_C,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.outerInvocation.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
+    expect(res.data.outerInvocation.functionName).toBe("claim_reward");
+    expect(res.data.outerInvocation.args).toEqual([WALLET_C]);
+    expect(res.data.authEntries).toHaveLength(1);
+    expect(res.data.matchingWalletAuthEntryCount).toBe(1);
+    expect(res.data.risks.hasSelfCallDanger).toBe(true);
+    expect(res.data.risks.isHighRisk).toBe(true);
+    expect(
+      res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER"),
+    ).toBe(true);
+  });
+
+  it("flags networkPassphrase mismatches (Mainnet and unknown passphrase)", () => {
+    const txXdr = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "transfer",
+      outerArgs: [encodeTypedScVal("i128", "10000000")],
+    });
+
+    const mainnetRes = inspectSorobanTransactionEnvelopeXdr(txXdr, {
+      walletCAddress: WALLET_C,
+      networkPassphrase: Networks.PUBLIC,
+    });
+    expect(mainnetRes.ok).toBe(true);
+    if (mainnetRes.ok) {
+      expect(mainnetRes.data.networkMatchesExpected).toBe(false);
+      expect(mainnetRes.data.networkName).toBe("Stellar Mainnet (Public)");
+      expect(mainnetRes.data.risks.hasNetworkWarning).toBe(true);
+      expect(mainnetRes.data.risks.isHighRisk).toBe(true);
+      expect(
+        mainnetRes.data.risks.warnings.some((w) => w.code === "NETWORK_MISMATCH"),
+      ).toBe(true);
+    }
+
+    const customRes = inspectSorobanTransactionEnvelopeXdr(txXdr, {
+      walletCAddress: WALLET_C,
+      networkPassphrase: "Custom Unrecognized Network ; 2026",
+    });
+    expect(customRes.ok).toBe(true);
+    if (customRes.ok) {
+      expect(customRes.data.networkMatchesExpected).toBe(false);
+      expect(customRes.data.networkName).toBe("Unknown network");
+      expect(customRes.data.risks.hasNetworkWarning).toBe(true);
+      expect(customRes.data.risks.isHighRisk).toBe(true);
+      expect(
+        customRes.data.risks.warnings.some((w) => w.code === "UNKNOWN_NETWORK"),
+      ).toBe(true);
+    }
+  });
+
+  it("rejects malformed base64, trailing bytes, multi-operation transactions, and non-invokeHostFunction ops", () => {
+    expect(inspectSorobanTransactionEnvelopeXdr("").ok).toBe(false);
+    expect(inspectSorobanTransactionEnvelopeXdr("AAAA").ok).toBe(false);
+    expect(inspectSorobanTransactionEnvelopeXdr("not!valid!base64").ok).toBe(false);
+
+    const validTx = buildSampleSorobanTxXdr({});
+    const validBytes = Uint8Array.from(atob(validTx), (c) => c.charCodeAt(0));
+    const withTrailing = new Uint8Array(validBytes.length + 4);
+    withTrailing.set(validBytes, 0);
+    withTrailing.set([1, 2, 3, 4], validBytes.length);
+    let binary = "";
+    for (const b of withTrailing) binary += String.fromCharCode(b);
+    expect(inspectSorobanTransactionEnvelopeXdr(btoa(binary)).ok).toBe(false);
+
+    const account = new Account(RELAYER_G, "0");
+    const paymentOp = Operation.payment({
+      destination: RELAYER_G,
+      asset: Asset.native(),
+      amount: "1",
+    });
+    const nonSorobanTx = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build()
+      .toXDR();
+    expect(inspectSorobanTransactionEnvelopeXdr(nonSorobanTx).ok).toBe(false);
+
+    const multiOpTx = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(paymentOp)
+      .addOperation(paymentOp)
+      .setTimeout(0)
+      .build()
+      .toXDR();
+    expect(inspectSorobanTransactionEnvelopeXdr(multiOpTx).ok).toBe(false);
   });
 });
