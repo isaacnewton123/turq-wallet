@@ -10,7 +10,9 @@ use stellar_xdr::{
 };
 use turq_crypto::{verify_soroban_auth_payload, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-use crate::{db::TurqDb, error::AppError, tx_builder::contract_strkey};
+use crate::{
+    auth::decode_stored_ml_dsa_pk_hex, db::TurqDb, error::AppError, tx_builder::contract_strkey,
+};
 
 const MAX_DELEGATE_DEPTH: usize = 8;
 
@@ -300,12 +302,7 @@ pub async fn verify_sponsored_wallet_transaction(
                     continue;
                 };
 
-                let pk_bytes = hex::decode(&wallet.ml_dsa_pk_hex).map_err(|_| {
-                    AppError::Internal("corrupt stored ml_dsa_pk_hex for wallet".to_owned())
-                })?;
-                let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.try_into().map_err(|_| {
-                    AppError::Internal("corrupt stored ml_dsa_pk length for wallet".to_owned())
-                })?;
+                let pk_arr = decode_stored_ml_dsa_pk_hex(&wallet.ml_dsa_pk_hex)?;
 
                 verify_entry_ml_dsa_sig(entry, &pk_arr, network_id)?;
 
