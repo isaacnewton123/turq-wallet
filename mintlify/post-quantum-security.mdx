@@ -41,7 +41,7 @@ Every Turq Smart Account address derives deterministically from a 24-word Englis
 
 ## FIPS 204 context separation
 
-`verify_sig_ml_dsa_65` requires an exact byte match between signing and verification context strings (`ctx`). Turq uses two separate contexts:
+`verify_sig_ml_dsa_65` requires an exact byte match between signing and verification context strings (`ctx`). Turq uses three separate contexts:
 
 <Tabs>
   <Tab title="On-chain auth (turq:soroban-auth:v1)">
@@ -49,15 +49,20 @@ Every Turq Smart Account address derives deterministically from a 24-word Englis
     - Signed payload: Soroban's host-computed 32-byte `HashIdPreimage` auth digest binding `network_id`, `nonce`, `signature_expiration_ledger`, and the invocation tree.
     - Verifier: `env.crypto().ml_dsa_65_verify(&owner_pk, &payload, &signature, &context)` inside `TurqAccount::__check_auth`.
   </Tab>
-  <Tab title="Off-chain and admin proofs (turq:message:v1)">
+  <Tab title="Off-chain messages (turq:message:v1)">
     - Context string: `b"turq:message:v1"` (15 bytes)
     - Preimage: `SHA-256(b"Turq Signed Message:\n" || u16_be(domain.len) || domain || c_address || u64_be(timestamp) || u32_be(payload.len) || payload)`
-    - Admin proof domain: Privileged API calls (`turq-admin:v1`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE`, verified against `X-Turq-Address`, `X-Turq-Timestamp` (±60s window), and single-use SQLite `admin_nonces` replay guards.
+    - Reserved domain guard: `sign_offchain_message` rejects `"turq-admin:v1"` and any `"turq-admin:"` prefix (`CryptoError::InvalidProof`) so dApp or personal message signing cannot produce admin-domain payloads.
+  </Tab>
+  <Tab title="Admin proofs (turq:admin-proof:v1)">
+    - Context string: `b"turq:admin-proof:v1"` (19 bytes)
+    - Domain and payload: Privileged API calls (`domain = "turq-admin:v1"`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` inside the `Turq Signed Message` digest.
+    - Live verification and replay protection: `turq-server` validates headers (`X-Turq-Address`, `X-Turq-Timestamp` within ±60s, `X-Turq-Nonce`, `X-Turq-Signature`), resolves the live on-chain `OwnerPk` via `resolve_active_wallet_pk` (syncing rotated keys to SQLite), verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then consumes the single-use nonce in SQLite `admin_nonces`.
   </Tab>
 </Tabs>
 
 <Warning>
-  Turq never signs with an empty context string or shares a context across on-chain and off-chain domains. Off-chain signatures cannot be replayed against `TurqAccount::__check_auth`.
+  Turq never signs with an empty context string or shares a context across on-chain, off-chain, and administrative domains. Off-chain message signatures cannot be replayed against `TurqAccount::__check_auth` or privileged `turq-server` endpoints.
 </Warning>
 
 ## Encrypted IndexedDB vault and memory hygiene
@@ -67,4 +72,4 @@ When a user sets a local vault password in Turq Wallet:
 1. A fresh 16-byte random salt and 12-byte AES-GCM nonce are sampled from Web Crypto CSPRNG.
 2. Argon2id (`m = 65,536 KiB`, `t = 3`, `p = 1`) derives a 32-byte Key Encryption Key (`KEK`). Deserialization clamps `VaultParams` (`m` in `8 MiB..=256 MiB`, `t` in `1..=16`, `p` in `1..=4`) to prevent memory/CPU exhaustion on tampered vault exports.
 3. AES-256-GCM encrypts the mnemonic with public identity metadata bound as Authenticated Associated Data (AAD).
-4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop` inside the isolated Web Worker (`apps/web/src/lib/crypto/crypto.worker.ts`) and the browser extension crypto worker (`apps/extension/lib/crypto/crypto-service.ts`), and are scrubbed immediately after every unlock or signature.
+4. `SecretMnemonic`, `MlDsaSeed`, expanded `SigningKey` buffers, and `KEK` implement `Zeroize` / `ZeroizeOnDrop` inside the isolated Web Worker (`apps/web/src/lib/crypto/crypto.worker.ts`) and the browser extension crypto worker (`apps/extension/lib/crypto/crypto.worker.ts`), both of which delegate to `packages/wallet-core/src/crypto/crypto.worker.ts` (`@turq/wallet-core/crypto/worker`), and are scrubbed immediately after every unlock or signature.

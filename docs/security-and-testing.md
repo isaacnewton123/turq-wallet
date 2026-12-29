@@ -27,17 +27,18 @@
 - **Hashed Agent Tokens:** `turq-server` stores only `SHA-256(turq_tok_...)` and compares bearer tokens in constant time.
 
 ### 2.2 Cryptographic & Soroban Protocol Hardening
-- **Disjoint FIPS 204 Contexts:** `b"turq:soroban-auth:v1"` (on-chain `__check_auth`) vs. `b"turq:message:v1"` (off-chain messages & admin proofs) prevent cross-protocol signature replay.
+- **Disjoint FIPS 204 Contexts:** `b"turq:soroban-auth:v1"` (on-chain `__check_auth`), `b"turq:message:v1"` (off-chain messages, rejecting reserved `turq-admin:` domains), and `b"turq:admin-proof:v1"` (browser-to-server admin proofs) prevent cross-protocol signature replay.
 - **Preimage & Expiry Binding:** Every Soroban authorization binds `network_id`, host-enforced `nonce`, `signature_expiration_ledger` (60 ledgers), and the exact `SorobanAuthorizedInvocation` tree.
-- **Authenticated Policy Mutations:** Issuing/listing/revoking MCP tokens, approving/rejecting pairing sessions, rejecting approvals, and toggling off-chain Emergency Pause on `turq-server` require a fresh browser-signed `ML-DSA-65` administrative proof (`turq:message:v1`) binding `HTTP method + path + body SHA-256 + unique nonce`, with single-use replay rejection inside the `60s` validity window.
+- **Authenticated Policy Mutations, Approval Reads & Footprint Sponsorship:** Issuing/listing/revoking MCP tokens, reading/streaming approval queues (`GET /api/v1/approvals/{c_address}`, `/stream`, `/item/{approval_id}`), rejecting approvals, approving/rejecting pairing sessions, toggling off-chain Emergency Pause, and sponsoring footprint-only (`ExtendFootprintTtl` / `RestoreFootprint`) transactions on `turq-server` require a fresh browser-signed `ML-DSA-65` administrative proof (`b"turq:admin-proof:v1"`) binding `HTTP method + path + body SHA-256 + unique nonce`. `turq-server` resolves the live on-chain `OwnerPk` (syncing rotated keys to SQLite) and verifies the signature before consuming the single-use nonce in `admin_nonces` within the `60s` validity window.
 - **On-Chain Policy Backstop:** `TurqAccount::__check_auth` enforces `Frozen` and optional `MaxPerTx` directly on-ledger, independent of `turq-server`.
 
 ### 2.3 Fee-Payer Relayer, Deploy & Faucet Hardening
 Before signing and broadcasting any transaction via `POST /api/v1/tx/sponsor` (and after assembling unsigned XDR in `POST /api/v1/tx/prepare`):
 1. Parse `TransactionEnvelope` XDR and reject multi-operation transactions or non-Soroban operations.
 2. Verify that neither `op.source` nor any `SorobanAuthorizationEntry.credentials` references the relayer's `G...` fee-payer address (preventing relayer fund drain).
-3. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.
-4. Enforce configurable max fee ceiling and per-IP/per-wallet rate limits.
+3. Authenticate the target registered Smart Account: `InvokeContract` requires a valid in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`b"turq:soroban-auth:v1"`), while footprint-only `ExtendFootprintTtl` / `RestoreFootprint` operations (touching only a single registered Smart Account's `ContractData`) require HTTP ML-DSA-65 admin proof headers (`b"turq:admin-proof:v1"`) bound to that `c_address` and are blocked (`WALLET_FROZEN`) when Emergency Freeze is active.
+4. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.
+5. Enforce configurable max fee ceiling and per-IP/per-wallet rate limits.
 
 To protect the Testnet fee-payer/faucet `G...` account from storage-rent and balance exhaustion:
 - **`POST /api/v1/accounts/deploy`:** Runs an idempotent counterfactual existence check before sponsoring (~0.36 XLM rent per new 1,952-byte key deployment) and enforces per-IP sliding-window rate limiting plus a global hourly deployment cap (`429 Too Many Requests` when exceeded).
@@ -55,7 +56,7 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
 ### Layer 1: `crates/turq-crypto` (Native + Browser WASM)
 - **Unit & Determinism Tests:** Verify identical 24-word mnemonic → HKDF-SHA256 → ML-DSA-65 public key (`1,952 B`) → `TurqFactory` salt across native Rust and `wasm-pack test --headless --chrome`.
 - **NIST FIPS 204 Known-Answer Vectors:** Validate `MlDsa65` keygen, deterministic signing, and verification against official NIST ACVP / FIPS 204 test vectors.
-- **Negative & Domain-Separation Tests:** Flipping 1 bit in signature, message, public key, or `ctx` string (`turq:soroban-auth:v1` vs `turq:message:v1`) must fail verification.
+- **Negative & Domain-Separation Tests:** Flipping 1 bit in signature, message, public key, or `ctx` string (`turq:soroban-auth:v1` vs `turq:message:v1` vs `turq:admin-proof:v1`) must fail verification, including rejecting `CONTEXT_OFFCHAIN_MSG` signatures in `verify_admin_proof` and rejecting reserved `turq-admin:` domains in `sign_offchain_message`.
 - **Vault Round-Trip & Zeroize Audit:** Property tests (`proptest`) verifying Argon2id + AES-GCM decrypts with correct passphrase, fails cleanly on wrong passphrase/tampered AAD, and leaves zero plaintext remnants in dropped buffers.
 
 ### Layer 2: Soroban Smart Contracts (`contracts/*`)
@@ -69,15 +70,15 @@ To protect the Testnet fee-payer/faucet `G...` account from storage-rent and bal
   - `proptest` property tests cover policy caps, stroop parsing/formatting, and `turq-crypto` vault bounds.
 
 ### Layer 3: `crates/turq-server` & `crates/turq-agent-demo`
-- **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (including pending requests to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
-- **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
+- **Policy Firewall Tests:** Verify `per_tx_limit_stroops`, rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows to prevent parallel split-bypass), `allowed_recipients`, `allowed_contracts`, expired tokens, and `TOKEN_REVOKED` / `WALLET_FROZEN` errors.
+- **Approval Queue State Machine Tests:** Verify every valid/invalid transition (`PENDING_APPROVAL` → `SUBMITTING` → `APPROVED_SETTLED`, `FAILED_ONCHAIN`, or pre-broadcast rollback to `PENDING_APPROVAL`; and `PENDING_APPROVAL` → `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`).
 - **Relayer XDR Security Tests:** Reject malformed XDR, multi-op envelopes, and payloads attempting to inject the fee-payer's `G...` address into `SorobanAuthorizationEntry`.
 - **Admin Proof Replay & Binding Tests:** Reject reused nonces (`ADMIN_PROOF_REPLAYED`), mutated HTTP method/path/body hashes, and expired timestamps (`> 60s`).
 - **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions, plus `429 Too Many Requests` enforcement on `/api/v1/accounts/deploy` and `/api/v1/accounts/{c_address}/fund`.
 
 ### Layer 4: End-to-End Browser & Live Testnet Verification
 - **Browser E2E (e2e) (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, classic `G...` quantum audit rendering, external `/connect` + `/sign` flows, and Agent Approval Queue approval/rejection/pause.
-- **Extension & TurqPulse (`apps/extension`, `apps/pulse`):** Multi-browser manifest/unit/build checks, full Chromium MV3 E2E (`scripts/verify-extension-e2e.mjs`), and `apps/pulse` Vitest/Vite verification.
+- **Extension & TurqPulse (`apps/extension`, `apps/pulse`):** Multi-browser manifest/unit/build checks, full Chromium MV3 E2E (`apps/extension/scripts/verify-extension-e2e.mjs`), and `apps/pulse` Vitest/Vite verification.
 - **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable StellarExpert Testnet transaction hashes.
 
 ---

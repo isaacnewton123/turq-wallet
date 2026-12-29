@@ -24,10 +24,10 @@ When an assistant invokes `turq_propose_transfer` or `turq_propose_contract_call
 
 <Steps>
   <Step title="Enforce scoped token policy">
-    Validates token scopes, expiry, Emergency pause state, recipient/contract allowlists, per-tx ceiling, and trailing 24h rolling budget (`i128` stroops).
+    Validates token scopes, expiry, Emergency pause state, recipient/contract allowlists, per-tx ceiling, and trailing 24h rolling budget (`i128` stroops summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows). For `turq_propose_contract_call`, `turq-server` also blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`) and extracts `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`).
   </Step>
-  <Step title="Run Recording Mode simulation">
-    Assembles the `InvokeHostFunction` transaction and simulates it against Stellar Testnet Soroban RPC to capture exact auth entries.
+  <Step title="Run Recording Mode simulation and auth-tree inspection">
+    Assembles the `InvokeHostFunction` transaction and simulates it against Stellar Testnet Soroban RPC to capture exact auth entries. For `turq_propose_contract_call`, `turq-server` walks recorded `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) up to depth `16`, blocks self-calls to `wallet_c_address` and unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`), enforces caps against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`), and rejects malformed amounts or excessive nesting with `INVALID_INPUT`.
   </Step>
   <Step title="Compute deterministic risk flags">
     Attaches structured risk indicators before notifying the wallet UI:
@@ -49,7 +49,8 @@ When an assistant invokes `turq_propose_transfer` or `turq_propose_contract_call
 
 | State | Meaning | Agent behavior |
 | :--- | :--- | :--- |
-| `PENDING_APPROVAL` | Queued in SQLite and awaiting human ML-DSA-65 signature in browser | Poll `turq_get_approval_status` every 2-3 seconds |
+| `PENDING_APPROVAL` | Queued in SQLite and awaiting human ML-DSA-65 signature in browser (non-terminal) | Poll `turq_get_approval_status` every 2-3 seconds |
+| `SUBMITTING` | Claimed under `wallet_lock` after owner ML-DSA-65 signature while relayer submission is in flight (non-terminal; emits an SSE event). Settles to `APPROVED_SETTLED`, marks `FAILED_ONCHAIN` on simulation/on-chain/post-broadcast failure, reverts to `PENDING_APPROVAL` on retryable pre-broadcast errors (or cancels immediately to `CANCELLED_BY_FREEZE` if frozen or revoked in flight), and reconciles against Soroban RPC on server startup | Continue polling `turq_get_approval_status` every 2-3 seconds until a terminal state is reached |
 | `APPROVED_SETTLED` | Browser signed auth entries, then `turq-server` ran Enforcing simulation and settled on Testnet | Report final `tx_hash` and StellarExpert link (`stellar_lab_url` field returns StellarExpert Testnet) |
 | `REJECTED` | Owner declined the request in Turq Wallet | Inform user and stop |
 | `EXPIRED` | Proposal TTL elapsed (`600s` default) before signature | Inform user; queue a new proposal only if asked |

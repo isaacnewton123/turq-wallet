@@ -82,7 +82,7 @@ All amounts are denominated in **stroops** (`1 XLM = 10,000,000 stroops`, `10^7`
 | `turq_list_dapps` | Read-only | `read:dapps` | Lists curated Stellar ecosystem and live Testnet Soroban dApps (`TurqPulse`, SACs, DeFi, Oracles) with contract IDs and method specs. |
 | `turq_propose_transfer` | State-proposing | `propose:transfer` | Validates policy limits, simulates on Stellar RPC, attaches risk flags, queues an approval request, and returns `approval_id` + `approval_url`. |
 | `turq_propose_contract_call` | State-proposing | `propose:contract_call` | Validates contract allowlist and budget, simulates an external Soroban invocation, and queues it for human ML-DSA-65 approval. |
-| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions (`PENDING_APPROVAL`, `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `CANCELLED_BY_FREEZE`) and `tx_hash`. |
+| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions (`PENDING_APPROVAL`, `SUBMITTING`, `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `FAILED_ONCHAIN`, `CANCELLED_BY_FREEZE`) and `tx_hash`. |
 | `turq_list_recent_activity` | Read-only | `read:activity` | Returns recent agent proposals, approvals, rejections, and settled Testnet transaction hashes. |
 
 ---
@@ -97,7 +97,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
    - Exact recipient / target contract, method, and human-readable amount (`stroops` converted to asset units),
    - Any returned `risk_flags` (e.g., `NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `LARGE_AMOUNT`), and
    - The clickable `approval_url` so the user can approve and sign with **ML-DSA-65** in Turq Wallet.
-4. **Poll & Verify On-Chain:** Poll `turq_get_approval_status` (with backoff, e.g., every 2–3 seconds) until terminal status. Report the final Stellar Testnet `tx_hash` and explorer URL (`stellar_lab_url`, pointing to StellarExpert Testnet) only after `status == "APPROVED_SETTLED"`.
+4. **Poll & Verify On-Chain:** Poll `turq_get_approval_status` (with backoff, e.g., every 2–3 seconds) until terminal status — both `PENDING_APPROVAL` and `SUBMITTING` are non-terminal. Report the final Stellar Testnet `tx_hash` and explorer URL (`stellar_lab_url`, pointing to StellarExpert Testnet) only after `status == "APPROVED_SETTLED"`.
 5. **Respect Policy & Freeze Rejections Cleanly:** Never attempt to split a blocked transfer into multiple smaller proposals to evade `per_tx_limit` or `daily_limit`. If `POLICY_LIMIT_EXCEEDED`, `RECIPIENT_NOT_ALLOWLISTED`, `TOKEN_REVOKED`, or `WALLET_FROZEN` is returned, explain the exact constraint to the user and stop.
 
 ---
@@ -115,6 +115,8 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | `crates/turq-types` | Rust | Shared policy, audit, error, and approval domain models |
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
+| `packages/wallet-core` | TypeScript (`@turq/wallet-core`) | Shared types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker, and `turq-crypto` WASM bindings |
+| `packages/wallet-ui` | TypeScript (React, `@turq/wallet-ui`) | Shared wallet views, review components, `WalletProvider`, and `PlatformAdapterProvider` boundary for web and extension |
 | `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
 | `apps/extension` | TypeScript (WXT + React + Vite) | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider |
 | `apps/pulse` | TypeScript (React + Vite) | Standalone TurqPulse XLM and USDC savings vault dApp (`https://pulse.turqwallet.xyz`) |
@@ -124,7 +126,8 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 1. **Zero Server Custody:** Never accept, log, transmit, or store a 24-word mnemonic, BIP-39 seed, HKDF output, or ML-DSA-65 secret key in `crates/turq-server`, SQLite, URLs, or server logs.
 2. **Strict FIPS 204 Context Separation:**
    - Soroban on-chain `__check_auth` MUST use `b"turq:soroban-auth:v1"` (`20` bytes) over the 32-byte host `signature_payload`.
-   - Off-chain personal/dApp message signing MUST use `b"turq:message:v1"` (`15` bytes) over the domain-bound `Turq Signed Message` digest.
+   - Off-chain personal/dApp message signing MUST use `b"turq:message:v1"` (`15` bytes) over the domain-bound `Turq Signed Message` digest and MUST reject reserved `turq-admin:` domains.
+   - Browser-to-server administrative proofs MUST use `b"turq:admin-proof:v1"` (`19` bytes) over the domain-bound `Turq Signed Message` digest (`domain = "turq-admin:v1"`).
    - Never pass an empty context or share a context string across protocols.
 3. **Two-Pass Soroban Simulation:** Always run **Recording Mode** simulation first to extract `SorobanAuthorizationEntry` preimages, sign with ML-DSA-65 (`3,309` bytes) in the browser, and then run **Enforcing Mode** simulation before submission so CPU instructions (~2.74M) and footprint bytes (~5.3 KB) are accurately metered.
 4. **Secret Zeroization:** Wrap all mnemonic buffers, HKDF seeds, expanded signing keys (`4,032` bytes), and Argon2id wrapping keys in `Zeroize` / `ZeroizeOnDrop` types in `crates/turq-crypto`.
@@ -159,9 +162,11 @@ wasm-pack test --headless --chrome crates/turq-crypto
 # 4. Formatting and strict static analysis (zero warnings)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, unit tests, build, packaging, and E2E
 pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm zip:all && pnpm test:e2e
 cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
@@ -184,4 +189,4 @@ gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
 
 For full architectural, cryptographic, contract, protocol, UX, and testing details, consult the documents in [`docs/`](./docs/architecture.md).
 
-End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one.
+End-to-end tests are configured in [`apps/web/e2e.config.ts`](./apps/web/e2e.config.ts) with web E2E specs in [`apps/web/tests/`](./apps/web/tests/) and extension MV3 E2E verification in [`apps/extension/scripts/verify-extension-e2e.mjs`](./apps/extension/scripts/verify-extension-e2e.mjs).

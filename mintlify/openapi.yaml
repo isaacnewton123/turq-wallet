@@ -52,7 +52,7 @@ components:
       type: apiKey
       in: header
       name: X-Turq-Signature
-      description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`).
+      description: 3,309-byte ML-DSA-65 signature (base64 or hex) under `ctx = b"turq:admin-proof:v1"` (`domain = "turq-admin:v1"`), verified against the live on-chain `OwnerPk` before single-use nonce consumption.
   schemas:
     ErrorBody:
       type: object
@@ -97,6 +97,7 @@ components:
       type: string
       enum:
         - PENDING_APPROVAL
+        - SUBMITTING
         - APPROVED_SETTLED
         - REJECTED
         - EXPIRED
@@ -1086,7 +1087,11 @@ paths:
       operationId: sponsorTx
       tags: [Transactions]
       summary: Sponsor & Submit Signed Soroban XDR
-      description: Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR bounds, confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet. `InvokeContract` requires a valid ML-DSA-65 `SorobanAuthorizationEntry` from a registered Turq Smart Account (frozen wallets only allow self-targeted `set_frozen` or `rotate_signer` calls). `ExtendFootprintTtl` and `RestoreFootprint` must touch exclusively `LedgerKey::ContractData` belonging to a single registered Smart Account, require single-use replay-protected ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`), and reject frozen wallets with `403 WALLET_FROZEN`.
+      description: |
+        Validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+
+        - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`) from a registered Turq Smart Account (frozen wallets only allow self-targeted `set_frozen` or `rotate_signer` calls).
+        - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, must touch exclusively `LedgerKey::ContractData` belonging to a single registered Smart Account, require the four single-use replay-protected HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account, and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
       security:
         - {}
         - TurqAddress: []

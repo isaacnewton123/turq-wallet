@@ -43,7 +43,8 @@ Install dependencies from the repository root with `pnpm`, then run scripts in `
 pnpm install
 
 # From apps/extension (or with pnpm --filter turq-wallet <script>)
-# Type-check & run unit tests
+# Lint, type-check & run unit tests
+pnpm lint
 pnpm compile
 pnpm test
 
@@ -54,6 +55,9 @@ pnpm dev:firefox   # Firefox
 # Production builds
 pnpm build:all     # Builds Chrome, Brave, Edge, Opera, and Firefox targets
 
+# MV3 end-to-end verification (requires build:all)
+pnpm test:e2e
+
 # Local packaging verification (writes all 5 browser ZIPs + Firefox sources to .output/)
 pnpm zip:all
 ```
@@ -62,7 +66,7 @@ pnpm zip:all
 
 Official releases are built and published automatically by `.github/workflows/release.yml`:
 
-1. Update `"version"` in `apps/extension/package.json` to `X.Y.Z` and verify locally with `pnpm compile && pnpm test && pnpm zip:all`.
+1. Update `"version"` in `apps/extension/package.json` to `X.Y.Z` and verify locally with `pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e && pnpm zip:all`.
 2. Merge the version bump to `main` and push a matching semver tag:
    ```bash
    git tag vX.Y.Z
