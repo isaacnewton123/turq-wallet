@@ -117,8 +117,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadHealth();
-  }, [loadHealth]);
+    let active = true;
+    void fetchPulseHealth()
+      .then((info) => {
+        if (!active) return;
+        setHealth(info);
+        setHealthError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setHealthError(err instanceof Error ? err.message : "Could not reach Stellar Testnet.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -191,9 +204,26 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!account?.cAddress || !health) return;
-    void refreshBalances(account.cAddress, health);
-  }, [account?.cAddress, health, refreshBalances]);
+    const cAddress = account?.cAddress;
+    if (!cAddress || !health) return;
+    let active = true;
+    void fetchAllBalances({
+      userCAddress: cAddress,
+      pulseContractId: health.pulseContractId,
+      relayerAddress: health.relayerAddress,
+    })
+      .then((nextBalances) => {
+        if (active) setBalances(nextBalances);
+      })
+      .catch((err) => {
+        if (active) {
+          setActionError(err instanceof Error ? err.message : "Could not refresh balances.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [account?.cAddress, health]);
 
   const handleConnect = async (mode: WalletConnectionMode) => {
     setConnectBusy(true);

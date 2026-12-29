@@ -37,8 +37,6 @@ export function ApproveDetailView() {
 
   useEffect(() => {
     if (!approvalId) {
-      setLoadError("Missing approval request ID.");
-      setLoading(false);
       return;
     }
     let active = true;
@@ -122,7 +120,10 @@ export function ApproveDetailView() {
     }
   };
 
-  if (loading) {
+  const effectiveLoading = Boolean(approvalId) && loading;
+  const effectiveLoadError = approvalId ? loadError : "Missing approval request ID.";
+
+  if (effectiveLoading) {
     return (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
@@ -137,7 +138,7 @@ export function ApproveDetailView() {
     );
   }
 
-  if (loadError || !item) {
+  if (effectiveLoadError || !item) {
     return (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
@@ -154,7 +155,7 @@ export function ApproveDetailView() {
           </button>
         }
       >
-        <ReviewErrorBox>{loadError ?? "Approval request not found."}</ReviewErrorBox>
+        <ReviewErrorBox>{effectiveLoadError ?? "Approval request not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
   }
