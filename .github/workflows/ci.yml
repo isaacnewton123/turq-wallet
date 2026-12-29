@@ -203,3 +203,32 @@ jobs:
           bun run typecheck
           bun run test
           bun run build
+
+  docs:
+    name: Mintlify Docs Validation
+    runs-on: ubuntu-latest
+    env:
+      MINT_VERSION: '4.3.206'
+    defaults:
+      run:
+        working-directory: mintlify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cache npm cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-mint-${{ env.MINT_VERSION }}
+
+      - name: Validate Mintlify docs
+        run: npx --yes "mint@${MINT_VERSION}" validate
+
+      - name: Check Mintlify broken links
+        run: npx --yes "mint@${MINT_VERSION}" broken-links
