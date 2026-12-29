@@ -18,7 +18,7 @@ use turq_types::{
 use crate::{
     db::{ActivityLogRow, ApprovalRecord},
     error::AppError,
-    state::AppState,
+    state::{short_addr, AppState},
     stellar_rpc::{GetEventsFilter, RpcEventItem},
     tx_builder::{
         contract_strkey, decode_scval_b64, sc_address_to_strkey, scval_to_i128,
@@ -99,13 +99,6 @@ fn known_symbol(sac: &str) -> Option<&'static str> {
     }
 }
 
-fn short_addr(addr: &str) -> String {
-    if addr.len() <= 12 {
-        return addr.to_owned();
-    }
-    format!("{}...{}", &addr[..5], &addr[addr.len() - 4..])
-}
-
 fn format_display_amount(stroops: i128) -> String {
     let raw = StroopAmount(stroops).format_units_7();
     let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
@@ -131,17 +124,7 @@ fn scval_to_addr_string(val: &ScVal) -> Option<String> {
 }
 
 fn extract_transfer_amount(val: &ScVal) -> Option<i128> {
-    if let Some(amt) = scval_to_i128(val) {
-        return Some(amt);
-    }
-    if let ScVal::Map(Some(ScMap(entries))) = val {
-        for entry in entries.iter() {
-            if scval_to_symbol_string(&entry.key).as_deref() == Some("amount") {
-                return scval_to_i128(&entry.val);
-            }
-        }
-    }
-    None
+    scval_to_i128(val).or_else(|| extract_map_i128(val, "amount"))
 }
 
 fn extract_map_i128(val: &ScVal, key_name: &str) -> Option<i128> {
@@ -176,6 +159,191 @@ fn sac_asset_label(sac: &str, symbol_hint: Option<&str>) -> String {
         .to_owned()
 }
 
+enum PulseAction {
+    Deposit {
+        token: Option<String>,
+        raw_amount: i128,
+    },
+    Withdraw {
+        token: Option<String>,
+        raw_amount: i128,
+    },
+    Attest,
+}
+
+enum PolicyAction {
+    SetFrozen(bool),
+    SetMaxPerTx,
+    RotateSigner,
+}
+
+fn build_pulse_activity(contract_id: &str, action: PulseAction) -> ParsedTxActivity {
+    match action {
+        PulseAction::Deposit { token, raw_amount } => {
+            let amt = raw_amount.max(0);
+            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
+            let label = token
+                .as_deref()
+                .map(|t| sac_asset_label(t, sym.as_deref()))
+                .unwrap_or_else(|| "token".to_owned());
+            ParsedTxActivity {
+                kind: WalletActivityKind::ContractCall,
+                direction: ActivityDirection::Out,
+                source: ActivitySource::OnChain,
+                summary: format!(
+                    "Deposited {} {label} to TurqPulse",
+                    format_display_amount(amt)
+                ),
+                amount_stroops: StroopAmount(amt),
+                asset_sac: token,
+                symbol: sym,
+                contract_id: Some(contract_id.to_owned()),
+                method: Some("deposit".to_owned()),
+                counterparty: Some(contract_id.to_owned()),
+            }
+        }
+        PulseAction::Withdraw { token, raw_amount } => {
+            let amt = raw_amount.max(0);
+            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
+            let label = token
+                .as_deref()
+                .map(|t| sac_asset_label(t, sym.as_deref()))
+                .unwrap_or_else(|| "token".to_owned());
+            ParsedTxActivity {
+                kind: WalletActivityKind::ContractCall,
+                direction: ActivityDirection::In,
+                source: ActivitySource::OnChain,
+                summary: format!(
+                    "Withdrew {} {label} from TurqPulse",
+                    format_display_amount(amt)
+                ),
+                amount_stroops: StroopAmount(amt),
+                asset_sac: token,
+                symbol: sym,
+                contract_id: Some(contract_id.to_owned()),
+                method: Some("withdraw".to_owned()),
+                counterparty: Some(contract_id.to_owned()),
+            }
+        }
+        PulseAction::Attest => ParsedTxActivity {
+            kind: WalletActivityKind::ContractCall,
+            direction: ActivityDirection::SelfAction,
+            source: ActivitySource::OnChain,
+            summary: "Recorded TurqPulse attestation".to_owned(),
+            amount_stroops: StroopAmount(0),
+            asset_sac: None,
+            symbol: None,
+            contract_id: Some(contract_id.to_owned()),
+            method: Some("attest".to_owned()),
+            counterparty: Some(contract_id.to_owned()),
+        },
+    }
+}
+
+fn build_deploy_activity(contract_id: &str) -> ParsedTxActivity {
+    ParsedTxActivity {
+        kind: WalletActivityKind::Deploy,
+        direction: ActivityDirection::SelfAction,
+        source: ActivitySource::OnChain,
+        summary: "Activated Smart Account".to_owned(),
+        amount_stroops: StroopAmount(0),
+        asset_sac: None,
+        symbol: None,
+        contract_id: Some(contract_id.to_owned()),
+        method: Some("deploy_account".to_owned()),
+        counterparty: Some(contract_id.to_owned()),
+    }
+}
+
+fn build_policy_activity(contract_id: &str, action: PolicyAction) -> ParsedTxActivity {
+    let (method, summary) = match action {
+        PolicyAction::SetFrozen(true) => ("set_frozen", "Paused wallet on-chain"),
+        PolicyAction::SetFrozen(false) => ("set_frozen", "Unpaused wallet on-chain"),
+        PolicyAction::SetMaxPerTx => ("set_max_per_tx", "Updated on-chain transfer limit"),
+        PolicyAction::RotateSigner => ("rotate_signer", "Rotated ML-DSA-65 signer"),
+    };
+    ParsedTxActivity {
+        kind: WalletActivityKind::Policy,
+        direction: ActivityDirection::SelfAction,
+        source: ActivitySource::OnChain,
+        summary: summary.to_owned(),
+        amount_stroops: StroopAmount(0),
+        asset_sac: None,
+        symbol: None,
+        contract_id: Some(contract_id.to_owned()),
+        method: Some(method.to_owned()),
+        counterparty: None,
+    }
+}
+
+fn classify_transfer(
+    c_address: &str,
+    relayer_g: &str,
+    contract_id: &str,
+    from: String,
+    to: String,
+    raw_amount: i128,
+) -> Option<ParsedTxActivity> {
+    let amount = raw_amount.max(0);
+    let sym = known_symbol(contract_id).map(str::to_owned);
+    let label = sac_asset_label(contract_id, sym.as_deref());
+
+    if to == c_address && from == relayer_g && contract_id == NATIVE_XLM_SAC_TESTNET {
+        return Some(ParsedTxActivity {
+            kind: WalletActivityKind::Faucet,
+            direction: ActivityDirection::In,
+            source: ActivitySource::Faucet,
+            summary: format!(
+                "Received {} XLM from Testnet faucet",
+                format_display_amount(amount)
+            ),
+            amount_stroops: StroopAmount(amount),
+            asset_sac: Some(contract_id.to_owned()),
+            symbol: Some("XLM".to_owned()),
+            contract_id: Some(contract_id.to_owned()),
+            method: Some("transfer".to_owned()),
+            counterparty: Some(from),
+        });
+    }
+    if to == c_address {
+        return Some(ParsedTxActivity {
+            kind: WalletActivityKind::Transfer,
+            direction: ActivityDirection::In,
+            source: ActivitySource::OnChain,
+            summary: format!(
+                "Received {} {label} from {}",
+                format_display_amount(amount),
+                short_addr(&from)
+            ),
+            amount_stroops: StroopAmount(amount),
+            asset_sac: Some(contract_id.to_owned()),
+            symbol: sym,
+            contract_id: Some(contract_id.to_owned()),
+            method: Some("transfer".to_owned()),
+            counterparty: Some(from),
+        });
+    }
+    if from == c_address {
+        return Some(ParsedTxActivity {
+            kind: WalletActivityKind::Transfer,
+            direction: ActivityDirection::Out,
+            source: ActivitySource::OnChain,
+            summary: format!(
+                "Sent {} {label} to {}",
+                format_display_amount(amount),
+                short_addr(&to)
+            ),
+            amount_stroops: StroopAmount(amount),
+            asset_sac: Some(contract_id.to_owned()),
+            symbol: sym,
+            contract_id: Some(contract_id.to_owned()),
+            method: Some("transfer".to_owned()),
+            counterparty: Some(to),
+        });
+    }
+    None
+}
+
 /// Summarizes a single Soroban `InvokeContract` call relative to `c_address`.
 #[must_use]
 pub fn summarize_invoke_contract(
@@ -191,133 +359,42 @@ pub fn summarize_invoke_contract(
         match method {
             "deposit" => {
                 let token = args.get(1).and_then(scval_to_addr_string);
-                let amt = args.get(2).and_then(scval_to_i128).unwrap_or(0).max(0);
-                let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-                let label = token
-                    .as_deref()
-                    .map(|t| sac_asset_label(t, sym.as_deref()))
-                    .unwrap_or_else(|| "token".to_owned());
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::ContractCall,
-                    direction: ActivityDirection::Out,
-                    source: ActivitySource::OnChain,
-                    summary: format!(
-                        "Deposited {} {label} to TurqPulse",
-                        format_display_amount(amt)
-                    ),
-                    amount_stroops: StroopAmount(amt),
-                    asset_sac: token,
-                    symbol: sym,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(contract_id.to_owned()),
-                };
+                let raw_amount = args.get(2).and_then(scval_to_i128).unwrap_or(0);
+                return build_pulse_activity(
+                    contract_id,
+                    PulseAction::Deposit { token, raw_amount },
+                );
             }
             "withdraw" => {
                 let token = args.get(1).and_then(scval_to_addr_string);
-                let amt = args.get(2).and_then(scval_to_i128).unwrap_or(0).max(0);
-                let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-                let label = token
-                    .as_deref()
-                    .map(|t| sac_asset_label(t, sym.as_deref()))
-                    .unwrap_or_else(|| "token".to_owned());
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::ContractCall,
-                    direction: ActivityDirection::In,
-                    source: ActivitySource::OnChain,
-                    summary: format!(
-                        "Withdrew {} {label} from TurqPulse",
-                        format_display_amount(amt)
-                    ),
-                    amount_stroops: StroopAmount(amt),
-                    asset_sac: token,
-                    symbol: sym,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(contract_id.to_owned()),
-                };
+                let raw_amount = args.get(2).and_then(scval_to_i128).unwrap_or(0);
+                return build_pulse_activity(
+                    contract_id,
+                    PulseAction::Withdraw { token, raw_amount },
+                );
             }
             "attest" => {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::ContractCall,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: "Recorded TurqPulse attestation".to_owned(),
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(contract_id.to_owned()),
-                };
+                return build_pulse_activity(contract_id, PulseAction::Attest);
             }
             _ => {}
         }
     }
 
     if factory_id.is_some_and(|f| f == contract_id) && method == "deploy_account" {
-        return ParsedTxActivity {
-            kind: WalletActivityKind::Deploy,
-            direction: ActivityDirection::SelfAction,
-            source: ActivitySource::OnChain,
-            summary: "Activated Smart Account".to_owned(),
-            amount_stroops: StroopAmount(0),
-            asset_sac: None,
-            symbol: None,
-            contract_id: Some(contract_id.to_owned()),
-            method: Some(method.to_owned()),
-            counterparty: Some(contract_id.to_owned()),
-        };
+        return build_deploy_activity(contract_id);
     }
 
     if contract_id == c_address {
         match method {
             "set_frozen" => {
                 let frozen = matches!(args.first(), Some(ScVal::Bool(true)));
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: if frozen {
-                        "Paused wallet on-chain".to_owned()
-                    } else {
-                        "Unpaused wallet on-chain".to_owned()
-                    },
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: None,
-                };
+                return build_policy_activity(contract_id, PolicyAction::SetFrozen(frozen));
             }
             "set_max_per_tx" => {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: "Updated on-chain transfer limit".to_owned(),
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: None,
-                };
+                return build_policy_activity(contract_id, PolicyAction::SetMaxPerTx);
             }
             "rotate_signer" => {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: "Rotated ML-DSA-65 signer".to_owned(),
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: None,
-                };
+                return build_policy_activity(contract_id, PolicyAction::RotateSigner);
             }
             _ => {}
         }
@@ -329,61 +406,10 @@ pub fn summarize_invoke_contract(
             scval_to_addr_string(&args[1]),
             scval_to_i128(&args[2]),
         ) {
-            let amount = amt.max(0);
-            let sym = known_symbol(contract_id).map(str::to_owned);
-            let label = sac_asset_label(contract_id, sym.as_deref());
-            if to == c_address && from == relayer_g && contract_id == NATIVE_XLM_SAC_TESTNET {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Faucet,
-                    direction: ActivityDirection::In,
-                    source: ActivitySource::Faucet,
-                    summary: format!(
-                        "Received {} XLM from Testnet faucet",
-                        format_display_amount(amount)
-                    ),
-                    amount_stroops: StroopAmount(amount),
-                    asset_sac: Some(contract_id.to_owned()),
-                    symbol: Some("XLM".to_owned()),
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(from),
-                };
-            }
-            if to == c_address {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Transfer,
-                    direction: ActivityDirection::In,
-                    source: ActivitySource::OnChain,
-                    summary: format!(
-                        "Received {} {label} from {}",
-                        format_display_amount(amount),
-                        short_addr(&from)
-                    ),
-                    amount_stroops: StroopAmount(amount),
-                    asset_sac: Some(contract_id.to_owned()),
-                    symbol: sym,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(from),
-                };
-            }
-            if from == c_address {
-                return ParsedTxActivity {
-                    kind: WalletActivityKind::Transfer,
-                    direction: ActivityDirection::Out,
-                    source: ActivitySource::OnChain,
-                    summary: format!(
-                        "Sent {} {label} to {}",
-                        format_display_amount(amount),
-                        short_addr(&to)
-                    ),
-                    amount_stroops: StroopAmount(amount),
-                    asset_sac: Some(contract_id.to_owned()),
-                    symbol: sym,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some(method.to_owned()),
-                    counterparty: Some(to),
-                };
+            if let Some(parsed) =
+                classify_transfer(c_address, relayer_g, contract_id, from, to, amt)
+            {
+                return parsed;
             }
         }
     }
@@ -507,68 +533,29 @@ fn parse_single_event(
         if acct != c_address {
             return None;
         }
-        return Some(ParsedTxActivity {
-            kind: WalletActivityKind::Deploy,
-            direction: ActivityDirection::SelfAction,
-            source: ActivitySource::OnChain,
-            summary: "Activated Smart Account".to_owned(),
-            amount_stroops: StroopAmount(0),
-            asset_sac: None,
-            symbol: None,
-            contract_id: Some(contract_id.to_owned()),
-            method: Some("deploy_account".to_owned()),
-            counterparty: Some(contract_id.to_owned()),
-        });
+        return Some(build_deploy_activity(contract_id));
     }
 
     if contract_id == c_address {
         match topic0.as_str() {
             "freeze_toggled" | "FreezeToggled" => {
                 let frozen = extract_map_bool(&ev.value, "frozen").unwrap_or(false);
-                return Some(ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: if frozen {
-                        "Paused wallet on-chain".to_owned()
-                    } else {
-                        "Unpaused wallet on-chain".to_owned()
-                    },
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some("set_frozen".to_owned()),
-                    counterparty: None,
-                });
+                return Some(build_policy_activity(
+                    contract_id,
+                    PolicyAction::SetFrozen(frozen),
+                ));
             }
             "policy_updated" | "PolicyUpdated" => {
-                return Some(ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: "Updated on-chain transfer limit".to_owned(),
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some("set_max_per_tx".to_owned()),
-                    counterparty: None,
-                });
+                return Some(build_policy_activity(
+                    contract_id,
+                    PolicyAction::SetMaxPerTx,
+                ));
             }
             "signer_rotated" | "SignerRotated" => {
-                return Some(ParsedTxActivity {
-                    kind: WalletActivityKind::Policy,
-                    direction: ActivityDirection::SelfAction,
-                    source: ActivitySource::OnChain,
-                    summary: "Rotated ML-DSA-65 signer".to_owned(),
-                    amount_stroops: StroopAmount(0),
-                    asset_sac: None,
-                    symbol: None,
-                    contract_id: Some(contract_id.to_owned()),
-                    method: Some("rotate_signer".to_owned()),
-                    counterparty: None,
-                });
+                return Some(build_policy_activity(
+                    contract_id,
+                    PolicyAction::RotateSigner,
+                ));
             }
             _ => {}
         }
@@ -580,65 +567,22 @@ fn parse_single_event(
             match topic0.as_str() {
                 "deposited" | "Deposited" => {
                     let token = ev.topics.get(2).and_then(scval_to_addr_string);
-                    let amt = extract_map_i128(&ev.value, "amount").unwrap_or(0).max(0);
-                    let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-                    let label = token
-                        .as_deref()
-                        .map(|t| sac_asset_label(t, sym.as_deref()))
-                        .unwrap_or_else(|| "token".to_owned());
-                    return Some(ParsedTxActivity {
-                        kind: WalletActivityKind::ContractCall,
-                        direction: ActivityDirection::Out,
-                        source: ActivitySource::OnChain,
-                        summary: format!(
-                            "Deposited {} {label} to TurqPulse",
-                            format_display_amount(amt)
-                        ),
-                        amount_stroops: StroopAmount(amt),
-                        asset_sac: token,
-                        symbol: sym,
-                        contract_id: Some(contract_id.to_owned()),
-                        method: Some("deposit".to_owned()),
-                        counterparty: Some(contract_id.to_owned()),
-                    });
+                    let raw_amount = extract_map_i128(&ev.value, "amount").unwrap_or(0);
+                    return Some(build_pulse_activity(
+                        contract_id,
+                        PulseAction::Deposit { token, raw_amount },
+                    ));
                 }
                 "withdrawn" | "Withdrawn" => {
                     let token = ev.topics.get(2).and_then(scval_to_addr_string);
-                    let amt = extract_map_i128(&ev.value, "amount").unwrap_or(0).max(0);
-                    let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-                    let label = token
-                        .as_deref()
-                        .map(|t| sac_asset_label(t, sym.as_deref()))
-                        .unwrap_or_else(|| "token".to_owned());
-                    return Some(ParsedTxActivity {
-                        kind: WalletActivityKind::ContractCall,
-                        direction: ActivityDirection::In,
-                        source: ActivitySource::OnChain,
-                        summary: format!(
-                            "Withdrew {} {label} from TurqPulse",
-                            format_display_amount(amt)
-                        ),
-                        amount_stroops: StroopAmount(amt),
-                        asset_sac: token,
-                        symbol: sym,
-                        contract_id: Some(contract_id.to_owned()),
-                        method: Some("withdraw".to_owned()),
-                        counterparty: Some(contract_id.to_owned()),
-                    });
+                    let raw_amount = extract_map_i128(&ev.value, "amount").unwrap_or(0);
+                    return Some(build_pulse_activity(
+                        contract_id,
+                        PulseAction::Withdraw { token, raw_amount },
+                    ));
                 }
                 "attested" | "Attested" => {
-                    return Some(ParsedTxActivity {
-                        kind: WalletActivityKind::ContractCall,
-                        direction: ActivityDirection::SelfAction,
-                        source: ActivitySource::OnChain,
-                        summary: "Recorded TurqPulse attestation".to_owned(),
-                        amount_stroops: StroopAmount(0),
-                        asset_sac: None,
-                        symbol: None,
-                        contract_id: Some(contract_id.to_owned()),
-                        method: Some("attest".to_owned()),
-                        counterparty: Some(contract_id.to_owned()),
-                    });
+                    return Some(build_pulse_activity(contract_id, PulseAction::Attest));
                 }
                 _ => {}
             }
@@ -648,63 +592,8 @@ fn parse_single_event(
     if topic0 == "transfer" && ev.topics.len() >= 3 {
         let from = scval_to_addr_string(&ev.topics[1])?;
         let to = scval_to_addr_string(&ev.topics[2])?;
-        let amt = extract_transfer_amount(&ev.value)?.max(0);
-        if from != c_address && to != c_address {
-            return None;
-        }
-        let sym = known_symbol(contract_id).map(str::to_owned);
-        let label = sac_asset_label(contract_id, sym.as_deref());
-        if to == c_address && from == relayer_g && contract_id == NATIVE_XLM_SAC_TESTNET {
-            return Some(ParsedTxActivity {
-                kind: WalletActivityKind::Faucet,
-                direction: ActivityDirection::In,
-                source: ActivitySource::Faucet,
-                summary: format!(
-                    "Received {} XLM from Testnet faucet",
-                    format_display_amount(amt)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: Some(contract_id.to_owned()),
-                symbol: Some("XLM".to_owned()),
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("transfer".to_owned()),
-                counterparty: Some(from),
-            });
-        }
-        if to == c_address {
-            return Some(ParsedTxActivity {
-                kind: WalletActivityKind::Transfer,
-                direction: ActivityDirection::In,
-                source: ActivitySource::OnChain,
-                summary: format!(
-                    "Received {} {label} from {}",
-                    format_display_amount(amt),
-                    short_addr(&from)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: Some(contract_id.to_owned()),
-                symbol: sym,
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("transfer".to_owned()),
-                counterparty: Some(from),
-            });
-        }
-        return Some(ParsedTxActivity {
-            kind: WalletActivityKind::Transfer,
-            direction: ActivityDirection::Out,
-            source: ActivitySource::OnChain,
-            summary: format!(
-                "Sent {} {label} to {}",
-                format_display_amount(amt),
-                short_addr(&to)
-            ),
-            amount_stroops: StroopAmount(amt),
-            asset_sac: Some(contract_id.to_owned()),
-            symbol: sym,
-            contract_id: Some(contract_id.to_owned()),
-            method: Some("transfer".to_owned()),
-            counterparty: Some(to),
-        });
+        let amt = extract_transfer_amount(&ev.value)?;
+        return classify_transfer(c_address, relayer_g, contract_id, from, to, amt);
     }
 
     None
@@ -1259,4 +1148,547 @@ pub async fn fetch_wallet_activity(
     merged.truncate(capped);
 
     Ok(merged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stellar_xdr::{Int128Parts, ScMapEntry};
+
+    fn test_contract_addr(byte: u8) -> String {
+        contract_strkey([byte; 32])
+    }
+
+    fn test_account_addr(byte: u8) -> String {
+        stellar_strkey::ed25519::PublicKey([byte; 32])
+            .to_string()
+            .as_str()
+            .to_owned()
+    }
+
+    fn addr_scval(addr: &str) -> ScVal {
+        ScVal::Address(strkey_to_sc_address(addr).expect("valid strkey"))
+    }
+
+    fn sym_scval(name: &str) -> ScVal {
+        ScVal::Symbol(ScSymbol(name.try_into().expect("valid symbol")))
+    }
+
+    fn i128_scval(v: i128) -> ScVal {
+        ScVal::I128(Int128Parts {
+            hi: (v >> 64) as i64,
+            lo: v as u64,
+        })
+    }
+
+    fn map_scval(entries: Vec<(&str, ScVal)>) -> ScVal {
+        let map_entries: Vec<ScMapEntry> = entries
+            .into_iter()
+            .map(|(k, v)| ScMapEntry {
+                key: sym_scval(k),
+                val: v,
+            })
+            .collect();
+        ScVal::Map(Some(ScMap(map_entries.try_into().expect("valid map"))))
+    }
+
+    fn decoded_event(contract_id: &str, topics: Vec<ScVal>, value: ScVal) -> DecodedEvent {
+        DecodedEvent {
+            contract_id: Some(contract_id.to_owned()),
+            topics,
+            value,
+            ledger: 100,
+            closed_at: "2026-01-01T00:00:00Z".to_owned(),
+            tx_hash: "a".repeat(64),
+        }
+    }
+
+    fn assert_parsed_eq(a: &ParsedTxActivity, b: &ParsedTxActivity) {
+        assert_eq!(a.kind, b.kind, "kind mismatch");
+        assert_eq!(a.direction, b.direction, "direction mismatch");
+        assert_eq!(a.source, b.source, "source mismatch");
+        assert_eq!(a.summary, b.summary, "summary mismatch");
+        assert_eq!(
+            a.amount_stroops, b.amount_stroops,
+            "amount_stroops mismatch"
+        );
+        assert_eq!(a.asset_sac, b.asset_sac, "asset_sac mismatch");
+        assert_eq!(a.symbol, b.symbol, "symbol mismatch");
+        assert_eq!(a.contract_id, b.contract_id, "contract_id mismatch");
+        assert_eq!(a.method, b.method, "method mismatch");
+        assert_eq!(a.counterparty, b.counterparty, "counterparty mismatch");
+    }
+
+    #[test]
+    fn parity_pulse_deposit_withdraw_attest() {
+        let wallet = test_contract_addr(1);
+        let relayer = test_account_addr(2);
+        let factory = test_contract_addr(3);
+        let pulse = test_contract_addr(4);
+
+        // 1. Pulse deposit (USDC)
+        let invoke_dep = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &pulse,
+            "deposit",
+            &[
+                addr_scval(&wallet),
+                addr_scval(USDC_SAC_TESTNET),
+                i128_scval(25_000_000),
+            ],
+        );
+        let ev_dep = parse_single_event(
+            &decoded_event(
+                &pulse,
+                vec![
+                    sym_scval("Deposited"),
+                    addr_scval(&wallet),
+                    addr_scval(USDC_SAC_TESTNET),
+                ],
+                map_scval(vec![("amount", i128_scval(25_000_000))]),
+            ),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("pulse deposit event");
+        assert_parsed_eq(&invoke_dep, &ev_dep);
+        assert_eq!(invoke_dep.summary, "Deposited 2.5 USDC to TurqPulse");
+        assert_eq!(invoke_dep.direction, ActivityDirection::Out);
+        assert_eq!(invoke_dep.amount_stroops, StroopAmount(25_000_000));
+        assert_eq!(invoke_dep.symbol.as_deref(), Some("USDC"));
+
+        // 2. Pulse withdraw (unknown SAC -> "token")
+        let custom_sac = test_contract_addr(9);
+        let invoke_wd = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &pulse,
+            "withdraw",
+            &[
+                addr_scval(&wallet),
+                addr_scval(&custom_sac),
+                i128_scval(10_000_000),
+            ],
+        );
+        let ev_wd = parse_single_event(
+            &decoded_event(
+                &pulse,
+                vec![
+                    sym_scval("withdrawn"),
+                    addr_scval(&wallet),
+                    addr_scval(&custom_sac),
+                ],
+                map_scval(vec![("amount", i128_scval(10_000_000))]),
+            ),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("pulse withdraw event");
+        assert_parsed_eq(&invoke_wd, &ev_wd);
+        assert_eq!(invoke_wd.summary, "Withdrew 1 token from TurqPulse");
+        assert_eq!(invoke_wd.direction, ActivityDirection::In);
+        assert_eq!(invoke_wd.symbol, None);
+
+        // 3. Pulse attest
+        let invoke_att = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &pulse,
+            "attest",
+            &[addr_scval(&wallet)],
+        );
+        let ev_att = parse_single_event(
+            &decoded_event(
+                &pulse,
+                vec![sym_scval("Attested"), addr_scval(&wallet)],
+                ScVal::Void,
+            ),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("pulse attest event");
+        assert_parsed_eq(&invoke_att, &ev_att);
+        assert_eq!(invoke_att.summary, "Recorded TurqPulse attestation");
+        assert_eq!(invoke_att.direction, ActivityDirection::SelfAction);
+    }
+
+    #[test]
+    fn parity_factory_deploy_and_policy_actions() {
+        let wallet = test_contract_addr(1);
+        let other = test_contract_addr(8);
+        let relayer = test_account_addr(2);
+        let factory = test_contract_addr(3);
+        let pulse = test_contract_addr(4);
+
+        // 4. Factory deploy_account
+        let invoke_deploy = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &factory,
+            "deploy_account",
+            &[],
+        );
+        let ev_deploy = parse_single_event(
+            &decoded_event(
+                &factory,
+                vec![sym_scval("account_deployed"), addr_scval(&wallet)],
+                ScVal::Void,
+            ),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("deploy event");
+        assert_parsed_eq(&invoke_deploy, &ev_deploy);
+        assert_eq!(invoke_deploy.kind, WalletActivityKind::Deploy);
+        assert_eq!(invoke_deploy.summary, "Activated Smart Account");
+
+        // Deploy event for another wallet is ignored
+        assert!(parse_single_event(
+            &decoded_event(
+                &factory,
+                vec![sym_scval("account_deployed"), addr_scval(&other)],
+                ScVal::Void,
+            ),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .is_none());
+
+        // 5. Policy set_frozen (true and false)
+        for (frozen, expected_summary) in [
+            (true, "Paused wallet on-chain"),
+            (false, "Unpaused wallet on-chain"),
+        ] {
+            let invoke_freeze = summarize_invoke_contract(
+                &wallet,
+                &relayer,
+                Some(&factory),
+                Some(&pulse),
+                &wallet,
+                "set_frozen",
+                &[ScVal::Bool(frozen)],
+            );
+            let ev_freeze = parse_single_event(
+                &decoded_event(
+                    &wallet,
+                    vec![sym_scval("FreezeToggled")],
+                    map_scval(vec![("frozen", ScVal::Bool(frozen))]),
+                ),
+                &wallet,
+                &relayer,
+                Some(&factory),
+                Some(&pulse),
+            )
+            .expect("freeze event");
+            assert_parsed_eq(&invoke_freeze, &ev_freeze);
+            assert_eq!(invoke_freeze.kind, WalletActivityKind::Policy);
+            assert_eq!(invoke_freeze.summary, expected_summary);
+        }
+
+        // 6. Policy set_max_per_tx
+        let invoke_limit = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &wallet,
+            "set_max_per_tx",
+            &[i128_scval(50_000_000)],
+        );
+        let ev_limit = parse_single_event(
+            &decoded_event(&wallet, vec![sym_scval("policy_updated")], ScVal::Void),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("policy_updated event");
+        assert_parsed_eq(&invoke_limit, &ev_limit);
+        assert_eq!(invoke_limit.summary, "Updated on-chain transfer limit");
+
+        // 7. Policy rotate_signer
+        let invoke_rot = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+            &wallet,
+            "rotate_signer",
+            &[],
+        );
+        let ev_rot = parse_single_event(
+            &decoded_event(&wallet, vec![sym_scval("SignerRotated")], ScVal::Void),
+            &wallet,
+            &relayer,
+            Some(&factory),
+            Some(&pulse),
+        )
+        .expect("signer_rotated event");
+        assert_parsed_eq(&invoke_rot, &ev_rot);
+        assert_eq!(invoke_rot.summary, "Rotated ML-DSA-65 signer");
+    }
+
+    #[test]
+    fn parity_transfers_faucet_self_negative_and_unrelated() {
+        let wallet = test_contract_addr(1);
+        let peer = test_contract_addr(5);
+        let other = test_contract_addr(6);
+        let relayer = test_account_addr(2);
+
+        // 8a. Faucet transfer (relayer -> wallet on native XLM SAC)
+        let invoke_faucet = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            &[
+                addr_scval(&relayer),
+                addr_scval(&wallet),
+                i128_scval(100_000_000),
+            ],
+        );
+        let ev_faucet = parse_single_event(
+            &decoded_event(
+                NATIVE_XLM_SAC_TESTNET,
+                vec![
+                    sym_scval("transfer"),
+                    addr_scval(&relayer),
+                    addr_scval(&wallet),
+                ],
+                i128_scval(100_000_000),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .expect("faucet event");
+        assert_parsed_eq(&invoke_faucet, &ev_faucet);
+        assert_eq!(invoke_faucet.kind, WalletActivityKind::Faucet);
+        assert_eq!(invoke_faucet.source, ActivitySource::Faucet);
+        assert_eq!(invoke_faucet.summary, "Received 10 XLM from Testnet faucet");
+
+        // 8b. Incoming transfer
+        let invoke_in = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            USDC_SAC_TESTNET,
+            "transfer",
+            &[
+                addr_scval(&peer),
+                addr_scval(&wallet),
+                i128_scval(5_000_000),
+            ],
+        );
+        let ev_in = parse_single_event(
+            &decoded_event(
+                USDC_SAC_TESTNET,
+                vec![
+                    sym_scval("transfer"),
+                    addr_scval(&peer),
+                    addr_scval(&wallet),
+                ],
+                i128_scval(5_000_000),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .expect("incoming transfer event");
+        assert_parsed_eq(&invoke_in, &ev_in);
+        assert_eq!(invoke_in.kind, WalletActivityKind::Transfer);
+        assert_eq!(invoke_in.direction, ActivityDirection::In);
+        assert_eq!(
+            invoke_in.summary,
+            format!("Received 0.5 USDC from {}", short_addr(&peer))
+        );
+
+        // 8c. Outgoing transfer
+        let invoke_out = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            &[
+                addr_scval(&wallet),
+                addr_scval(&peer),
+                i128_scval(20_000_000),
+            ],
+        );
+        let ev_out = parse_single_event(
+            &decoded_event(
+                NATIVE_XLM_SAC_TESTNET,
+                vec![
+                    sym_scval("transfer"),
+                    addr_scval(&wallet),
+                    addr_scval(&peer),
+                ],
+                i128_scval(20_000_000),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .expect("outgoing transfer event");
+        assert_parsed_eq(&invoke_out, &ev_out);
+        assert_eq!(invoke_out.direction, ActivityDirection::Out);
+        assert_eq!(
+            invoke_out.summary,
+            format!("Sent 2 XLM to {}", short_addr(&peer))
+        );
+
+        // Self-transfer classifies as incoming (to == c_address checked before from == c_address)
+        let invoke_self = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            &[
+                addr_scval(&wallet),
+                addr_scval(&wallet),
+                i128_scval(10_000_000),
+            ],
+        );
+        let ev_self = parse_single_event(
+            &decoded_event(
+                NATIVE_XLM_SAC_TESTNET,
+                vec![
+                    sym_scval("transfer"),
+                    addr_scval(&wallet),
+                    addr_scval(&wallet),
+                ],
+                i128_scval(10_000_000),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .expect("self transfer event");
+        assert_parsed_eq(&invoke_self, &ev_self);
+        assert_eq!(invoke_self.direction, ActivityDirection::In);
+
+        // Negative amount clamps to 0
+        let invoke_neg = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            &[addr_scval(&wallet), addr_scval(&peer), i128_scval(-42)],
+        );
+        let ev_neg = parse_single_event(
+            &decoded_event(
+                NATIVE_XLM_SAC_TESTNET,
+                vec![
+                    sym_scval("transfer"),
+                    addr_scval(&wallet),
+                    addr_scval(&peer),
+                ],
+                i128_scval(-42),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .expect("negative amount event");
+        assert_parsed_eq(&invoke_neg, &ev_neg);
+        assert_eq!(invoke_neg.amount_stroops, StroopAmount(0));
+        assert_eq!(
+            invoke_neg.summary,
+            format!("Sent 0 XLM to {}", short_addr(&peer))
+        );
+
+        // Unrelated transfer returns None from parse_single_event and falls back in summarize_invoke_contract
+        assert!(parse_single_event(
+            &decoded_event(
+                NATIVE_XLM_SAC_TESTNET,
+                vec![sym_scval("transfer"), addr_scval(&peer), addr_scval(&other)],
+                i128_scval(10_000_000),
+            ),
+            &wallet,
+            &relayer,
+            None,
+            None,
+        )
+        .is_none());
+        let fallback = summarize_invoke_contract(
+            &wallet,
+            &relayer,
+            None,
+            None,
+            NATIVE_XLM_SAC_TESTNET,
+            "transfer",
+            &[
+                addr_scval(&peer),
+                addr_scval(&other),
+                i128_scval(10_000_000),
+            ],
+        );
+        assert_eq!(fallback.kind, WalletActivityKind::ContractCall);
+        assert_eq!(
+            fallback.summary,
+            format!("Called transfer on {}", short_addr(NATIVE_XLM_SAC_TESTNET))
+        );
+    }
+
+    #[test]
+    fn extract_transfer_amount_supports_i128_and_map() {
+        assert_eq!(extract_transfer_amount(&i128_scval(12345)), Some(12345));
+        assert_eq!(
+            extract_transfer_amount(&map_scval(vec![
+                ("to_muxed_id", ScVal::U64(7)),
+                ("amount", i128_scval(98765)),
+            ])),
+            Some(98765)
+        );
+        assert_eq!(
+            extract_transfer_amount(&map_scval(vec![("other", i128_scval(1))])),
+            None
+        );
+        assert_eq!(extract_transfer_amount(&ScVal::Void), None);
+    }
+
+    #[test]
+    fn short_addr_formats_short_and_long_addresses() {
+        assert_eq!(short_addr("SHORT"), "SHORT");
+        assert_eq!(short_addr("123456789012"), "123456789012");
+        assert_eq!(short_addr("1234567890123"), "12345...0123");
+        let long = test_contract_addr(7);
+        assert_eq!(
+            short_addr(&long),
+            format!("{}...{}", &long[..5], &long[long.len() - 4..])
+        );
+    }
 }

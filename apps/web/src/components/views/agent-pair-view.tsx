@@ -11,6 +11,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "@/components/review-card";
+import { StatusBanner } from "@/components/status-banner";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
@@ -434,7 +435,8 @@ export function AgentPairView() {
       </details>
 
       {isApproved && (
-        <div
+        <StatusBanner
+          tone="status"
           data-testid="pair-approved-banner"
           className="flex items-start gap-2.5 rounded-2xl border border-success/35 bg-secondary-container p-4 text-xs text-on-secondary-container"
         >
@@ -447,18 +449,18 @@ export function AgentPairView() {
                 : "Your assistant is picking up its scoped connection key now."}
             </p>
           </div>
-        </div>
+        </StatusBanner>
       )}
 
       {session.status === "REJECTED" && (
-        <div
-          role="status"
+        <StatusBanner
+          tone="status"
           data-testid="pair-rejected-banner"
           className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-4 text-xs text-caution"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Connection declined. Nothing was authorized.</span>
-        </div>
+        </StatusBanner>
       )}
 
       {session.status === "EXPIRED" && (

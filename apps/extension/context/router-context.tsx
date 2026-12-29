@@ -85,7 +85,7 @@ export function ExtensionRouterProvider({ children }: { children: React.ReactNod
     [push, replace, route],
   );
 
-  return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
+  return <RouterContext value={value}>{children}</RouterContext>;
 }
 
 export function useExtensionRouter(): RouterContextValue {

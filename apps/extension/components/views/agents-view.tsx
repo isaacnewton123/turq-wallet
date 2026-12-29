@@ -194,7 +194,7 @@ export function AgentsView() {
     }
   };
 
-  const handleOpenPairing = (e: React.FormEvent) => {
+  const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const parsed = parsePairingInput(pairingInput);
     if (!parsed) {
@@ -206,7 +206,7 @@ export function AgentsView() {
     push(`/pair?${query.toString()}`);
   };
 
-  const handleCreateToken = async (e: React.FormEvent) => {
+  const handleCreateToken = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (createBusy) return;
 
