@@ -70,8 +70,8 @@ Error discriminants are part of the public ABI and must never be renumbered acro
 | Code | Variant | Condition |
 | :--- | :--- | :--- |
 | `1` | `AccountFrozen` | Account is frozen and `auth_contexts` attempts any call other than `self.set_frozen(false)` or `self.rotate_signer(...)`. |
-| `2` | `InvalidAmount` | A `transfer` / `approve` context carries a negative or malformed `i128` amount. |
-| `3` | `ExceedsMaxPerTx` | A SEP-41 `transfer` or `approve` context exceeds the configured on-chain `MaxPerTx` guard. |
+| `2` | `InvalidAmount` | A SEP-41 spending context carries a negative `i128` amount (or `set_max_per_tx` receives a negative cap). |
+| `3` | `ExceedsMaxPerTx` | Cumulative SEP-41 spending (`transfer`, `transfer_from`, `transfer_muxed`, `approve`, `burn`, `burn_from`) exceeds the configured on-chain `MaxPerTx` guard. |
 | `4` | `InvalidContextShape` | Missing or invalid argument structure in `auth_contexts` during policy check. |
 | `5` | `InvalidPublicKey` | Attempted `rotate_signer` with empty or zeroed key bytes. |
 
@@ -103,7 +103,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
    Verifying `signature_payload` directly binds the ML-DSA-65 signature to the exact `network_id`, `nonce`, `signature_expiration_ledger`, and invocation call tree.
 4. **On-Chain Policy Inspection (`auth_contexts`):**
    - If `Frozen == true`, inspect every `Context` in `auth_contexts`. Reject (`Err(AccountError::AccountFrozen)`) unless every context is a `Context::Contract` targeting `env.current_contract_address()` with `fn_name` equal to `"set_frozen"` or `"rotate_signer"`.
-   - If `MaxPerTx == Some(cap)`, inspect every `Context::Contract` whose `fn_name` is `symbol_short!("transfer")` or `symbol_short!("approve")`, validate that each `amount` (`args.get(2)` as `i128` in SEP-41 `transfer` and `approve`) satisfies `amount >= 0`, and accumulate `cumulative_amount` via `checked_add`, rejecting if overflow or `cumulative_amount > cap` (`AccountError::ExceedsMaxPerTx`) so multi-transfer/approve batches cannot split around the ceiling.
+   - If `MaxPerTx == Some(cap)`, inspect every `Context::Contract` whose `fn_name` is a SEP-41 spending method (`burn` at `args[1]`, `transfer` / `approve` / `burn_from` / `transfer_muxed` at `args[2]`, or `transfer_from` at `args[3]`), validate that each `amount` decodes as `i128` (`AccountError::InvalidContextShape`) and satisfies `amount >= 0` (`AccountError::InvalidAmount`), and accumulate `cumulative_amount` via `checked_add`, rejecting if overflow or `cumulative_amount > cap` (`AccountError::ExceedsMaxPerTx`) so single-call bypasses and mixed-method batches cannot exceed the ceiling.
 5. **Return `Ok(())`.**
 
 ### 3.4 Self-Authorized Management Methods
@@ -111,7 +111,7 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
 Every management method calls `env.current_contract_address().require_auth()`, routing authorization back through `__check_auth` so only the ML-DSA-65 owner can invoke them:
 
 - `set_frozen(env: Env, frozen: bool)`: Sets `DataKey::Frozen` and emits `FreezeToggled { account, frozen }`.
-- `set_max_per_tx(env: Env, max_per_tx: Option<i128>) -> Result<(), AccountError>`: Updates on-chain per-tx SEP-41 `transfer` and `approve` cap (`max_per_tx >= 0`) and emits `PolicyUpdated`.
+- `set_max_per_tx(env: Env, max_per_tx: Option<i128>) -> Result<(), AccountError>`: Updates on-chain per-tx SEP-41 spending cap (`max_per_tx >= 0`) and emits `PolicyUpdated`.
 - `rotate_signer(env: Env, new_pk: BytesN<1952>) -> Result<(), AccountError>`: Replaces `DataKey::OwnerPk` in place without changing the `C...` address, and emits `SignerRotated`.
 - `upgrade(env: Env, new_wasm_hash: BytesN<32>)`: Calls `env.deployer().update_current_contract(ContractExecutable::Wasm(new_wasm_hash))`.
 - `get_owner(env: Env) -> BytesN<1952>` / `is_frozen(env: Env) -> bool` / `get_max_per_tx(env: Env) -> Option<i128>`: Read-only view helpers.
