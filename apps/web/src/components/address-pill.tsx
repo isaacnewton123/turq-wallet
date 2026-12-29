@@ -2,7 +2,7 @@
 
 import { Check, Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
-import { formatAddressPillActionText, formatAddressPillLabel } from "@/lib/stroops";
+import { formatAddressPillActionText, formatAddressPillLabel } from "@/lib/stroops-format";
 import { useWallet } from "@/context/wallet-context";
 
 interface AddressPillProps {

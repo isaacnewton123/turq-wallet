@@ -4,7 +4,7 @@ import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccessibleDialog } from "@/components/accessible-dialog";
 import { generateQrSvg } from "@/lib/qr";
-import { stellarExpertContractUrl } from "@/lib/stroops";
+import { stellarExpertContractUrl } from "@/lib/stroops-format";
 import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
 import { useWallet } from "@/context/wallet-context";
 
