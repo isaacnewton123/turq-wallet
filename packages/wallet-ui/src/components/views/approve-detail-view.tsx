@@ -2,7 +2,7 @@
 
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
 import { CheckCircle2, ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
@@ -34,17 +34,48 @@ export function ApproveDetailView() {
     wallet: string;
     result: InspectSorobanTxAuthResult;
   } | null>(null);
+  const appliedDetailRef = useRef<{
+    approvalId: string;
+    cAddress: string;
+    status: ApprovalItemResponse["status"];
+    updatedAt: string;
+  } | null>(null);
+
+  const activeCAddress = identity?.c_address ?? null;
+  const matchingApproval = approvalId
+    ? approvals.find((entry) => entry.approval_id === approvalId)
+    : undefined;
+  const matchingStatus = matchingApproval?.status ?? null;
+  const matchingUpdatedAt = matchingApproval?.updated_at ?? null;
 
   useEffect(() => {
     if (!approvalId) {
       return;
     }
-    if (status !== "unlocked" || !identity) return;
+    if (status !== "unlocked" || !activeCAddress) return;
+    const applied = appliedDetailRef.current;
+    if (
+      applied &&
+      applied.approvalId === approvalId &&
+      applied.cAddress === activeCAddress &&
+      matchingStatus !== null &&
+      matchingUpdatedAt !== null &&
+      applied.status === matchingStatus &&
+      applied.updatedAt === matchingUpdatedAt
+    ) {
+      return;
+    }
     let active = true;
     void services.api
       .getApprovalItem(approvalId, (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b))
       .then((res) => {
         if (active) {
+          appliedDetailRef.current = {
+            approvalId,
+            cAddress: activeCAddress,
+            status: res.status,
+            updatedAt: res.updated_at,
+          };
           setItem(res);
           setLoadError(null);
         }
@@ -58,7 +89,7 @@ export function ApproveDetailView() {
     return () => {
       active = false;
     };
-  }, [approvalId, approvals, identity, services, status]);
+  }, [approvalId, activeCAddress, matchingStatus, matchingUpdatedAt, services, status]);
 
   useEffect(() => {
     if (!item || !identity) return;
@@ -127,6 +158,12 @@ export function ApproveDetailView() {
       });
 
       const res = await services.api.submitApproval(item.approval_id, enforced.enforcingTxXdr);
+      appliedDetailRef.current = {
+        approvalId: res.approval.approval_id,
+        cAddress: identity.c_address,
+        status: res.approval.status,
+        updatedAt: res.approval.updated_at,
+      };
       setItem((prev) => (prev ? { ...prev, ...res.approval } : null));
       await refreshWalletState();
       announceNotice(
@@ -158,6 +195,12 @@ export function ApproveDetailView() {
         "Declined by wallet owner",
         (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
       );
+      appliedDetailRef.current = {
+        approvalId: updated.approval_id,
+        cAddress: identity.c_address,
+        status: updated.status,
+        updatedAt: updated.updated_at,
+      };
       setItem((prev) => (prev ? { ...prev, ...updated } : null));
       await refreshWalletState();
       announceNotice("info", "Request declined.");

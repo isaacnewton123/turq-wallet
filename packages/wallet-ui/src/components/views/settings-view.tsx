@@ -217,12 +217,13 @@ export function SettingsView() {
         apiUrl: apiUrlInput,
         rpcUrl: rpcUrlInput,
       });
-      await refreshEndpoints();
-      const health = await services.api.getHealth(saved.apiUrl);
-      await refreshHealth();
+      const [health] = await Promise.all([
+        refreshHealth(saved.apiUrl, { throwOnError: true }),
+        refreshEndpoints(),
+      ]);
       announceNotice(
         "success",
-        `Connected to ${saved.apiUrl} (Protocol ${health.protocol_version ?? 30}).`,
+        `Connected to ${saved.apiUrl} (Protocol ${health?.protocol_version ?? 30}).`,
       );
     } catch (err) {
       announceNotice("error", `Endpoint check failed: ${services.formatActionableError(err)}`);
