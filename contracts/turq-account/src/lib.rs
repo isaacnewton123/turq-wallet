@@ -30,7 +30,8 @@ pub enum DataKey {
     OwnerPk,
     /// Emergency freeze kill-switch flag.
     Frozen,
-    /// Optional per-transaction `i128` stroop cap across `transfer` and `approve` auth contexts.
+    /// Optional per-transaction `i128` stroop cap across SEP-41 spending auth contexts
+    /// (`transfer`, `transfer_from`, `transfer_muxed`, `approve`, `burn`, `burn_from`).
     MaxPerTx,
 }
 
@@ -43,7 +44,7 @@ pub enum AccountError {
     AccountFrozen = 1,
     /// Supplied amount or cap is negative or outside valid bounds.
     InvalidAmount = 2,
-    /// `transfer` or `approve` amount exceeds the configured `MaxPerTx` cap.
+    /// Cumulative SEP-41 spending amount exceeds the configured `MaxPerTx` cap.
     ExceedsMaxPerTx = 3,
     /// Auth context arguments do not match the expected SEP-41 shape.
     InvalidContextShape = 4,
@@ -216,17 +217,34 @@ impl CustomAccountInterface for TurqAccount {
         }
 
         if let Some(cap) = env.storage().instance().get::<_, i128>(&DataKey::MaxPerTx) {
+            let burn_sym = symbol_short!("burn");
             let transfer_sym = symbol_short!("transfer");
             let approve_sym = symbol_short!("approve");
+            let burn_from_sym = symbol_short!("burn_from");
+            let transfer_muxed_sym = Symbol::new(&env, "transfer_muxed");
+            let transfer_from_sym = Symbol::new(&env, "transfer_from");
             let mut cumulative_amount: i128 = 0;
             for ctx in auth_contexts.iter() {
                 let Context::Contract(c) = ctx else {
                     continue;
                 };
-                if c.fn_name != transfer_sym && c.fn_name != approve_sym {
+                let amount_idx: u32 = if c.fn_name == burn_sym {
+                    1
+                } else if c.fn_name == transfer_sym
+                    || c.fn_name == approve_sym
+                    || c.fn_name == burn_from_sym
+                    || c.fn_name == transfer_muxed_sym
+                {
+                    2
+                } else if c.fn_name == transfer_from_sym {
+                    3
+                } else {
                     continue;
-                }
-                let amount_val = c.args.get(2).ok_or(AccountError::InvalidContextShape)?;
+                };
+                let amount_val = c
+                    .args
+                    .get(amount_idx)
+                    .ok_or(AccountError::InvalidContextShape)?;
                 let amount = i128::try_from_val(&env, &amount_val)
                     .map_err(|_| AccountError::InvalidContextShape)?;
                 if amount < 0 {

@@ -5,11 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  STELLAR_CLI_VERSION: '30.1.0'
 
 jobs:
   rust-soroban-wasm:
@@ -36,13 +41,23 @@ jobs:
       - name: Install wasm-pack
         uses: taiki-e/install-action@wasm-pack
 
-      - name: Install stellar-cli v30.1.0
+      - name: Cache stellar-cli
+        id: stellar-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/stellar
+          key: ${{ runner.os }}-stellar-cli-${{ env.STELLAR_CLI_VERSION }}
+
+      - name: Install stellar-cli
+        if: steps.stellar-cli-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.cargo/bin"
-          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz" \
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
             | tar -xz -C "$HOME/.cargo/bin"
           chmod +x "$HOME/.cargo/bin/stellar"
-          stellar --version
+
+      - name: Verify stellar-cli
+        run: stellar --version
 
       - name: Setup Chrome and Chromedriver
         id: setup-chrome
@@ -147,8 +162,22 @@ jobs:
       - name: Install web dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache e2e Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
+
       - name: Install e2e Chromium browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm exec e2e-web install chromium --with-deps
+
+      - name: Install e2e Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          PLAYWRIGHT_CLI="$(node -p "const { createRequire } = require('node:module'); const path = require('node:path'); const req = createRequire(require.resolve('@e2e-dev/web')); path.join(path.dirname(req.resolve('playwright-core/package.json')), 'cli.js')")"
+          node "$PLAYWRIGHT_CLI" install-deps chromium
 
       - name: Lint web wallet
         run: pnpm lint
@@ -188,6 +217,14 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('apps/extension/bun.lock', 'apps/pulse/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Verify apps/extension
         working-directory: apps/extension
         run: |
@@ -205,3 +242,32 @@ jobs:
           bun run typecheck
           bun run test
           bun run build
+
+  docs:
+    name: Mintlify Docs Validation
+    runs-on: ubuntu-latest
+    env:
+      MINT_VERSION: '4.3.206'
+    defaults:
+      run:
+        working-directory: mintlify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cache npm cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-mint-${{ env.MINT_VERSION }}
+
+      - name: Validate Mintlify docs
+        run: npx --yes "mint@${MINT_VERSION}" validate
+
+      - name: Check Mintlify broken links
+        run: npx --yes "mint@${MINT_VERSION}" broken-links

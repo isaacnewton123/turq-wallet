@@ -470,8 +470,10 @@ struct PrepareTxResponse {
 
 async fn prepare_tx_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<PrepareTxRequest>,
 ) -> Result<Json<PrepareTxResponse>, AppError> {
+    state.rate_limiter.check_prepare(ip)?;
     validate_c_address(&req.contract_id)?;
     let method = req.method.trim();
     if method.is_empty() || method.len() > 32 {
@@ -479,15 +481,7 @@ async fn prepare_tx_handler(
             "method must be 1 to 32 ASCII characters",
         ));
     }
-    if req.args.len() > 16 {
-        return Err(AppError::invalid_input(
-            "contract call exceeds 16 arguments",
-        ));
-    }
-    let mut encoded_args = Vec::with_capacity(req.args.len());
-    for arg in &req.args {
-        encoded_args.push(crate::tx_builder::encode_contract_call_arg(arg)?);
-    }
+    let encoded_args = crate::tx_builder::encode_contract_call_args(&req.args)?;
     let (unsigned_tx_xdr, latest_ledger) = state
         .relayer
         .prepare_recording_proposal_xdr(&req.contract_id, method, encoded_args)
@@ -518,15 +512,42 @@ struct SponsorTxResponse {
 async fn sponsor_tx_handler(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
-    Json(req): Json<SponsorTxRequest>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    raw_body: Bytes,
 ) -> Result<Json<SponsorTxResponse>, AppError> {
-    let c_address = verify_sponsored_wallet_transaction(
+    let req: SponsorTxRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid sponsor tx JSON: {e}")))?;
+
+    let verified = verify_sponsored_wallet_transaction(
         &state.db,
         &req.signed_tx_xdr,
         &state.config.network_passphrase,
         &state.relayer.public_key_bytes(),
     )
     .await?;
+
+    if verified.requires_admin_proof {
+        verify_admin_request(
+            &state.db,
+            &headers,
+            &method,
+            &uri,
+            &raw_body,
+            Some(&verified.c_address),
+        )
+        .await?;
+
+        if verified.is_frozen {
+            return Err(AppError::forbidden(
+                "WALLET_FROZEN",
+                "cannot sponsor footprint operation while Emergency Freeze is active",
+            ));
+        }
+    }
+
+    let c_address = verified.c_address;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
     let factory_id = state.relayer.current_factory_id().await.ok().flatten();
