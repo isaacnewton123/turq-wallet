@@ -32,6 +32,7 @@ const PASSPHRASE = "extension-worker-passphrase";
 type HandleRequestFn = typeof import("@/lib/crypto/crypto.worker").handleRequest;
 let handleRequest: HandleRequestFn;
 let WasmUnlockedSignerClass: typeof import("@/lib/wasm/turq_crypto").WasmUnlockedSigner;
+let verifyOffchainMessage: typeof import("@/lib/wasm/turq_crypto").wasm_verify_offchain_message;
 
 beforeAll(async () => {
   (globalThis as unknown as { self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void } }).self = {
@@ -42,6 +43,7 @@ beforeAll(async () => {
   };
   const wasmMod = await import("@/lib/wasm/turq_crypto");
   WasmUnlockedSignerClass = wasmMod.WasmUnlockedSigner;
+  verifyOffchainMessage = wasmMod.wasm_verify_offchain_message;
   const workerMod = await import("@/lib/crypto/crypto.worker");
   handleRequest = workerMod.handleRequest;
 
@@ -116,16 +118,14 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(offchain.signatureHex).toHaveLength(3309 * 2);
     expect(offchain.context).toBe("turq:message:v1");
 
-    const verified = (await handleRequest({
-      id: "6",
-      type: "VERIFY_OFFCHAIN_MESSAGE",
-      publicKeyHex: offchain.publicKeyHex,
-      domain: offchain.domain,
-      cAddress: offchain.cAddress,
-      timestamp: offchain.timestamp,
-      message: offchain.message,
-      signatureHex: offchain.signatureHex,
-    })) as boolean;
+    const verified = verifyOffchainMessage(
+      offchain.publicKeyHex,
+      offchain.domain,
+      offchain.cAddress,
+      BigInt(offchain.timestamp),
+      offchain.message,
+      offchain.signatureHex,
+    );
     expect(verified).toBe(true);
 
     const adminProof = (await handleRequest({
