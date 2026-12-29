@@ -670,7 +670,7 @@ export function AgentsView() {
                       value={label}
                       onChange={(e) => setLabel(e.target.value)}
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-4 py-2.5 text-xs text-ink"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-4 py-2.5 text-xs text-ink"
                     />
                   </div>
 
@@ -684,7 +684,7 @@ export function AgentsView() {
                       inputMode="decimal"
                       value={perTxXlm}
                       onChange={(e) => setPerTxXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
                     />
                   </div>
 
@@ -698,7 +698,7 @@ export function AgentsView() {
                       inputMode="decimal"
                       value={dailyXlm}
                       onChange={(e) => setDailyXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
                     />
                   </div>
                 </div>
@@ -767,7 +767,7 @@ export function AgentsView() {
                         value={allowedRecipientsText}
                         onChange={(e) => setAllowedRecipientsText(e.target.value)}
                         placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
                       />
                     </div>
 
@@ -781,7 +781,7 @@ export function AgentsView() {
                         value={allowedContractsText}
                         onChange={(e) => setAllowedContractsText(e.target.value)}
                         placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
                       />
                     </div>
                   </div>

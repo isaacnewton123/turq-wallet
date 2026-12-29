@@ -275,7 +275,7 @@ export function SettingsView() {
             inputMode="decimal"
             value={maxPerTxInput}
             onChange={(e) => setMaxPerTxInput(e.target.value)}
-            className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 font-mono text-xs tabular-nums text-ink sm:flex-1"
+            className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 font-mono text-xs tabular-nums text-ink sm:flex-1"
           />
           <button
             type="button"
@@ -327,7 +327,7 @@ export function SettingsView() {
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words"
               required
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-4 py-2.5 text-xs text-ink sm:flex-1"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-xs text-ink sm:flex-1 placeholder:text-muted"
             />
             <button
               type="submit"
@@ -415,7 +415,7 @@ export function SettingsView() {
               value={rotatePkHex}
               onChange={(e) => setRotatePkHex(e.target.value)}
               placeholder="3,904 hex chars (1,952 bytes)"
-              className="w-full rounded-xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink"
+              className="w-full rounded-xl border border-input-border bg-well px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted"
             />
             <label htmlFor="rotate-ack" className="flex cursor-pointer items-center gap-2 text-[11px] text-muted">
               <input
