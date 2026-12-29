@@ -23,7 +23,7 @@ import {
   formatAccountMenuLabel,
   stellarExpertContractUrl,
   truncateStrKey,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 import { useDisclosurePopover } from "@/lib/use-disclosure-popover";
 
 export function AccountMenu() {

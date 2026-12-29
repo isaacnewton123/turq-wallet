@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CompactIconButton } from "@/components/compact-target";
-import type { ToastMessage } from "@/lib/toast-queue";
+import type { ToastMessage } from "@turq/wallet-core/toast-queue";
 
 export interface LiveRegionNode {
   textContent: string | null;

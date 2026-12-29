@@ -16,7 +16,7 @@ import { CompactTextButton } from "@/components/compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
-import { buildClassicMigrationXdrAndCli } from "@/lib/stellar-xdr";
+import { buildClassicMigrationXdrAndCli } from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_LAB_TESTNET_IMPORT_URL,
@@ -28,8 +28,8 @@ import {
   parseUnits7ToStroops,
   stellarExpertAccountUrl,
   truncateStrKey,
-} from "@/lib/stroops";
-import type { ClassicAuditReport, ExposureTier } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ClassicAuditReport, ExposureTier } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 function tierSummary(tier: ExposureTier): { title: string; style: string } {

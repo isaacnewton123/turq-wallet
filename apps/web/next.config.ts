@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  transpilePackages: ["@turq/wallet-core"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

@@ -7,14 +7,12 @@ import {
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
 import {
-  encodeTypedScVal,
-  inspectSorobanAuthPreimageXdr,
-} from "@/lib/stellar-xdr";
-import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
-} from "@/lib/stroops";
+  encodeTypedScVal,
+  inspectSorobanAuthPreimageXdr,
+} from "@turq/wallet-core";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 

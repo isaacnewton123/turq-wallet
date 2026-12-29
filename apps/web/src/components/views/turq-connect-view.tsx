@@ -27,8 +27,8 @@ import {
   inspectSorobanTransactionXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
-} from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
+} from "@turq/wallet-core";
+import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@turq/wallet-core";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -39,7 +39,7 @@ import {
   validateIncomingPostMessageRequest,
   type BoundPostMessageRequest,
   type TurqConnectRequestPayload,
-} from "@/lib/turq-connect";
+} from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {

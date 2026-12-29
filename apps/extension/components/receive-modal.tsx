@@ -2,9 +2,9 @@ import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccessibleDialog } from "@/components/accessible-dialog";
 import { useWallet } from "@/context/wallet-context";
-import { generateQrSvg } from "@/lib/qr";
-import { stellarExpertContractUrl } from "@/lib/stroops";
-import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
+import { generateQrSvg } from "@turq/wallet-core";
+import { stellarExpertContractUrl } from "@turq/wallet-core";
+import type { AnnounceNoticeOptions, ToastKind } from "@turq/wallet-core";
 
 export function ReceiveModal() {
   const { identity, receiveModalOpen, closeReceiveModal, announceNotice } = useWallet();

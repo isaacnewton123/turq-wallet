@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateQrSvg } from "@/lib/qr";
+import { generateQrSvg } from "@turq/wallet-core";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ReceiveModal } from "@/components/receive-modal";
 import { SettingsView } from "@/components/views/settings-view";

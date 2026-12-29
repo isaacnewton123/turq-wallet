@@ -3,7 +3,7 @@
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatActionableError, turqApi } from "@/lib/api-client";
-import type { DappEntry } from "@/lib/types";
+import type { DappEntry } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";

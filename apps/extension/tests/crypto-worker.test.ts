@@ -1,20 +1,19 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StoredVaultRecord } from "@/lib/crypto/vault-db";
+import type { StoredVaultRecord } from "@turq/wallet-core/crypto/vault-db";
 import type {
   AdminProofResult,
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
   WorkerResponseMessage,
-} from "@/lib/crypto/worker-protocol";
-import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+} from "@turq/wallet-core/crypto/worker-protocol";
+import { deriveBootstrapFactoryId, STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
 
 let storedVault: StoredVaultRecord | null = null;
 const postedMessages: WorkerResponseMessage[] = [];
 
-vi.mock("@/lib/crypto/vault-db", () => ({
+vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
   readStoredVault: vi.fn(async () => storedVault),
   writeStoredVault: vi.fn(async (record: StoredVaultRecord) => {
     storedVault = record;
@@ -31,8 +30,8 @@ const PASSPHRASE = "extension-worker-passphrase";
 
 type HandleRequestFn = typeof import("@/lib/crypto/crypto.worker").handleRequest;
 let handleRequest: HandleRequestFn;
-let WasmUnlockedSignerClass: typeof import("@/lib/wasm/turq_crypto").WasmUnlockedSigner;
-let verifyOffchainMessage: typeof import("@/lib/wasm/turq_crypto").wasm_verify_offchain_message;
+let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlockedSigner;
+let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
 
 beforeAll(async () => {
   (globalThis as unknown as { self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void } }).self = {
@@ -41,13 +40,16 @@ beforeAll(async () => {
       postedMessages.push(msg);
     },
   };
-  const wasmMod = await import("@/lib/wasm/turq_crypto");
+  const wasmMod = await import("@turq/wallet-core/wasm");
   WasmUnlockedSignerClass = wasmMod.WasmUnlockedSigner;
   verifyOffchainMessage = wasmMod.wasm_verify_offchain_message;
   const workerMod = await import("@/lib/crypto/crypto.worker");
   handleRequest = workerMod.handleRequest;
 
-  const wasmPath = path.resolve(__dirname, "../public/wasm/turq_crypto_bg.wasm");
+  const wasmPath = path.resolve(
+    __dirname,
+    "../../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
+  );
   const bytes = readFileSync(wasmPath);
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   await handleRequest({ id: "init", type: "INIT_WASM", wasmBytes: arrayBuffer });

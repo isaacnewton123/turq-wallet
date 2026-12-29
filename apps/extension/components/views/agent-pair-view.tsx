@@ -18,8 +18,8 @@ import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
-import type { PairingSessionPublic, TokenScope } from "@/lib/types";
+import { formatFriendlyAmount, parseUnits7ToStroops } from "@turq/wallet-core";
+import type { PairingSessionPublic, TokenScope } from "@turq/wallet-core";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "read:balances", label: "View balances" },

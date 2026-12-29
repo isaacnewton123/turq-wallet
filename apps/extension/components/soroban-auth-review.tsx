@@ -1,9 +1,9 @@
 import { ReviewErrorBox, ReviewRow, ReviewWarningBox } from "@/components/review-card";
-import type {
-  DecodedSorobanInvocation,
-  InspectedSorobanAuthPreimage,
-} from "@/lib/stellar-xdr";
-import { truncateStrKey } from "@/lib/stroops";
+import {
+  truncateStrKey,
+  type DecodedSorobanInvocation,
+  type InspectedSorobanAuthPreimage,
+} from "@turq/wallet-core";
 
 export function SorobanAuthRiskBanners({
   inspected,

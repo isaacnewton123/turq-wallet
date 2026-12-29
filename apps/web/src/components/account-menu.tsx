@@ -22,7 +22,7 @@ import {
   formatAccountMenuLabel,
   stellarExpertContractUrl,
   truncateStrKey,
-} from "@/lib/stroops-format";
+} from "@turq/wallet-core/stroops-format";
 import { useDisclosurePopover } from "@/lib/use-disclosure-popover";
 import { useWallet } from "@/context/wallet-context";
 

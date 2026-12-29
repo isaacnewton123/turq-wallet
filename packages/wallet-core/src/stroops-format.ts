@@ -1,5 +1,4 @@
-import { StrKey } from "@stellar/stellar-sdk";
-import type { ApprovalStatus, BalanceEntry, RiskFlag } from "@/lib/types";
+import type { ApprovalStatus, BalanceEntry, RiskFlag } from "./types";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 export const MAX_I128 = (1n << 127n) - 1n;
@@ -48,6 +47,19 @@ export function formatStroopsToUnits7(stroops: string | bigint): string {
   return `${negative ? "-" : ""}${whole.toString()}.${frac}`;
 }
 
+/** Formats integer stroops trimming trailing fractional zeros (and decimal point if whole). */
+export function formatStroopsExact(stroops: string | bigint): string {
+  const raw = typeof stroops === "bigint" ? stroops : BigInt(stroops.trim() || "0");
+  const negative = raw < 0n;
+  const abs = negative ? -raw : raw;
+  const whole = abs / STROOPS_PER_UNIT;
+  const frac = abs % STROOPS_PER_UNIT;
+  const fracStr = frac.toString().padStart(7, "0").replace(/0+$/, "");
+  const sign = negative ? "-" : "";
+  return fracStr ? `${sign}${whole.toString()}.${fracStr}` : `${sign}${whole.toString()}`;
+}
+
+/** Formats integer stroops for consumer display with commas and trimmable decimals (minimum 2 digits). */
 export function formatFriendlyAmount(stroops: string | bigint): string {
   const raw = typeof stroops === "bigint" ? stroops : BigInt(stroops.trim() || "0");
   const negative = raw < 0n;
@@ -59,6 +71,7 @@ export function formatFriendlyAmount(stroops: string | bigint): string {
   return `${negative ? "-" : ""}${wholeStr}.${frac}`;
 }
 
+/** Maps a token contract address or raw server label to clean consumer-facing symbol and name. */
 export function friendlyAssetMeta(
   sacAddress: string,
   fallbackLabel?: string,
@@ -78,6 +91,7 @@ export function friendlyAssetMeta(
   return { symbol, name: token };
 }
 
+/** Translates protocol approval states into plain consumer labels. */
 export function friendlyApprovalStatus(status: ApprovalStatus): string {
   switch (status) {
     case "APPROVED_SETTLED":
@@ -97,6 +111,7 @@ export function friendlyApprovalStatus(status: ApprovalStatus): string {
   }
 }
 
+/** Translates automated safety flags into calm, actionable consumer guidance. */
 export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: string } {
   switch (flag) {
     case "NEW_RECIPIENT":
@@ -168,27 +183,6 @@ export function formatAddressPillActionText(labelPrefix = "Address"): string {
 
 export function formatAccountMenuLabel(address: string): string {
   return truncateStrKey(address, 4, 4);
-}
-
-export function isValidCAddress(address: string): boolean {
-  try {
-    return StrKey.isValidContract(address.trim());
-  } catch {
-    return false;
-  }
-}
-
-export function isValidGAddress(address: string): boolean {
-  try {
-    return StrKey.isValidEd25519PublicKey(address.trim());
-  } catch {
-    return false;
-  }
-}
-
-export function isValidRecipientAddress(address: string): boolean {
-  const trimmed = address.trim();
-  return isValidGAddress(trimmed) || isValidCAddress(trimmed);
 }
 
 export const STELLAR_LAB_TESTNET_IMPORT_URL =

@@ -11,7 +11,7 @@ import {
   type FieldErrors,
 } from "@/components/form-field";
 import { formatActionableError } from "@/lib/api-client";
-import { encodeTypedScVal } from "@/lib/stellar-xdr";
+import { encodeTypedScVal } from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   formatFriendlyAmount,
@@ -21,8 +21,8 @@ import {
   isValidRecipientAddress,
   orderedWalletBalances,
   parseUnits7ToStroops,
-} from "@/lib/stroops";
-import type { BalanceEntry, RiskFlag } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { BalanceEntry, RiskFlag } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 const AMOUNT_PRESETS = [

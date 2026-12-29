@@ -4,6 +4,10 @@ pre-commit:
     rust-fmt:
       glob: "*.rs"
       run: cargo fmt --all -- --check
+    wallet-core-lint:
+      root: "packages/wallet-core/"
+      glob: "*.ts"
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
     web-lint:
       root: "apps/web/"
       glob: "*.{ts,tsx}"
@@ -11,8 +15,8 @@ pre-commit:
     extension-lint:
       root: "apps/extension/"
       glob: "*.{ts,tsx}"
-      run: bun run eslint --max-warnings=0 {staged_files}
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
     pulse-lint:
       root: "apps/pulse/"
       glob: "*.{ts,tsx}"
-      run: bun run eslint --max-warnings=0 {staged_files}
+      run: pnpm exec eslint --max-warnings=0 {staged_files}

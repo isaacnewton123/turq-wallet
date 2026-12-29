@@ -7,15 +7,13 @@ import {
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
 import {
-  deriveBootstrapFactoryId,
-  encodeTypedScVal,
-  inspectSorobanAuthPreimageXdr,
-} from "@/lib/stellar-xdr";
-import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
-} from "@/lib/stroops";
+  deriveBootstrapFactoryId,
+  encodeTypedScVal,
+  inspectSorobanAuthPreimageXdr,
+} from "@turq/wallet-core";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const WALLET_C = deriveBootstrapFactoryId(RELAYER_G, STELLAR_TESTNET_PASSPHRASE);

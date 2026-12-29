@@ -23,8 +23,8 @@ import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { encodeTypedScVal } from "@/lib/stellar-xdr";
-import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
+import { encodeTypedScVal } from "@turq/wallet-core";
+import { formatFriendlyAmount, parseUnits7ToStroops } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 const AUTO_LOCK_OPTIONS = [

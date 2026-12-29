@@ -14,7 +14,7 @@ import {
   useExtensionRouter,
 } from "@/context/router-context";
 import { WalletProvider } from "@/context/wallet-context";
-import type { ExtensionSurface } from "@/lib/types";
+import type { ExtensionSurface } from "@/lib/extension-types";
 
 export const ROUTE_TITLES: Record<RoutePath, string> = {
   "/": "Portfolio",

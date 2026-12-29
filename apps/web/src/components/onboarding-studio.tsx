@@ -9,8 +9,8 @@ import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops-format";
-import type { PublicWalletIdentity } from "@/lib/types";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
+import type { PublicWalletIdentity } from "@turq/wallet-core/types";
 import { useWallet } from "@/context/wallet-context";
 
 type FlowMode = "create" | "import";

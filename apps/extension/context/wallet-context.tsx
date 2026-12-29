@@ -11,7 +11,7 @@ import { xdr } from "@stellar/stellar-sdk";
 import { ToastViewport } from "@/components/toast-viewport";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
+import type { VaultWorkerStatus } from "@turq/wallet-core";
 import {
   clearOnboardingDraft,
   subscribeSessionEvents,
@@ -22,32 +22,31 @@ import {
   loadStoredEndpoints,
   subscribeEndpointsChanged,
 } from "@/lib/runtime-config";
-import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
+import { deriveBootstrapFactoryId } from "@turq/wallet-core";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
   stellarLabTxUrl,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 import {
   enqueueToast,
   removeToast,
   type AnnounceNoticeOptions,
   type ToastKind,
   type ToastMessage,
-} from "@/lib/toast-queue";
+} from "@turq/wallet-core";
 import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
   DeployAccountResponse,
-  ExtensionSurface,
   HealthResponse,
   PublicWalletIdentity,
   RiskFlag,
-  RuntimeEndpointConfig,
   SponsorTxResponse,
   WalletActivityItem,
-} from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ExtensionSurface, RuntimeEndpointConfig } from "@/lib/extension-types";
 
 export type ApprovalModalTarget = {
   mode: "user";

@@ -10,8 +10,8 @@ import {
   friendlyAssetMeta,
   stellarExpertContractUrl,
   stellarLabTxUrl,
-} from "@/lib/stroops";
-import type { ApprovalStatus, BalanceEntry } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ApprovalStatus, BalanceEntry } from "@turq/wallet-core";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;

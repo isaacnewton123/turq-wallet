@@ -2,7 +2,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CompactIconButton } from "@/components/compact-target";
 import { ExtLink } from "@/context/router-context";
-import type { ToastMessage } from "@/lib/toast-queue";
+import type { ToastMessage } from "@turq/wallet-core";
 
 export interface LiveRegionNode {
   textContent: string | null;

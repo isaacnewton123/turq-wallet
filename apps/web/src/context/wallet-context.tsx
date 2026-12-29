@@ -13,20 +13,20 @@ import type { xdr } from "@stellar/stellar-sdk";
 import { ToastViewport } from "@/components/toast-viewport";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
+import type { VaultWorkerStatus } from "@turq/wallet-core/crypto/worker-protocol";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
   stellarLabTxUrl,
-} from "@/lib/stroops-format";
+} from "@turq/wallet-core/stroops-format";
 import {
   enqueueToast,
   removeToast,
   type AnnounceNoticeOptions,
   type ToastKind,
   type ToastMessage,
-} from "@/lib/toast-queue";
+} from "@turq/wallet-core/toast-queue";
 import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 import type {
   AccountInfoResponse,
@@ -37,7 +37,7 @@ import type {
   RiskFlag,
   SponsorTxResponse,
   WalletActivityItem,
-} from "@/lib/types";
+} from "@turq/wallet-core/types";
 
 export type ApprovalModalTarget = {
   mode: "user";
@@ -289,7 +289,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
     const relayerAddress = health.relayer_address;
     let active = true;
-    void import("@/lib/stellar-xdr")
+    void import("@turq/wallet-core/stellar-xdr")
       .then(({ deriveBootstrapFactoryId }) => {
         if (!active) return;
         try {
@@ -377,7 +377,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       }
       let resolvedFactory = currentHealth.factory_contract_id;
       if (!resolvedFactory) {
-        const { deriveBootstrapFactoryId } = await import("@/lib/stellar-xdr");
+        const { deriveBootstrapFactoryId } = await import("@turq/wallet-core/stellar-xdr");
         resolvedFactory = deriveBootstrapFactoryId(
           currentHealth.relayer_address,
           STELLAR_TESTNET_PASSPHRASE,

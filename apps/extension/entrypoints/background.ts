@@ -1,4 +1,4 @@
-import { readMirroredPublicIdentity } from "@/lib/crypto/vault-db";
+import { readMirroredPublicIdentity } from "@/lib/crypto/identity-mirror";
 import { AUTO_LOCK_STORAGE_KEY, CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
 import { loadStoredEndpoints } from "@/lib/runtime-config";
 import {
@@ -7,13 +7,8 @@ import {
   type SealedSessionEnvelope,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
-import type {
-  ConnectedSiteRecord,
-  DappApprovalParams,
-  DappRpcMethod,
-  PendingDappApproval,
-} from "@/lib/types";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+import type { ConnectedSiteRecord, DappApprovalParams, DappRpcMethod, PendingDappApproval } from "@/lib/extension-types";
 
 const SESSION_ENVELOPE_KEY = "turq_session_envelope_v1";
 const PENDING_DAPP_STORAGE_KEY = "turq_pending_dapp_v1";

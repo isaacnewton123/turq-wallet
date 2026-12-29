@@ -1,16 +1,43 @@
+import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "wxt";
+
+const WALLET_CORE_WASM_PATH = path.resolve(
+  __dirname,
+  "../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
+);
+
+const turqWasmViteIgnorePlugin = {
+  name: "turq-wasm-vite-ignore",
+  enforce: "pre" as const,
+  transform(code: string, id: string) {
+    if (id.endsWith("turq_crypto.js")) {
+      return code.replace(
+        "new URL('turq_crypto_bg.wasm', import.meta.url)",
+        "new URL(/* @vite-ignore */ 'turq_crypto_bg.wasm', import.meta.url)",
+      );
+    }
+    return null;
+  },
+};
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   targetBrowsers: ["chrome", "brave", "edge", "opera", "firefox"],
   vite: () => ({
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), turqWasmViteIgnorePlugin],
     worker: {
       format: "es",
+      plugins: () => [turqWasmViteIgnorePlugin],
     },
   }),
   hooks: {
+    "build:publicAssets": (_wxt, assets) => {
+      assets.push({
+        absoluteSrc: WALLET_CORE_WASM_PATH,
+        relativeDest: "wasm/turq_crypto_bg.wasm",
+      });
+    },
     "prepare:publicPaths": (_wxt, paths) => {
       paths.push(
         "wallet.html",

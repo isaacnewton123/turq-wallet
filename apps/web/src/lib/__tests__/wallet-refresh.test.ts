@@ -5,7 +5,7 @@ import type {
   ApprovalRecord,
   ApprovalSseEvent,
   WalletActivityItem,
-} from "@/lib/types";
+} from "@turq/wallet-core";
 import {
   SSE_REFRESH_DEBOUNCE_MS,
   createSseRefreshScheduler,

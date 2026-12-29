@@ -67,16 +67,13 @@ jobs:
         uses: taiki-e/install-action@wasm-pack
 
       - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 
       - name: Upload turq-crypto WASM artifact
         uses: actions/upload-artifact@v4
         with:
           name: extension-wasm-turq-crypto
-          path: |
-            crates/turq-crypto/pkg/turq_crypto_bg.wasm
-            crates/turq-crypto/pkg/turq_crypto.js
-            crates/turq-crypto/pkg/turq_crypto.d.ts
+          path: packages/wallet-core/wasm/
           if-no-files-found: error
           retention-days: 7
 
@@ -106,31 +103,35 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: extension-wasm-turq-crypto
-          path: ${{ runner.temp }}/extension-wasm-turq-crypto
+          path: packages/wallet-core/wasm
 
-      - name: Copy compiled WASM and JS glue into apps/extension
-        run: |
-          set -euo pipefail
-          WASM_DIR="$RUNNER_TEMP/extension-wasm-turq-crypto"
-          install -D -m 644 "$WASM_DIR/turq_crypto_bg.wasm" apps/extension/public/wasm/turq_crypto_bg.wasm
-          install -D -m 644 "$WASM_DIR/turq_crypto.js" apps/extension/lib/wasm/turq_crypto.js
-          install -D -m 644 "$WASM_DIR/turq_crypto.d.ts" apps/extension/lib/wasm/turq_crypto.d.ts
-          sed -i "s|new URL('turq_crypto_bg.wasm', import.meta.url)|new URL(/* @vite-ignore */ 'turq_crypto_bg.wasm', import.meta.url)|g" \
-            apps/extension/lib/wasm/turq_crypto.js
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install, verify, and package extension ZIP
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify packages/wallet-core
+        run: pnpm --filter @turq/wallet-core typecheck
+
+      - name: Verify and package extension ZIP
         working-directory: apps/extension
         env:
           ZIP_SCRIPT: ${{ matrix.zip_script }}
         run: |
           set -euo pipefail
-          bun install --frozen-lockfile
-          bun run compile
-          bun run test
-          bun run "$ZIP_SCRIPT"
+          pnpm compile
+          pnpm test
+          pnpm "$ZIP_SCRIPT"
 
       - name: Upload browser extension ZIP artifact
         uses: actions/upload-artifact@v4

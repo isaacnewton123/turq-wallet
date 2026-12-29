@@ -1,4 +1,4 @@
-import type { ConnectedSiteRecord, OnboardingDraft, PendingDappApproval } from "@/lib/types";
+import type { ConnectedSiteRecord, OnboardingDraft, PendingDappApproval } from "@/lib/extension-types";
 
 export const CONNECTED_SITES_KEY = "turq_connected_sites_v1";
 export const AUTO_LOCK_STORAGE_KEY = "turq_auto_lock_minutes_v1";

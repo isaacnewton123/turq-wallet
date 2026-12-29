@@ -1,14 +1,27 @@
-export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
-export const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
-export const DEFAULT_API_URL = "https://api.turqwallet.xyz";
-export const DEFAULT_WEB_WALLET_URL = "https://app.turqwallet.xyz";
+import {
+  DEFAULT_PROD_API_URL,
+  DEFAULT_TESTNET_RPC_URL,
+  DEFAULT_WEB_APP_URL,
+  NATIVE_XLM_SAC_TESTNET,
+  STELLAR_TESTNET_PASSPHRASE,
+  USDC_SAC_TESTNET,
+  stellarExpertContractUrl,
+  stellarExpertTxUrl,
+} from "@turq/wallet-core";
+
+export {
+  NATIVE_XLM_SAC_TESTNET,
+  STELLAR_TESTNET_PASSPHRASE,
+  USDC_SAC_TESTNET,
+  stellarExpertContractUrl,
+  stellarExpertTxUrl,
+};
+
+export const DEFAULT_RPC_URL = DEFAULT_TESTNET_RPC_URL;
+export const DEFAULT_API_URL = DEFAULT_PROD_API_URL;
+export const DEFAULT_WEB_WALLET_URL = DEFAULT_WEB_APP_URL;
 export const DEFAULT_PULSE_CONTRACT_ID =
   "CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT";
-
-export const NATIVE_XLM_SAC_TESTNET =
-  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-export const USDC_SAC_TESTNET =
-  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
 export const LANDING_URL = "https://turqwallet.xyz";
 export const EXTENSION_DOWNLOAD_URL = "https://turqwallet.xyz/#extension";
@@ -52,12 +65,4 @@ export function getStellarRpcUrl(): string {
 export function getWebWalletUrl(): string {
   const raw = import.meta.env.VITE_WEB_WALLET_URL?.trim();
   return (raw || DEFAULT_WEB_WALLET_URL).replace(/\/+$/, "");
-}
-
-export function stellarExpertTxUrl(hash: string): string {
-  return `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`;
-}
-
-export function stellarExpertContractUrl(contractId: string): string {
-  return `https://stellar.expert/explorer/testnet/contract/${encodeURIComponent(contractId)}`;
 }

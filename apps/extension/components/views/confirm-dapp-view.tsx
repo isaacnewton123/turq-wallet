@@ -28,9 +28,9 @@ import {
   inspectSorobanTransactionXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
-} from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
-import type { PendingDappApproval } from "@/lib/types";
+} from "@turq/wallet-core";
+import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@turq/wallet-core";
+import type { PendingDappApproval } from "@/lib/extension-types";
 
 function getCopyForRequest(req: PendingDappApproval) {
   const appLabel = req.params.appName?.trim() || req.origin;

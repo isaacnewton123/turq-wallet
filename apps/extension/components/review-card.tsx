@@ -4,7 +4,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
 import { openWalletInFullTab } from "@/lib/extension-bridge";
-import { truncateStrKey } from "@/lib/stroops";
+import { truncateStrKey } from "@turq/wallet-core";
 
 interface ReviewCardProps {
   title: string;
