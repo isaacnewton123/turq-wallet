@@ -2,7 +2,7 @@
 
 > **Related Docs:** [Architecture](./architecture.md) · [Smart Contracts](./smart-contracts.md) · [UX & Design System](./ux-and-design-system.md) · [Security & Testing](./security-and-testing.md)
 
-The consumer Turq Wallet UI focuses strictly on balances, transfers, AI assistant approvals, and classic account upgrades. Developer integration guides, provider APIs, and Soroban contract invocation patterns live here and on [docs.turqwallet.xyz/dapp-integration](https://docs.turqwallet.xyz/dapp-integration).
+The consumer Turq Wallet UI focuses on balances, transfers, AI assistant approvals, and classic account upgrades. Developer integration guides, provider APIs, and Soroban contract invocation patterns live here and on [docs.turqwallet.xyz/dapp-integration](https://docs.turqwallet.xyz/dapp-integration).
 
 ---
 
@@ -10,7 +10,7 @@ The consumer Turq Wallet UI focuses strictly on balances, transfers, AI assistan
 
 **[TurqPulse](https://pulse.turqwallet.xyz)** is a standalone savings app interacting with the live Protocol 30 `TurqPulse` contract (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`):
 
-- **Savings Vault:** `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` for Native XLM SAC and Circle USDC SAC.
+- **Savings Vault:** `deposit(user, token, amount)`, `withdraw(user, token, amount)`, and `balance_of(user, token)` for Native XLM SAC and Circle USDC SAC. (The deployed `TurqPulse` contract bytecode also retains `attest` and `get_attestation`, though `pulse.turqwallet.xyz` focuses on the savings vault.)
 
 Inside Turq Wallet's **Explore** view, TurqPulse is listed as a featured live dApp card linking directly to `https://pulse.turqwallet.xyz`.
 
@@ -22,6 +22,7 @@ Developers testing `window.turq` can run live connect, message signing, transact
 
 The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`:
 
+- `request({ method, params? })` -> raw JSON-RPC dispatch helper
 - `connect({ appName?, onlyIfTrusted? })` -> `{ cAddress, publicKeyHex, network }`
 - `disconnect()` -> `{ disconnected: boolean }`
 - `isConnected()` -> `{ connected: boolean }`

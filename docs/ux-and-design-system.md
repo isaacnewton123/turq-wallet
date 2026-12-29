@@ -57,12 +57,14 @@ Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-con
 
 ### Route Map
 
-1. **Wallet (`/`):** Balance summary, **Get Testnet XLM** (Native XLM SAC faucet drip), **Coins / Savings** tabs, token detail sheet, recent activity, AI assistant status card, and classic account upgrade prompt.
+1. **Wallet (`/`):** Balance summary, **Get Testnet XLM** (Native XLM SAC faucet drip), **Send**, **Receive**, **Savings** link (`https://pulse.turqwallet.xyz`), **Tokens / Activity** tabs, token detail sheet, and receipt links to StellarExpert Testnet.
 2. **Send (`/send`):** Two-step token selector and transfer form with percent presets (`25%`, `50%`, `75%`, `Max`) and optional memo note.
 3. **Explore (`/explore`):** Featured **TurqPulse** card launching [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz) plus the curated Stellar dApps directory.
 4. **Assistants (`/agents`):** Scoped token creation, one-click prompt copy, manual MCP config snippet, live SSE request queue, and connected assistant management.
-5. **Upgrade (`/audit`):** Classic `G...` exposure scanner, issuer compliance flags, and non-custodial Stellar Lab / CLI transfer builder.
-6. **Settings (`/settings`):** Appearance toggle, welcome tour replay, auto-lock timer, emergency pause, on-chain per-transaction spending limit, recovery phrase export, message signing tool, key rotation, and browser wallet removal.
+5. **Safety Check & Upgrade (`/audit`):** Classic `G...` exposure scanner, issuer compliance flags, unsigned SAC transfer XDR copy, Stellar Lab import link, and local CLI command.
+6. **Settings (`/settings`):** Appearance toggle, welcome tour replay, auto-lock timer, emergency pause, on-chain per-transaction spending limit, recovery phrase export, key rotation, help links, and browser wallet removal.
+
+The browser extension (`apps/extension`) mirrors these same views across a `380x600` toolbar popup, side panel/sidebar, full-tab mode, and standalone `confirm.html` approval window.
 
 ---
 

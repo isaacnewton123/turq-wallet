@@ -5,24 +5,24 @@ keywords: ["quickstart", "create wallet", "testnet faucet", "local development",
 icon: "rocket"
 ---
 
-Get started immediately in the browser on **Stellar Testnet (Protocol 30)** or run the full Rust, Soroban, and Next.js workspace locally from source.
+Get started in the browser on Stellar Testnet (Protocol 30) or run the full Rust, Soroban, and Next.js workspace locally from source.
 
-## Browser Wallet Quickstart (Stellar Testnet)
+## Browser wallet quickstart (Stellar Testnet)
 
 <Steps>
-  <Step title="Open Turq Wallet or Install the Extension">
-    Visit [https://app.turqwallet.xyz](https://app.turqwallet.xyz) in any modern desktop or mobile browser, or install the Turq Wallet extension (`v0.1.2`) for **Chrome, Brave, Edge, Opera, and Firefox** from [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) (see [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension) for step-by-step install instructions).
+  <Step title="Open Turq Wallet or install the extension">
+    Visit [https://app.turqwallet.xyz](https://app.turqwallet.xyz) in any modern desktop or mobile browser, or install the Turq Wallet extension (`v0.1.2`) for Chrome, Brave, Edge, Opera, and Firefox from [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) (see [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension) for install steps).
   </Step>
-  <Step title="Create & Encrypt Your 24-Word Vault">
-    Select **Create Quantum Wallet**, choose a strong local unlock passphrase (used strictly inside your device to derive your Argon2id + AES-256-GCM vault encryption key), and safely record your 24 BIP-39 recovery words.
+  <Step title="Create and encrypt your 24-word vault">
+    Select **Create Quantum Wallet**, choose a local unlock passphrase (used inside your device to derive your Argon2id + AES-256-GCM vault encryption key), and record your 24 BIP-39 recovery words.
   </Step>
-  <Step title="Deploy & Fund Your Smart Account">
+  <Step title="Deploy and fund your Smart Account">
     Turq deterministically computes and deploys your `C...` Smart Account through `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`). Click **Get Testnet XLM** from **Wallet** to receive `100 XLM` (`1,000,000,000` stroops) via the rate-limited Native XLM SAC faucet.
   </Step>
-  <Step title="Sign Your First ML-DSA-65 Transaction">
-    Send XLM from **Send**, or open [TurqPulse](https://pulse.turqwallet.xyz) from **Explore** to deposit or withdraw XLM and USDC. Developers can test live `window.turq` calls inline in the [dApp Integration guide](/dapp-integration). Review the summary on the dedicated full-screen approval view and click **Approve & Sign**. Your isolated Web Worker signs the Soroban auth preimage with ML-DSA-65 and settles it on Protocol 30.
+  <Step title="Sign your first ML-DSA-65 transaction">
+    Send XLM from **Send**, or open [TurqPulse](https://pulse.turqwallet.xyz) from **Explore** to deposit or withdraw XLM and USDC. Developers can test live `window.turq` calls inline in the [dApp integration guide](/dapp-integration). Review the summary on the dedicated full-screen approval view and click **Approve & Sign**. Your isolated Web Worker signs the Soroban auth preimage with ML-DSA-65 and settles it on Protocol 30.
   </Step>
-  <Step title="Optional: Connect Your AI Assistant in One Line">
+  <Step title="Optional: connect your AI assistant in one line">
     Copy this prompt into Claude, Cursor, Windsurf, Codex, or OpenCode to pair the assistant with custom spending caps:
 
     <Prompt
@@ -36,26 +36,27 @@ Get started immediately in the browser on **Stellar Testnet (Protocol 30)** or r
 
 ---
 
-## Local Developer Quickstart
+## Local developer quickstart
 
 ### Prerequisites
 
-| Tool | Minimum Version | Purpose |
+| Tool | Minimum version | Purpose |
 | :--- | :--- | :--- |
-| **Rust & Cargo** | `1.91+` | Contracts, crypto core, relayer/MCP server, and CLI client |
-| **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
-| **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
-| **wasm-pack** | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
-| **Node.js & pnpm** | Node `22+` | Running and testing `apps/web` |
+| Rust and Cargo | `1.91+` | Contracts, crypto core, relayer/MCP server, and CLI client |
+| Rust targets | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
+| Stellar CLI | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
+| `wasm-pack` | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
+| Node.js and pnpm | Node `22+` | Running and testing `apps/web` |
+| Bun | `1.2+` | Running, testing, and building `apps/extension` and `apps/pulse` |
 
 ```bash Install Rust WASM Targets
 rustup target add wasm32v1-none wasm32-unknown-unknown
 ```
 
-### Build & Run Locally
+### Build and run locally
 
 <Tabs>
-  <Tab title="1. Build Contracts & WASM">
+  <Tab title="1. Build contracts and WASM">
     ```bash Build Soroban & Browser WASM
     # Compile Soroban contracts (TurqAccount, TurqFactory, TurqPulse)
     stellar contract build
@@ -64,14 +65,14 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
     ```
   </Tab>
-  <Tab title="2. Start Backend & MCP">
+  <Tab title="2. Start backend and MCP">
     ```bash Run turq-server
     # Starts REST/SSE API + Streamable HTTP /mcp on http://127.0.0.1:4000
     # Automatically initializes SQLite and funds a Testnet relayer via Friendbot
     cargo run -p turq-server
     ```
   </Tab>
-  <Tab title="3. Start Web Wallet">
+  <Tab title="3. Start web wallet">
     ```bash Run Next.js Wallet
     cd apps/web
     pnpm install
@@ -79,7 +80,7 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     ```
     Open `http://localhost:3000`.
   </Tab>
-  <Tab title="4. Connect an MCP Client">
+  <Tab title="4. Connect an MCP client">
     Generate a scoped token (`turq_tok_...`) in the **Assistants** tab and connect any MCP client:
 
     ```bash Connect Claude Code
@@ -90,5 +91,5 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
 </Tabs>
 
 <Check>
-  Both local runs (`http://localhost:3000`) and production (`https://app.turqwallet.xyz`) perform zero server-side key custody. Secrets stay exclusively inside the browser Web Worker and encrypted IndexedDB vault. For support, reach [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
+  Both local runs (`http://localhost:3000`) and production (`https://app.turqwallet.xyz`) perform zero server-side key custody. Secrets stay inside the browser Web Worker and encrypted IndexedDB vault. For support, reach [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
 </Check>

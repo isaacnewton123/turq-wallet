@@ -18,14 +18,6 @@ pub enum TypesError {
     #[error("invalid stroop amount: {0}")]
     InvalidStroopAmount(String),
 
-    /// Amount was zero or negative where a positive value is required.
-    #[error("stroop amount must be positive")]
-    NonPositiveAmount,
-
-    /// Amount was negative where non-negative stroops are required.
-    #[error("stroop amount must be non-negative")]
-    NegativeAmount,
-
     /// Checked integer arithmetic overflowed `i128`.
     #[error("stroop arithmetic overflow")]
     ArithmeticOverflow,

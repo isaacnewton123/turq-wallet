@@ -391,11 +391,11 @@ impl Relayer {
             ));
         }
 
-        let pk_hex = hex::encode(ml_dsa_pk);
         let (c_address, factory_id, already_deployed) =
             self.check_account_deployed_or_resolve(ml_dsa_pk).await?;
 
         if already_deployed {
+            let pk_hex = hex::encode(ml_dsa_pk);
             self.db.upsert_wallet(&c_address, &pk_hex).await?;
             return Ok(DeployAccountOutcome {
                 c_address,
@@ -406,6 +406,18 @@ impl Relayer {
             });
         }
 
+        self.deploy_resolved_account(ml_dsa_pk, c_address, factory_id)
+            .await
+    }
+
+    /// Deploys an already-resolved absent `TurqAccount` without repeating the RPC existence check.
+    pub(crate) async fn deploy_resolved_account(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+        c_address: String,
+        factory_id: String,
+    ) -> Result<DeployAccountOutcome, AppError> {
+        let pk_hex = hex::encode(ml_dsa_pk);
         let pk_scval =
             ScVal::Bytes(ScBytes(ml_dsa_pk.to_vec().try_into().map_err(|_| {
                 AppError::Internal("public key exceeds ScBytes limit".into())
@@ -619,7 +631,7 @@ impl Relayer {
             ));
         }
 
-        // Apply 15% resource headroom clamped safely to configured ceiling + inclusion cap.
+        // Apply ~14% resource headroom clamped safely to configured ceiling + inclusion cap.
         let padded_resource = min_resource_fee
             .saturating_add(min_resource_fee / 7)
             .min(self.config.max_resource_fee_stroops);

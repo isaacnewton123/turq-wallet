@@ -103,10 +103,9 @@ Given any valid StrKey `G...` address:
 
 ## 5. Guided Migration Flow (`G...` → Turq `C...`)
 
-`TurqAccount` (`C...`) holds balances natively inside Stellar Asset Contracts (SACs) without requiring classic trustlines. Migration follows a four-step guided wizard inside **Turq Wallet → Upgrade**:
+`TurqAccount` (`C...`) holds balances natively inside Stellar Asset Contracts (SACs) without requiring classic trustlines. Migration runs inside **Turq Wallet → Upgrade (Safety Check & Upgrade)**:
 
-1. **Step 1 — Inspect & Clear Blockers:** Display the audit report, highlight any `CLAWBACK_ENABLED` / `AUTH_REQUIRED` warnings, and verify `xlm_migratable_stroops > 0` (leaving at least the base reserve `xlm_reserve_stroops` on the `G...` account unless the user performs a full cleanup).
-2. **Step 2 — Ensure Target SAC Deployment:** For any classic credit asset whose SAC is not yet deployed on Testnet, Turq prompts or prepares `stellar contract asset deploy` (`InvokeHostFunction` `CreateContract` for `FromAsset`).
-3. **Step 3 — Build Classic-to-Smart-Account Transfer:** Construct an unsigned Stellar transaction from the source `G...` account invoking `sac.transfer(from: G..., to: C..., amount)` (for XLM, `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` or classic `Operation.payment` to a muxed/contract destination via SAC).
-   - **Important Custody Rule:** Turq Wallet **never** asks users to paste a classic `S...` secret key into `turq-server`. Users either sign the migration transaction via an external wallet connector (e.g., Freighter / Varial / Stellar Wallets Kit / Stellar Lab XDR paste) or execute the printed `stellar contract invoke` CLI command locally.
-4. **Step 4 — Verify Post-Quantum Custody:** Once the migration transaction settles, Turq refreshes the `C...` Smart Account balance and displays the verified Stellar Testnet transaction hash confirming assets are now governed solely by `TurqAccount::__check_auth` (`ML-DSA-65`).
+1. **Step 1: Inspect & Clear Blockers:** Display the audit report, highlight any `CLAWBACK_ENABLED` / `AUTH_REQUIRED` warnings, and verify `xlm_migratable_stroops > 0` (leaving at least the base reserve `xlm_reserve_stroops` on the `G...` account unless the user performs a full cleanup).
+2. **Step 2: Build Unsigned Transfer XDR:** Construct an unsigned Stellar transaction from the source `G...` account invoking `sac.transfer(from: G..., to: C..., amount)` (for XLM, `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`).
+   - **Important Custody Rule:** Turq Wallet **never** asks users to paste a classic `S...` secret key into `turq-server`. Copy the unsigned XDR and sign it in Stellar Lab Transaction Import (or another external wallet), or expand the local `stellar contract invoke` CLI command and run it on your machine.
+3. **Step 3: Verify Post-Quantum Custody:** Once the migration transaction settles, refresh your `C...` Smart Account balance and inspect it on StellarExpert Testnet. Migrated funds sit under `TurqAccount::__check_auth` (`ML-DSA-65`).

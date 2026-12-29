@@ -18,8 +18,8 @@ export const NATIVE_XLM_SAC_TESTNET =
 export const USDC_SAC_TESTNET =
   "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
-export const EXPOSED_CLASSIC_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x21));
-export const CORP_ISSUER_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x37));
+const EXPOSED_CLASSIC_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x21));
+const CORP_ISSUER_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x37));
 export const EXPOSED_CLASSIC_G = EXPOSED_CLASSIC_KEYPAIR.publicKey();
 export const CORP_ISSUER_G = CORP_ISSUER_KEYPAIR.publicKey();
 
@@ -153,7 +153,6 @@ export async function startMockStellarTestnet(options = {}) {
     sacBalances: new Map(), // `${sac}:${holder}` => bigint
     sacAdmins: new Map([[corpSac, CORP_ISSUER_G]]),
     pulseBalances: new Map(), // `${user}:${token}` => bigint
-    pulseAttestations: new Map(), // `${author}` => { digestHex, note, timestamp }
     settledTxs: new Map(),
     horizonAccounts: new Map(),
     horizonTxs: new Map(),
@@ -442,55 +441,6 @@ export async function startMockStellarTestnet(options = {}) {
             const bal = state.pulseBalances.get(`${user}:${token}`) ?? 0n;
             return { ret: nativeToScVal(bal, { type: "i128" }), auth: [] };
           }
-          if (method === "attest") {
-            const author = scAddressToStr(args[0]);
-            const digestBytes = args[1]?.type === "scvBytes" ? args[1].bytes.value : Buffer.alloc(32);
-            const note = String(scValToNative(args[2]) ?? "");
-            const auth = ensureAuthorizer(author, sourceG, invoke, authEntries, authMode, null);
-            const timestamp = Math.floor(Date.now() / 1000);
-            if (commit) {
-              state.pulseAttestations.set(author, {
-                digestHex: bytesToHex(digestBytes),
-                note,
-                timestamp,
-              });
-            }
-            const structVal = xdr.ScVal.scvMap([
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("digest"),
-                val: xdr.ScVal.scvBytes(digestBytes),
-              }),
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("note"),
-                val: xdr.ScVal.scvString(note),
-              }),
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("timestamp"),
-                val: nativeToScVal(BigInt(timestamp), { type: "u64" }),
-              }),
-            ]);
-            return { ret: structVal, auth };
-          }
-          if (method === "get_attestation") {
-            const author = scAddressToStr(args[0]);
-            const rec = state.pulseAttestations.get(author);
-            if (!rec) return { ret: xdr.ScVal.scvVoid(), auth: [] };
-            const structVal = xdr.ScVal.scvMap([
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("digest"),
-                val: xdr.ScVal.scvBytes(Buffer.from(rec.digestHex, "hex")),
-              }),
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("note"),
-                val: xdr.ScVal.scvString(rec.note),
-              }),
-              new xdr.ScMapEntry({
-                key: xdr.ScVal.scvSymbol("timestamp"),
-                val: nativeToScVal(BigInt(rec.timestamp), { type: "u64" }),
-              }),
-            ]);
-            return { ret: structVal, auth: [] };
-          }
         }
 
         // Generic fallback simulation for arbitrary contracts
@@ -765,7 +715,6 @@ export async function startMockStellarTestnet(options = {}) {
       state.smartAccounts.clear();
       state.sacBalances.clear();
       state.pulseBalances.clear();
-      state.pulseAttestations.clear();
       state.settledTxs.clear();
     },
     close: () =>

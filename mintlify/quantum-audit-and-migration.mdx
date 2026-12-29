@@ -1,28 +1,28 @@
 ---
-title: "Classic Quantum Audit & Migration"
-description: "Audit legacy G... Stellar accounts for Ed25519 exposure, asset compliance flags, and migrate safely to post-quantum C... custody."
+title: "Classic quantum audit and migration"
+description: "Audit legacy G... Stellar accounts for Ed25519 exposure, asset compliance flags, and migrate to post-quantum C... custody."
 keywords: ["quantum audit", "migration", "classic account", "ed25519", "clawback", "sac"]
 icon: "arrow-right-left"
 ---
 
-Legacy Stellar accounts (`G...`) encode a raw 32-byte **Ed25519** public key directly in their StrKey address and expose it on-ledger whenever a signer entry or transaction exists. Turq's **Upgrade** workflow inspects any `G...` address on Stellar Horizon and Soroban RPC and prepares a safe migration plan.
+Legacy Stellar accounts (`G...`) encode a raw 32-byte Ed25519 public key in their StrKey address and expose it on-ledger whenever a signer entry or transaction exists. Turq's **Safety Check & Upgrade** workflow inspects any `G...` address on Stellar Horizon and Soroban RPC and prepares an unsigned migration transfer.
 
-## Exposure Classification Tiers
+## Exposure classification tiers
 
-When you enter a `G...` address in the **Upgrade** view or call `turq_audit_classic_account` via MCP, `turq-server` classifies the account into one of five tiers:
+When you enter a `G...` address in **Safety Check & Upgrade** or call `turq_audit_classic_account` via MCP, `turq-server` classifies the account into one of five tiers:
 
-| Exposure Tier | Criteria | Migration Posture |
+| Exposure tier | Criteria | Migration posture |
 | :--- | :--- | :--- |
 | `EXPOSED_ACTIVE_ED25519` | Funded `G...` with live Ed25519 key / transactions | Migrate liquid XLM and SAC assets into your `C...` Smart Account |
-| `EXPOSED_MULTISIG_ED25519` | Funded `G...` controlled by multiple Ed25519 signers | Coordinate threshold signers for partial/full asset migration |
+| `EXPOSED_MULTISIG_ED25519` | Funded `G...` controlled by multiple Ed25519 signers | Coordinate threshold signers for partial or full asset migration |
 | `DORMANT_STRKEY_PUBLIC` | Funded classic account with low activity (StrKey itself still public) | Eligible for clean migration |
 | `LOCKED_ISSUER_OR_CONTRACT_MANAGED` | Master weight zeroed or issuer-locked topology | Review thresholds before attempting transfers |
 | `UNFUNDED` | Account absent from ledger | Nothing on-ledger to migrate yet |
 
-## Regulated Asset & Reserve Guardrails
+## Regulated asset and reserve guardrails
 
-Classic assets cannot always be moved blindly without understanding issuer flags and Stellar base reserves:
+Classic assets cannot always be moved blindly without checking issuer flags and Stellar base reserves:
 
-- **`AUTH_CLAWBACK_ENABLED` / `AUTH_REVOCABLE` / `AUTH_REQUIRED`:** Turq surfaces issuer flags per held asset. Regulated assets requiring issuer authorization may remain bound to an authorized `G...` trustline or require issuer approval for a `C...` balance.
-- **Native Minimum Reserve (`base_reserve`):** Classic `G...` accounts must retain minimum XLM reserves for existing subentries (`signers`, `trustlines`, `offers`, `data`), unless closing out the account via Stellar `AccountMerge` once subentries are cleared.
-- **Non-Custodial Export:** Turq never asks you to paste your classic `G...` secret key (`S...`) onto the server. Review migration steps in **Upgrade**, or export an unsigned transfer XDR in **Advanced export** to sign safely in Stellar Lab or your own terminal.
+- `AUTH_CLAWBACK_ENABLED` / `AUTH_REVOCABLE` / `AUTH_REQUIRED`: Turq surfaces issuer flags per held asset. Regulated assets requiring issuer authorization may remain bound to an authorized `G...` trustline or require issuer approval for a `C...` balance.
+- Native minimum reserve (`base_reserve`): Classic `G...` accounts must retain minimum XLM reserves for existing subentries (`signers`, `trustlines`, `offers`, `data`), unless closing out the account via Stellar `AccountMerge` once subentries are cleared.
+- Non-custodial export: Turq never asks you to paste your classic `G...` secret key (`S...`) onto the server. Select a token and amount, click **3. Copy XDR & open Stellar Lab** to sign in Stellar Lab, or expand **Advanced export** to copy the **Command-line export** or raw **Transaction payload** for your own terminal.

@@ -177,3 +177,29 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+  extension-and-pulse:
+    name: Browser Extension & TurqPulse
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify apps/extension
+        working-directory: apps/extension
+        run: |
+          bun install --frozen-lockfile
+          bun run compile
+          bun run test
+          bun run build:all
+
+      - name: Verify apps/pulse
+        working-directory: apps/pulse
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test
+          bun run build

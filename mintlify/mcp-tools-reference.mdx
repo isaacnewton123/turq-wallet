@@ -9,22 +9,22 @@ icon: "wrench"
 
 **Turq MCP** exposes 8 structured tools over **Streamable HTTP** (`https://api.turqwallet.xyz/mcp`) and **Stdio** (`turq-server --mcp-stdio`). All monetary values use integer **stroops** (`1 XLM = 10,000,000` stroops) serialized as base-10 integer strings to eliminate floating-point loss.
 
-## Tool Catalog
+## Tool catalog
 
-| Tool | Mode | Required Scope | Summary |
+| Tool | Mode | Required scope | Summary |
 | :--- | :--- | :--- | :--- |
 | `turq_get_wallet_overview` | Read-only | `read:balances` | Bound `C...` Smart Account, deployment state, `is_frozen`, and XLM/USDC SAC balances |
 | `turq_get_policy_status` | Read-only | `read:policy` | Granted scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, and token expiry |
 | `turq_audit_classic_account` | Read-only | `read:audit` | Ed25519 exposure tier, thresholds, asset flags (`clawback`, `auth_required`), and migration readiness |
-| `turq_list_dapps` | Read-only | `read:dapps` | Curated Stellar Testnet dApps including live `TurqPulse` methods |
-| `turq_propose_transfer` | Queues Approval | `propose:transfer` | Validates policy, simulates SEP-41 `transfer`, attaches risk flags, returns `approval_url` |
-| `turq_propose_contract_call` | Queues Approval | `propose:contract_call` | Validates allowlist & budget, simulates Soroban invocation, queues for ML-DSA-65 approval |
-| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions and settled `tx_hash` + `stellar_lab_url` |
+| `turq_list_dapps` | Read-only | `read:dapps` | Curated Stellar Testnet dApps including live `TurqPulse` methods and `app_url` |
+| `turq_propose_transfer` | Queues approval | `propose:transfer` | Validates policy, simulates SEP-41 `transfer`, attaches risk flags, returns `approval_url` |
+| `turq_propose_contract_call` | Queues approval | `propose:contract_call` | Validates allowlist & budget, simulates Soroban invocation, queues for ML-DSA-65 approval |
+| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions and settled `tx_hash` + `stellar_lab_url` (StellarExpert Testnet URL) |
 | `turq_list_recent_activity` | Read-only | `read:activity` | Lists recent proposals, approvals, rejections, and Testnet settlements |
 
 ---
 
-## Tool Schemas
+## Tool schemas
 
 ### `turq_get_wallet_overview`
 
@@ -42,7 +42,7 @@ Returns the bound post-quantum `C...` Smart Account address, deployment state, f
   Whether the `TurqAccount` contract is live on Soroban Testnet.
 </ResponseField>
 <ResponseField name="is_frozen" type="boolean" required>
-  Whether Emergency Freeze is active for this Smart Account.
+  Whether Emergency pause is active for this Smart Account.
 </ResponseField>
 <ResponseField name="balances" type="BalanceEntry[]" required>
   Live asset balances held by the Smart Account.
@@ -69,9 +69,9 @@ Returns token scopes, per-transaction ceiling, rolling 24h usage/remaining stroo
 <ResponseField name="daily_limit_stroops" type="string" required>Rolling 24h stroop ceiling.</ResponseField>
 <ResponseField name="daily_spent_or_pending_stroops" type="string" required>Total settled plus active pending stroops in the last 24 hours.</ResponseField>
 <ResponseField name="daily_remaining_stroops" type="string" required>Remaining 24h stroop budget.</ResponseField>
-<ResponseField name="allowed_recipients" type="string[]" required>Strict `G...`/`C...` destination allowlist (empty = unrestricted with risk flags).</ResponseField>
-<ResponseField name="allowed_contracts" type="string[]" required>Strict `C...` contract allowlist (empty = unrestricted with risk flags).</ResponseField>
-<ResponseField name="is_frozen" type="boolean" required>Whether Emergency Freeze is active.</ResponseField>
+<ResponseField name="allowed_recipients" type="string[]" required>Configured `G...`/`C...` destination allowlist (empty = unrestricted with risk flags).</ResponseField>
+<ResponseField name="allowed_contracts" type="string[]" required>Configured `C...` contract allowlist (empty = unrestricted with risk flags).</ResponseField>
+<ResponseField name="is_frozen" type="boolean" required>Whether Emergency pause is active.</ResponseField>
 <ResponseField name="expires_at" type="string" required>RFC-3339 token expiration timestamp.</ResponseField>
 
 ---
@@ -92,7 +92,7 @@ Audits any classic `G...` Stellar account on Horizon and Soroban RPC for Ed25519
 
 <Badge color="blue">read:dapps</Badge>
 
-Lists curated Stellar ecosystem and live Testnet Soroban applications with executable method schemas (including live `TurqPulse` contract ID `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
+Lists curated Stellar ecosystem and live Testnet Soroban applications with executable method schemas and optional `app_url` links (including live `TurqPulse` contract ID `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
 
 <ParamField body="category" type="string">
   Optional category filter: `all`, `defi`, `payments`, `oracles`, `rwa`, or `agentic`.
@@ -190,30 +190,30 @@ Returns recent queued proposals, owner approvals, rejections, and settled Testne
 
 ---
 
-## Recommended Agent Execution Loop
+## Recommended agent execution loop
 
 <Steps>
-  <Step title="Preflight Wallet & Guardrails">
+  <Step title="Preflight wallet and guardrails">
     Call `turq_get_wallet_overview` and `turq_get_policy_status` to confirm `is_frozen == false`, inspect `daily_remaining_stroops`, and check recipient/contract allowlists.
   </Step>
-  <Step title="Audit Classic Accounts When Relevant">
+  <Step title="Audit classic accounts when relevant">
     Call `turq_audit_classic_account` before interacting with or migrating funds from any classic `G...` address, and surface any `AUTH_CLAWBACK_ENABLED` or `AUTH_REQUIRED` issuer flags.
   </Step>
-  <Step title="Queue Proposal & Share approval_url">
+  <Step title="Queue proposal and share approval_url">
     Call `turq_propose_transfer` or `turq_propose_contract_call`. Never claim settlement yet. Present the destination or contract, human-readable units, any `risk_flags`, and the clickable `approval_url`.
   </Step>
-  <Step title="Poll Until Terminal State">
-    Poll `turq_get_approval_status` every 2–3 seconds until terminal status. Share `tx_hash` and Stellar Lab / StellarExpert links strictly when `status == "APPROVED_SETTLED"`.
+  <Step title="Poll until terminal state">
+    Poll `turq_get_approval_status` every 2-3 seconds until terminal status. Share `tx_hash` and StellarExpert links only when `status == "APPROVED_SETTLED"`.
   </Step>
 </Steps>
 
-## Structured Error Codes
+## Structured error codes
 
-| Error Code | Meaning |
+| Error code | Meaning |
 | :--- | :--- |
 | `UNAUTHORIZED` | Missing or unrecognized `Authorization: Bearer turq_tok_...` token |
 | `TOKEN_REVOKED` / `TOKEN_EXPIRED` | Scoped agent token was revoked or exceeded its expiration timestamp |
-| `WALLET_FROZEN` | Emergency Freeze is active; all proposals are blocked |
+| `WALLET_FROZEN` | Emergency pause is active; all proposals are blocked |
 | `INSUFFICIENT_SCOPE` | Token lacks the permission scope required by the invoked tool |
 | `POLICY_LIMIT_EXCEEDED` | Amount exceeds `per_tx_limit_stroops` or remaining `daily_limit_stroops` |
 | `RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED` | Destination or target contract is absent from non-empty allowlists |

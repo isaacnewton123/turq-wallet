@@ -19,7 +19,7 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 
 | Transport | Endpoint / Invocation | Authentication | Primary Use Case |
 | :--- | :--- | :--- | :--- |
-| **Streamable HTTP** | `POST/GET http://127.0.0.1:4000/mcp` | `Authorization: Bearer turq_tok_<secret>` | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
+| **Streamable HTTP** | `POST/GET https://api.turqwallet.xyz/mcp` (local: `http://127.0.0.1:4000/mcp`) | `Authorization: Bearer turq_tok_<secret>` | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
 | **Stdio** | `turq-server --mcp-stdio` | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout. |
 
 ### Scoped Agent Token Format & Storage
@@ -36,7 +36,7 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
   - `propose:contract_call`
 - **Instant Kill Switches:**
   - **Revoke Token:** Sets `revoked_at` on `scoped_tokens`; subsequent MCP calls immediately fail with `TOKEN_REVOKED`.
-  - **Emergency Freeze:** Sets `is_frozen = 1` on `wallets` (and can be paired with on-chain `TurqAccount.set_frozen(true)`). Immediately blocks all MCP proposals (`WALLET_FROZEN`) and transitions any active `PENDING_APPROVAL` items for that wallet to `CANCELLED_BY_FREEZE`.
+  - **Emergency Pause:** Sets `is_frozen = 1` on `wallets` (and can be paired with on-chain `TurqAccount.set_frozen(true)`). Immediately blocks all MCP proposals (`WALLET_FROZEN`) and transitions any active `PENDING_APPROVAL` items for that wallet to `CANCELLED_BY_FREEZE`.
 
 ---
 
@@ -103,7 +103,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   }
   ```
   (`category` optional: `"all" | "defi" | "payments" | "oracles" | "rwa" | "agentic"`)
-- **Output:** `{ "dapps": [...] }` — object wrapping an array of directory entries with `id`, `name`, `category`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, and `explorer_url`.
+- **Output:** `{ "dapps": [...] }`, wrapping an array of directory entries with `id`, `name`, `category`, `tagline`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, `explorer_url`, and optional `app_url` (for example `https://pulse.turqwallet.xyz`). `turq_list_dapps` exposes `deposit` and `withdraw` for TurqPulse; direct contract bytecode also retains `attest`.
 
 ### 3.5 `turq_propose_transfer`
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
@@ -128,12 +128,13 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   {
     "approval_id": "apr_01J...",
     "status": "PENDING_APPROVAL",
-    "approval_url": "http://localhost:3000/approve/apr_01J...",
+    "approval_url": "https://app.turqwallet.xyz/approve/apr_01J...",
     "risk_flags": ["NEW_RECIPIENT"],
     "expires_at": "2026-12-17T06:40:00Z",
     "summary": "Transfer 2.5000000 XLM from C... to G..."
   }
   ```
+  (`approval_url` uses `TURQ_WALLET_WEB_URL`, defaulting to `http://localhost:3000` in local runs and `https://app.turqwallet.xyz` in production.)
 
 ### 3.6 `turq_propose_contract_call`
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
@@ -158,13 +159,13 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
 - **Scope:** `read:activity`
 - **Input:** `{ "approval_id": "apr_01J..." }`
-- **Output:** `{ "approval_id": "apr_01J...", "status": "APPROVED_SETTLED", "tx_hash": "...", "stellar_lab_url": "...", "error_message": null }`
+- **Output:** `{ "approval_id": "apr_01J...", "status": "APPROVED_SETTLED", "tx_hash": "...", "stellar_lab_url": "https://stellar.expert/explorer/testnet/tx/...", "error_message": null }` (the JSON field name `stellar_lab_url` is kept for compatibility and returns a StellarExpert Testnet URL.)
 
 ### 3.8 `turq_list_recent_activity`
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
 - **Scope:** `read:activity`
 - **Input:** `{ "limit": 20 }`
-- **Output:** `{ "items": [...] }` — ordered list of recent proposals, approvals, rejections, and settled transactions.
+- **Output:** `{ "items": [...] }`, ordered from newest to oldest across proposals, approvals, rejections, and settled transactions.
 
 ---
 
@@ -189,7 +190,7 @@ stateDiagram-v2
     PENDING_APPROVAL --> FAILED_ONCHAIN: Owner signed, but simulation/ledger returned error
     PENDING_APPROVAL --> REJECTED: Owner clicks Reject in Turq Wallet
     PENDING_APPROVAL --> EXPIRED: TTL elapsed (default 10 min) without signature
-    PENDING_APPROVAL --> CANCELLED_BY_FREEZE: Owner activates Emergency Freeze or revokes token
+    PENDING_APPROVAL --> CANCELLED_BY_FREEZE: Owner activates Emergency Pause or revokes token
 ```
 
 ### Standard MCP Error Codes
@@ -200,10 +201,10 @@ stateDiagram-v2
 | `TOKEN_REVOKED` | User revoked this agent token. Stop immediately and inform the user. |
 | `TOKEN_EXPIRED` | Token TTL elapsed. Request a fresh token from Turq Wallet. |
 | `INSUFFICIENT_SCOPE` | Token lacks the required scope (e.g., `propose:contract_call`). |
-| `WALLET_FROZEN` | Emergency Freeze is active. All proposals are blocked until the owner unfreezes. |
+| `WALLET_FROZEN` | Emergency Pause is active. All proposals are blocked until the owner unpauses. |
 | `POLICY_LIMIT_EXCEEDED` | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs. |
-| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from strict `allowed_recipients` list. |
-| `CONTRACT_NOT_ALLOWLISTED` | Target contract missing from strict `allowed_contracts` list. |
+| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from configured `allowed_recipients` list. |
+| `CONTRACT_NOT_ALLOWLISTED` | Target contract missing from configured `allowed_contracts` list. |
 | `SIMULATION_FAILED` | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic). |
 | `ADMIN_PROOF_REPLAYED` | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window. |
 | `INVALID_INPUT` | Malformed address, argument type, or request parameter. |
@@ -218,5 +219,5 @@ stateDiagram-v2
 1. Authenticates with `TURQ_AGENT_TOKEN` and prints the bound `C...` Smart Account and remaining 24h budget (`turq_get_wallet_overview`, `turq_get_policy_status`).
 2. Audits a sample Testnet classic `G...` address (`turq_audit_classic_account`) and prints its exposure tier and asset flags.
 3. Proposes a small Testnet XLM transfer (`turq_propose_transfer`), prints the returned `risk_flags` and `approval_url`, and polls `turq_get_approval_status`.
-4. Once the user clicks **Approve & Sign (ML-DSA)** in Turq Wallet, prints the confirmed Stellar Testnet `tx_hash` and Stellar Lab link.
+4. Once the user clicks **Approve & Sign (ML-DSA)** in Turq Wallet, prints the confirmed Stellar Testnet `tx_hash` and StellarExpert link.
 5. Optionally verifies rejection/revocation behavior when the token is revoked or the wallet is frozen.

@@ -13,7 +13,7 @@ Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** 
   Test live Stellar Testnet read endpoints such as `/api/v1/health`, `/api/v1/accounts/{c_address}`, and `/api/v1/audit/{g_address}` directly in your browser.
 </Card>
 
-## Administrative Proof Headers
+## Administrative proof headers
 
 Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:message:v1"` (`domain = "turq-admin:v1"`):
 
@@ -26,30 +26,30 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 
 ---
 
-## Endpoint Summary
+## Endpoint summary
 
-| Method & Path | Auth | Purpose |
+| Method and path | Auth | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/v1/health` | Public | Server readiness, RPC health, Protocol 30 status, relayer `G...` balance, and active contract IDs |
 | `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
 | `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
 | `POST /api/v1/tx/prepare` | Public (stateless simulation) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR |
-| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR, runs Enforcing simulation, sponsors fee, submits to RPC |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
-| `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata |
+| `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata (including `app_url`) |
 | `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
 | `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |
-| `POST /api/v1/pairing/{pairing_id}/approve` | Admin Proof | Approves pairing with chosen spending limits and scopes |
-| `POST /api/v1/pairing/{pairing_id}/reject` | Admin Proof | Declines a pairing request |
+| `POST /api/v1/pairing/{pairing_id}/approve` | Admin proof | Approves pairing with chosen spending limits and scopes |
+| `POST /api/v1/pairing/{pairing_id}/reject` | Admin proof | Declines a pairing request |
 | `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Claims single-use `raw_token` once upon `APPROVED` status |
-| `POST /api/v1/tokens` | Admin Proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
-| `GET /api/v1/tokens/{target}` | Admin Proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
-| `DELETE /api/v1/tokens/{target}` | Admin Proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
-| `GET /api/v1/approvals/{target}` | Public / Owner | Lists pending and settled agent approval requests (`target` = `c_address`) |
+| `POST /api/v1/tokens` | Admin proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
+| `GET /api/v1/tokens/{target}` | Admin proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
+| `DELETE /api/v1/tokens/{target}` | Admin proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
+| `GET /api/v1/approvals/{target}` | Public / owner | Lists pending and settled agent approval requests (`target` = `c_address`) |
 | `GET /api/v1/approvals/{target}/stream` | Public (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
 | `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
-| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA Auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
-| `POST /api/v1/approvals/{target}/reject` | Admin Proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
-| `POST /api/v1/wallets/{c_address}/freeze` | Admin Proof | Activates or lifts off-chain Emergency Freeze lock and cancels pending requests |
-| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for **Turq MCP** |
+| `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
+| `POST /api/v1/approvals/{target}/reject` | Admin proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
+| `POST /api/v1/wallets/{c_address}/freeze` | Admin proof | Activates or lifts off-chain Emergency pause lock and cancels pending requests |
+| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for Turq MCP |

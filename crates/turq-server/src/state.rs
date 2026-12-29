@@ -69,7 +69,7 @@ impl AppState {
     }
 
     /// Emits a real-time SSE approval lifecycle event to subscribed browser tabs.
-    pub fn emit_approval_event(&self, record: &crate::db::ApprovalRecord, timestamp: String) {
+    pub fn emit_approval_event(&self, record: &crate::db::ApprovalRecord) {
         let _ = self.sse_tx.send(ApprovalSseEvent {
             c_address: record.c_address.clone(),
             approval_id: record.approval_id.clone(),
@@ -77,7 +77,7 @@ impl AppState {
             summary: record.summary.clone(),
             tx_hash: record.tx_hash.clone(),
             risk_flags: record.risk_flags.clone(),
-            timestamp,
+            timestamp: record.updated_at.clone(),
         });
     }
 
@@ -257,8 +257,8 @@ impl AppState {
                 amount_stroops: input.amount_stroops,
                 args_json,
                 unsigned_xdr,
-                risk_flags: risk_flags.clone(),
-                summary: summary.clone(),
+                risk_flags,
+                summary,
                 ttl_secs: self.config.approval_ttl_secs,
             })
             .await
@@ -269,15 +269,15 @@ impl AppState {
                 )
             })?;
 
-        self.emit_approval_event(&record, record.created_at.clone());
+        self.emit_approval_event(&record);
 
         Ok(ProposeActionOutput {
             approval_url: self.approval_url(&record.approval_id),
             approval_id: record.approval_id,
             status: ApprovalStatus::PendingApproval,
-            risk_flags,
+            risk_flags: record.risk_flags,
             expires_at: record.expires_at,
-            summary,
+            summary: record.summary,
         })
     }
 
@@ -301,7 +301,6 @@ impl AppState {
             ));
         }
 
-        // Reject proposals targeting the Smart Account's own admin methods.
         if input.contract_id == token.c_address {
             return Err((
                 McpErrorCode::ContractNotAllowlisted,
@@ -401,8 +400,8 @@ impl AppState {
                 amount_stroops: effective_value,
                 args_json,
                 unsigned_xdr,
-                risk_flags: risk_flags.clone(),
-                summary: summary.clone(),
+                risk_flags,
+                summary,
                 ttl_secs: self.config.approval_ttl_secs,
             })
             .await
@@ -413,15 +412,15 @@ impl AppState {
                 )
             })?;
 
-        self.emit_approval_event(&record, record.created_at.clone());
+        self.emit_approval_event(&record);
 
         Ok(ProposeActionOutput {
             approval_url: self.approval_url(&record.approval_id),
             approval_id: record.approval_id,
             status: ApprovalStatus::PendingApproval,
-            risk_flags,
+            risk_flags: record.risk_flags,
             expires_at: record.expires_at,
-            summary,
+            summary: record.summary,
         })
     }
 

@@ -42,7 +42,7 @@ Fetch and execute the appropriate instructions to set me up for Turq Wallet from
 
 **Turq** is a non-custodial post-quantum Web Wallet and Model Context Protocol (**Turq MCP**) server built for **Stellar Protocol 30**.
 
-Turq pairs a web wallet and multi-browser extension backed by a standard **24-word BIP-39 seed phrase** with on-chain **NIST FIPS 204 ML-DSA-65** signature verification (`CAP-0087`), an **Explore** dApps directory with Soroban contract interaction, a **Safety Check & Upgrade** tool for classic `G...` accounts, and a policy-gated **MCP server** that lets external AI agents inspect balances, audit accounts, and propose transactions without touching a private key or mnemonic.
+Turq pairs a web wallet and multi-browser extension backed by a 24-word BIP-39 seed phrase with on-chain NIST FIPS 204 ML-DSA-65 signature verification (`CAP-0087`), an Explore dApps directory, a Safety Check & Upgrade tool for classic `G...` accounts, and a policy-gated MCP server that lets external AI agents inspect balances, audit accounts, and propose transactions without touching a private key or mnemonic.
 
 ---
 
@@ -69,8 +69,8 @@ Turq pairs a web wallet and multi-browser extension backed by a standard **24-wo
 
 ```mermaid
 flowchart LR
-    subgraph Browser["User Device (Browser — Zero-Trust Server Custody)"]
-        UI["Turq Wallet (Next.js / TypeScript)"]
+    subgraph Browser["User Device (Browser: Zero Server Custody)"]
+        UI["Turq Wallet (apps/web + apps/extension)"]
         WASM["turq-crypto WASM (BIP-39 + HKDF + ML-DSA-65 + AES-GCM)"]
         IDB[("Encrypted IndexedDB Vault")]
         UI <--> WASM
@@ -81,7 +81,7 @@ flowchart LR
         MCPClient["Claude Desktop / Cursor / turq-agent-demo"]
     end
 
-    subgraph Server["turq-server (Axum + rmcp — Zero Key Custody)"]
+    subgraph Server["turq-server (Axum + rmcp: Zero Key Custody)"]
         API["REST & SSE Gateway (/api/v1/*)"]
         MCP["Turq MCP Server (/mcp & stdio)"]
         Policy["Policy Engine & SQLite Approval Queue"]
@@ -131,7 +131,7 @@ turq-wallet/
 ├── docs/                          # Markdown specifications (architecture, crypto, MCP, contracts)
 ├── mintlify/                      # Public Mintlify documentation site (https://docs.turqwallet.xyz)
 ├── AGENTS.md                      # Turq MCP integration guide and contributor invariants
-└── spec.md                        # Product specification and release criteria
+└── LICENSE-MIT / LICENSE-APACHE   # Dual license files
 ```
 
 ---
@@ -154,7 +154,7 @@ See [docs/cryptography.md](./docs/cryptography.md) for full parameter sizes, HKD
 
 ## Quickstart
 
-Turq is designed for zero-friction local execution with **no paid or external API keys required**. On first startup, `turq-server` automatically generates a local Testnet classic `G...` fee-payer/faucet keypair (persisted locally for development) and funds it via Stellar Friendbot. Because Stellar Friendbot only funds classic `G...` accounts and not Soroban `C...` contracts, `turq-server` exposes a rate-limited `POST /api/v1/accounts/{c_address}/fund` endpoint that transfers Testnet XLM to your `C...` Smart Account via the Native XLM SAC.
+Turq runs locally with no paid or external API keys required. On first startup, `turq-server` generates a local Testnet classic `G...` fee-payer/faucet keypair (persisted locally for development) and funds it via Stellar Friendbot. Because Stellar Friendbot only funds classic `G...` accounts and not Soroban `C...` contracts, `turq-server` exposes a rate-limited `POST /api/v1/accounts/{c_address}/fund` endpoint that transfers Testnet XLM to your `C...` Smart Account via the Native XLM SAC.
 
 ### Prerequisites
 
@@ -165,6 +165,7 @@ Turq is designed for zero-friction local execution with **no paid or external AP
 | **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | **wasm-pack** | `0.13+` | Packaging `crates/turq-crypto` for Next.js browser execution |
 | **Node.js & pnpm** | Node `22+` | Running the `apps/web` Next.js Web Wallet |
+| **Bun** | `1.2+` | Building and testing `apps/extension` and `apps/pulse` |
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
@@ -237,12 +238,11 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 | :--- | :--- |
 | [Public Documentation Portal](https://docs.turqwallet.xyz) | Hosted Mintlify documentation site (`mintlify/`) |
 | [`AGENTS.md`](./AGENTS.md) | Turq MCP client pairing guide, 8-tool reference, agent workflow rules, and repository engineering invariants |
-| [`spec.md`](./spec.md) | Core problem statement, user personas, hard constraints, and v0.1 release criteria |
 | [`docs/architecture.md`](./docs/architecture.md) | Monorepo component topology, trust boundaries, lifecycle sequences, SQLite schema, and REST/SSE API |
 | [`docs/cryptography.md`](./docs/cryptography.md) | BIP-39 → HKDF-SHA256 → ML-DSA-65 key derivation, FIPS 204 `ctx` domain separation, and WASM vault security |
 | [`docs/smart-contracts.md`](./docs/smart-contracts.md) | `TurqAccount`, `TurqFactory`, and `TurqPulse` Soroban specs, two-pass simulation, and Protocol 30 resource budgets |
 | [`docs/mcp-protocol.md`](./docs/mcp-protocol.md) | Turq MCP transports, scoped token lifecycle, complete JSON tool schemas, risk engine, and approval state machine |
-| [`docs/dapp-integration.md`](./docs/dapp-integration.md) | Explore / dApps directory spec, generic contract invoker, and `Turq Connect` signing protocol |
+| [`docs/dapp-integration.md`](./docs/dapp-integration.md) | TurqPulse savings vault, `window.turq` extension provider, and web popup/deep-link signing protocol |
 | [`docs/quantum-audit-and-migration.md`](./docs/quantum-audit-and-migration.md) | Classic `G...` quantum exposure analysis, issuer compliance flags, and SAC migration protocol |
 | [`docs/ux-and-design-system.md`](./docs/ux-and-design-system.md) | Visual identity, color/type tokens, screen wireframes, and accessibility requirements |
 | [`docs/security-and-testing.md`](./docs/security-and-testing.md) | Threat model, cryptographic & relayer mitigations, multi-layer test matrix, and verification plan |

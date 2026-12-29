@@ -8,7 +8,7 @@
 
 **Turq** is structured around three strict boundaries:
 
-1. **Client-Side Key Custody:** All 24-word BIP-39 mnemonic generation, HKDF-SHA256 derivation, NIST FIPS 204 **ML-DSA-65** signing, and local IndexedDB vault encryption execute exclusively inside the user's browser via `crates/turq-crypto` compiled to WebAssembly (`wasm32-unknown-unknown`).
+1. **Client-Side Key Custody:** All 24-word BIP-39 mnemonic generation, HKDF-SHA256 derivation, NIST FIPS 204 **ML-DSA-65** signing, and local IndexedDB vault encryption execute inside the user's browser via `crates/turq-crypto` compiled to WebAssembly (`wasm32-unknown-unknown`).
 2. **Zero-Custody Relayer & MCP Gateway:** `crates/turq-server` coordinates Testnet fee sponsorship, classic `G...` quantum exposure auditing, policy enforcement, and the **Turq MCP** server (`rmcp`). It never handles mnemonics, raw seeds, or ML-DSA secret keys, and its Testnet Ed25519 fee-payer holds zero authorization over any `TurqAccount`.
 3. **Protocol 30 On-Chain Post-Quantum Enforcement:** Every state-changing transaction targeting a user's `C...` Smart Account is verified on Stellar Testnet inside `TurqAccount::__check_auth` via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify` wrapper (invoking the `CAP-0087` `verify_sig_ml_dsa_65` VM host function).
 
@@ -18,20 +18,23 @@
 
 ```mermaid
 flowchart TB
-    subgraph ClientDevice["User Device — Trust Boundary A (Secret Custody)"]
+    subgraph ClientDevice["User Device: Trust Boundary A (Secret Custody)"]
         WebUI["apps/web (Next.js App Router)"]
+        ExtUI["apps/extension (WXT, window.turq)"]
         Worker["Web Worker (turq-crypto WASM)"]
         Vault[("IndexedDB (Argon2id + AES-256-GCM)")]
         WebUI <-->|"Sign / Unlock RPC"| Worker
+        ExtUI <-->|"Sign / Unlock RPC"| Worker
         Worker <-->|"Encrypted Ciphertext"| Vault
     end
 
-    subgraph ExternalActors["External Actors — Trust Boundary B (Untrusted Input)"]
+    subgraph ExternalActors["External Actors: Trust Boundary B (Untrusted Input)"]
         Agent["External AI Agent (Claude Desktop / Cursor / turq-agent-demo)"]
-        ExtDapp["External Stellar dApp (Turq Connect Popup / Deep Link)"]
+        PulseApp["apps/pulse (pulse.turqwallet.xyz)"]
+        ExtDapp["External Stellar dApp (window.turq / Popup / Deep Link)"]
     end
 
-    subgraph Backend["crates/turq-server — Trust Boundary C (Policy & Sponsorship)"]
+    subgraph Backend["crates/turq-server: Trust Boundary C (Policy & Sponsorship)"]
         RestAPI["Axum REST & SSE API (/api/v1/*)"]
         McpSvc["rmcp Streamable HTTP (/mcp) & Stdio"]
         PolicyEngine["Policy & Risk Engine"]
@@ -47,7 +50,7 @@ flowchart TB
         McpSvc <--> Auditor
     end
 
-    subgraph Network["Stellar Testnet — Trust Boundary D (On-Chain Consensus)"]
+    subgraph Network["Stellar Testnet: Trust Boundary D (On-Chain Consensus)"]
         RPC["Soroban RPC (soroban-testnet.stellar.org)"]
         Horizon["Horizon API (horizon-testnet.stellar.org)"]
         Friendbot["Friendbot Faucet"]
@@ -77,12 +80,14 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | `contracts/turq-account` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Implements `CustomAccountInterface::__check_auth` via `env.crypto().ml_dsa_65_verify` (`CAP-0087` `verify_sig_ml_dsa_65`), on-chain freeze lock, per-tx spend cap, signer rotation, and gated WASM upgrades. |
 | `contracts/turq-factory` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | Deterministic account deployer computing `salt = SHA-256("turq:account:v1" \|\| pk)` so every 24-word phrase maps to a unique `C...` address. |
-| `contracts/turq-pulse` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | On-chain Soroban contract combining a SEP-41 XLM savings vault (`deposit` / `withdraw`) and post-quantum attestation registry (`attest`). |
+| `contracts/turq-pulse` | Soroban Contract (`no_std`) | `soroban-sdk = "30"` | On-chain Soroban contract implementing a SEP-41 savings vault (`deposit` / `withdraw` / `balance_of`) and attestation registry (`attest` / `get_attestation`). The `apps/pulse` UI exposes the XLM and USDC savings vault. |
 | `crates/turq-crypto` | Rust Library + `cdylib` WASM | `bip39`, `hkdf`, `sha2`, `ml-dsa`, `argon2`, `aes-gcm`, `zeroize`, `wasm-bindgen` | Deterministic key derivation, FIPS 204 signing/verification, domain-bound message hashing, and encrypted browser vault serialization. |
 | `crates/turq-types` | Rust Shared Types | `serde`, `schemars`, `thiserror` | Shared structs for wallet status, scoped tokens, policy limits, risk flags, approval states, and quantum audit reports. |
 | `crates/turq-server` | Rust Async Service | `tokio`, `axum`, `rmcp`, `sqlx` (SQLite), `reqwest`, `ed25519-dalek` | Hosts REST/SSE endpoints, `/mcp` Streamable HTTP & `--mcp-stdio`, SQLite persistence, classic `G...` auditor, and Testnet fee-payer relayer. |
 | `crates/turq-agent-demo` | Rust CLI Binary | `rmcp` (client), `tokio`, `reqwest` | Command-line MCP client executing the full pairing, audit, proposal, approval polling, and revocation flow. |
-| `apps/web` | Next.js App Router (TS) | `next`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone consumer Web Wallet (dark & light themes) hosting the WASM signer, Explore/dApps hub, Quantum Audit wizard, and Agent Approval Queue. |
+| `apps/web` | Next.js App Router (TS) | `next`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone consumer Web Wallet (dark & light themes) hosting the WASM signer, Explore/dApps hub, Safety Check & Upgrade, and Agent Approval Queue. |
+| `apps/extension` | WXT Extension (TS) | `wxt`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) injecting `window.turq` and providing popup, side panel/sidebar, full-tab, and `confirm.html` views. |
+| `apps/pulse` | React + Vite (TS) | `vite`, `react`, `@stellar/stellar-sdk`, Tailwind CSS | Standalone TurqPulse XLM and USDC savings vault app (`https://pulse.turqwallet.xyz`). |
 
 ---
 
@@ -129,7 +134,7 @@ sequenceDiagram
     Browser->>RPC: Build InvokeHostFunction tx & simulate (Recording Mode)
     RPC-->>Browser: SorobanAuthorizationEntry preimages + latestLedger
     Browser->>Browser: Compute 32B signature_payload = SHA-256(HashIdPreimage)
-    User->>Browser: Confirm in ML-DSA Approval Modal
+    User->>Browser: Confirm on full-screen approval view
     Browser->>Browser: WASM signs signature_payload with ML-DSA-65 (ctx = "turq:soroban-auth:v1") -> 3309B sig
     Browser->>RPC: Re-simulate with signed auth entry (Enforcing Mode)
     RPC-->>Browser: Validated __check_auth CPU/footprint/resource fee
@@ -254,7 +259,7 @@ CREATE INDEX IF NOT EXISTS idx_pairing_sessions_expires
 
 ## 6. Backend REST & SSE API Surface (`turq-server`)
 
-All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require a short-lived, single-use **ML-DSA-65 administrative proof** signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography — Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
+All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require a short-lived, single-use ML-DSA-65 administrative proof signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography: Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
@@ -262,7 +267,8 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `POST /api/v1/accounts/deploy` | Public (idempotent, per-IP rate-limited) | Short-circuits already-deployed deterministic accounts via RPC read; otherwise deploys `TurqAccount` via `TurqFactory` under per-IP and global hourly rate limits to prevent fee-payer rent drain. |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (per-IP & per-wallet rate-limited) | Transfers Testnet XLM (e.g., 100 XLM) to a deployed `TurqAccount` `C...` address via Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) from the Friendbot-funded server faucet `G...` account. |
 | `GET /api/v1/accounts/{c_address}` | Public | Queries on-chain deployment status, XLM/SAC balances, `TurqAccount` policy config, and freeze status. |
-| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates, Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, and submits to Soroban RPC. |
+| `POST /api/v1/tx/prepare` | Public (stateless) | Runs Recording Mode simulation for a single Soroban contract call and returns validated `unsigned_tx_xdr` and `latest_ledger`. |
+| `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates, Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, submits to Soroban RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet. |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` quantum exposure and asset compliance audit (see [Quantum Audit & Migration](./quantum-audit-and-migration.md)). |
 | `GET /api/v1/dapps` | Public | Serves curated Explore / dApps metadata and live Testnet `TurqPulse` deployment IDs. |
 | `POST /api/v1/tokens` | Owner ML-DSA proof | Issues a new `turq_tok_...` scoped agent token and persists its SHA-256 hash and policy limits. |
@@ -270,7 +276,7 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `DELETE /api/v1/tokens/{token_id}` | Owner ML-DSA proof | Immediately revokes a scoped agent token. |
 | `GET /api/v1/approvals/{c_address}` | Public / Owner | Lists pending and historical approval requests for a Smart Account. |
 | `GET /api/v1/approvals/{c_address}/stream` | Public (SSE) | Real-time Server-Sent Events feed pushing new agent proposals and status transitions to the browser UI. |
-| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches full unsigned XDR, risk flags, and args for the `/approve/[id]` modal. |
+| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches full unsigned XDR, risk flags, and args for the `/approve/[id]` full-screen review view. |
 | `POST /api/v1/approvals/{approval_id}/submit` | Signed ML-DSA auth entry | Accepts browser-signed ML-DSA-65 auth XDR, sponsors on Testnet, and marks `APPROVED_SETTLED`. |
 | `POST /api/v1/approvals/{approval_id}/reject` | Owner ML-DSA proof | Marks request `REJECTED` with optional reason. |
 | `POST /api/v1/wallets/{c_address}/freeze` | Owner ML-DSA proof | Toggles off-chain MCP lock immediately (complemented by on-chain `TurqAccount.set_frozen` tx). |
@@ -278,5 +284,5 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `GET /api/v1/pairing/{pairing_id}` | Public | Returns public pairing session metadata for `/pair/[pairingId]` (`poll_secret` is never returned). |
 | `POST /api/v1/pairing/{pairing_id}/approve` | Owner ML-DSA proof | Approves a pairing session and mints a scoped `turq_tok_...` token bound to the owner's `C...` wallet. |
 | `POST /api/v1/pairing/{pairing_id}/reject` | Owner ML-DSA proof | Declines a pending pairing session. |
-| `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Polls pairing status and claims the single-use `raw_token` once upon `APPROVED`, scrubbing it from memory. |
+| `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Polls pairing status, claims the single-use `raw_token` once upon `APPROVED`, and scrubs it from memory. |
 | `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for **Turq MCP** (`rmcp::transport::streamable_http_server::tower::StreamableHttpService`). |

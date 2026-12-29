@@ -149,7 +149,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(poll_pairing_handler),
         )
         .layer(DefaultBodyLimit::max(256 * 1024))
-        .with_state(state.clone());
+        .with_state(state);
 
     Router::new()
         .merge(api)
@@ -311,7 +311,10 @@ async fn deploy_account_handler(
 
     // Only enforce rate limits when a fresh on-chain Testnet deployment fee will be paid.
     state.rate_limiter.check_deploy(ip)?;
-    let outcome = state.relayer.deploy_turq_account(&pk_arr).await?;
+    let outcome = state
+        .relayer
+        .deploy_resolved_account(&pk_arr, c_address, factory_id)
+        .await?;
     Ok(Json(DeployAccountResponse {
         c_address: outcome.c_address,
         deployed: outcome.deployed,
@@ -602,7 +605,7 @@ async fn revoke_token_handler(
     let cancelled = state.db.revoke_token(&owner_c_address, &token_id).await?;
     let count = cancelled.len();
     for rec in cancelled {
-        state.emit_approval_event(&rec, rec.updated_at.clone());
+        state.emit_approval_event(&rec);
     }
     Ok(Json(RevokeTokenResponse {
         token_id,
@@ -783,7 +786,7 @@ async fn submit_approval_handler(
                     "owner",
                 )
                 .await?;
-            state.emit_approval_event(&updated, updated.updated_at.clone());
+            state.emit_approval_event(&updated);
             Ok(Json(SubmitApprovalResponse {
                 approval: updated,
                 stellar_lab_url,
@@ -803,7 +806,7 @@ async fn submit_approval_handler(
                     )
                     .await
                 {
-                    state.emit_approval_event(&updated, updated.updated_at.clone());
+                    state.emit_approval_event(&updated);
                 }
             }
             Err(err)
@@ -867,7 +870,7 @@ async fn reject_approval_handler(
             "owner",
         )
         .await?;
-    state.emit_approval_event(&updated, updated.updated_at.clone());
+    state.emit_approval_event(&updated);
     Ok(Json(updated))
 }
 
@@ -913,7 +916,7 @@ async fn freeze_wallet_handler(
         .await?;
     let count = cancelled.len();
     for rec in cancelled {
-        state.emit_approval_event(&rec, rec.updated_at.clone());
+        state.emit_approval_event(&rec);
     }
 
     Ok(Json(FreezeWalletResponse {
@@ -1027,7 +1030,7 @@ async fn start_pairing_handler(
         .db
         .create_pairing_session(
             NewPairingSessionParams {
-                user_code: user_code.clone(),
+                user_code,
                 client_name,
                 client_type,
                 requested_scopes: scopes,
@@ -1044,12 +1047,12 @@ async fn start_pairing_handler(
         "{}/pair/{}?code={}",
         state.config.wallet_web_url.trim_end_matches('/'),
         pairing.pairing_id,
-        user_code
+        pairing.user_code
     );
 
     Ok(Json(StartPairingResponse {
         pairing_id: pairing.pairing_id,
-        user_code,
+        user_code: pairing.user_code,
         poll_secret: (*poll_secret).clone(),
         verification_url,
         poll_interval_secs: 2,

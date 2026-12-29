@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Turq Wallet Relayer, Auditor & Pairing API
-  version: "0.1.0"
+  version: "0.1.2"
   summary: Non-custodial post-quantum Stellar Protocol 30 API exposed by turq-server.
   description: |
     HTTP REST and Server-Sent Events (SSE) API exposed by `turq-server` for deterministic
@@ -30,7 +30,7 @@ tags:
   - name: Scoped Tokens
     description: Admin-authenticated scoped agent bearer token (`turq_tok_...`) management.
   - name: Approvals
-    description: Approval queue inspection, ML-DSA-65 transaction execution, rejection, and Emergency Freeze.
+    description: Approval queue inspection, ML-DSA-65 transaction execution, rejection, and Emergency pause.
 components:
   securitySchemes:
     TurqAddress:
@@ -133,7 +133,7 @@ components:
         latest_ledger:
           type: integer
           nullable: true
-          example: 6312715
+          example: 6486856
         relayer_address:
           type: string
         relayer_balance_stroops:
@@ -161,7 +161,7 @@ components:
       properties:
         c_address:
           type: string
-          example: CASMTE763QWYTWDXRU6V5LV6GVMXTQCEYEWSJY5CCNDTPIB3XRKKQOFP
+          example: CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS
         deployed:
           type: boolean
         already_deployed:
@@ -251,7 +251,7 @@ components:
       properties:
         signed_tx_xdr:
           type: string
-          description: Base64 Soroban TransactionEnvelope XDR signed by the owner's ML-DSA-65 key.
+          description: Base64 Soroban TransactionEnvelope XDR signed by the owner's ML-DSA-65 key. The server also accepts `signed_xdr` as a serde alias.
     SponsorTxResponse:
       type: object
       required: [tx_hash, status, ledger, fee_stroops, stellar_lab_url]
@@ -267,6 +267,7 @@ components:
           type: integer
         stellar_lab_url:
           type: string
+          description: Explorer transaction link (returns a StellarExpert Testnet URL; field name kept for compatibility).
     ClassicAuditReport:
       type: object
       required:
@@ -387,6 +388,10 @@ components:
                 type: boolean
               explorer_url:
                 type: string
+              app_url:
+                type: string
+                nullable: true
+                example: https://pulse.turqwallet.xyz
               methods:
                 type: array
                 items:
@@ -681,7 +686,7 @@ components:
         raw_token:
           type: string
           nullable: true
-          description: Returned strictly once on transition to `CLAIMED`, then scrubbed from memory.
+          description: Returned once on transition to `CLAIMED`, then scrubbed from memory.
         token:
           $ref: "#/components/schemas/ScopedTokenSummary"
         c_address:
@@ -1172,6 +1177,7 @@ paths:
                     $ref: "#/components/schemas/ApprovalRecord"
                   stellar_lab_url:
                     type: string
+                    description: StellarExpert Testnet transaction URL (field name kept for compatibility).
   /api/v1/approvals/{target}/reject:
     post:
       operationId: rejectApproval
@@ -1210,8 +1216,8 @@ paths:
     post:
       operationId: freezeWallet
       tags: [Approvals]
-      summary: Toggle Emergency Freeze
-      description: Activates or lifts off-chain Emergency Freeze lock (`is_frozen`) and cancels all unsigned agent requests when frozen.
+      summary: Toggle Emergency Pause
+      description: Activates or lifts off-chain Emergency pause lock (`is_frozen`) and cancels all unsigned agent requests when paused.
       security:
         - TurqAddress: []
           TurqTimestamp: []

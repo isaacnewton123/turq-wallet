@@ -215,12 +215,8 @@ impl EndpointRateLimiter {
         Ok(())
     }
 
-    fn record_keyed<K: Eq + Hash + Clone>(
-        map: &mut HashMap<K, VecDeque<Instant>>,
-        key: &K,
-        now: Instant,
-    ) {
-        map.entry(key.clone()).or_default().push_back(now);
+    fn record_keyed<K: Eq + Hash>(map: &mut HashMap<K, VecDeque<Instant>>, key: K, now: Instant) {
+        map.entry(key).or_default().push_back(now);
     }
 
     /// Consumes a deployment slot for `ip` using current wall clock if within ceilings.
@@ -251,7 +247,7 @@ impl EndpointRateLimiter {
         )?;
 
         guard.deploy_global.push_back(now);
-        Self::record_keyed(&mut guard.deploy_by_ip, &ip, now);
+        Self::record_keyed(&mut guard.deploy_by_ip, ip, now);
         Ok(())
     }
 
@@ -301,7 +297,7 @@ impl EndpointRateLimiter {
 
         guard.fund_global.push_back(now);
         guard.fund_by_account.insert(c_address.to_owned(), now);
-        Self::record_keyed(&mut guard.fund_by_ip, &ip, now);
+        Self::record_keyed(&mut guard.fund_by_ip, ip, now);
         Ok(())
     }
 
@@ -346,8 +342,8 @@ impl EndpointRateLimiter {
         )?;
 
         guard.sponsor_global.push_back(now);
-        Self::record_keyed(&mut guard.sponsor_by_ip, &ip, now);
-        Self::record_keyed(&mut guard.sponsor_by_wallet, &c_address.to_owned(), now);
+        Self::record_keyed(&mut guard.sponsor_by_ip, ip, now);
+        Self::record_keyed(&mut guard.sponsor_by_wallet, c_address.to_owned(), now);
         Ok(())
     }
 
@@ -379,7 +375,7 @@ impl EndpointRateLimiter {
         )?;
 
         guard.pairing_global.push_back(now);
-        Self::record_keyed(&mut guard.pairing_by_ip, &ip, now);
+        Self::record_keyed(&mut guard.pairing_by_ip, ip, now);
         Ok(())
     }
 

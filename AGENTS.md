@@ -1,4 +1,4 @@
-# AGENTS.md — Turq MCP Integration & Repository Engineering Guide
+# AGENTS.md: Turq MCP Integration & Repository Engineering Guide
 
 This guide serves two audiences:
 1. **External AI Agents & MCP Client Integrators** connecting safely to a user's post-quantum Stellar wallet via **Turq MCP**.
@@ -97,7 +97,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
    - Exact recipient / target contract, method, and human-readable amount (`stroops` converted to asset units),
    - Any returned `risk_flags` (e.g., `NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `LARGE_AMOUNT`), and
    - The clickable `approval_url` so the user can approve and sign with **ML-DSA-65** in Turq Wallet.
-4. **Poll & Verify On-Chain:** Poll `turq_get_approval_status` (with backoff, e.g., every 2–3 seconds) until terminal status. Report the final Stellar Testnet `tx_hash` and Stellar Lab / StellarExpert URL only after `status == "APPROVED_SETTLED"`.
+4. **Poll & Verify On-Chain:** Poll `turq_get_approval_status` (with backoff, e.g., every 2–3 seconds) until terminal status. Report the final Stellar Testnet `tx_hash` and explorer URL (`stellar_lab_url`, pointing to StellarExpert Testnet) only after `status == "APPROVED_SETTLED"`.
 5. **Respect Policy & Freeze Rejections Cleanly:** Never attempt to split a blocked transfer into multiple smaller proposals to evade `per_tx_limit` or `daily_limit`. If `POLICY_LIMIT_EXCEEDED`, `RECIPIENT_NOT_ALLOWLISTED`, `TOKEN_REVOKED`, or `WALLET_FROZEN` is returned, explain the exact constraint to the user and stop.
 
 ---
@@ -117,6 +117,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
 | `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
 | `apps/extension` | TypeScript (WXT + React + Vite) | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider |
+| `apps/pulse` | TypeScript (React + Vite) | Standalone TurqPulse XLM and USDC savings vault dApp (`https://pulse.turqwallet.xyz`) |
 
 ### Non-Negotiable Cryptographic & Security Invariants
 
@@ -153,8 +154,10 @@ wasm-pack test --headless --chrome crates/turq-crypto
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 5. Frontend lint, typecheck, tests, and production build
-cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+# 5. Frontend lint, typecheck, unit tests, build, and E2E
+cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
+cd apps/extension && bun run compile && bun run test && bun run build:all
+cd apps/pulse && bun run typecheck && bun run test && bun run build
 
 # 6. Mintlify documentation validation
 cd mintlify && mint validate && mint broken-links

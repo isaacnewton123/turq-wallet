@@ -106,35 +106,9 @@ impl StroopAmount {
         }
     }
 
-    /// Ensures the amount is strictly greater than zero.
-    pub const fn ensure_positive(self) -> Result<Self, TypesError> {
-        if self.0 > 0 {
-            Ok(self)
-        } else {
-            Err(TypesError::NonPositiveAmount)
-        }
-    }
-
-    /// Ensures the amount is zero or greater.
-    pub const fn ensure_non_negative(self) -> Result<Self, TypesError> {
-        if self.0 >= 0 {
-            Ok(self)
-        } else {
-            Err(TypesError::NegativeAmount)
-        }
-    }
-
     /// Checked addition returning `TypesError::ArithmeticOverflow` on overflow.
     pub const fn checked_add(self, rhs: Self) -> Result<Self, TypesError> {
         match self.0.checked_add(rhs.0) {
-            Some(v) => Ok(Self(v)),
-            None => Err(TypesError::ArithmeticOverflow),
-        }
-    }
-
-    /// Checked subtraction returning `TypesError::ArithmeticOverflow` on underflow.
-    pub const fn checked_sub(self, rhs: Self) -> Result<Self, TypesError> {
-        match self.0.checked_sub(rhs.0) {
             Some(v) => Ok(Self(v)),
             None => Err(TypesError::ArithmeticOverflow),
         }

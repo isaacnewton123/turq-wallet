@@ -8,7 +8,7 @@
 
 Classical Stellar accounts use **Ed25519** (Curve25519), and many passkey smart wallets use **secp256r1** (NIST P-256). Both rely on the hardness of the Elliptic Curve Discrete Logarithm Problem (ECDLP), which Shor's algorithm solves in polynomial time on a sufficiently large fault-tolerant quantum computer.
 
-Stellar **Protocol 30 ("Bell")** enacted **[CAP-0087](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0087.md)**, introducing native host functions inside Soroban for **ML-DSA** (Module-Lattice-Based Digital Signature Algorithm, standardized in **[NIST FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf)**). Turq adopts **ML-DSA-65** as its default cryptographic foundation.
+Stellar Protocol 30 ("Bell") enacted [CAP-0087](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0087.md) and added native host functions inside Soroban for ML-DSA (Module-Lattice-Based Digital Signature Algorithm, standardized in [NIST FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf)). Turq uses ML-DSA-65 by default.
 
 ### Why ML-DSA-65
 
@@ -18,13 +18,13 @@ Stellar **Protocol 30 ("Bell")** enacted **[CAP-0087](https://github.com/stellar
 | **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default Turq Smart Account signer** |
 | `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Supported future upgrade path via `rotate_signer` |
 
-**ML-DSA-65** strikes the optimal balance between NIST Category 3 quantum security margin, Soroban transaction footprint (~5.3 KB per signed authorization), and on-chain verification cost (~2.74M CPU instructions inside the `CAP-0087` `verify_sig_ml_dsa_65` host function, invoked in Rust via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify`).
+ML-DSA-65 provides NIST Category 3 quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions inside the `CAP-0087` `verify_sig_ml_dsa_65` host function (invoked in Rust via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify`).
 
 ---
 
 ## 2. Deterministic Key Derivation Pipeline
 
-Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address solely from a standard **24-word BIP-39 English mnemonic**, guaranteeing identical wallet restoration across browsers and devices:
+Turq derives an ML-DSA-65 keypair and deterministic `C...` Smart Account address from a 24-word BIP-39 English mnemonic, so restoring those 24 words reproduces the same wallet on any browser or device:
 
 ```text
   256-bit CSPRNG Entropy (browser crypto.getRandomValues)
@@ -86,7 +86,7 @@ Turq defines **two separate contexts** so a signature from one protocol cannot r
 msg_digest = SHA-256(
     b"Turq Signed Message:\n"
     || (domain.len() as u16).to_be_bytes()
-    || domain.as_bytes()          -- e.g. "turq.local" or external dApp origin
+    || domain.as_bytes()          -- e.g. "app.turqwallet.xyz", "pulse.turqwallet.xyz", or "turq-admin:v1"
     || c_address.as_bytes()       -- 56-byte C... StrKey
     || timestamp_unix_secs.to_be_bytes()  -- 8-byte u64 big-endian
     || (payload.len() as u32).to_be_bytes()
@@ -99,7 +99,7 @@ msg_digest = SHA-256(
 
 #### Browser-to-Server Administrative Proofs (Replay-Protected)
 
-Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
+Privileged API calls to `turq-server` (`POST/GET/DELETE /api/v1/tokens*`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) sign under `CONTEXT_OFFCHAIN_MSG` (`b"turq:message:v1"`) with `domain = "turq-admin:v1"`, binding the exact HTTP request and a single-use nonce:
 
 ```text
 admin_payload =

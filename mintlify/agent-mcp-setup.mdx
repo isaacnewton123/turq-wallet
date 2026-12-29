@@ -1,5 +1,5 @@
 ---
-title: "One-Line AI Agent & MCP Setup"
+title: "One-line AI agent and MCP setup"
 description: "Connect Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or OpenCode using one prompt and ML-DSA-65 browser consent."
 keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex", "turq-mcp"]
 icon: "bot"
@@ -7,9 +7,9 @@ icon: "bot"
 
 <Badge color="blue" icon="sparkles" size="md">Streamable HTTP + Stdio</Badge> <Badge color="green" icon="shield-check" size="md">Browser ML-DSA-65 Consent</Badge>
 
-Turq connects AI assistants without asking for raw recovery phrases, manual JSON config editing, or autonomous transaction broadcast permissions.
+Turq connects AI assistants without asking for recovery phrases, manual JSON config editing, or autonomous transaction broadcast permissions.
 
-## Recommended: One-Line Automated Setup
+## Recommended: one-line automated setup
 
 Paste this prompt directly into your AI coding or chat assistant:
 
@@ -20,7 +20,7 @@ Paste this prompt directly into your AI coding or chat assistant:
 Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
 </Prompt>
 
-### How Browser Pairing Works
+### How browser pairing works
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +48,7 @@ sequenceDiagram
 
 ---
 
-## Manual Client Configuration (Fallback)
+## Manual client configuration (fallback)
 
 <Tabs>
   <Tab title="Streamable HTTP">
@@ -73,7 +73,7 @@ sequenceDiagram
       --header "Authorization: Bearer turq_tok_REPLACE_WITH_SCOPED_TOKEN"
     ```
   </Tab>
-  <Tab title="Local Stdio">
+  <Tab title="Local stdio">
     For local desktop runners spawning `turq-server` over standard input/output:
 
     ```json mcpServers.json
@@ -96,19 +96,19 @@ sequenceDiagram
 
 ---
 
-## Policy Guardrails & Kill Switches
+## Policy guardrails and kill switches
 
 <AccordionGroup>
-  <Accordion title="Per-Transaction Cap (per_tx_limit_stroops)">
+  <Accordion title="Per-transaction cap (per_tx_limit_stroops)">
     Rejects any proposed transfer or contract call whose value exceeds the per-request stroop limit (`POLICY_LIMIT_EXCEEDED`).
   </Accordion>
-  <Accordion title="Rolling 24h Budget (daily_limit_stroops)">
+  <Accordion title="Rolling 24h budget (daily_limit_stroops)">
     Sums both `APPROVED_SETTLED` transfers and active `PENDING_APPROVAL` requests inside the trailing 24 hours so concurrent proposals cannot exhaust the ceiling in parallel.
   </Accordion>
-  <Accordion title="Recipient & Contract Allowlists">
-    Optional `allowed_recipients` and `allowed_contracts` enforce strict allowlist validation (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`). Empty allowlists permit broader proposals with automated risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`).
+  <Accordion title="Recipient and contract allowlists">
+    Optional `allowed_recipients` and `allowed_contracts` enforce allowlist checks (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`). Empty allowlists permit broader proposals with automated risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`).
   </Accordion>
-  <Accordion title="Instant Revocation & Emergency Freeze">
-    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`. Triggering **Emergency Freeze** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
+  <Accordion title="Instant revocation and emergency pause">
+    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`. Triggering **Emergency pause** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
   </Accordion>
 </AccordionGroup>

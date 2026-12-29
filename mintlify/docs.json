@@ -122,7 +122,7 @@
     "404": {
       "redirect": false,
       "title": "Page not found",
-      "description": "This page could not be found. Browse the [Overview](/), [Quickstart](/quickstart), [One-Line AI Agent Setup](/agent-mcp-setup), or [REST & MCP Reference](/api-reference)."
+      "description": "This page could not be found. Browse the [overview](/), [quickstart](/quickstart), [one-line AI agent setup](/agent-mcp-setup), or [REST and MCP reference](/api-reference)."
     }
   },
   "navigation": {
@@ -131,14 +131,14 @@
         "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting Started",
+            "group": "Getting started",
             "pages": [
               "index",
               "quickstart"
             ]
           },
           {
-            "group": "Core Architecture & Security",
+            "group": "Core architecture and security",
             "pages": [
               "architecture",
               "post-quantum-security",
@@ -147,7 +147,7 @@
             ]
           },
           {
-            "group": "AI Agents & dApps",
+            "group": "AI agents and dApps",
             "pages": [
               "agent-mcp-setup",
               "wallet-review-and-approvals",
@@ -163,10 +163,10 @@
         ]
       },
       {
-        "tab": "API & Reference",
+        "tab": "API and reference",
         "groups": [
           {
-            "group": "Overview & Tooling",
+            "group": "Overview and tooling",
             "pages": [
               "api-reference",
               "mcp-tools-reference",
@@ -174,7 +174,7 @@
             ]
           },
           {
-            "group": "REST Endpoints",
+            "group": "REST endpoints",
             "openapi": {
               "source": "openapi.yaml",
               "directory": "api-reference/endpoints",

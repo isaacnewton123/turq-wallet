@@ -72,10 +72,6 @@ impl VaultParams {
         passphrase: &str,
         salt: &[u8],
     ) -> Result<Zeroizing<[u8; KEK_LEN]>, CryptoError> {
-        self.validate()?;
-        if passphrase.is_empty() {
-            return Err(CryptoError::EmptyPassphrase);
-        }
         let argon_params = Params::new(self.m_cost_kib, self.t_cost, self.p_cost, Some(KEK_LEN))
             .map_err(|_| CryptoError::VaultCryptoFailed)?;
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);

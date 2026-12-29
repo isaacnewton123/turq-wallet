@@ -9,7 +9,7 @@
 All three Turq contracts (`turq-account`, `turq-factory`, `turq-pulse`) target **Stellar Protocol 30** and adhere to Soroban platform rules:
 
 - **`#![no_std]`** using `soroban-sdk = "30"` (major version tracks Protocol 30).
-- **Target:** `wasm32v1-none` (Rust `1.91+`), compiled and post-processed exclusively with `stellar contract build` (`stellar-cli` `30.0.0+`).
+- **Target:** `wasm32v1-none` (Rust `1.91+`), compiled and post-processed with `stellar contract build` (`stellar-cli` `30.0.0+`).
 - **Release Profile:** `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`, `overflow-checks = true`.
 - **Binary Size Ceiling:** Under the network's `128 KB` contract WASM limit.
 - **Storage & TTL Discipline:** Single `#[contracttype] enum DataKey` per contract to eliminate storage key collisions, with explicit `extend_ttl` bumps on writes.
@@ -41,7 +41,7 @@ pub enum DataKey {
 
 ### Events
 
-- `AccountDeployed { #[topic] account: Address, public_key_hash: BytesN<32> }` — emits the 32-byte SHA-256 hash of the 1,952-byte public key (keeping event size minimal and well below the `16 KB` per-transaction event ceiling).
+- `AccountDeployed { #[topic] account: Address, public_key_hash: BytesN<32> }`: emits the 32-byte SHA-256 hash of the 1,952-byte public key (keeping event size minimal and well below the `16 KB` per-transaction event ceiling).
 
 ---
 
@@ -55,9 +55,9 @@ pub enum DataKey {
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
-    OwnerPk,      // BytesN<1952> — ML-DSA-65 public key (instance storage)
-    Frozen,       // bool — emergency freeze flag (instance storage)
-    MaxPerTx,     // Option<i128> — optional on-chain per-tx SEP-41 cap in stroops
+    OwnerPk,      // BytesN<1952>: ML-DSA-65 public key (instance storage)
+    Frozen,       // bool: emergency pause flag (instance storage)
+    MaxPerTx,     // Option<i128>: optional on-chain per-tx SEP-41 cap in stroops
 }
 ```
 
@@ -75,7 +75,7 @@ Error discriminants are part of the public ABI and must never be renumbered acro
 | `4` | `InvalidContextShape` | Missing or invalid argument structure in `auth_contexts` during policy check. |
 | `5` | `InvalidPublicKey` | Attempted `rotate_signer` with empty or zeroed key bytes. |
 
-*(Note: When `env.crypto().ml_dsa_65_verify(...)`—the `soroban-sdk` 30 wrapper around the `CAP-0087` `verify_sig_ml_dsa_65` host function—rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)*
+*(Note: When `env.crypto().ml_dsa_65_verify(...)` (the `soroban-sdk` 30 wrapper around the `CAP-0087` `verify_sig_ml_dsa_65` host function) rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)*
 
 ### 3.3 `__check_auth` Verification & Policy Enforcement
 
@@ -110,11 +110,11 @@ Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature
 
 Every management method calls `env.current_contract_address().require_auth()`, routing authorization back through `__check_auth` so only the ML-DSA-65 owner can invoke them:
 
-- `set_frozen(env: Env, frozen: bool)` — Sets `DataKey::Frozen` and emits `FreezeToggled { account, frozen }`.
-- `set_max_per_tx(env: Env, max_per_tx: Option<i128>) -> Result<(), AccountError>` — Updates on-chain per-tx SEP-41 `transfer` and `approve` cap (`max_per_tx >= 0`) and emits `PolicyUpdated`.
-- `rotate_signer(env: Env, new_pk: BytesN<1952>) -> Result<(), AccountError>` — Replaces `DataKey::OwnerPk` in place without changing the `C...` address, and emits `SignerRotated`.
-- `upgrade(env: Env, new_wasm_hash: BytesN<32>)` — Calls `env.deployer().update_current_contract(ContractExecutable::Wasm(new_wasm_hash))`.
-- `get_owner(env: Env) -> BytesN<1952>` / `is_frozen(env: Env) -> bool` / `get_max_per_tx(env: Env) -> Option<i128>` — Read-only view helpers.
+- `set_frozen(env: Env, frozen: bool)`: Sets `DataKey::Frozen` and emits `FreezeToggled { account, frozen }`.
+- `set_max_per_tx(env: Env, max_per_tx: Option<i128>) -> Result<(), AccountError>`: Updates on-chain per-tx SEP-41 `transfer` and `approve` cap (`max_per_tx >= 0`) and emits `PolicyUpdated`.
+- `rotate_signer(env: Env, new_pk: BytesN<1952>) -> Result<(), AccountError>`: Replaces `DataKey::OwnerPk` in place without changing the `C...` address, and emits `SignerRotated`.
+- `upgrade(env: Env, new_wasm_hash: BytesN<32>)`: Calls `env.deployer().update_current_contract(ContractExecutable::Wasm(new_wasm_hash))`.
+- `get_owner(env: Env) -> BytesN<1952>` / `is_frozen(env: Env) -> bool` / `get_max_per_tx(env: Env) -> Option<i128>`: Read-only view helpers.
 
 ---
 
@@ -143,11 +143,11 @@ A critical Protocol 30 implementation detail is the distinction between **Record
 `contracts/turq-pulse` implements two on-chain workflows authorized via `Address::require_auth()`:
 
 1. **Quantum Savings Vault:**
-   - `deposit(env: Env, user: Address, token: Address, amount: i128) -> Result<i128, PulseError>` — Calls `user.require_auth()`, validates `amount > 0`, invokes `TokenClient::new(&env, &token).transfer(&user, &current_contract, &amount)`, updates `persistent()` balance `Balance(user, token)`, extends TTL, and emits `Deposited`.
-   - `withdraw(env: Env, user: Address, token: Address, amount: i128) -> Result<i128, PulseError>` — Calls `user.require_auth()`, checks sufficient balance, transfers back to `user`, and emits `Withdrawn`.
-   - `balance_of(env: Env, user: Address, token: Address) -> i128` — Read-only view.
-2. **Post-Quantum Attestation Registry:**
-   - `attest(env: Env, author: Address, digest: BytesN<32>, note: String) -> Result<Attestation, PulseError>` — Calls `author.require_auth()`, validates `note.len() <= 128`, records `(digest, note, ledger_timestamp)` in `persistent()` storage keyed by `author`, and emits `Attested`.
-   - `get_attestation(env: Env, author: Address) -> Option<Attestation>` — Read-only view.
+   - `deposit(env: Env, user: Address, token: Address, amount: i128) -> Result<i128, PulseError>`: Calls `user.require_auth()`, validates `amount > 0`, invokes `TokenClient::new(&env, &token).transfer(&user, &current_contract, &amount)`, updates `persistent()` balance `Balance(user, token)`, extends TTL, and emits `Deposited`.
+   - `withdraw(env: Env, user: Address, token: Address, amount: i128) -> Result<i128, PulseError>`: Calls `user.require_auth()`, checks sufficient balance, transfers back to `user`, and emits `Withdrawn`.
+   - `balance_of(env: Env, user: Address, token: Address) -> i128`: Read-only view.
+2. **Post-Quantum Attestation Registry (contract bytecode only; `apps/pulse` UI focuses on the savings vault):**
+   - `attest(env: Env, author: Address, digest: BytesN<32>, note: String) -> Result<Attestation, PulseError>`: Calls `author.require_auth()`, validates `note.len() <= 128`, records `(digest, note, ledger_timestamp)` in `persistent()` storage keyed by `author`, and emits `Attested`.
+   - `get_attestation(env: Env, author: Address) -> Option<Attestation>`: Read-only view.
 
-Because `TurqPulse` relies purely on `Address::require_auth()` (never assuming `G...` Ed25519 keys), Soroban routes authorization directly to `TurqAccount::__check_auth`, proving full end-to-end compatibility between ML-DSA-65 smart accounts and Soroban dApps.
+Because `TurqPulse` uses `Address::require_auth()` (never assuming `G...` Ed25519 keys), Soroban routes authorization directly to `TurqAccount::__check_auth`.

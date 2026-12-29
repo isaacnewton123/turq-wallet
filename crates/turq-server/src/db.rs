@@ -10,13 +10,12 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     Row, SqlitePool,
 };
 use tokio::sync::Mutex;
-use turq_crypto::verify_scoped_token_hash;
+use turq_crypto::{hash_scoped_token, verify_scoped_token_hash};
 use turq_types::{
     validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,
     ContractCallEvaluationInput, McpErrorCode, PolicyGuardrails, RecentActivityEntry, RiskFlag,
@@ -81,6 +80,8 @@ CREATE TABLE IF NOT EXISTS activity_log (
     metadata_json   TEXT NOT NULL,
     created_at      TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_activity_log_wallet ON activity_log (c_address, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS admin_nonces (
     c_address   TEXT NOT NULL REFERENCES wallets(c_address),
@@ -868,9 +869,7 @@ impl TurqDb {
         if !raw_token.starts_with("turq_tok_") || raw_token.len() < 24 {
             return Err(McpErrorCode::Unauthorized);
         }
-        let mut hasher = Sha256::new();
-        hasher.update(raw_token.as_bytes());
-        let computed_digest: [u8; 32] = hasher.finalize().into();
+        let computed_digest = hash_scoped_token(raw_token);
         let computed_hex = hex::encode(computed_digest);
 
         let row = sqlx::query(

@@ -24,6 +24,9 @@ use crate::{
     },
 };
 
+const FLAG_CACHE_TTL: Duration = Duration::from_secs(300);
+const FLAG_CACHE_MAX_ENTRIES: usize = 256;
+
 #[derive(Debug, Deserialize)]
 struct HorizonAccountResponse {
     subentry_count: u32,
@@ -146,7 +149,7 @@ impl ClassicAuditor {
     ) -> bool {
         if let Ok(cache) = self.sac_flags_cache.lock() {
             if let Some(entry) = cache.get(sac_c_address) {
-                if entry.fetched_at.elapsed() < Duration::from_secs(300) {
+                if entry.fetched_at.elapsed() < FLAG_CACHE_TTL {
                     return has_regulated_flags(entry.flags);
                 }
             }
@@ -432,7 +435,7 @@ impl ClassicAuditor {
     async fn fetch_issuer_flags(&self, issuer: &str) -> Result<AssetFlags, AppError> {
         if let Ok(cache) = self.issuer_cache.lock() {
             if let Some(entry) = cache.get(issuer) {
-                if entry.fetched_at.elapsed() < Duration::from_secs(300) {
+                if entry.fetched_at.elapsed() < FLAG_CACHE_TTL {
                     return Ok(entry.flags);
                 }
             }
@@ -463,9 +466,6 @@ impl ClassicAuditor {
         Ok(flags)
     }
 }
-
-const FLAG_CACHE_TTL: Duration = Duration::from_secs(300);
-const FLAG_CACHE_MAX_ENTRIES: usize = 256;
 
 fn has_regulated_flags(flags: AssetFlags) -> bool {
     flags.auth_required || flags.auth_revocable || flags.auth_clawback_enabled

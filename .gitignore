@@ -25,6 +25,8 @@ dist/
 build/
 .turbo/
 .vercel/
+.output/
+.wxt/
 .e2e/
 *.tsbuildinfo
 next-env.d.ts
@@ -52,4 +54,5 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Local sibling checkout
 landing-turqwallet/

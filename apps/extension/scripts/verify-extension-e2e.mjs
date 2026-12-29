@@ -7,7 +7,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startMockStellarTestnet } from "../../web/scripts/mock-stellar-testnet.mjs";
+import {
+  NATIVE_XLM_SAC_TESTNET,
+  startMockStellarTestnet,
+} from "../../web/scripts/mock-stellar-testnet.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,7 +27,6 @@ const SERVER_BIN =
     process.platform === "win32" ? "turq-server.exe" : "turq-server",
   );
 const WASM_ARTIFACTS_DIR = path.join(REPO_ROOT, "target", "wasm32v1-none", "release");
-const NATIVE_XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const VAULT_PASSWORD = process.env.TURQ_TEST_VAULT_PASSWORD ?? "QuantumVault#2026";
 
 function readJson(filePath) {
@@ -301,7 +303,6 @@ async function main() {
       },
     );
 
-    // 3. Onboarding inside 380x600 popup
     console.log("[3/6] Testing onboarding inside 380x600 popup...");
     const popup = await context.newPage();
     await popup.setViewportSize({ width: 380, height: 600 });
@@ -344,7 +345,6 @@ async function main() {
     await popup.getByTestId("portfolio-xlm-balance").waitFor({ state: "visible", timeout: 20_000 });
     console.log(`  ✓ Created deterministic Smart Account ${createdCAddress}`);
 
-    // 4. Close and reopen popup — must remain unlocked
     console.log("[4/6] Verifying unlocked session persistence across popup close/reopen...");
     await popup.close();
     const popup2 = await context.newPage();
@@ -353,7 +353,6 @@ async function main() {
     await popup2.getByTestId("portfolio-xlm-balance").waitFor({ state: "visible", timeout: 20_000 });
     console.log("  ✓ Popup reopened straight into unlocked wallet");
 
-    // 5. Faucet drip + ML-DSA-65 transfer + Sidepanel/Tab parity
     console.log("[5/6] Testing faucet drip, ML-DSA-65 transfer, sidepanel, and full tab...");
     await popup2.getByTestId("faucet-btn").click();
     await popup2.waitForFunction(
@@ -411,7 +410,6 @@ async function main() {
       console.log(`  ✓ ${surfacePath} rendered unlocked with 87.5 XLM`);
     }
 
-    // 6. window.turq dApp provider + confirm.html popup approval
     console.log("[6/6] Testing window.turq provider and confirm.html approval popup...");
     const dappPage = await context.newPage();
     await dappPage.goto(dappServer.origin);
