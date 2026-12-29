@@ -2,6 +2,7 @@ import { KeyRound, Maximize2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
+import { CompactTextButton } from "@/components/compact-target";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
@@ -121,13 +122,12 @@ export function UnlockScreen() {
 
           <div className="mt-5 border-t border-hairline pt-4">
             {!confirmReset ? (
-              <button
-                type="button"
+              <CompactTextButton
                 onClick={() => setConfirmReset(true)}
-                className="text-xs text-muted transition-colors duration-150 hover:text-danger"
+                className="rounded-md text-left text-xs text-muted hover:text-danger"
               >
                 Forgot password? Reset wallet on this device
-              </button>
+              </CompactTextButton>
             ) : (
               <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container">
                 <p className="leading-relaxed">

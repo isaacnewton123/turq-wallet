@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { CompactIconButton } from "@/components/compact-target";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
@@ -218,14 +219,13 @@ export function SendSignView() {
               className="w-full min-w-0 rounded-2xl border border-hairline bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted/60 sm:text-sm"
             />
             {tokenSearch && (
-              <button
-                type="button"
+              <CompactIconButton
                 onClick={() => setTokenSearch("")}
                 aria-label="Clear token search"
-                className="absolute right-2.5 rounded-full p-1 text-muted transition-colors duration-150 hover:bg-card hover:text-ink"
+                className="absolute right-2 p-1 text-muted hover:bg-card hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              </CompactIconButton>
             )}
           </div>
 

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CompactTextButton } from "@/components/compact-target";
 import { TechDetails } from "@/components/tech-details";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -456,13 +457,12 @@ export function AuditView() {
                   <label htmlFor="migrate-amount-units" className="text-xs font-medium text-ink">
                     2. Amount to move to {truncateStrKey(identity.c_address, 5, 5)}
                   </label>
-                  <button
-                    type="button"
+                  <CompactTextButton
                     onClick={() => setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))}
                     className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
                   >
                     Max
-                  </button>
+                  </CompactTextButton>
                 </div>
                 <input
                   id="migrate-amount-units"
@@ -510,10 +510,9 @@ export function AuditView() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Command-line export</span>
-                        <button
-                          type="button"
+                        <CompactTextButton
                           onClick={() => void copyText(migrationPlan.cliCommand, "cli")}
-                          className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
+                          className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
                         >
                           {copiedCli ? (
                             <Check className="h-3 w-3" aria-hidden="true" />
@@ -521,7 +520,7 @@ export function AuditView() {
                             <Copy className="h-3 w-3" aria-hidden="true" />
                           )}
                           {copiedCli ? "Copied" : "Copy command"}
-                        </button>
+                        </CompactTextButton>
                       </div>
                       <pre
                         data-testid="migration-cli-command"
@@ -533,10 +532,9 @@ export function AuditView() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Transaction payload</span>
-                        <button
-                          type="button"
+                        <CompactTextButton
                           onClick={() => void copyText(migrationPlan.unsignedXdrB64, "xdr")}
-                          className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
+                          className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-container-high"
                         >
                           {copiedXdr ? (
                             <Check className="h-3 w-3" aria-hidden="true" />
@@ -544,7 +542,7 @@ export function AuditView() {
                             <Copy className="h-3 w-3" aria-hidden="true" />
                           )}
                           {copiedXdr ? "Copied" : "Copy payload"}
-                        </button>
+                        </CompactTextButton>
                       </div>
                       <pre
                         data-testid="migration-unsigned-xdr"

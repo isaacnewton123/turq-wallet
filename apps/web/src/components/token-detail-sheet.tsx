@@ -3,6 +3,7 @@
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { CompactActionLink } from "@/components/compact-target";
 import {
   formatFriendlyAmount,
   friendlyApprovalStatus,
@@ -175,15 +176,15 @@ function TokenDetailDialog({
                       {friendlyApprovalStatus(row.status)}
                     </span>
                     {row.tx_hash && (
-                      <a
+                      <CompactActionLink
                         href={stellarLabTxUrl(row.tx_hash)}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="Open transaction receipt"
-                        className="text-primary hover:underline"
+                        className="-my-1 -mr-1.5 text-primary hover:bg-container-high"
                       >
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
+                      </CompactActionLink>
                     )}
                   </div>
                 </div>

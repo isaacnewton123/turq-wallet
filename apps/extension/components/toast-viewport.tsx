@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { CompactIconButton } from "@/components/compact-target";
 import { ExtLink } from "@/context/router-context";
 import type { ToastMessage } from "@/lib/toast-queue";
 
@@ -88,7 +89,7 @@ function ToastCard({
               href={toast.action.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+              className="inline-flex touch-target-24 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
             >
               <span>{toast.action.label}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -97,22 +98,21 @@ function ToastCard({
             <ExtLink
               href={toast.action.href}
               onClick={() => onDismiss(toast.id)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+              className="inline-flex touch-target-24 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
             >
               {toast.action.label}
             </ExtLink>
           ))}
       </div>
 
-      <button
-        type="button"
+      <CompactIconButton
         data-testid="toast-dismiss-btn"
         onClick={() => onDismiss(toast.id)}
         aria-label="Dismiss notification"
-        className="shrink-0 rounded-full p-1 text-muted transition-colors duration-150 hover:bg-well hover:text-ink"
+        className="p-1 text-muted hover:bg-well hover:text-ink"
       >
         <X className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
+      </CompactIconButton>
     </div>
   );
 }

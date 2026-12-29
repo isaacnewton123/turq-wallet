@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CompactIconButton, CompactTextButton } from "@/components/compact-target";
 import { useWallet } from "@/context/wallet-context";
 
 interface TourStep {
@@ -131,14 +132,13 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
               Step {stepIdx + 1} of {TOUR_STEPS.length}
             </span>
           </div>
-          <button
-            type="button"
+          <CompactIconButton
             onClick={onClose}
             aria-label="Close wallet tour"
-            className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink"
+            className="p-1.5 text-muted hover:bg-well hover:text-ink"
           >
             <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </CompactIconButton>
         </div>
 
         <h2 className="mt-2.5 text-base font-semibold text-ink">{step.title}</h2>
@@ -156,13 +156,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-2">
-          <button
-            type="button"
+          <CompactTextButton
             onClick={onClose}
-            className="text-xs font-medium text-muted transition-colors duration-150 hover:text-ink"
+            className="rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
           >
             Skip
-          </button>
+          </CompactTextButton>
           <div className="flex items-center gap-2">
             {stepIdx > 0 && (
               <button

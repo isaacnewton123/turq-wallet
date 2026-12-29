@@ -119,3 +119,8 @@
   border: 1px solid var(--hairline);
   background-color: var(--card);
 }
+
+@utility touch-target-24 {
+  min-width: 24px;
+  min-height: 24px;
+}

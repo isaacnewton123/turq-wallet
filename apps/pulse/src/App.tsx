@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { CompactTextButton } from "./components/compact-target";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -489,13 +490,12 @@ export default function App() {
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="break-words">{actionError}</span>
             </div>
-            <button
-              type="button"
+            <CompactTextButton
               onClick={() => setActionError(null)}
-              className="shrink-0 font-semibold underline"
+              className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
             >
               Dismiss
-            </button>
+            </CompactTextButton>
           </div>
         )}
 
