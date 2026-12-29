@@ -19,6 +19,8 @@ export function AddressPill({
   const { services } = usePlatformAdapter();
   const { announceNotice } = useWallet();
   const [copied, setCopied] = useState(false);
+  const visibleLabel = services.stroops.formatAddressPillLabel(address);
+  const actionText = services.stroops.formatAddressPillActionText(labelPrefix);
 
   const handleCopy = async () => {
     try {
@@ -35,13 +37,13 @@ export function AddressPill({
     <button
       type="button"
       onClick={() => void handleCopy()}
-      aria-label={`Copy ${labelPrefix} ${address}`}
       title={address}
       translate="no"
       className={`inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high sm:h-9 sm:px-3 ${className}`}
     >
       <KeyRound className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-      <span className="truncate">{services.stroops.truncateStrKey(address)}</span>
+      <span className="truncate">{visibleLabel}</span>
+      <span className="sr-only">{` ${actionText}`}</span>
       {copied ? (
         <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
       ) : (

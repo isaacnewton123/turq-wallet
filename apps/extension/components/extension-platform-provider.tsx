@@ -41,6 +41,7 @@ import {
   signAndEnforceEnvelope,
 } from "@/lib/stellar-xdr";
 import {
+  ACCOUNT_MENU_SR_LABEL,
   DEFAULT_LOCAL_API_URL,
   DEFAULT_PROD_API_URL,
   DEFAULT_TESTNET_RPC_URL,
@@ -48,6 +49,9 @@ import {
   STELLAR_LAB_TESTNET_IMPORT_URL,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
+  formatAccountMenuLabel,
+  formatAddressPillActionText,
+  formatAddressPillLabel,
   formatFriendlyAmount,
   formatStroopsToUnits7,
   friendlyApprovalStatus,
@@ -129,6 +133,10 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = {
     friendlyRiskMeta,
     orderedWalletBalances,
     truncateStrKey,
+    ACCOUNT_MENU_SR_LABEL,
+    formatAddressPillLabel,
+    formatAddressPillActionText,
+    formatAccountMenuLabel,
     isValidCAddress,
     isValidGAddress,
     isValidRecipientAddress,

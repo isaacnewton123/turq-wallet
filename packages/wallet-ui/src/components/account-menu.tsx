@@ -92,7 +92,6 @@ export function AccountMenu() {
         type="button"
         data-testid="account-menu-trigger"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Account menu"
         aria-haspopup="menu"
         aria-expanded={open}
         className={`inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
@@ -102,6 +101,7 @@ export function AccountMenu() {
         }`}
       >
         <span
+          aria-hidden="true"
           className={`relative flex shrink-0 items-center justify-center rounded-full bg-secondary-container font-semibold tracking-tight text-on-secondary-container ${
             isCompact ? "h-6 w-6 text-[10px]" : "h-7 w-7 text-[11px]"
           }`}
@@ -118,8 +118,9 @@ export function AccountMenu() {
           className={`min-w-0 truncate font-mono text-ink ${isCompact ? "text-[11px]" : "text-xs"}`}
           translate="no"
         >
-          {stroops.truncateStrKey(identity.c_address, 4, isCompact ? 3 : 4)}
+          {stroops.formatAccountMenuLabel(identity.c_address)}
         </span>
+        <span className="sr-only">{` ${stroops.ACCOUNT_MENU_SR_LABEL}`}</span>
         <ChevronDown
           className={`shrink-0 text-muted transition-transform duration-150 ${
             isCompact ? "h-3 w-3" : "h-3.5 w-3.5"

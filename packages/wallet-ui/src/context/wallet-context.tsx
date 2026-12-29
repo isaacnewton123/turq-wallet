@@ -129,7 +129,7 @@ function markTourCompleted() {
   }
 }
 
-const WalletContext = createContext<WalletContextValue | null>(null);
+export const WalletContext = createContext<WalletContextValue | null>(null);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { surface: surfaceAdapter, extension, services } = usePlatformAdapter();

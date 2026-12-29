@@ -21,6 +21,7 @@ export {
 } from "./context/platform-adapter";
 
 export {
+  WalletContext,
   WalletProvider,
   getApprovalDefaults,
   useWallet,

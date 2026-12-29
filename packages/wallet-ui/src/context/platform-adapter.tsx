@@ -264,6 +264,10 @@ export interface PlatformStroopsHelpers {
   friendlyRiskMeta: (flag: RiskFlag) => { title: string; description: string };
   orderedWalletBalances: (balances: BalanceEntry[]) => BalanceEntry[];
   truncateStrKey: (str: string, head?: number, tail?: number) => string;
+  ACCOUNT_MENU_SR_LABEL: string;
+  formatAddressPillLabel: (address: string) => string;
+  formatAddressPillActionText: (labelPrefix?: string) => string;
+  formatAccountMenuLabel: (address: string) => string;
   isValidCAddress: (addr: string) => boolean;
   isValidGAddress: (addr: string) => boolean;
   isValidRecipientAddress: (addr: string) => boolean;
@@ -343,7 +347,7 @@ export function PlatformAdapterProvider({
   children,
 }: {
   adapter: PlatformAdapter;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <PlatformAdapterContext value={adapter}>
