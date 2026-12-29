@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
+
+export const metadata: Metadata = {
+  title: "Connect App",
+};
 
 export default function ConnectPage() {
   return (

@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } 
 import { useEffect, useMemo, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
+import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
@@ -166,7 +167,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handlePasswordContinue = (e: React.FormEvent) => {
+  const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (passphrase.length < 8) {
@@ -184,7 +185,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleImportPhraseContinue = (e: React.FormEvent) => {
+  const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     if (importWordCount !== 24) {
@@ -548,15 +549,19 @@ export function OnboardingStudio() {
                     autoComplete="off"
                     className="mt-1.5 w-full rounded-2xl border border-hairline bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted/60"
                   />
+                  <StatusBanner
+                    tone="status"
+                    className={preview || previewError ? "mt-2" : undefined}
+                  >
+                    {preview ? (
+                      <p className="text-xs font-medium text-success">
+                        ✓ Valid 24-word recovery phrase
+                      </p>
+                    ) : (
+                      previewError && <p className="text-xs text-caution">{previewError}</p>
+                    )}
+                  </StatusBanner>
                 </div>
-
-                {preview ? (
-                  <p className="text-xs font-medium text-success">
-                    ✓ Valid 24-word recovery phrase
-                  </p>
-                ) : (
-                  previewError && <p className="text-xs text-caution">{previewError}</p>
-                )}
 
                 {errorMsg && (
                   <div

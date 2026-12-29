@@ -12,6 +12,7 @@ import {
 } from "@/components/full-approval-screen";
 import { OnboardingStudio } from "@/components/onboarding-studio";
 import { ReceiveModal } from "@/components/receive-modal";
+import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UnlockScreen } from "@/components/unlock-screen";
 import { WalletTour } from "@/components/wallet-tour";
@@ -185,7 +186,10 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
           className="mx-auto flex w-full min-w-0 max-w-[960px] flex-1 flex-col gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
         >
           {isFrozen && (
-            <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-danger/30 bg-danger-container px-5 py-3.5 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between">
+            <StatusBanner
+              tone="alert"
+              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-danger/30 bg-danger-container px-5 py-3.5 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between"
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
@@ -199,11 +203,14 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
               >
                 Unpause wallet
               </button>
-            </div>
+            </StatusBanner>
           )}
 
           {pendingCount > 0 && (
-            <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <StatusBanner
+              tone="status"
+              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-caution/30 bg-card px-5 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2.5 text-caution">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
@@ -217,7 +224,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
               >
                 Review
               </Link>
-            </div>
+            </StatusBanner>
           )}
 
           <div className="w-full min-w-0">{children}</div>
