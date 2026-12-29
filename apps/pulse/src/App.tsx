@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { SkipLink } from "./components/skip-link";
 import { StatusBanner } from "./components/status-banner";
 import { getToggleButtonProps, getToggleGroupProps } from "./lib/a11y-controls";
 import {
@@ -351,6 +352,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-surface text-ink">
+      <SkipLink />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -491,7 +493,11 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[680px] flex-1 space-y-5 px-4 py-8 sm:px-6 sm:py-12">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-[680px] flex-1 space-y-5 px-4 py-8 sm:px-6 sm:py-12"
+      >
         <div className="space-y-1.5">
           <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-[32px]">
             Save XLM and USDC with post-quantum security.

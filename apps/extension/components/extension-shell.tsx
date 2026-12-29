@@ -16,6 +16,7 @@ import {
 } from "@/components/full-approval-screen";
 import { OnboardingStudio } from "@/components/onboarding-studio";
 import { ReceiveModal } from "@/components/receive-modal";
+import { SkipLink } from "@/components/skip-link";
 import { StatusBanner } from "@/components/status-banner";
 import { UnlockScreen } from "@/components/unlock-screen";
 import { WalletTour } from "@/components/wallet-tour";
@@ -56,22 +57,37 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
 
   if (status === "loading") {
     return (
-      <div
-        className={`flex items-center justify-center bg-surface text-ink ${
-          surface === "popup" ? "h-[600px]" : "min-h-screen"
-        }`}
-      >
-        <div className="surface-sheet px-5 py-3.5 text-xs text-muted">Loading your wallet…</div>
-      </div>
+      <>
+        <SkipLink />
+        <main
+          id="main-workspace"
+          tabIndex={-1}
+          className={`flex items-center justify-center bg-surface text-ink ${
+            surface === "popup" ? "h-[600px]" : "min-h-screen"
+          }`}
+        >
+          <div className="surface-sheet px-5 py-3.5 text-xs text-muted">Loading your wallet…</div>
+        </main>
+      </>
     );
   }
 
   if (status === "no_vault" || onboardingCompletePending) {
-    return <OnboardingStudio />;
+    return (
+      <>
+        <SkipLink />
+        <OnboardingStudio />
+      </>
+    );
   }
 
   if (status === "locked") {
-    return <UnlockScreen />;
+    return (
+      <>
+        <SkipLink />
+        <UnlockScreen />
+      </>
+    );
   }
 
   const isFullScreenRoute = pathname === "/approve" || pathname === "/pair";
@@ -80,9 +96,12 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
   if (isFullScreenRoute) {
     return (
       <>
+        <SkipLink />
         {modalTarget?.mode === "user" && <FullTxApprovalView />}
         {freezeModalOpen && <FullPauseApprovalView />}
-        <div hidden={showingFullAction}>{children}</div>
+        <div hidden={showingFullAction} aria-hidden={showingFullAction || undefined}>
+          {children}
+        </div>
       </>
     );
   }
@@ -93,11 +112,13 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <SkipLink />
       {modalTarget?.mode === "user" && <FullTxApprovalView />}
       {freezeModalOpen && <FullPauseApprovalView />}
 
       <div
         hidden={showingFullAction}
+        aria-hidden={showingFullAction || undefined}
         className={`flex flex-col bg-surface text-ink ${
           surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-screen"
         }`}
@@ -177,7 +198,8 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main
-          id="main-workspace"
+          id={showingFullAction ? undefined : "main-workspace"}
+          tabIndex={-1}
           className={`mx-auto flex w-full min-w-0 flex-1 flex-col gap-4 ${
             surface === "popup"
               ? "turq-scroll overflow-y-auto px-3.5 pb-4 pt-4"

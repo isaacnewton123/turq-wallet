@@ -107,6 +107,8 @@ export function FullReviewScaffold({
       </header>
 
       <main
+        id="main-workspace"
+        tabIndex={-1}
         className={`mx-auto flex w-full max-w-[500px] flex-1 flex-col gap-3.5 px-4 pb-5 pt-4 ${
           isPopup ? "turq-scroll overflow-y-auto" : ""
         }`}
