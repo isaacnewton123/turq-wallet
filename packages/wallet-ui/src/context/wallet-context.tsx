@@ -75,7 +75,10 @@ export interface WalletContextValue {
   onboardingCompletePending: boolean;
   tourOpen: boolean;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
-  refreshHealth: () => Promise<HealthResponse | null>;
+  refreshHealth: (
+    baseUrl?: string,
+    options?: { throwOnError?: boolean },
+  ) => Promise<HealthResponse | null>;
   refreshWalletState: () => Promise<void>;
   refreshEndpoints: () => Promise<RuntimeEndpointConfig | null>;
   unlock: (passphrase: string) => Promise<void>;
@@ -102,6 +105,10 @@ export interface WalletContextValue {
 }
 
 const TOUR_STORAGE_KEY = "turq_tour_v1_done";
+
+function normalizeApiUrl(url: string | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
 
 function readTourCompleted(): boolean {
   if (typeof window === "undefined") return false;
@@ -154,6 +161,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const modalRef = useRef<ApprovalModalTarget | null>(null);
   const toastSeqRef = useRef(0);
+  const endpointsRef = useRef<RuntimeEndpointConfig | null>(null);
+  const inFlightHealthRef = useRef<Map<string, Promise<HealthResponse>>>(new Map());
+  const pendingSubscribeHealthRef = useRef<{
+    url: string;
+    request: Promise<HealthResponse>;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  const statusRef = useRef<VaultWorkerStatus | "loading">(status);
+  const activeCAddressRef = useRef<string | null>(identity?.c_address ?? null);
 
   useEffect(() => {
     modalRef.current = modalTarget;
@@ -184,19 +200,84 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [toastQueue],
   );
 
-  const refreshHealth = useCallback(async (): Promise<HealthResponse | null> => {
-    try {
-      const h = await turqApi.getHealth();
-      setHealth(h);
-      return h;
-    } catch {
-      return null;
+  const clearPendingSubscribeHealth = useCallback(() => {
+    const pending = pendingSubscribeHealthRef.current;
+    if (pending) {
+      if (pending.timer !== null) {
+        clearTimeout(pending.timer);
+      }
+      pendingSubscribeHealthRef.current = null;
     }
-  }, [turqApi]);
+  }, []);
+
+  useEffect(() => clearPendingSubscribeHealth, [clearPendingSubscribeHealth]);
+
+  const startHealthRequest = useCallback(
+    (baseUrl?: string, fromSubscribe = false): Promise<HealthResponse> => {
+      const targetUrl = normalizeApiUrl(baseUrl ?? services.runtime?.getTurqApiBaseUrl?.());
+      const existing = inFlightHealthRef.current.get(targetUrl);
+      if (existing) {
+        if (!fromSubscribe && pendingSubscribeHealthRef.current?.url === targetUrl) {
+          clearPendingSubscribeHealth();
+        }
+        return existing;
+      }
+
+      if (!fromSubscribe && pendingSubscribeHealthRef.current?.url === targetUrl) {
+        const reused = pendingSubscribeHealthRef.current.request;
+        clearPendingSubscribeHealth();
+        return reused;
+      }
+
+      const request = (baseUrl ? turqApi.getHealth(baseUrl) : turqApi.getHealth())
+        .then((h) => {
+          setHealth(h);
+          return h;
+        })
+        .finally(() => {
+          if (inFlightHealthRef.current.get(targetUrl) === request) {
+            inFlightHealthRef.current.delete(targetUrl);
+          }
+        });
+
+      inFlightHealthRef.current.set(targetUrl, request);
+
+      if (fromSubscribe) {
+        clearPendingSubscribeHealth();
+        const timer = setTimeout(() => {
+          if (pendingSubscribeHealthRef.current?.request === request) {
+            pendingSubscribeHealthRef.current = null;
+          }
+        }, 0);
+        pendingSubscribeHealthRef.current = { url: targetUrl, request, timer };
+      }
+
+      return request;
+    },
+    [clearPendingSubscribeHealth, services.runtime, turqApi],
+  );
+
+  const refreshHealth = useCallback(
+    async (
+      baseUrl?: string,
+      options?: { throwOnError?: boolean },
+    ): Promise<HealthResponse | null> => {
+      try {
+        return await startHealthRequest(baseUrl, false);
+      } catch (err) {
+        if (options?.throwOnError) {
+          throw err;
+        }
+        return null;
+      }
+    },
+    [startHealthRequest],
+  );
 
   const refreshEndpoints = useCallback(async (): Promise<RuntimeEndpointConfig | null> => {
     if (!extension?.endpoints) return null;
     const loaded = await extension.endpoints.load();
+    endpointsRef.current = loaded;
     setEndpoints(loaded);
     return loaded;
   }, [extension]);
@@ -235,10 +316,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshWalletState = useCallback(async () => {
-    const h = await refreshHealth();
     if (identity?.c_address) {
-      await refreshWalletData(identity.c_address);
-    } else if (!h) {
+      await Promise.all([refreshHealth(), refreshWalletData(identity.c_address)]);
+      return;
+    }
+    const h = await refreshHealth();
+    if (!h) {
       announceNotice(
         "error",
         extension?.endpoints
@@ -282,14 +365,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     const unsubEndpoints = extension?.endpoints?.subscribeChanged((next) => {
       if (!active) return;
+      const prevUrl = normalizeApiUrl(endpointsRef.current?.apiUrl);
+      const nextUrl = normalizeApiUrl(next.apiUrl);
+      endpointsRef.current = next;
       setEndpoints(next);
-      void refreshHealth();
+      if (nextUrl !== prevUrl) {
+        void startHealthRequest(next.apiUrl, true).catch(() => null);
+      }
     });
 
     void (async () => {
       if (extension?.endpoints) {
         const loaded = await extension.endpoints.load();
         if (!active) return;
+        endpointsRef.current = loaded;
         setEndpoints(loaded);
       }
       const [, snapRes] = await Promise.allSettled([refreshHealth(), cryptoWorker.getStatus()]);
@@ -310,9 +399,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       unsubSession?.();
       unsubEndpoints?.();
     };
-  }, [announceNotice, cryptoWorker, extension, refreshHealth]);
+  }, [announceNotice, cryptoWorker, extension, refreshHealth, startHealthRequest]);
 
   const activeCAddress = identity?.c_address ?? null;
+
+  useEffect(() => {
+    statusRef.current = status;
+    activeCAddressRef.current = activeCAddress;
+  }, [activeCAddress, status]);
 
   useEffect(() => {
     if (status !== "unlocked" || !activeCAddress || surface === "confirm") return;
@@ -504,13 +598,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (extension?.onboardingDraft) {
         await extension.onboardingDraft.clear();
       }
+      const willTriggerActiveEffect =
+        surface !== "confirm" &&
+        snap.status === "unlocked" &&
+        (statusRef.current !== "unlocked" ||
+          activeCAddressRef.current !== updatedIdentity.c_address);
+
       setOnboardingCompletePending(Boolean(params.holdReadyStep));
       setStatus(snap.status);
       setIdentity(updatedIdentity);
       setWasmVersion(snap.wasmVersion);
       setAutoLockMinutesState(snap.autoLockMinutes);
 
-      await Promise.all([refreshHealth(), refreshWalletData(deployed.c_address)]);
+      if (willTriggerActiveEffect) {
+        await refreshHealth();
+      } else {
+        await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+      }
       if (!params.holdReadyStep) {
         announceNotice(
           "success",
@@ -530,6 +634,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       refreshWalletData,
       loadStellarXdr,
       stroops,
+      surface,
       turqApi,
     ],
   );
@@ -578,10 +683,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         updatedIdentity = rebound.identity;
       }
     }
+    const willTriggerActiveEffect =
+      surface !== "confirm" &&
+      statusRef.current === "unlocked" &&
+      activeCAddressRef.current !== updatedIdentity.c_address;
+
     setIdentity(updatedIdentity);
-    await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+    if (willTriggerActiveEffect) {
+      await refreshHealth();
+    } else {
+      await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
+    }
     return deployed;
-  }, [cryptoWorker, identity, refreshHealth, refreshWalletData, stroops, turqApi]);
+  }, [cryptoWorker, identity, refreshHealth, refreshWalletData, stroops, surface, turqApi]);
 
   const fundFromFaucet = useCallback(async () => {
     if (!identity?.c_address) return;
