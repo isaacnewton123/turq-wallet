@@ -1,6 +1,6 @@
 //! Shared application state and orchestration helpers for REST and MCP handlers.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -17,6 +17,7 @@ use turq_types::{
 };
 
 use crate::{
+    activity::INDEXER_TIMEOUT,
     auditor::ClassicAuditor,
     config::ServerConfig,
     dapps::is_verified_contract,
@@ -46,6 +47,8 @@ pub struct AppState {
     pub relayer: Arc<Relayer>,
     /// Classic `G...` quantum exposure and regulated-asset auditor.
     pub auditor: ClassicAuditor,
+    /// Shared HTTP client for StellarExpert activity indexer requests.
+    pub stellar_expert_http: reqwest::Client,
     /// Rate limiter for deploy and faucet endpoints.
     pub rate_limiter: Arc<EndpointRateLimiter>,
     /// Real-time SSE broadcast hub for approval events.
@@ -70,6 +73,15 @@ impl AppState {
             config.network_passphrase.clone(),
             rpc.clone(),
         )?;
+        let stellar_expert_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(INDEXER_TIMEOUT)
+            .build()
+            .map_err(|e| {
+                AppError::Internal(format!(
+                    "failed to initialize StellarExpert HTTP client: {e}"
+                ))
+            })?;
         let rate_limiter = Arc::new(EndpointRateLimiter::from_config(&config));
         let (sse_tx, _) = broadcast::channel(256);
 
@@ -79,6 +91,7 @@ impl AppState {
             rpc,
             relayer,
             auditor,
+            stellar_expert_http,
             rate_limiter,
             sse_tx,
         });

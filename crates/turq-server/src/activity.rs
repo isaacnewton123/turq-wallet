@@ -27,7 +27,7 @@ use crate::{
 };
 
 const RPC_EVENT_LOOKBACK_LEDGERS: u32 = 500;
-const INDEXER_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const INDEXER_TIMEOUT: Duration = Duration::from_secs(5);
 const RPC_EVENTS_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Parsed semantic summary of a Soroban contract invocation.
@@ -691,6 +691,7 @@ fn decode_contract_event(
 }
 
 async fn fetch_stellar_expert_items(
+    client: &reqwest::Client,
     base_url: Option<&str>,
     c_address: &str,
     relayer_g: &str,
@@ -706,13 +707,6 @@ async fn fetch_stellar_expert_items(
         "{}/tx?account={c_address}&order=desc&limit={fetch_limit}",
         base.trim_end_matches('/')
     );
-    let Ok(client) = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(INDEXER_TIMEOUT)
-        .build()
-    else {
-        return Vec::new();
-    };
 
     let resp = match client.get(&url).send().await {
         Ok(r) if r.status().is_success() => r,
@@ -1064,6 +1058,7 @@ pub async fn fetch_wallet_activity(
 
     let (indexer_items, rpc_items, approvals_res, logs_res) = tokio::join!(
         fetch_stellar_expert_items(
+            &state.stellar_expert_http,
             state.config.stellar_expert_api_url.as_deref(),
             c_address,
             state.relayer.g_address(),
