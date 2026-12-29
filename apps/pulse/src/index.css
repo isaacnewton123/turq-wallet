@@ -30,15 +30,16 @@
   --well: #ebf0f5;
   --container-high: #e0e8f0;
   --hairline: #d6e0ea;
+  --input-border: #6b7c8e;
   --ink: #0f172a;
   --muted: #516173;
-  --primary: #0284c7;
+  --primary: #0369a1;
   --on-primary: #ffffff;
   --secondary-container: #e0f2fe;
   --on-secondary-container: #075985;
   --accent: #059669;
   --success: #047857;
-  --caution: #b45309;
+  --caution: #92400e;
   --danger: #b91c1c;
   --danger-container: #fee2e2;
   --on-danger-container: #991b1b;
@@ -51,6 +52,7 @@
   --well: #161e29;
   --container-high: #1e2836;
   --hairline: #222e3d;
+  --input-border: #64748b;
   --ink: #eef3f7;
   --muted: #8fa3b8;
   --primary: #38bdf8;
@@ -74,6 +76,7 @@
   --color-well: var(--well);
   --color-container-high: var(--container-high);
   --color-hairline: var(--hairline);
+  --color-input-border: var(--input-border);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-primary: var(--primary);
