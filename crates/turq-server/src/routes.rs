@@ -518,15 +518,42 @@ struct SponsorTxResponse {
 async fn sponsor_tx_handler(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
-    Json(req): Json<SponsorTxRequest>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    raw_body: Bytes,
 ) -> Result<Json<SponsorTxResponse>, AppError> {
-    let c_address = verify_sponsored_wallet_transaction(
+    let req: SponsorTxRequest = serde_json::from_slice(&raw_body)
+        .map_err(|e| AppError::invalid_input(format!("invalid sponsor tx JSON: {e}")))?;
+
+    let verified = verify_sponsored_wallet_transaction(
         &state.db,
         &req.signed_tx_xdr,
         &state.config.network_passphrase,
         &state.relayer.public_key_bytes(),
     )
     .await?;
+
+    if verified.requires_admin_proof {
+        verify_admin_request(
+            &state.db,
+            &headers,
+            &method,
+            &uri,
+            &raw_body,
+            Some(&verified.c_address),
+        )
+        .await?;
+
+        if verified.is_frozen {
+            return Err(AppError::forbidden(
+                "WALLET_FROZEN",
+                "cannot sponsor footprint operation while Emergency Freeze is active",
+            ));
+        }
+    }
+
+    let c_address = verified.c_address;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
     let factory_id = state.relayer.current_factory_id().await.ok().flatten();
