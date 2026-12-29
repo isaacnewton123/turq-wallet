@@ -16,7 +16,7 @@ use turq_types::{
 };
 
 use crate::{
-    db::{ActivityLogRow, ApprovalRecord},
+    db::{ActivityLogRow, ApprovalActivityRow},
     error::AppError,
     state::{short_addr, AppState},
     stellar_rpc::{GetEventsFilter, RpcEventItem},
@@ -1014,7 +1014,7 @@ fn activity_log_to_item(row: ActivityLogRow) -> Option<WalletActivityItem> {
     })
 }
 
-fn approval_to_item(a: ApprovalRecord) -> WalletActivityItem {
+fn approval_to_item(a: ApprovalActivityRow) -> WalletActivityItem {
     let kind = match a.kind {
         turq_types::ApprovalKind::Transfer => WalletActivityKind::Transfer,
         turq_types::ApprovalKind::ContractCall => WalletActivityKind::ContractCall,
@@ -1080,7 +1080,7 @@ pub async fn fetch_wallet_activity(
         ),
         state
             .db
-            .list_approvals_for_wallet(c_address, None, capped as u32),
+            .list_approval_activity_for_wallet(c_address, capped as u32),
         state
             .db
             .list_activity_log_for_wallet(c_address, capped as u32),
