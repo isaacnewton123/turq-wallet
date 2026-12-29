@@ -169,6 +169,40 @@ describe("turq-crypto WASM inside extension bundle", () => {
       signer.free();
     }
 
+    // Seed-based hydration via take_seed() once + WasmUnlockedSigner.from_seed()
+    const freshSigner = WasmUnlockedSigner.unlock(created.vault_json, TEST_PASSPHRASE);
+    let seed: Uint8Array;
+    try {
+      seed = freshSigner.take_seed();
+      expect(seed).toBeInstanceOf(Uint8Array);
+      expect(seed).toHaveLength(32);
+      // Seed can only be extracted once
+      expect(() => freshSigner.take_seed()).toThrow();
+    } finally {
+      freshSigner.lock();
+      freshSigner.free();
+    }
+
+    const wrongSeed = new Uint8Array(seed);
+    wrongSeed[0] = (wrongSeed[0] ?? 0) ^ 0xff;
+    expect(() => WasmUnlockedSigner.from_seed(created.vault_json, wrongSeed)).toThrow();
+    expect(() => WasmUnlockedSigner.from_seed(created.vault_json, new Uint8Array(16))).toThrow();
+
+    const seedSigner = WasmUnlockedSigner.from_seed(created.vault_json, seed);
+    seed.fill(0);
+    wrongSeed.fill(0);
+    try {
+      expect(() => seedSigner.take_seed()).toThrow();
+      expect(seedSigner.sign_soroban_auth(payloadHex)).toBe(sorobanSig);
+      expect(seedSigner.sign_offchain_message("https://example.org", ts, msg)).toBe(msgSig);
+      expect(
+        seedSigner.sign_admin_proof(ts, "POST", "/api/v1/freeze", '{"freeze":true}', "nonce-1"),
+      ).toBe(adminSig);
+    } finally {
+      seedSigner.lock();
+      seedSigner.free();
+    }
+
     expect(() =>
       wasm_sign_offchain_message(
         created.vault_json,

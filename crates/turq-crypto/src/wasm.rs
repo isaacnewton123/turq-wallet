@@ -2,10 +2,13 @@
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
 
 use crate::address::{derive_account_salt, derive_smart_account_address};
 use crate::error::CryptoError;
-use crate::keys::{TurqKeypair, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
+use crate::keys::{
+    MlDsaSeed, TurqKeypair, ML_DSA_65_PK_LEN, ML_DSA_65_SEED_LEN, ML_DSA_65_SIG_LEN,
+};
 use crate::mnemonic::SecretMnemonic;
 use crate::signing::{compute_offchain_message_digest, sign_admin_proof, verify_offchain_message};
 use crate::vault::{EncryptedVault, VaultParams};
@@ -47,19 +50,30 @@ fn decrypt_vault(
     Ok((vault, mnemonic))
 }
 
+fn unlock_seed_and_keypair(
+    vault_json: &str,
+    passphrase: &str,
+) -> Result<(EncryptedVault, MlDsaSeed, TurqKeypair), JsValue> {
+    let vault: EncryptedVault =
+        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let (_mnemonic, seed, keypair) = vault
+        .decrypt_seed_and_keypair(passphrase)
+        .map_err(to_js_error)?;
+    Ok((vault, seed, keypair))
+}
+
 fn unlock_keypair(
     vault_json: &str,
     passphrase: &str,
 ) -> Result<(EncryptedVault, TurqKeypair), JsValue> {
-    let vault: EncryptedVault =
-        serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let (_mnemonic, keypair) = vault.decrypt_keypair(passphrase).map_err(to_js_error)?;
+    let (vault, _seed, keypair) = unlock_seed_and_keypair(vault_json, passphrase)?;
     Ok((vault, keypair))
 }
 
 struct UnlockedSignerState {
     keypair: TurqKeypair,
     c_address: String,
+    seed: Option<MlDsaSeed>,
 }
 
 /// Unlocked in-memory ML-DSA-65 signer handle kept inside WASM linear memory.
@@ -78,6 +92,12 @@ impl WasmUnlockedSigner {
             .as_ref()
             .ok_or_else(|| JsValue::from_str("signer is locked"))
     }
+
+    fn active_state_mut(&mut self) -> Result<&mut UnlockedSignerState, JsValue> {
+        self.inner
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("signer is locked"))
+    }
 }
 
 #[wasm_bindgen]
@@ -85,13 +105,57 @@ impl WasmUnlockedSigner {
     /// Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
     #[wasm_bindgen]
     pub fn unlock(vault_json: &str, passphrase: &str) -> Result<WasmUnlockedSigner, JsValue> {
-        let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
+        let (vault, seed, keypair) = unlock_seed_and_keypair(vault_json, passphrase)?;
         Ok(Self {
             inner: Some(UnlockedSignerState {
                 keypair,
                 c_address: vault.c_address,
+                seed: Some(seed),
             }),
         })
+    }
+
+    /// Expands a cached signer handle directly from a 32-byte ML-DSA-65 seed (`ξ`) without
+    /// running Argon2id, verifying that the derived public key matches the vault `ml_dsa_pk_hex`.
+    #[wasm_bindgen]
+    pub fn from_seed(vault_json: &str, seed_bytes: Vec<u8>) -> Result<WasmUnlockedSigner, JsValue> {
+        let seed_buf = Zeroizing::new(seed_bytes);
+        if seed_buf.len() != ML_DSA_65_SEED_LEN {
+            return Err(JsValue::from_str("expected 32-byte ML-DSA-65 seed"));
+        }
+        let mut seed_arr = [0u8; ML_DSA_65_SEED_LEN];
+        seed_arr.copy_from_slice(&seed_buf);
+        let seed = MlDsaSeed::from_bytes(seed_arr);
+        let vault: EncryptedVault =
+            serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let keypair = vault.expand_keypair_from_seed(&seed).map_err(to_js_error)?;
+        Ok(Self {
+            inner: Some(UnlockedSignerState {
+                keypair,
+                c_address: vault.c_address,
+                seed: None,
+            }),
+        })
+    }
+
+    /// Returns the 32-byte ML-DSA-65 seed once after [`WasmUnlockedSigner::unlock`] and
+    /// immediately drops and zeroizes the internal copy inside WASM memory.
+    #[wasm_bindgen]
+    pub fn take_seed(&mut self) -> Result<Vec<u8>, JsValue> {
+        let state = self.active_state_mut()?;
+        let seed = state
+            .seed
+            .take()
+            .ok_or_else(|| JsValue::from_str("signing seed unavailable"))?;
+        Ok(seed.as_bytes().to_vec())
+    }
+
+    /// Drops and zeroizes any cached 32-byte seed without locking the expanded signer.
+    #[wasm_bindgen]
+    pub fn clear_seed(&mut self) {
+        if let Some(state) = self.inner.as_mut() {
+            state.seed = None;
+        }
     }
 
     /// Returns the public identity JSON metadata for this unlocked signer without exposing secrets.

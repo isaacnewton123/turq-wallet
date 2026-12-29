@@ -2,6 +2,7 @@ import type {
   AdminProofResult,
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
+  VaultStatusWithSeed,
   WorkerMethod,
 } from "@turq/wallet-core";
 import { CryptoWorkerClient } from "@turq/wallet-core/crypto/worker-client";
@@ -15,7 +16,7 @@ import {
   touchBackgroundSession,
 } from "@/lib/extension-bridge";
 
-class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
+export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
   private initPromise: Promise<void> | null = null;
 
   constructor() {
@@ -55,22 +56,31 @@ class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
   }
 
   override async getStatus(): Promise<VaultStatusSnapshot> {
-    await this.ensureInitialized();
+    const [, bg] = await Promise.all([this.ensureInitialized(), getBackgroundSession()]);
+    if (bg.unlocked && (bg.signingSeed || bg.passphrase)) {
+      const seed = bg.signingSeed;
+      try {
+        const hydrated = await this.rawCall<VaultStatusSnapshot>(
+          {
+            type: "HYDRATE_SESSION",
+            passphrase: bg.passphrase ?? "",
+            autoLockMinutes: bg.autoLockMinutes,
+            signingSeed: seed ?? undefined,
+            publicKeyHex: bg.publicKeyHex ?? undefined,
+            skipIfUnlocked: true,
+          },
+          seed ? [seed.buffer] : undefined,
+        );
+        if (hydrated.status !== "unlocked") {
+          await clearBackgroundSession();
+        }
+        await mirrorPublicIdentity(hydrated.identity);
+        return hydrated;
+      } finally {
+        seed?.fill(0);
+      }
+    }
     const localSnap = await this.rawCall<VaultStatusSnapshot>({ type: "GET_STATUS" });
-    if (localSnap.status === "unlocked") {
-      await mirrorPublicIdentity(localSnap.identity);
-      return localSnap;
-    }
-    const bg = await getBackgroundSession();
-    if (bg.unlocked && bg.passphrase && localSnap.status === "locked") {
-      const hydrated = await this.rawCall<VaultStatusSnapshot>({
-        type: "HYDRATE_SESSION",
-        passphrase: bg.passphrase,
-        autoLockMinutes: bg.autoLockMinutes,
-      });
-      await mirrorPublicIdentity(hydrated.identity);
-      return hydrated;
-    }
     await mirrorPublicIdentity(localSnap.identity);
     return {
       ...localSnap,
@@ -84,12 +94,25 @@ class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
     factoryCAddress: string;
     networkPassphrase: string;
   }): Promise<VaultStatusSnapshot> {
-    const snap = await super.createOrImportVault(params);
-    await Promise.all([
-      mirrorPublicIdentity(snap.identity),
-      setBackgroundUnlockedSession(params.passphrase, snap.autoLockMinutes),
-      clearOnboardingDraft(),
-    ]);
+    const res = await this.call<VaultStatusWithSeed>({
+      type: "CREATE_OR_IMPORT_VAULT",
+      ...params,
+      includeSigningSeed: true,
+    });
+    const { signingSeed, ...snap } = res;
+    try {
+      const seedMeta =
+        signingSeed && snap.identity?.public_key_hex
+          ? { signingSeed, publicKeyHex: snap.identity.public_key_hex }
+          : undefined;
+      await Promise.all([
+        mirrorPublicIdentity(snap.identity),
+        setBackgroundUnlockedSession(params.passphrase, snap.autoLockMinutes, seedMeta),
+        clearOnboardingDraft(),
+      ]);
+    } finally {
+      signingSeed?.fill(0);
+    }
     return snap;
   }
 
@@ -105,12 +128,26 @@ class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
 
   override async unlockVault(passphrase: string): Promise<VaultStatusSnapshot> {
     const bg = await getBackgroundSession();
-    const snap = await super.unlockVault(passphrase);
-    await this.rawCall({ type: "SET_AUTO_LOCK_MINUTES", minutes: bg.autoLockMinutes });
-    await Promise.all([
-      mirrorPublicIdentity(snap.identity),
-      setBackgroundUnlockedSession(passphrase, bg.autoLockMinutes),
-    ]);
+    bg.signingSeed?.fill(0);
+    const res = await this.call<VaultStatusWithSeed>({
+      type: "UNLOCK_VAULT",
+      passphrase,
+      includeSigningSeed: true,
+    });
+    const { signingSeed, ...snap } = res;
+    try {
+      await this.rawCall({ type: "SET_AUTO_LOCK_MINUTES", minutes: bg.autoLockMinutes });
+      const seedMeta =
+        signingSeed && snap.identity?.public_key_hex
+          ? { signingSeed, publicKeyHex: snap.identity.public_key_hex }
+          : undefined;
+      await Promise.all([
+        mirrorPublicIdentity(snap.identity),
+        setBackgroundUnlockedSession(passphrase, bg.autoLockMinutes, seedMeta),
+      ]);
+    } finally {
+      signingSeed?.fill(0);
+    }
     return { ...snap, autoLockMinutes: bg.autoLockMinutes };
   }
 
