@@ -14,7 +14,14 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  FieldsetGroup,
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { formatActionableError, turqApi } from "@/lib/api-client";
@@ -87,6 +94,16 @@ export function AgentsView() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
 
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+  >();
+  const perTxRef = useRef<HTMLInputElement>(null);
+  const dailyRef = useRef<HTMLInputElement>(null);
+  const firstScopeRef = useRef<HTMLInputElement>(null);
+  const recipientsRef = useRef<HTMLInputElement>(null);
+  const contractsRef = useRef<HTMLInputElement>(null);
+  const restrictionsDetailsRef = useRef<HTMLDetailsElement>(null);
+
   const webOrigin = useSyncExternalStore(
     emptySubscribe,
     () => window.location.origin,
@@ -145,6 +162,7 @@ export function AgentsView() {
   };
 
   const toggleScope = (scope: TokenScope) => {
+    clearError("scopes");
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
@@ -173,23 +191,30 @@ export function AgentsView() {
     e.preventDefault();
     if (createBusy) return;
 
-    if (scopes.length === 0) {
-      announceNotice("error", "Select at least one permission for this assistant.");
-      return;
-    }
+    const nextErrors: FieldErrors<
+      "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+    > = {};
 
-    let perTxStroops: bigint;
-    let dailyStroops: bigint;
+    let perTxStroops: bigint | null = null;
     try {
       perTxStroops = parseUnits7ToStroops(perTxXlm);
+    } catch (err) {
+      nextErrors.perTx = formatActionableError(err);
+    }
+
+    let dailyStroops: bigint | null = null;
+    try {
       dailyStroops = parseUnits7ToStroops(dailyXlm);
     } catch (err) {
-      announceNotice("error", formatActionableError(err));
-      return;
+      nextErrors.daily = formatActionableError(err);
     }
-    if (perTxStroops > dailyStroops) {
-      announceNotice("error", "Max per request cannot be higher than the daily limit.");
-      return;
+
+    if (perTxStroops !== null && dailyStroops !== null && perTxStroops > dailyStroops) {
+      nextErrors.perTx = "Max per request cannot be higher than the daily limit.";
+    }
+
+    if (scopes.length === 0) {
+      nextErrors.scopes = "Select at least one permission for this assistant.";
     }
 
     const recipients = allowedRecipientsText
@@ -198,8 +223,8 @@ export function AgentsView() {
       .filter(Boolean);
     for (const r of recipients) {
       if (!isValidRecipientAddress(r)) {
-        announceNotice("error", `"${r}" is not a valid G… or C… Stellar address.`);
-        return;
+        nextErrors.recipients = `"${r}" is not a valid G… or C… Stellar address.`;
+        break;
       }
     }
 
@@ -209,10 +234,27 @@ export function AgentsView() {
       .filter(Boolean);
     for (const c of contracts) {
       if (!isValidCAddress(c)) {
-        announceNotice("error", `"${c}" is not a valid C… app contract address.`);
-        return;
+        nextErrors.contracts = `"${c}" is not a valid C… app contract address.`;
+        break;
       }
     }
+
+    if (Object.keys(nextErrors).length > 0 || perTxStroops === null || dailyStroops === null) {
+      setErrors(nextErrors);
+      if ((nextErrors.recipients || nextErrors.contracts) && restrictionsDetailsRef.current) {
+        restrictionsDetailsRef.current.open = true;
+      }
+      focusFirstInvalidField(["perTx", "daily", "scopes", "recipients", "contracts"], nextErrors, {
+        perTx: perTxRef,
+        daily: dailyRef,
+        scopes: firstScopeRef,
+        recipients: recipientsRef,
+        contracts: contractsRef,
+      });
+      return;
+    }
+
+    clearAllErrors();
 
     setCreateBusy(true);
     try {
@@ -658,7 +700,7 @@ export function AgentsView() {
             testId="manual-agent-setup-details"
           >
             <div className="space-y-5">
-              <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
+              <form onSubmit={(e) => void handleCreateToken(e)} noValidate className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="lg:col-span-2">
                     <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
@@ -674,56 +716,75 @@ export function AgentsView() {
                     />
                   </div>
 
-                  <div>
-                    <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
-                      Max per request (XLM)
-                    </label>
-                    <input
-                      id="agent-pertx"
-                      type="text"
-                      inputMode="decimal"
-                      value={perTxXlm}
-                      onChange={(e) => setPerTxXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
+                  <FormField
+                    id="agent-pertx"
+                    label="Max per request (XLM)"
+                    error={errors.perTx}
+                  >
+                    {(fieldProps) => (
+                      <input
+                        {...fieldProps}
+                        ref={perTxRef}
+                        type="text"
+                        inputMode="decimal"
+                        value={perTxXlm}
+                        onChange={(e) => {
+                          setPerTxXlm(e.target.value);
+                          clearError("perTx");
+                        }}
+                        className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
+                          errors.perTx ? "border-danger" : "border-hairline"
+                        }`}
+                      />
+                    )}
+                  </FormField>
 
-                  <div>
-                    <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
-                      Daily budget (XLM)
-                    </label>
-                    <input
-                      id="agent-daily"
-                      type="text"
-                      inputMode="decimal"
-                      value={dailyXlm}
-                      onChange={(e) => setDailyXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
+                  <FormField
+                    id="agent-daily"
+                    label="Daily budget (XLM)"
+                    error={errors.daily}
+                  >
+                    {(fieldProps) => (
+                      <input
+                        {...fieldProps}
+                        ref={dailyRef}
+                        type="text"
+                        inputMode="decimal"
+                        value={dailyXlm}
+                        onChange={(e) => {
+                          setDailyXlm(e.target.value);
+                          clearError("daily");
+                        }}
+                        className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
+                          errors.daily ? "border-danger" : "border-hairline"
+                        }`}
+                      />
+                    )}
+                  </FormField>
                 </div>
 
-                <div>
-                  <span className="block text-xs font-medium text-ink">What this assistant can do</span>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {ALL_SCOPES.map((item) => (
-                      <label
-                        key={item.scope}
-                        htmlFor={`scope-${item.scope}`}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
-                      >
-                        <input
-                          id={`scope-${item.scope}`}
-                          type="checkbox"
-                          checked={scopes.includes(item.scope)}
-                          onChange={() => toggleScope(item.scope)}
-                          className="h-3.5 w-3.5 accent-[var(--primary)]"
-                        />
-                        {item.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                <FieldsetGroup
+                  legend="What this assistant can do"
+                  error={errors.scopes}
+                >
+                  {ALL_SCOPES.map((item, idx) => (
+                    <label
+                      key={item.scope}
+                      htmlFor={`scope-${item.scope}`}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs text-ink"
+                    >
+                      <input
+                        ref={idx === 0 ? firstScopeRef : undefined}
+                        id={`scope-${item.scope}`}
+                        type="checkbox"
+                        checked={scopes.includes(item.scope)}
+                        onChange={() => toggleScope(item.scope)}
+                        className="h-3.5 w-3.5 accent-[var(--primary)]"
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </FieldsetGroup>
 
                 {/* Dropdown-free Pill Selector for Access Expiration */}
                 <div className="space-y-2">
@@ -755,35 +816,56 @@ export function AgentsView() {
                   </div>
                 </div>
 
-                <TechDetails label="Optional recipient &amp; app restrictions">
+                <TechDetails
+                  label="Optional recipient &amp; app restrictions"
+                  detailsRef={restrictionsDetailsRef}
+                >
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
-                        Only allow sending to (G… / C…)
-                      </label>
-                      <input
-                        id="agent-recipients"
-                        type="text"
-                        value={allowedRecipientsText}
-                        onChange={(e) => setAllowedRecipientsText(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                      />
-                    </div>
+                    <FormField
+                      id="agent-recipients"
+                      label="Only allow sending to (G… / C…)"
+                      error={errors.recipients}
+                    >
+                      {(fieldProps) => (
+                        <input
+                          {...fieldProps}
+                          ref={recipientsRef}
+                          type="text"
+                          value={allowedRecipientsText}
+                          onChange={(e) => {
+                            setAllowedRecipientsText(e.target.value);
+                            clearError("recipients");
+                          }}
+                          placeholder="Optional"
+                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink ${
+                            errors.recipients ? "border-danger" : "border-hairline"
+                          }`}
+                        />
+                      )}
+                    </FormField>
 
-                    <div>
-                      <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
-                        Only allow apps (C…)
-                      </label>
-                      <input
-                        id="agent-contracts"
-                        type="text"
-                        value={allowedContractsText}
-                        onChange={(e) => setAllowedContractsText(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
-                      />
-                    </div>
+                    <FormField
+                      id="agent-contracts"
+                      label="Only allow apps (C…)"
+                      error={errors.contracts}
+                    >
+                      {(fieldProps) => (
+                        <input
+                          {...fieldProps}
+                          ref={contractsRef}
+                          type="text"
+                          value={allowedContractsText}
+                          onChange={(e) => {
+                            setAllowedContractsText(e.target.value);
+                            clearError("contracts");
+                          }}
+                          placeholder="Optional"
+                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink ${
+                            errors.contracts ? "border-danger" : "border-hairline"
+                          }`}
+                        />
+                      )}
+                    </FormField>
                   </div>
                 </TechDetails>
 

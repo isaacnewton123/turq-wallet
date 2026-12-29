@@ -8,7 +8,8 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormField, focusFirstInvalidField, useFormErrors } from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -80,6 +81,8 @@ export function AuditView() {
   const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
   const [copiedXdr, setCopiedXdr] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
+  const { errors, setError, clearError } = useFormErrors<"gAddress">();
+  const gAddressRef = useRef<HTMLInputElement>(null);
 
   const applyAuditReport = useCallback((res: ClassicAuditReport) => {
     setReport(res);
@@ -91,9 +94,12 @@ export function AuditView() {
     async (targetG: string) => {
       const clean = targetG.trim();
       if (!isValidGAddress(clean)) {
-        announceNotice("error", "Enter a classic Stellar address starting with G.");
+        const message = "Enter a classic Stellar address starting with G.";
+        setError("gAddress", message);
+        focusFirstInvalidField(["gAddress"], { gAddress: message }, { gAddress: gAddressRef });
         return;
       }
+      clearError("gAddress");
       setLoading(true);
       try {
         applyAuditReport(await turqApi.auditClassicAccount(clean));
@@ -103,7 +109,7 @@ export function AuditView() {
         setLoading(false);
       }
     },
-    [announceNotice, applyAuditReport],
+    [announceNotice, applyAuditReport, clearError, setError],
   );
 
   useEffect(() => {
@@ -184,30 +190,43 @@ export function AuditView() {
             e.preventDefault();
             void runAudit(gAddressInput);
           }}
+          noValidate
           className="space-y-3"
         >
-          <label htmlFor="audit-g-input" className="block text-xs font-medium text-ink">
-            Classic Stellar address (G…)
-          </label>
-          <div className={`flex gap-2.5 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"}`}>
-            <input
-              id="audit-g-input"
-              type="text"
-              value={gAddressInput}
-              onChange={(e) => setGAddressInput(e.target.value)}
-              placeholder="Paste G… address to check"
-              spellCheck={false}
-              className="min-w-0 w-full rounded-2xl border border-hairline bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:flex-1 sm:text-sm"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:text-sm"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              {loading ? "Checking…" : "Check account"}
-            </button>
-          </div>
+          <FormField
+            id="audit-g-input"
+            label="Classic Stellar address (G…)"
+            error={errors.gAddress}
+            className="space-y-3"
+          >
+            {(fieldProps) => (
+              <div className={`flex gap-2.5 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"}`}>
+                <input
+                  {...fieldProps}
+                  ref={gAddressRef}
+                  type="text"
+                  value={gAddressInput}
+                  onChange={(e) => {
+                    setGAddressInput(e.target.value);
+                    clearError("gAddress");
+                  }}
+                  placeholder="Paste G… address to check"
+                  spellCheck={false}
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted/60 sm:flex-1 sm:text-sm ${
+                    errors.gAddress ? "border-danger" : "border-hairline"
+                  }`}
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:text-sm"
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  {loading ? "Checking…" : "Check account"}
+                </button>
+              </div>
+            )}
+          </FormField>
         </form>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">

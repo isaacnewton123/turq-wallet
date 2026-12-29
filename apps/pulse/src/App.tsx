@@ -10,7 +10,7 @@ import {
   Sun,
   Wallet,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -92,6 +92,8 @@ export default function App() {
   const [txStep, setTxStep] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
+  const actionErrorId = useId();
+  const amountInputRef = useRef<HTMLInputElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
@@ -245,6 +247,7 @@ export default function App() {
 
   const handlePreset = (pct: number) => {
     if (maxForAction <= 0n) return;
+    setActionError(null);
     const part = (maxForAction * BigInt(pct)) / 100n;
     setAmountInput(part > 0n ? formatStroopsExact(part) : "0");
   };
@@ -261,14 +264,17 @@ export default function App() {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Invalid amount.");
+      amountInputRef.current?.focus();
       return;
     }
     if (vaultAction === "withdraw" && stroops > activeVaultStroops) {
       setActionError(`Amount exceeds your ${activeAsset.symbol} vault balance.`);
+      amountInputRef.current?.focus();
       return;
     }
     if (vaultAction === "deposit" && stroops > activeWalletStroops) {
       setActionError(`Amount exceeds your available wallet ${activeAsset.symbol} balance.`);
+      amountInputRef.current?.focus();
       return;
     }
 
@@ -482,6 +488,7 @@ export default function App() {
 
         {actionError && (
           <div
+            id={actionErrorId}
             role="alert"
             className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
           >
@@ -592,13 +599,21 @@ export default function App() {
                 Amount ({activeAsset.symbol})
               </label>
               <input
+                ref={amountInputRef}
                 id="pulse-vault-amount"
                 type="text"
                 inputMode="decimal"
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  if (actionError) setActionError(null);
+                }}
                 placeholder="0.00"
-                className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted/50"
+                aria-invalid={Boolean(actionError)}
+                aria-describedby={actionError ? actionErrorId : undefined}
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted/50 ${
+                  actionError ? "border-danger" : "border-hairline"
+                }`}
               />
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {[25, 50, 75, 100].map((pct) => (
