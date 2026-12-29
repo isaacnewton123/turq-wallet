@@ -156,7 +156,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, unit tests, build, and E2E
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run compile && bun run test && bun run build:all
+cd apps/extension && bun run wasm:sync && bun run compile && bun run test && bun run build:all && bun run test:e2e
 cd apps/pulse && bun run typecheck && bun run test && bun run build
 
 # 6. Mintlify documentation validation
