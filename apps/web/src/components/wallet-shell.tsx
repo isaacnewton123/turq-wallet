@@ -62,12 +62,14 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/approve/") ||
     pathname.startsWith("/pair/");
 
+  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
+
   if (isFullScreenReviewRoute) {
     return (
       <>
         {modalTarget?.mode === "user" && <FullTxApprovalView />}
         {freezeModalOpen && <FullPauseApprovalView />}
-        <div hidden={modalTarget?.mode === "user" || freezeModalOpen}>
+        <div hidden={showingFullAction} aria-hidden={showingFullAction || undefined}>
           {children}
         </div>
       </>
@@ -92,6 +94,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </header>
         <main
           id="main-workspace"
+          tabIndex={-1}
           className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-10"
         >
           <div className="w-full min-w-0">{children}</div>
@@ -102,9 +105,13 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface text-ink">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex min-h-screen items-center justify-center bg-surface text-ink"
+      >
         <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
-      </div>
+      </main>
     );
   }
 
@@ -116,7 +123,6 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     return <UnlockScreen />;
   }
 
-  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
   const isFrozen = accountInfo?.is_frozen ?? false;
 
   return (
@@ -126,6 +132,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
 
       <div
         hidden={showingFullAction}
+        aria-hidden={showingFullAction || undefined}
         className="flex min-h-screen flex-col bg-surface text-ink"
       >
         <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
@@ -172,7 +179,8 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main
-          id="main-workspace"
+          id={showingFullAction ? undefined : "main-workspace"}
+          tabIndex={-1}
           className="mx-auto flex w-full min-w-0 max-w-[960px] flex-1 flex-col gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
         >
           {isFrozen && (

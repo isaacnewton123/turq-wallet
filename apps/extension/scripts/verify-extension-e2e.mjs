@@ -509,7 +509,7 @@ async function main() {
 
         // 3. WalletTour: non-modal (background not inert), refocuses on Next/Back, Escape restores focus
         await p.getByTestId("account-menu-trigger").click();
-        await p.getByRole("menuitem", { name: /guided tour|wallet tour/i }).click();
+        await p.getByTestId("account-menu-dropdown").getByRole("button", { name: /guided tour|wallet tour/i }).click();
         await p.getByTestId("wallet-tour-card").waitFor({ state: "visible" });
         const tourState = await p.evaluate(() => {
           const dialog = document.querySelector('[data-testid="wallet-tour-card"]');
@@ -539,8 +539,8 @@ async function main() {
         await p.keyboard.press("Escape");
         await p.getByTestId("wallet-tour-card").waitFor({ state: "detached" });
         assert.equal(
-          await p.evaluate(() => document.activeElement?.tagName),
-          "H1",
+          await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "account-menu-trigger",
         );
         console.log("  ✓ Extension ReceiveModal, TokenDetailSheet, and WalletTour keyboard accessibility verified");
       }
