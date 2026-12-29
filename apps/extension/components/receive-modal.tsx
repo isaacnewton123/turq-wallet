@@ -1,5 +1,6 @@
 import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccessibleDialog } from "@/components/accessible-dialog";
 import { useWallet } from "@/context/wallet-context";
 import { generateQrSvg } from "@/lib/qr";
 import { stellarExpertContractUrl } from "@/lib/stroops";
@@ -42,14 +43,6 @@ function ReceiveModalDialog({
     };
   }, [cAddress]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(cAddress);
@@ -62,19 +55,12 @@ function ReceiveModalDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 overscroll-contain"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <AccessibleDialog
+      modal={true}
+      onClose={onClose}
+      labelledBy="receive-modal-title"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 overflow-y-auto p-5 sm:p-6"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="receive-modal-title"
-        className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 overflow-y-auto p-5 sm:p-6"
-      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
@@ -150,7 +136,6 @@ function ReceiveModalDialog({
             Send XLM, USDC, or any supported Stellar Testnet token to this address.
           </p>
         </div>
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }

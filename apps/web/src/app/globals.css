@@ -163,6 +163,11 @@ a,
   outline-offset: 2px;
 }
 
+[role="dialog"][tabindex="-1"]:focus,
+[role="dialog"][tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 select,
 select option {
   background-color: var(--select-bg);
