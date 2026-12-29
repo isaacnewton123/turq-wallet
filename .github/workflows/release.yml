@@ -269,6 +269,7 @@ jobs:
         with:
           name: extension-zip-${{ matrix.browser }}
           path: apps/extension/.output/*.zip
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
