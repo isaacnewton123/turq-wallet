@@ -62,6 +62,10 @@ pub struct ServerConfig {
     pub sponsor_wallet_hourly_limit: usize,
     /// Global hourly cap on sponsored transaction submissions.
     pub sponsor_global_hourly_limit: usize,
+    /// Per-IP hourly cap on transaction preparation (Recording Mode simulation) requests.
+    pub prepare_ip_hourly_limit: usize,
+    /// Global hourly cap on transaction preparation (Recording Mode simulation) requests.
+    pub prepare_global_hourly_limit: usize,
     /// Per-IP hourly cap on browser pairing session starts.
     pub pairing_ip_hourly_limit: usize,
     /// Global hourly cap on browser pairing session starts.
@@ -101,6 +105,8 @@ impl Default for ServerConfig {
             sponsor_ip_hourly_limit: 60,
             sponsor_wallet_hourly_limit: 30,
             sponsor_global_hourly_limit: 300,
+            prepare_ip_hourly_limit: 60,
+            prepare_global_hourly_limit: 300,
             pairing_ip_hourly_limit: 30,
             pairing_global_hourly_limit: 300,
             mcp_allowed_hosts: vec![
@@ -243,6 +249,14 @@ impl ServerConfig {
             sponsor_global_hourly_limit: env_parse(
                 "TURQ_SPONSOR_GLOBAL_HOURLY_LIMIT",
                 defaults.sponsor_global_hourly_limit,
+            ),
+            prepare_ip_hourly_limit: env_parse(
+                "TURQ_PREPARE_IP_HOURLY_LIMIT",
+                defaults.prepare_ip_hourly_limit,
+            ),
+            prepare_global_hourly_limit: env_parse(
+                "TURQ_PREPARE_GLOBAL_HOURLY_LIMIT",
+                defaults.prepare_global_hourly_limit,
             ),
             pairing_ip_hourly_limit: env_parse(
                 "TURQ_PAIRING_IP_HOURLY_LIMIT",
