@@ -425,22 +425,6 @@ async function handleDappRpc(
       });
 
     case "turq:sign_auth_entry":
-      if (!isConnected) {
-        return {
-          ok: false,
-          error: {
-            code: 4100,
-            message: "Site is not connected to Turq Wallet. Connect first before requesting authorization.",
-          },
-        };
-      }
-      return queueDappApprovalPopup({
-        origin,
-        method,
-        dappParams: params,
-        tabId: sender.tab?.id,
-      });
-
     case "turq:sign_message":
     case "turq:sign_transaction":
       if (!isConnected || !identity) {
