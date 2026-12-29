@@ -222,7 +222,7 @@ export function WalletProvider({
   const refreshWalletData = useCallback(async (cAddress: string) => {
     const [acctRes, appRes, activityRes] = await Promise.allSettled([
       turqApi.getAccount(cAddress),
-      turqApi.listApprovals(cAddress),
+      turqApi.listApprovals(cAddress, (m, p, b) => cryptoWorker.signAdminProof(m, p, b)),
       turqApi.listAccountActivity(cAddress),
     ]);
     if (acctRes.status === "fulfilled") {
@@ -316,7 +316,7 @@ export function WalletProvider({
     let active = true;
     void Promise.allSettled([
       turqApi.getAccount(activeCAddress),
-      turqApi.listApprovals(activeCAddress),
+      turqApi.listApprovals(activeCAddress, (m, p, b) => cryptoWorker.signAdminProof(m, p, b)),
       turqApi.listAccountActivity(activeCAddress),
     ]).then(([acctRes, appRes, activityRes]) => {
       if (!active) return;
@@ -328,14 +328,18 @@ export function WalletProvider({
       }
       if (activityRes.status === "fulfilled") setActivity(activityRes.value);
     });
-    const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
-      void refreshWalletData(activeCAddress);
-      if (ev.status === "PENDING_APPROVAL") {
-        announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
-          action: { label: "Review", href: "/agents" },
-        });
-      }
-    });
+    const unsubscribe = turqApi.subscribeApprovalStream(
+      activeCAddress,
+      (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
+      (ev) => {
+        void refreshWalletData(activeCAddress);
+        if (ev.status === "PENDING_APPROVAL") {
+          announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
+            action: { label: "Review", href: "/agents" },
+          });
+        }
+      },
+    );
     return () => {
       active = false;
       unsubscribe();
