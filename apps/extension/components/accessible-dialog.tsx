@@ -60,7 +60,11 @@ export function AccessibleDialog({
     </div>
   );
 
-  const portalContent = modal ? (
+  const portalContent = !modal ? (
+    <div ref={portalRef} data-turq-dialog-portal="true">
+      {dialogElement}
+    </div>
+  ) : (
     <div
       ref={portalRef}
       data-turq-dialog-portal="true"
@@ -77,10 +81,6 @@ export function AccessibleDialog({
         }
       }}
     >
-      {dialogElement}
-    </div>
-  ) : (
-    <div ref={portalRef} data-turq-dialog-portal="true">
       {dialogElement}
     </div>
   );
