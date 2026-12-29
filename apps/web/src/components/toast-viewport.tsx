@@ -125,6 +125,7 @@ function ToastCard({
 export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
   return (
     <div
+      role="region"
       data-testid="toast-viewport"
       aria-label="Notifications"
       className="pointer-events-none fixed inset-x-4 top-[4.5rem] z-[70] flex flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"

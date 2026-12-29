@@ -63,7 +63,11 @@ export function UnlockScreen() {
         </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8"
+      >
         <article
           className={`surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden ${
             isCompact ? "p-5" : "p-7 sm:p-9"

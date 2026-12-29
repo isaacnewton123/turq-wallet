@@ -9,9 +9,15 @@ export default function PairAgentPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
-          Loading assistant connection request…
-        </div>
+        <main
+          id="main-workspace"
+          tabIndex={-1}
+          className="flex min-h-screen items-center justify-center bg-surface p-4 text-ink"
+        >
+          <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
+            Loading assistant connection request…
+          </div>
+        </main>
       }
     >
       <AgentPairView />

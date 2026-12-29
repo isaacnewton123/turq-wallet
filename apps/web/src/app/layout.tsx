@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
+import { SkipLink } from "@/components/skip-link";
 import { WalletShell } from "@/components/wallet-shell";
 import { WalletProvider } from "@/context/wallet-context";
 import "./globals.css";
@@ -61,14 +62,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full bg-surface text-ink font-sans">
-        <a href="#main-workspace" className="skip-link">
-          Skip to main workspace
-        </a>
+        <SkipLink />
         <Suspense
           fallback={
-            <div className="flex min-h-screen items-center justify-center bg-surface text-sm text-muted">
+            <main
+              id="main-workspace"
+              tabIndex={-1}
+              className="flex min-h-screen items-center justify-center bg-surface text-sm text-muted"
+            >
               Loading Turq Wallet…
-            </div>
+            </main>
           }
         >
           <WalletProvider>

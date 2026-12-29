@@ -120,6 +120,7 @@ function ToastCard({
 export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewportProps) {
   return (
     <div
+      role="region"
       data-testid="toast-viewport"
       aria-label="Notifications"
       className={
