@@ -16,7 +16,7 @@ import {
   DEFAULT_TESTNET_RPC_URL,
   STELLAR_TESTNET_PASSPHRASE,
   isValidRecipientAddress,
-} from "@/lib/stroops";
+} from "./stroops";
 
 export interface TwoPassPreviewResult {
   recordingTxXdr: string;

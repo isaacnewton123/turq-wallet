@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { turqApi, type AdminProofSigner } from "@/lib/api-client";
-import type { ApprovalSseEvent } from "@/lib/types";
+import type { ApprovalSseEvent } from "@turq/wallet-core";
 
 describe("turqApi approval read auth and SSE client", () => {
   afterEach(() => {

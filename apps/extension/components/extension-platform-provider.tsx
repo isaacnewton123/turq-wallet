@@ -22,16 +22,7 @@ import {
   subscribeSessionEvents,
   syncBackgroundBadgeCount,
 } from "@/lib/extension-bridge";
-import { generateQrSvg } from "@/lib/qr";
-import {
-  getCachedEndpoints,
-  getStellarRpcUrl,
-  getTurqApiBaseUrl,
-  getWebAppUrl,
-  loadStoredEndpoints,
-  saveStoredEndpoints,
-  subscribeEndpointsChanged,
-} from "@/lib/runtime-config";
+import { generateQrSvg } from "@turq/wallet-core/qr";
 import {
   ACCOUNT_MENU_SR_LABEL,
   DEFAULT_LOCAL_API_URL,
@@ -59,9 +50,18 @@ import {
   stellarExpertTxUrl,
   stellarLabTxUrl,
   truncateStrKey,
-} from "@/lib/stroops";
-import { enqueueToast, removeToast } from "@/lib/toast-queue";
-import type { ExtensionSurface } from "@/lib/types";
+} from "@turq/wallet-core/stroops";
+import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
+import type { ExtensionSurface } from "@/lib/extension-types";
+import {
+  getCachedEndpoints,
+  getStellarRpcUrl,
+  getTurqApiBaseUrl,
+  getWebAppUrl,
+  loadStoredEndpoints,
+  saveStoredEndpoints,
+  subscribeEndpointsChanged,
+} from "@/lib/runtime-config";
 import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 
 function ExtensionLink(props: PlatformLinkProps) {
@@ -93,7 +93,7 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = {
   formatActionableError,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
-  loadStellarXdr: () => import("@/lib/stellar-xdr"),
+  loadStellarXdr: () => import("@turq/wallet-core/stellar-xdr"),
   runtime: {
     getStellarRpcUrl,
     getTurqApiBaseUrl,

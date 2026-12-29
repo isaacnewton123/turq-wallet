@@ -1,6 +1,6 @@
 import { StrKey } from "@stellar/stellar-sdk";
 
-export * from "@/lib/stroops-format";
+export * from "./stroops-format";
 
 export function isValidCAddress(address: string): boolean {
   try {

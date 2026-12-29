@@ -9,13 +9,13 @@ import {
   hexToBytes,
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionXdr,
-} from "@/lib/stellar-xdr";
+} from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
   isValidCAddress,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 

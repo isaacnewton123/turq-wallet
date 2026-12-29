@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StoredVaultRecord } from "@/lib/crypto/vault-db";
+import type { StoredVaultRecord } from "@turq/wallet-core/crypto/vault-db";
 import type {
   AdminProofResult,
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
   WorkerResponseMessage,
-} from "@/lib/crypto/worker-protocol";
+} from "@turq/wallet-core/crypto/worker-protocol";
 
 let storedVault: StoredVaultRecord | null = null;
 const postedMessages: WorkerResponseMessage[] = [];
 
-vi.mock("@/lib/crypto/vault-db", () => ({
+vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
   readStoredVault: vi.fn(async () => storedVault),
   writeStoredVault: vi.fn(async (record: StoredVaultRecord) => {
     storedVault = record;
@@ -23,11 +23,13 @@ vi.mock("@/lib/crypto/vault-db", () => ({
   }),
 }));
 
-vi.mock("@/lib/wasm/turq_crypto", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/wasm/turq_crypto")>(
-    "@/lib/wasm/turq_crypto",
+vi.mock("@turq/wallet-core/wasm", async () => {
+  const actual = await vi.importActual<typeof import("@turq/wallet-core/wasm")>(
+    "@turq/wallet-core/wasm",
   );
-  const wasmBytes = readFileSync(resolve(process.cwd(), "src/lib/wasm/turq_crypto_bg.wasm"));
+  const wasmBytes = readFileSync(
+    resolve(process.cwd(), "../../packages/wallet-core/wasm/turq_crypto_bg.wasm"),
+  );
   let initialized = false;
   return {
     ...actual,
@@ -47,8 +49,8 @@ const PASSPHRASE = "worker-test-passphrase";
 
 type HandleRequestFn = typeof import("@/lib/crypto/crypto.worker").handleRequest;
 let handleRequest: HandleRequestFn;
-let WasmUnlockedSignerClass: typeof import("@/lib/wasm/turq_crypto").WasmUnlockedSigner;
-let verifyOffchainMessage: typeof import("@/lib/wasm/turq_crypto").wasm_verify_offchain_message;
+let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlockedSigner;
+let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
 
 beforeAll(async () => {
   (globalThis as unknown as { self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void } }).self = {
@@ -57,7 +59,7 @@ beforeAll(async () => {
       postedMessages.push(msg);
     },
   };
-  const wasmMod = await import("@/lib/wasm/turq_crypto");
+  const wasmMod = await import("@turq/wallet-core/wasm");
   WasmUnlockedSignerClass = wasmMod.WasmUnlockedSigner;
   verifyOffchainMessage = wasmMod.wasm_verify_offchain_message;
   const workerMod = await import("@/lib/crypto/crypto.worker");

@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import * as stroops from "@turq/wallet-core/stroops";
 import {
   AccountMenu,
   AddressPill,
@@ -11,7 +12,6 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import * as stroops from "@/lib/stroops";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 

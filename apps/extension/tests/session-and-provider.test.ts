@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/vault-db";
+import { PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
 import { CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
 import {
   isAllowedDappOrigin,

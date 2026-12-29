@@ -1,6 +1,8 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateQrSvg } from "@turq/wallet-core/qr";
+import * as stroops from "@turq/wallet-core/stroops";
 import {
   PlatformAdapterProvider,
   ReceiveModal,
@@ -12,8 +14,6 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import { generateQrSvg } from "@/lib/qr";
-import * as stroops from "@/lib/stroops";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 

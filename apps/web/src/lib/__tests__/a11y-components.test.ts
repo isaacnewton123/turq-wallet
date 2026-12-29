@@ -12,8 +12,8 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import * as stroops from "@/lib/stroops";
-import { generateQrSvg } from "@/lib/qr";
+import { generateQrSvg } from "@turq/wallet-core/qr";
+import * as stroops from "@turq/wallet-core/stroops";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 

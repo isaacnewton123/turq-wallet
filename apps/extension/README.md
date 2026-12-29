@@ -36,31 +36,33 @@ gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
 
 ## Development & Packaging
 
-Use `bun` in `apps/extension`:
+Install dependencies from the repository root with `pnpm`, then run scripts in `apps/extension`:
 
 ```bash
-bun install
+# From the repository root
+pnpm install
 
+# From apps/extension (or with pnpm --filter turq-wallet <script>)
 # Type-check & run unit tests
-bun run compile
-bun run test
+pnpm compile
+pnpm test
 
 # Live development servers
-bun run dev           # Chrome / Brave / Edge
-bun run dev:firefox   # Firefox
+pnpm dev           # Chrome / Brave / Edge
+pnpm dev:firefox   # Firefox
 
 # Production builds
-bun run build:all     # Builds Chrome, Brave, Edge, Opera, and Firefox targets
+pnpm build:all     # Builds Chrome, Brave, Edge, Opera, and Firefox targets
 
 # Local packaging verification (writes all 5 browser ZIPs + Firefox sources to .output/)
-bun run zip:all
+pnpm zip:all
 ```
 
 ### Cutting a Release
 
 Official releases are built and published automatically by `.github/workflows/release.yml`:
 
-1. Update `"version"` in `apps/extension/package.json` to `X.Y.Z` and verify locally with `bun run compile && bun run test && bun run zip:all`.
+1. Update `"version"` in `apps/extension/package.json` to `X.Y.Z` and verify locally with `pnpm compile && pnpm test && pnpm zip:all`.
 2. Merge the version bump to `main` and push a matching semver tag:
    ```bash
    git tag vX.Y.Z
@@ -72,7 +74,7 @@ Official releases are built and published automatically by `.github/workflows/re
 
 ### Chrome, Brave, Edge, and Opera
 
-1. Run `bun run build:all` (or `bun run build`, `bun run build:brave`, `bun run build:edge`, `bun run build:opera`).
+1. Run `pnpm build:all` (or `pnpm build`, `pnpm build:brave`, `pnpm build:edge`, `pnpm build:opera`).
 2. Open the extensions page (`chrome://extensions`, `brave://extensions`, `edge://extensions`, or `opera://extensions`).
 3. Enable **Developer mode**.
 4. Click **Load unpacked** and select:
@@ -83,7 +85,7 @@ Official releases are built and published automatically by `.github/workflows/re
 
 ### Firefox
 
-1. Run `bun run build:firefox`.
+1. Run `pnpm build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and select `apps/extension/.output/firefox-mv2/manifest.json`.
 

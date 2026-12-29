@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run",
     "test:e2e": "e2e run",
@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
-    "@turq/wallet-ui": "file:../../packages/wallet-ui",
+    "@turq/wallet-core": "workspace:*",
+    "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
     "next": "16.5.2",
     "qrcode": "^1.5.4",
@@ -35,6 +36,5 @@
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"
-  },
-  "packageManager": "pnpm@12.29.0"
+  }
 }

@@ -10,7 +10,6 @@ export default defineConfig([
     ".wxt/**",
     "dist/**",
     "node_modules/**",
-    "lib/wasm/**",
   ]),
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -1,4 +1,4 @@
-import type { PublicWalletIdentity } from "@/lib/types";
+import type { PublicWalletIdentity } from "../types";
 
 export type VaultWorkerStatus = "no_vault" | "locked" | "unlocked";
 
@@ -28,6 +28,7 @@ export interface AdminProofResult {
 }
 
 export type WorkerMethod =
+  | { type: "INIT_WASM"; wasmBytes: ArrayBuffer }
   | { type: "GET_STATUS" }
   | { type: "GENERATE_MNEMONIC" }
   | {
@@ -49,12 +50,18 @@ export type WorkerMethod =
       networkPassphrase: string;
     }
   | { type: "UNLOCK_VAULT"; passphrase: string }
+  | { type: "HYDRATE_SESSION"; passphrase: string; autoLockMinutes: number }
   | { type: "LOCK_VAULT" }
   | { type: "WIPE_VAULT" }
   | { type: "SET_AUTO_LOCK_MINUTES"; minutes: number }
   | { type: "EXPORT_MNEMONIC"; passphrase: string }
   | { type: "SIGN_SOROBAN_AUTH"; signaturePayloadHex: string }
-  | { type: "SIGN_OFFCHAIN_MESSAGE"; domain: string; message: string; timestamp?: number }
+  | {
+      type: "SIGN_OFFCHAIN_MESSAGE";
+      domain: string;
+      message: string;
+      timestamp?: number;
+    }
   | {
       type: "SIGN_ADMIN_PROOF";
       method: string;

@@ -13,8 +13,7 @@ import { useMemo } from "react";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { generateQrSvg } from "@/lib/qr";
-import { getStellarRpcUrl, getTurqApiBaseUrl } from "@/lib/runtime-config";
+import { generateQrSvg } from "@turq/wallet-core/qr";
 import {
   ACCOUNT_MENU_SR_LABEL,
   NATIVE_XLM_SAC_TESTNET,
@@ -36,8 +35,9 @@ import {
   stellarExpertTxUrl,
   stellarLabTxUrl,
   truncateStrKey,
-} from "@/lib/stroops-format";
-import { enqueueToast, removeToast } from "@/lib/toast-queue";
+} from "@turq/wallet-core/stroops-format";
+import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
+import { getStellarRpcUrl, getTurqApiBaseUrl } from "@/lib/runtime-config";
 import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -119,7 +119,7 @@ const WEB_SERVICES: PlatformAdapter["services"] = {
   formatActionableError,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
-  loadStellarXdr: () => import("@/lib/stellar-xdr"),
+  loadStellarXdr: () => import("@turq/wallet-core/stellar-xdr"),
   runtime: {
     getStellarRpcUrl,
     getTurqApiBaseUrl,

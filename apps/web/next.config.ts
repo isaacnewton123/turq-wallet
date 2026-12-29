@@ -2,7 +2,7 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@turq/wallet-ui"],
+  transpilePackages: ["@turq/wallet-core", "@turq/wallet-ui"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

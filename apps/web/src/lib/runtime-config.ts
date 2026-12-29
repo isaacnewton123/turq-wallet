@@ -1,4 +1,4 @@
-import { DEFAULT_TESTNET_RPC_URL } from "@/lib/stroops-format";
+import { DEFAULT_TESTNET_RPC_URL } from "@turq/wallet-core/stroops-format";
 
 export interface TurqRuntimeEndpoints {
   apiUrl?: string;

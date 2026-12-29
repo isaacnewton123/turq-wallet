@@ -8,7 +8,7 @@ import {
   createToastLiveAnnouncer,
   type LiveRegionNode,
 } from "@turq/wallet-ui";
-import type { ToastMessage } from "@/lib/toast-queue";
+import type { ToastMessage } from "@turq/wallet-core";
 
 function makeToast(overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">): ToastMessage {
   return {

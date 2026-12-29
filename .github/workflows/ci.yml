@@ -95,7 +95,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 
       - name: Build turq-server binary for E2E verification
         run: cargo build -p turq-server --locked
@@ -124,7 +124,7 @@ jobs:
             target/wasm32v1-none/release/turq_account.wasm
             target/wasm32v1-none/release/turq_factory.wasm
             target/wasm32v1-none/release/turq_pulse.wasm
-            apps/web/src/lib/wasm/
+            packages/wallet-core/wasm/
             target/debug/turq-server
 
   web-wallet:
@@ -157,9 +157,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install web dependencies
+      - name: Install workspace dependencies
+        working-directory: .
         run: pnpm install --frozen-lockfile
 
       - name: Cache e2e Chromium browser
@@ -167,7 +168,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Install e2e Chromium browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
@@ -215,26 +216,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Cache Bun packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-extension-${{ hashFiles('apps/extension/bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-extension-
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Verify committed extension WASM parity
-        working-directory: apps/extension
-        run: bun run wasm:check
-
       - name: Download Rust, Soroban & WASM build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -244,9 +225,27 @@ jobs:
       - name: Restore turq-server executable bit
         run: chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
 
-      - name: Verify turq_crypto.js and sync fresh WASM into apps/extension
-        working-directory: apps/extension
-        run: node scripts/sync-wasm.mjs --sync-ci
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify packages/wallet-core and packages/wallet-ui
+        run: |
+          pnpm --filter @turq/wallet-core lint
+          pnpm --filter @turq/wallet-core typecheck
+          pnpm --filter @turq/wallet-ui lint
+          pnpm --filter @turq/wallet-ui typecheck
 
       - name: Setup Chrome
         id: setup-chrome
@@ -254,20 +253,19 @@ jobs:
         with:
           chrome-version: stable
 
-      - name: Install, typecheck, test, and build apps/extension
+      - name: Lint, typecheck, test, and build apps/extension
         working-directory: apps/extension
         run: |
-          bun install --frozen-lockfile
-          bun run lint
-          bun run compile
-          bun run test
-          bun run build:all
+          pnpm lint
+          pnpm compile
+          pnpm test
+          pnpm build:all
 
       - name: Run extension MV3 E2E suite
         working-directory: apps/extension
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
-        run: bun run test:e2e
+        run: pnpm test:e2e
 
   pulse:
     name: TurqPulse
@@ -276,25 +274,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Cache Bun packages
-        uses: actions/cache@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-pulse-${{ hashFiles('apps/pulse/bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-pulse-
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Verify apps/pulse
         working-directory: apps/pulse
         run: |
-          bun install --frozen-lockfile
-          bun run lint
-          bun run typecheck
-          bun run test
-          bun run build
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm build
 
   docs:
     name: Mintlify Docs Validation
