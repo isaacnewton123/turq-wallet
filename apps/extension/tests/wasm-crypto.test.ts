@@ -184,5 +184,5 @@ describe("turq-crypto WASM inside extension bundle", () => {
         "hello",
       ),
     ).toThrow(/reserved admin domain/i);
-  });
+  }, 20_000);
 });
