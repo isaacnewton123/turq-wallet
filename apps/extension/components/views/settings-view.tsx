@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { TechDetails } from "@/components/tech-details";
 import { useTurqTheme } from "@/components/theme-toggle";
@@ -43,6 +43,7 @@ const AUTO_LOCK_OPTIONS = [
 
 export function SettingsView() {
   const { push, searchParams } = useExtensionRouter();
+  const autoLockGroupName = useId();
   const {
     isCompact,
     identity,
@@ -251,28 +252,34 @@ export function SettingsView() {
             <p className="text-xs text-muted">Lock automatically when inactive.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-label="Auto-lock timer"
-              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
-            >
-              {AUTO_LOCK_OPTIONS.map((opt) => (
-                <button
-                  key={opt.minutes}
-                  type="button"
-                  role="radio"
-                  aria-checked={autoLockMinutes === opt.minutes}
-                  onClick={() => void setAutoLockMinutes(opt.minutes)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                    autoLockMinutes === opt.minutes
-                      ? "bg-tab-active text-ink"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <fieldset className="min-w-0 border-0 p-0">
+              <legend className="sr-only">Auto-lock timer</legend>
+              <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+                {AUTO_LOCK_OPTIONS.map((opt) => {
+                  const active = autoLockMinutes === opt.minutes;
+                  return (
+                    <label
+                      key={opt.minutes}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
+                        active
+                          ? "bg-tab-active text-ink"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={autoLockGroupName}
+                        value={opt.minutes}
+                        checked={active}
+                        onChange={() => void setAutoLockMinutes(opt.minutes)}
+                        className="sr-only"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
             <button
               type="button"
               onClick={() => void lock()}
