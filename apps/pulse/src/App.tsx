@@ -83,7 +83,15 @@ export default function App() {
   const [extensionReady, setExtensionReady] = useState<boolean>(isExtensionInstalled);
   const [account, setAccount] = useState<TurqAccount | null>(null);
   const [walletMode, setWalletMode] = useState<WalletConnectionMode | null>(null);
-  const connectPopover = useDisclosurePopover();
+  const {
+    open: connectMenuOpen,
+    openPopover: openConnectMenu,
+    close: closeConnectMenu,
+    containerRef: connectContainerRef,
+    triggerRef: connectTriggerRef,
+    triggerProps: connectTriggerProps,
+    popoverProps: connectPopoverProps,
+  } = useDisclosurePopover();
   const [connectBusy, setConnectBusy] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -238,7 +246,7 @@ export default function App() {
       const connected = await connectWallet(mode);
       setAccount(connected);
       setWalletMode(mode);
-      connectPopover.close({ restoreFocus: true });
+      closeConnectMenu({ restoreFocus: true });
       if (!health) {
         await loadHealth();
       }
@@ -304,7 +312,7 @@ export default function App() {
   const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!account || !walletMode) {
-      connectPopover.openPopover();
+      openConnectMenu();
       return;
     }
     setActionError(null);
@@ -468,10 +476,10 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div ref={connectPopover.containerRef} className="relative">
+              <div ref={connectContainerRef} className="relative">
                 <button
-                  ref={connectPopover.triggerRef}
-                  {...connectPopover.triggerProps}
+                  ref={connectTriggerRef}
+                  {...connectTriggerProps}
                   data-testid="pulse-connect-btn"
                   className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
                 >
@@ -479,9 +487,9 @@ export default function App() {
                   <span>Connect Wallet</span>
                 </button>
 
-                {connectPopover.open && (
+                {connectMenuOpen && (
                   <div
-                    {...connectPopover.popoverProps}
+                    {...connectPopoverProps}
                     data-testid="pulse-connect-dropdown"
                     className="pulse-sheet absolute right-0 top-11 z-40 w-72 space-y-2 p-3"
                   >
@@ -514,7 +522,7 @@ export default function App() {
                         href={EXTENSION_DOWNLOAD_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() => connectPopover.close({ restoreFocus: true })}
+                        onClick={() => closeConnectMenu({ restoreFocus: true })}
                         className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
                       >
                         <span>Install Turq Wallet extension</span>
@@ -744,7 +752,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={connectPopover.openPopover}
+                onClick={openConnectMenu}
                 className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90"
               >
                 Connect Turq Wallet
