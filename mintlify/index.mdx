@@ -69,7 +69,8 @@ Need help or reporting an issue? Email [support@turqwallet.xyz](mailto:support@t
 | Layer | Identifier | Signature algorithm | Quantum resistance | Role and trust boundary |
 | :--- | :--- | :--- | :--- | :--- |
 | Smart account custody and auth | `C...` contract address | <Tooltip tip="NIST FIPS 204 Category 3 (1,952 B PK, 3,309 B signature)">ML-DSA-65</Tooltip> | Post-quantum (`CAP-0087`) | Authorizes asset transfers, Soroban dApp calls, pauses, and signer rotations inside `TurqAccount::__check_auth`. |
-| Off-chain challenges and admin proofs | `C...` contract address | ML-DSA-65 (`ctx = turq:message:v1`) | Post-quantum | Proves wallet ownership and authorizes token/pause management without touching on-chain state. |
+| Off-chain challenges and dApp messages | `C...` contract address | ML-DSA-65 (`ctx = b"turq:message:v1"`) | Post-quantum | Proves wallet ownership for personal and dApp message signing without touching on-chain state (rejects reserved `turq-admin:` domains). |
+| Browser-to-server admin proofs | `C...` contract address | ML-DSA-65 (`ctx = b"turq:admin-proof:v1"`) | Post-quantum | Authorizes scoped token management, approval queue reads/rejections, pairing, pause toggles, and footprint sponsorship with replay protection. |
 | Outer fee sponsorship | `G...` relayer account | Ed25519 (Stellar classic) | Classical (Stage 1 relayer) | Supplies sequence numbers and XLM fees only. Holds zero signer authority over any user `TurqAccount`. |
 
 <Info>
