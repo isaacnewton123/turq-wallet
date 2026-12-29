@@ -129,8 +129,60 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await screen.getByTestId("menu-receive-qr").tap();
 
     await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
+    const qrContainer = browser.locator('[data-testid="receive-qr-svg"]');
+    await expect(qrContainer).toHaveAttribute("role", "img");
+    await expect(qrContainer).toHaveAttribute(
+      "aria-label",
+      "QR code for your Stellar receive address",
+    );
     await expect(browser.locator('[data-testid="receive-qr-svg"] svg')).toBeVisible();
+    await expect(browser.locator('[data-testid="receive-qr-svg"] svg')).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
     await expect(screen.getByTestId("receive-address-text")).toHaveText(cAddress);
+  });
+
+  test("exposes accessible settings heading hierarchy, public-key disclosure state, and theme toggle state", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen);
+
+    const themeToggle = browser.locator("#theme-toggle");
+    await expect(themeToggle).toHaveAttribute("aria-label", "Dark mode");
+    await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
+    await themeToggle.click();
+    await expect(themeToggle).toHaveAttribute("aria-pressed", "false");
+    await themeToggle.click();
+    await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
+
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-settings-link").tap();
+    await screen.getByRole("heading", "Settings & Security").waitFor();
+
+    const headingInfo = await browser.evaluate(() => {
+      const headings = Array.from(document.querySelectorAll("main h1, main h2, main h3, main h4, main h5, main h6"));
+      return headings.map((el) => ({
+        tag: el.tagName.toLowerCase(),
+        text: el.textContent?.trim() ?? "",
+      }));
+    });
+    expect(headingInfo[0]?.tag).toBe("h1");
+    expect(headingInfo.slice(1).every((h) => h.tag === "h2")).toBe(true);
+    expect(headingInfo.some((h) => h.tag === "h2" && h.text === "Emergency pause")).toBe(true);
+
+    await screen.getByText("Advanced cryptography & key settings").tap();
+    const pkToggle = screen.getByRole("button", "View full 1,952-byte public key hex");
+    await expect(pkToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(pkToggle).toHaveAttribute("aria-controls", "full-public-key-hex");
+    await pkToggle.tap();
+    await expect(screen.getByRole("button", "Hide 1,952-byte public key hex")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(browser.locator("#full-public-key-hex")).toBeVisible();
   });
 
   test("opens the token detail sheet with balance and contract address", async ({

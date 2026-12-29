@@ -227,9 +227,9 @@ export function SettingsView() {
           <div className="flex items-center gap-2.5">
             <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
-              <h3 className="text-sm font-semibold text-ink">
+              <h2 className="text-sm font-semibold text-ink">
                 {isFrozen ? "Wallet is paused" : "Emergency pause"}
-              </h3>
+              </h2>
               <p className="text-xs text-muted">
                 Block outgoing transfers and AI assistant requests.
               </p>
@@ -389,13 +389,18 @@ export function SettingsView() {
             </div>
             <button
               type="button"
+              aria-expanded={showFullPk}
+              aria-controls="full-public-key-hex"
               onClick={() => setShowFullPk((v) => !v)}
               className="font-semibold text-primary hover:underline"
             >
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
             </button>
             {showFullPk && (
-              <pre className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted">
+              <pre
+                id="full-public-key-hex"
+                className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
+              >
                 {identity.public_key_hex}
               </pre>
             )}

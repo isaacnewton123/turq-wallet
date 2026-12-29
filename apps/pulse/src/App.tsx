@@ -344,6 +344,7 @@ export default function App() {
               href={stellarExpertContractUrl(pulseContractId)}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label="View TurqPulse contract on StellarExpert"
               className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-[11px] text-muted transition-colors hover:text-ink sm:inline-flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
@@ -357,7 +358,11 @@ export default function App() {
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
 
             {account ? (
@@ -365,6 +370,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void handleCopyAddress()}
+                  aria-label="Copy connected wallet address"
                   data-testid="pulse-connected-address"
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
                 >
@@ -376,6 +382,9 @@ export default function App() {
                     <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                   )}
                 </button>
+                <span role="status" aria-live="polite" className="sr-only">
+                  {copiedAddr ? "Connected wallet address copied" : ""}
+                </span>
                 <a
                   href={stellarExpertContractUrl(account.cAddress)}
                   target="_blank"
@@ -509,7 +518,10 @@ export default function App() {
               aria-label="Refresh vault balances"
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
               Refresh
             </button>
           </div>

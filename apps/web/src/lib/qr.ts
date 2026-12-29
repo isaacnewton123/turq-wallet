@@ -6,7 +6,7 @@ export async function generateQrSvg(text: string): Promise<string> {
   if (!clean) {
     throw new Error("Cannot generate a QR code for an empty value");
   }
-  return await QRCode.toString(clean, {
+  const svg = await QRCode.toString(clean, {
     type: "svg",
     errorCorrectionLevel: "M",
     margin: 2,
@@ -16,4 +16,5 @@ export async function generateQrSvg(text: string): Promise<string> {
       light: "#FFFFFF",
     },
   });
+  return svg.replace(/<svg\b/, '<svg aria-hidden="true"');
 }
