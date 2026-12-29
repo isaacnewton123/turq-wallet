@@ -104,8 +104,18 @@ function verifyAllManifests() {
 }
 
 function resolvePlaywrightCore() {
+  const require = createRequire(import.meta.url);
+  try {
+    return require("playwright-core");
+  } catch {
+    // Fallback to apps/web pnpm store when playwright-core is not installed in apps/extension
+  }
+
   const pnpmDir = path.join(REPO_ROOT, "apps", "web", "node_modules", ".pnpm");
-  assert.ok(fs.existsSync(pnpmDir), `Missing pnpm store dir: ${pnpmDir}`);
+  assert.ok(
+    fs.existsSync(pnpmDir),
+    `Could not resolve playwright-core from apps/extension and missing pnpm store dir: ${pnpmDir}`,
+  );
   const candidates = fs
     .readdirSync(pnpmDir)
     .filter((name) => name.startsWith("playwright-core@"))
@@ -114,11 +124,10 @@ function resolvePlaywrightCore() {
   for (const dir of candidates) {
     const entry = path.join(pnpmDir, dir, "node_modules", "playwright-core", "index.js");
     if (fs.existsSync(entry)) {
-      const require = createRequire(import.meta.url);
       return require(entry);
     }
   }
-  throw new Error(`Could not locate playwright-core inside ${pnpmDir}`);
+  throw new Error(`Could not locate playwright-core in apps/extension or inside ${pnpmDir}`);
 }
 
 function findFullChromiumExecutable() {
@@ -142,6 +151,7 @@ function findFullChromiumExecutable() {
       const candidates = [
         path.join(root, dir, "chrome-win64", "chrome.exe"),
         path.join(root, dir, "chrome-win", "chrome.exe"),
+        path.join(root, dir, "chrome-linux64", "chrome"),
         path.join(root, dir, "chrome-linux", "chrome"),
         path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
       ];
@@ -152,7 +162,7 @@ function findFullChromiumExecutable() {
       }
     }
   }
-  throw new Error("Could not locate full Chromium binary (chrome.exe) for MV3 extension testing");
+  throw new Error("Could not locate full Chromium binary (set CHROME_PATH) for MV3 extension testing");
 }
 
 async function getFreePort() {
@@ -278,6 +288,7 @@ async function main() {
       headless: false,
       args: [
         "--headless=new",
+        ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
         `--disable-extensions-except=${CHROME_EXT_DIR}`,
         `--load-extension=${CHROME_EXT_DIR}`,
       ],

@@ -1365,7 +1365,6 @@ async fn prepare_tx_enforces_per_ip_and_global_rate_limits_before_rpc() {
     let harness = spawn_test_server(|cfg| {
         cfg.trust_proxy_headers = true;
         cfg.trusted_proxies = vec!["127.0.0.1".parse().expect("localhost proxy")];
-        cfg.proxy_header_mode = turq_server::config::ProxyHeaderMode::XForwardedFor;
         cfg.prepare_ip_hourly_limit = 2;
         cfg.prepare_global_hourly_limit = 3;
     })
