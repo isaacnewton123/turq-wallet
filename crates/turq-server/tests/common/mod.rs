@@ -90,6 +90,7 @@ pub struct MockLedgerState {
     pub simulate_tx_delay: Option<Duration>,
     pub simulate_tx_started: Option<Arc<Notify>>,
     pub fail_next_simulate_rpc: bool,
+    pub custom_recorded_auth: HashMap<(String, String), Vec<SorobanAuthorizationEntry>>,
 }
 
 impl Default for MockLedgerState {
@@ -124,6 +125,7 @@ impl Default for MockLedgerState {
             simulate_tx_delay: None,
             simulate_tx_started: None,
             fail_next_simulate_rpc: false,
+            custom_recorded_auth: HashMap::new(),
         }
     }
 }
@@ -230,6 +232,19 @@ impl MockStellarControl {
                 available_at: tokio::time::Instant::now(),
             },
         );
+    }
+
+    pub async fn set_custom_recorded_auth(
+        &self,
+        contract: &str,
+        method: &str,
+        entries: Vec<SorobanAuthorizationEntry>,
+    ) {
+        self.ledger
+            .lock()
+            .await
+            .custom_recorded_auth
+            .insert((contract.to_owned(), method.to_owned()), entries);
     }
 }
 
@@ -982,6 +997,14 @@ fn execute_or_sim_host_fn(
                         .insert((target, author_str), "attested".to_owned());
                 }
                 return Ok((ScVal::Void, recorded));
+            }
+
+            if let Some(custom_entries) = state
+                .custom_recorded_auth
+                .get(&(target.clone(), method.clone()))
+                .cloned()
+            {
+                return Ok((ScVal::Void, custom_entries));
             }
 
             // Generic contract simulation for unknown test contracts (e.g. UNVERIFIED_CONTRACT risk test).

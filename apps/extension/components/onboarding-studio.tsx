@@ -299,7 +299,11 @@ export function OnboardingStudio() {
         </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8"
+      >
         <div className="w-full min-w-0 max-w-[500px] space-y-4">
           <div aria-hidden="true" className="grid grid-cols-4 gap-1.5 px-1">
             {[1, 2, 3, 4].map((idx) => (

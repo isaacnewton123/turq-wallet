@@ -56,15 +56,6 @@ export type WorkerMethod =
   | { type: "SIGN_SOROBAN_AUTH"; signaturePayloadHex: string }
   | { type: "SIGN_OFFCHAIN_MESSAGE"; domain: string; message: string; timestamp?: number }
   | {
-      type: "VERIFY_OFFCHAIN_MESSAGE";
-      publicKeyHex: string;
-      domain: string;
-      cAddress: string;
-      timestamp: number;
-      message: string;
-      signatureHex: string;
-    }
-  | {
       type: "SIGN_ADMIN_PROOF";
       method: string;
       pathAndQuery: string;
