@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { xdr } from "@stellar/stellar-sdk";
+import { Address, hash, Networks, xdr } from "@stellar/stellar-sdk";
 import {
   buildClassicMigrationXdrAndCli,
   buildUnsignedInvokeXdr,
@@ -7,11 +7,13 @@ import {
   deriveBootstrapFactoryId,
   encodeTypedScVal,
   hexToBytes,
+  inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionXdr,
 } from "@/lib/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
+  USDC_SAC_TESTNET,
   isValidCAddress,
 } from "@/lib/stroops";
 
@@ -78,5 +80,246 @@ describe("pure-Uint8Array stellar-xdr helpers", () => {
     expect(plan.unsignedXdrB64.length).toBeGreaterThan(20);
     expect(plan.cliCommand).toContain("stellar contract invoke");
     expect(plan.cliCommand).toContain("--amount 25000000");
+  });
+});
+
+function buildSampleAuthPreimage(params: {
+  networkPassphrase?: string;
+  networkIdBytes?: Uint8Array;
+  nonce?: bigint;
+  expirationLedger?: number;
+  contractId?: string;
+  functionName?: string;
+  args?: xdr.ScVal[];
+  subInvocations?: xdr.SorobanAuthorizedInvocation[];
+  withAddress?: string;
+}): string {
+  const networkId =
+    params.networkIdBytes ??
+    hash(new TextEncoder().encode(params.networkPassphrase ?? STELLAR_TESTNET_PASSPHRASE));
+  const invocation = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(
+          params.contractId ?? NATIVE_XLM_SAC_TESTNET,
+        ).toScAddress(),
+        functionName: params.functionName ?? "transfer",
+        args: params.args ?? [],
+      }),
+    ),
+    subInvocations: params.subInvocations ?? [],
+  });
+
+  const preimage = params.withAddress
+    ? xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress(
+        new xdr.HashIdPreimageSorobanAuthorizationWithAddress({
+          networkId,
+          nonce: params.nonce ?? 99n,
+          signatureExpirationLedger: params.expirationLedger ?? 6_500_000,
+          address: Address.fromString(params.withAddress).toScAddress(),
+          invocation,
+        }),
+      )
+    : xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+        new xdr.HashIdPreimageSorobanAuthorization({
+          networkId,
+          nonce: params.nonce ?? 99n,
+          signatureExpirationLedger: params.expirationLedger ?? 6_500_000,
+          invocation,
+        }),
+      );
+
+  return preimage.toXDR("base64");
+}
+
+describe("inspectSorobanAuthPreimageXdr", () => {
+  const WALLET_C = deriveBootstrapFactoryId(RELAYER_G, STELLAR_TESTNET_PASSPHRASE);
+
+  it("decodes a valid SorobanAuthorization preimage with args and nested sub-invocations", () => {
+    const subInv = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+          functionName: "transfer",
+          args: [
+            encodeTypedScVal("address", WALLET_C),
+            encodeTypedScVal("address", RELAYER_G),
+            encodeTypedScVal("i128", "50000000"),
+          ],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const b64 = buildSampleAuthPreimage({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "deposit",
+      args: [
+        encodeTypedScVal("address", WALLET_C),
+        encodeTypedScVal("i128", "10000000"),
+      ],
+      subInvocations: [subInv],
+      nonce: 123456n,
+      expirationLedger: 7_123_456,
+    });
+
+    const res = inspectSorobanAuthPreimageXdr(b64, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.preimageType).toBe("envelopeTypeSorobanAuthorization");
+    expect(res.data.networkName).toBe("Stellar Testnet");
+    expect(res.data.networkMatchesExpected).toBe(true);
+    expect(res.data.nonce).toBe("123456");
+    expect(res.data.signatureExpirationLedger).toBe(7_123_456);
+    expect(res.data.payloadHex).toHaveLength(64);
+    expect(res.data.rootInvocation.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
+    expect(res.data.rootInvocation.functionName).toBe("deposit");
+    expect(res.data.rootInvocation.args).toEqual([WALLET_C, "10000000"]);
+    expect(res.data.rootInvocation.subInvocations).toHaveLength(1);
+    expect(res.data.rootInvocation.subInvocations[0]?.contractId).toBe(USDC_SAC_TESTNET);
+    expect(res.data.rootInvocation.subInvocations[0]?.functionName).toBe("transfer");
+    expect(res.data.rootInvocation.subInvocations[0]?.args).toEqual([
+      WALLET_C,
+      RELAYER_G,
+      "50000000",
+    ]);
+    expect(res.data.risks.isHighRisk).toBe(false);
+    expect(res.data.risks.warnings).toHaveLength(0);
+  });
+
+  it("supports CAP-71 SorobanAuthorizationWithAddress preimages", () => {
+    const b64 = buildSampleAuthPreimage({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      withAddress: WALLET_C,
+    });
+    const res = inspectSorobanAuthPreimageXdr(b64, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.preimageType).toBe("envelopeTypeSorobanAuthorizationWithAddress");
+    expect(res.data.authorizingAddress).toBe(WALLET_C);
+  });
+
+  it("rejects empty, arbitrary base64 ('AAAA'), malformed base64, and trailing bytes", () => {
+    expect(inspectSorobanAuthPreimageXdr("").ok).toBe(false);
+    expect(inspectSorobanAuthPreimageXdr("   ").ok).toBe(false);
+    expect(inspectSorobanAuthPreimageXdr("AAAA").ok).toBe(false);
+    expect(inspectSorobanAuthPreimageXdr("not!valid!base64").ok).toBe(false);
+
+    const validB64 = buildSampleAuthPreimage({});
+    const validBytes = Uint8Array.from(atob(validB64), (c) => c.charCodeAt(0));
+    const withTrailing = new Uint8Array(validBytes.length + 4);
+    withTrailing.set(validBytes, 0);
+    withTrailing.set([1, 2, 3, 4], validBytes.length);
+    let binary = "";
+    for (const b of withTrailing) binary += String.fromCharCode(b);
+    const trailingB64 = btoa(binary);
+
+    const trailingRes = inspectSorobanAuthPreimageXdr(trailingB64);
+    expect(trailingRes.ok).toBe(false);
+  });
+
+  it("rejects non-SorobanAuthorization HashIdPreimage variants", () => {
+    const contractIdPreimage = xdr.HashIdPreimage.envelopeTypeContractId(
+      new xdr.HashIdPreimageContractId({
+        networkId: hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE)),
+        contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+          new xdr.ContractIdPreimageFromAddress({
+            address: Address.fromString(RELAYER_G).toScAddress(),
+            salt: new Uint8Array(32),
+          }),
+        ),
+      }),
+    );
+
+    const res = inspectSorobanAuthPreimageXdr(contractIdPreimage.toXDR("base64"));
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toContain("envelopeTypeContractId");
+    }
+  });
+
+  it("flags high-risk self-calls (rotate_signer, upgrade, set_frozen, set_max_per_tx) at root and nested", () => {
+    for (const fnName of ["rotate_signer", "upgrade", "set_frozen", "set_max_per_tx"] as const) {
+      const b64 = buildSampleAuthPreimage({
+        contractId: WALLET_C,
+        functionName: fnName,
+      });
+      const res = inspectSorobanAuthPreimageXdr(b64, { walletCAddress: WALLET_C });
+      expect(res.ok).toBe(true);
+      if (!res.ok) continue;
+      expect(res.data.risks.isHighRisk).toBe(true);
+      expect(res.data.risks.hasSelfCallDanger).toBe(true);
+      expect(res.data.risks.warnings.some((w) => w.severity === "danger")).toBe(true);
+    }
+
+    // Also detect rotate_signer hidden inside a nested sub-invocation
+    const nestedRotate = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+    const wrappedB64 = buildSampleAuthPreimage({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      subInvocations: [nestedRotate],
+    });
+    const wrappedRes = inspectSorobanAuthPreimageXdr(wrappedB64, { walletCAddress: WALLET_C });
+    expect(wrappedRes.ok).toBe(true);
+    if (wrappedRes.ok) {
+      expect(wrappedRes.data.risks.hasSelfCallDanger).toBe(true);
+      expect(
+        wrappedRes.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER"),
+      ).toBe(true);
+    }
+  });
+
+  it("flags network mismatch (Mainnet) and unknown network IDs", () => {
+    const mainnetB64 = buildSampleAuthPreimage({
+      networkPassphrase: Networks.PUBLIC,
+    });
+    const mainnetRes = inspectSorobanAuthPreimageXdr(mainnetB64, { walletCAddress: WALLET_C });
+    expect(mainnetRes.ok).toBe(true);
+    if (mainnetRes.ok) {
+      expect(mainnetRes.data.networkMatchesExpected).toBe(false);
+      expect(mainnetRes.data.networkName).toBe("Stellar Mainnet (Public)");
+      expect(mainnetRes.data.risks.hasNetworkWarning).toBe(true);
+      expect(mainnetRes.data.risks.warnings.some((w) => w.code === "NETWORK_MISMATCH")).toBe(true);
+    }
+
+    const unknownNetBytes = new Uint8Array(32).fill(0x5a);
+    const unknownB64 = buildSampleAuthPreimage({
+      networkIdBytes: unknownNetBytes,
+    });
+    const unknownRes = inspectSorobanAuthPreimageXdr(unknownB64, { walletCAddress: WALLET_C });
+    expect(unknownRes.ok).toBe(true);
+    if (unknownRes.ok) {
+      expect(unknownRes.data.networkMatchesExpected).toBe(false);
+      expect(unknownRes.data.networkName).toBe("Unknown network");
+      expect(unknownRes.data.networkIdHex).toBe(bytesToHex(unknownNetBytes));
+      expect(unknownRes.data.risks.warnings.some((w) => w.code === "UNKNOWN_NETWORK")).toBe(true);
+    }
+  });
+
+  it("caps deeply nested ScVal structures safely without crashing", () => {
+    let deep: xdr.ScVal = xdr.ScVal.scvU32(1);
+    for (let i = 0; i < 12; i++) {
+      deep = xdr.ScVal.scvVec([deep]);
+    }
+    const b64 = buildSampleAuthPreimage({
+      args: [deep],
+    });
+    const res = inspectSorobanAuthPreimageXdr(b64, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.hasTruncatedValues).toBe(true);
+      expect(res.data.rootInvocation.args[0]).toContain("max depth reached");
+    }
   });
 });

@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
-    exclude: ["tests/**", ".e2e/**", ".next/**", "node_modules/**"],
+    include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    exclude: ["tests/**/*.e2e.ts", ".e2e/**", ".next/**", "node_modules/**"],
   },
 });

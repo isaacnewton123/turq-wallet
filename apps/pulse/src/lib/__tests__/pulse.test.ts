@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import {
   formatBalanceDisplay,
   formatStroopsExact,
   parseUnits7ToStroops,
 } from "../format";
-import { buildVaultArgs, submitSponsoredTx } from "../pulse-chain";
+import {
+  buildSimulatedCallXdr,
+  buildVaultArgs,
+  fetchAllBalances,
+  submitSponsoredTx,
+} from "../pulse-chain";
 import { DEFAULT_PULSE_CONTRACT_ID, NATIVE_XLM_SAC_TESTNET, stellarExpertTxUrl } from "../constants";
 import { connectWallet } from "../turq-wallet-client";
 
@@ -153,5 +159,124 @@ describe("TurqPulse savings helpers", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("buildSimulatedCallXdr sends 1 simulateTransaction POST and zero getAccount calls", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const rpcMethods: string[] = [];
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const payload = JSON.parse(String(init?.body ?? "{}")) as { method?: string; id?: number };
+      rpcMethods.push(payload.method ?? "unknown");
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: payload.id ?? 1,
+          result: {
+            minResourceFee: "50000",
+            results: [{ auth: [] }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const args = buildVaultArgs({
+      userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+      tokenSac: NATIVE_XLM_SAC_TESTNET,
+      amountStroops: 10_000_000n,
+    });
+
+    const simulatedXdr = await buildSimulatedCallXdr({
+      relayerAddress,
+      pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+      method: "deposit",
+      args,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(rpcMethods).toEqual(["simulateTransaction"]);
+    expect(rpcMethods).not.toContain("getAccount");
+    expect(rpcMethods).not.toContain("getLedgerEntries");
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.method).toBe("POST");
+    const reqBody = JSON.parse(String(init?.body)) as {
+      method: string;
+      params: { transaction: string; authMode: string };
+    };
+    expect(reqBody.method).toBe("simulateTransaction");
+    expect(reqBody.params.authMode).toBe("record");
+
+    const env = xdr.TransactionEnvelope.fromXDR(simulatedXdr, "base64");
+    expect(env.type).toBe("envelopeTypeTx");
+    if (env.type !== "envelopeTypeTx") {
+      throw new Error("Expected TransactionV1Envelope");
+    }
+    expect(env.v1.tx.fee).toBe(50_100);
+  });
+
+  it("buildSimulatedCallXdr rejects malformed relayer addresses without making RPC calls", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const args = buildVaultArgs({
+      userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+      tokenSac: NATIVE_XLM_SAC_TESTNET,
+      amountStroops: 10_000_000n,
+    });
+
+    await expect(
+      buildSimulatedCallXdr({
+        relayerAddress: "NOT_A_VALID_STELLAR_ADDRESS",
+        pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+        method: "withdraw",
+        args,
+      }),
+    ).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetchAllBalances issues exactly 4 simulateTransaction calls and zero getAccount calls", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const rpcMethods: string[] = [];
+    const balanceResponses = [100_000_000n, 250_000_000n, 40_000_000n, 15_000_000n];
+    let callIdx = 0;
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const payload = JSON.parse(String(init?.body ?? "{}")) as { method?: string; id?: number };
+      rpcMethods.push(payload.method ?? "unknown");
+      const val = balanceResponses[callIdx++] ?? 0n;
+      const retvalXdr = nativeToScVal(val, { type: "i128" }).toXDR("base64");
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: payload.id ?? 1,
+          result: {
+            latestLedger: 6500123,
+            results: [{ xdr: retvalXdr, auth: [] }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const balances = await fetchAllBalances({
+      userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+      pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+      relayerAddress,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(rpcMethods).toEqual([
+      "simulateTransaction",
+      "simulateTransaction",
+      "simulateTransaction",
+      "simulateTransaction",
+    ]);
+    expect(balances).toEqual({
+      walletXlmStroops: 100_000_000n,
+      walletUsdcStroops: 250_000_000n,
+      vaultXlmStroops: 40_000_000n,
+      vaultUsdcStroops: 15_000_000n,
+    });
   });
 });
