@@ -135,13 +135,21 @@ export const turqApi = {
     });
   },
 
-  getAccount(cAddress: string): Promise<AccountInfoResponse> {
-    return apiRequest(`/api/v1/accounts/${encodeURIComponent(cAddress)}`);
+  getAccount(cAddress: string, signal?: AbortSignal): Promise<AccountInfoResponse> {
+    return apiRequest(
+      `/api/v1/accounts/${encodeURIComponent(cAddress)}`,
+      signal ? { signal } : undefined,
+    );
   },
 
-  async listAccountActivity(cAddress: string, limit = 50): Promise<WalletActivityItem[]> {
+  async listAccountActivity(
+    cAddress: string,
+    limit = 50,
+    signal?: AbortSignal,
+  ): Promise<WalletActivityItem[]> {
     const res = await apiRequest<{ c_address: string; items: WalletActivityItem[] }>(
       `/api/v1/accounts/${encodeURIComponent(cAddress)}/activity?limit=${limit}`,
+      signal ? { signal } : undefined,
     );
     return res.items;
   },
@@ -200,11 +208,15 @@ export const turqApi = {
     cAddress: string,
     signProof: AdminProofSigner,
     status?: string,
+    signal?: AbortSignal,
   ): Promise<ApprovalRecord[]> {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
     const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`;
     const adminProof = await signProof("GET", path, "");
-    const res = await apiRequest<{ approvals: ApprovalRecord[] }>(path, { adminProof });
+    const res = await apiRequest<{ approvals: ApprovalRecord[] }>(
+      path,
+      signal ? { adminProof, signal } : { adminProof },
+    );
     return res.approvals;
   },
 
@@ -297,9 +309,11 @@ export const turqApi = {
     signProof: AdminProofSigner,
     onEvent: (ev: ApprovalSseEvent) => void,
     onError?: () => void,
+    onReconnect?: () => void,
   ): () => void {
     const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}/stream`;
     let closed = false;
+    let hadDisconnect = false;
     let controller: AbortController | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
@@ -359,6 +373,7 @@ export const turqApi = {
         });
 
         if (!resp.ok || !resp.body) {
+          hadDisconnect = true;
           onError?.();
           if (resp.status === 401 || resp.status === 403) {
             return;
@@ -368,6 +383,11 @@ export const turqApi = {
         }
 
         attempt = 0;
+        if (hadDisconnect) {
+          hadDisconnect = false;
+          onReconnect?.();
+        }
+
         const reader = resp.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
@@ -386,10 +406,12 @@ export const turqApi = {
         }
 
         if (!closed) {
+          hadDisconnect = true;
           scheduleReconnect();
         }
       } catch {
         if (closed || currentController.signal.aborted) return;
+        hadDisconnect = true;
         onError?.();
         scheduleReconnect();
       }
