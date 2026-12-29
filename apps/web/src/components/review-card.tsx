@@ -299,7 +299,7 @@ export function ReviewInlineGateCard({
               onChange={(e) => setPassphrase(e.target.value)}
               required
               autoComplete="current-password"
-              className="w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink"
+              className="w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink"
             />
           </div>
           {error && (

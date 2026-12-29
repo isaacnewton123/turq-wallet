@@ -6,7 +6,7 @@
 //! - 24-word BIP-39 mnemonic generation and validation (`256-bit` entropy only)
 //! - HKDF-SHA256 derivation (`m/turq/65'/148'/0'`) to a 32-byte ML-DSA-65 seed
 //! - NIST FIPS 204 ML-DSA-65 key generation, deterministic signing, and verification
-//! - Strict FIPS 204 context separation (`turq:soroban-auth:v1` vs `turq:message:v1`)
+//! - Strict FIPS 204 context separation (`turq:soroban-auth:v1`, `turq:message:v1`, and `turq:admin-proof:v1`)
 //! - Replay-protected browser-to-server administrative proof builders/verifiers
 //! - Deterministic `TurqFactory` deployment salt and counterfactual `C...` address derivation
 //! - Argon2id + AES-256-GCM encrypted browser vault serialization with `zeroize`
@@ -32,7 +32,7 @@ pub use signing::{
     build_admin_proof_payload, compute_offchain_message_digest, hash_scoped_token,
     sign_admin_proof, verify_admin_proof, verify_offchain_message, verify_scoped_token_hash,
     verify_soroban_auth_payload, ADMIN_PROOF_DOMAIN, ADMIN_PROOF_MAX_SKEW_SECS,
-    CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH,
+    CONTEXT_ADMIN_PROOF, CONTEXT_OFFCHAIN_MSG, CONTEXT_ONCHAIN_AUTH,
 };
 pub use vault::{
     EncryptedVault, VaultParams, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST, MAX_ARGON2_T_COST,

@@ -97,7 +97,7 @@ export function ExploreView() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search apps or paste a URL"
-              className="w-full rounded-full border border-hairline bg-well py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-muted/60"
+              className="w-full rounded-full border border-input-border bg-well py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-muted"
             />
           </div>
           <button

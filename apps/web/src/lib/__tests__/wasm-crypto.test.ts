@@ -106,5 +106,37 @@ describe("turq-crypto browser WASM module", () => {
       "nonce_12345678",
     );
     expect(adminSig).toHaveLength(3309 * 2);
+
+    // Off-chain signing must reject reserved turq-admin: domains (case-insensitive, trimmed).
+    expect(() =>
+      wasm_sign_offchain_message(
+        created.vault_json,
+        "strong-pass",
+        "turq-admin:v1",
+        ts,
+        "POST\n/api/v1/tokens\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nnonce_12345678",
+      ),
+    ).toThrow(/reserved admin domain/i);
+    expect(() =>
+      wasm_sign_offchain_message(
+        created.vault_json,
+        "strong-pass",
+        "  TURQ-ADMIN:v2  ",
+        ts,
+        "hello",
+      ),
+    ).toThrow(/reserved admin domain/i);
+
+    // Admin proof signed under CONTEXT_ADMIN_PROOF must NOT verify under CONTEXT_OFFCHAIN_MSG.
+    expect(
+      wasm_verify_offchain_message(
+        created.public_key_hex,
+        "turq-admin:v1",
+        created.c_address,
+        ts,
+        "POST\n/api/v1/tokens\n44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\nnonce_12345678",
+        adminSig,
+      ),
+    ).toBe(false);
   }, 20_000);
 });

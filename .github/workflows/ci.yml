@@ -208,8 +208,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  extension-and-pulse:
-    name: Browser Extension & TurqPulse
+  extension-e2e:
+    name: Browser Extension & MV3 E2E
     needs: rust-soroban-wasm
     runs-on: ubuntu-latest
     steps:
@@ -221,6 +221,9 @@ jobs:
         with:
           name: turq-build-artifacts
           path: ${{ github.workspace }}
+
+      - name: Restore turq-server executable bit
+        run: chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -240,12 +243,46 @@ jobs:
       - name: Verify packages/wallet-core
         run: pnpm --filter @turq/wallet-core typecheck
 
-      - name: Verify apps/extension
+      - name: Setup Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+
+      - name: Typecheck, test, and build apps/extension
         working-directory: apps/extension
         run: |
           pnpm compile
           pnpm test
           pnpm build:all
+
+      - name: Run extension MV3 E2E suite
+        working-directory: apps/extension
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: pnpm test:e2e
+
+  pulse:
+    name: TurqPulse
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Verify apps/pulse
         working-directory: apps/pulse

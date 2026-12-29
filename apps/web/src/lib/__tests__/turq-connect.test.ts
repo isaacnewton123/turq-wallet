@@ -3,7 +3,9 @@ import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
   encodeConnectPayload,
+  isReservedAdminDomain,
   parseValidHttpOrigin,
+  resolveOffchainSignMessageDomain,
   resolvePopupReplyTarget,
   validateCallbackUrl,
   validateIncomingPostMessageRequest,
@@ -336,5 +338,61 @@ describe("Turq Connect protocol & security validation", () => {
       origin: "https://pulse.turqwallet.xyz",
       rpcId: "pulse_456",
     });
+  });
+
+  it("blocks reserved turq-admin: domains and invalid origins in off-chain message signing", () => {
+    expect(isReservedAdminDomain("turq-admin:v1")).toBe(true);
+    expect(isReservedAdminDomain("  TURQ-ADMIN:v1  ")).toBe(true);
+    expect(isReservedAdminDomain("turq-admin:custom")).toBe(true);
+    expect(isReservedAdminDomain("https://pulse.turqwallet.xyz")).toBe(false);
+    expect(isReservedAdminDomain("TurqPulse")).toBe(false);
+
+    // Rejects reserved admin domain via appName
+    expect(() =>
+      resolveOffchainSignMessageDomain({
+        appName: "turq-admin:v1",
+      }),
+    ).toThrow(/reserved/i);
+    expect(() =>
+      resolveOffchainSignMessageDomain({
+        appName: "  TURQ-ADMIN:v2 ",
+      }),
+    ).toThrow(/reserved/i);
+
+    // Rejects non-HTTP(S) requestOrigin instead of falling back to raw value
+    expect(() =>
+      resolveOffchainSignMessageDomain({
+        requestOrigin: "turq-admin:v1",
+      }),
+    ).toThrow(/http/i);
+    expect(() =>
+      resolveOffchainSignMessageDomain({
+        requestOrigin: "javascript:alert(1)",
+      }),
+    ).toThrow(/http/i);
+
+    // Preserves valid origins and normal app names
+    expect(
+      resolveOffchainSignMessageDomain({
+        postMessageOrigin: "https://pulse.turqwallet.xyz",
+        appName: "turq-admin:v1",
+      }),
+    ).toBe("https://pulse.turqwallet.xyz");
+    expect(
+      resolveOffchainSignMessageDomain({
+        callbackUrl: "https://dapp.example/callback?step=2",
+      }),
+    ).toBe("https://dapp.example");
+    expect(
+      resolveOffchainSignMessageDomain({
+        requestOrigin: "https://dex.example/trade",
+      }),
+    ).toBe("https://dex.example");
+    expect(
+      resolveOffchainSignMessageDomain({
+        appName: "Sample DEX",
+      }),
+    ).toBe("Sample DEX");
+    expect(resolveOffchainSignMessageDomain({})).toBe("turqwallet.xyz");
   });
 });

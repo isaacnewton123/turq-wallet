@@ -223,7 +223,12 @@ export function WalletProvider({
     createWalletDataRefresher({
       getAccount: (cAddress, signal) => turqApi.getAccount(cAddress, signal),
       listApprovals: (cAddress, approvalStatus, signal) =>
-        turqApi.listApprovals(cAddress, approvalStatus, signal),
+        turqApi.listApprovals(
+          cAddress,
+          (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
+          approvalStatus,
+          signal,
+        ),
       listAccountActivity: (cAddress, limit, signal) =>
         turqApi.listAccountActivity(cAddress, limit, signal),
       onAccount: setAccountInfo,
@@ -324,6 +329,7 @@ export function WalletProvider({
     });
     const unsubscribe = turqApi.subscribeApprovalStream(
       activeCAddress,
+      (m, p, b) => cryptoWorker.signAdminProof(m, p, b),
       (ev) => {
         scheduler.schedule();
         if (ev.status === "PENDING_APPROVAL") {

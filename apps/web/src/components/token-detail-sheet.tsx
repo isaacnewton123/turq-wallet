@@ -2,7 +2,8 @@
 
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { AccessibleDialog } from "@/components/accessible-dialog";
 import {
   formatFriendlyAmount,
   friendlyApprovalStatus,
@@ -43,14 +44,6 @@ function TokenDetailDialog({
   const { activity, openReceiveModal, announceNotice } = useWallet();
   const [copiedContract, setCopiedContract] = useState(false);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const meta = friendlyAssetMeta(token.sac_address, token.asset);
 
   const tokenActivity = useMemo(
@@ -73,20 +66,13 @@ function TokenDetailDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overscroll-contain"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <AccessibleDialog
+      modal={true}
+      onClose={onClose}
+      labelledBy="token-detail-title"
+      testId="token-detail-sheet"
+      className="surface-sheet max-h-[90dvh] w-full max-w-md min-w-0 space-y-5 overflow-y-auto p-6 sm:p-7"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="token-detail-title"
-        data-testid="token-detail-sheet"
-        className="surface-sheet max-h-[90dvh] w-full max-w-md min-w-0 space-y-5 overflow-y-auto p-6 sm:p-7"
-      >
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <div
@@ -228,8 +214,7 @@ function TokenDetailDialog({
             {token.sac_address}
           </p>
         </div>
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

@@ -6,7 +6,7 @@ describe("QR SVG generator", () => {
     const svg = await generateQrSvg(
       "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z",
     );
-    expect(svg).toContain("<svg");
+    expect(svg).toMatch(/<svg\b[^>]*aria-hidden="true"/);
     expect(svg).toContain("</svg>");
     await expect(generateQrSvg("   ")).rejects.toThrow();
   });

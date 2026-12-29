@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { turqApi } from "@/lib/api-client";
+import { turqApi, type AdminProofSigner } from "@/lib/api-client";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
@@ -108,46 +108,57 @@ function createFakeDocument(initialState: DocumentVisibilityState = "visible") {
   };
 }
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  readonly url: string;
-  closed = false;
-  readonly listeners = new Map<string, Set<EventListener>>();
+function makeTestAdminProofSigner(): AdminProofSigner {
+  let seq = 0;
+  return async () => {
+    seq += 1;
+    return {
+      address: TEST_C_ADDRESS,
+      timestamp: 1_700_000_000 + seq,
+      nonce: `test_nonce_${seq}`,
+      signatureHex: "aa".repeat(16),
+    };
+  };
+}
 
-  constructor(url: string) {
-    this.url = url;
-    FakeEventSource.instances.push(this);
+class FakeSseStream {
+  private readonly encoder = new TextEncoder();
+  private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  readonly stream: ReadableStream<Uint8Array>;
+  aborted = false;
+
+  constructor(signal?: AbortSignal | null) {
+    this.stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        this.controller = controller;
+      },
+    });
+    signal?.addEventListener("abort", () => {
+      this.aborted = true;
+      this.close();
+    });
   }
 
-  addEventListener(type: string, listener: EventListener) {
-    if (!this.listeners.has(type)) {
-      this.listeners.set(type, new Set());
+  emitApproval(payload: ApprovalSseEvent) {
+    this.controller?.enqueue(
+      this.encoder.encode(`event: approval\ndata: ${JSON.stringify(payload)}\n\n`),
+    );
+  }
+
+  error(err: Error = new Error("stream dropped")) {
+    try {
+      this.controller?.error(err);
+    } catch {
+      // Already closed or errored
     }
-    this.listeners.get(type)!.add(listener);
-  }
-
-  removeEventListener(type: string, listener: EventListener) {
-    this.listeners.get(type)?.delete(listener);
-  }
-
-  emit(type: string, payload?: unknown) {
-    const ev =
-      type === "approval"
-        ? ({ data: JSON.stringify(payload) } as unknown as Event)
-        : new Event(type);
-    for (const listener of [...(this.listeners.get(type) ?? [])]) {
-      listener(ev);
-    }
-  }
-
-  totalListenerCount() {
-    let total = 0;
-    for (const set of this.listeners.values()) total += set.size;
-    return total;
   }
 
   close() {
-    this.closed = true;
+    try {
+      this.controller?.close();
+    } catch {
+      // Already closed
+    }
   }
 }
 
@@ -165,7 +176,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  FakeEventSource.instances = [];
 });
 
 describe("turqApi AbortSignal forwarding", () => {
@@ -193,16 +203,17 @@ describe("turqApi AbortSignal forwarding", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    const signProof = makeTestAdminProofSigner();
     const controller = new AbortController();
     await turqApi.getAccount(TEST_C_ADDRESS, controller.signal);
-    await turqApi.listApprovals(TEST_C_ADDRESS, "PENDING_APPROVAL", controller.signal);
+    await turqApi.listApprovals(TEST_C_ADDRESS, signProof, "PENDING_APPROVAL", controller.signal);
     await turqApi.listAccountActivity(TEST_C_ADDRESS, 25, controller.signal);
 
     expect(seenSignals).toEqual([controller.signal, controller.signal, controller.signal]);
 
     // Omitting signal keeps existing callers working unchanged
     await turqApi.getAccount(TEST_C_ADDRESS);
-    await turqApi.listApprovals(TEST_C_ADDRESS);
+    await turqApi.listApprovals(TEST_C_ADDRESS, signProof);
     await turqApi.listAccountActivity(TEST_C_ADDRESS);
     expect(seenSignals.slice(3)).toEqual([undefined, undefined, undefined]);
   });
@@ -211,12 +222,21 @@ describe("turqApi AbortSignal forwarding", () => {
 describe("SSE refresh debouncing, visibility gating, and race guards", () => {
   it("coalesces 10 rapid approval SSE events into 1 refresh batch (3 HTTP calls vs 30 before)", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("EventSource", FakeEventSource);
 
+    const signProof = makeTestAdminProofSigner();
+    const sseStreams: FakeSseStream[] = [];
     let httpRequests = 0;
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      httpRequests += 1;
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/stream")) {
+        const sse = new FakeSseStream(init?.signal);
+        sseStreams.push(sse);
+        return new Response(sse.stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      httpRequests += 1;
       if (url.includes("/activity")) {
         return new Response(JSON.stringify({ c_address: TEST_C_ADDRESS, items: [] }), {
           status: 200,
@@ -232,7 +252,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     const fakeDoc = createFakeDocument("visible");
     const refresher = createWalletDataRefresher({
       getAccount: (c, s) => turqApi.getAccount(c, s),
-      listApprovals: (c, st, s) => turqApi.listApprovals(c, st, s),
+      listApprovals: (c, st, s) => turqApi.listApprovals(c, signProof, st, s),
       listAccountActivity: (c, l, s) => turqApi.listAccountActivity(c, l, s),
       onAccount: vi.fn(),
       onApprovals: vi.fn(),
@@ -246,6 +266,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     const announceNotice = vi.fn();
     const unsubscribe = turqApi.subscribeApprovalStream(
       TEST_C_ADDRESS,
+      signProof,
       (ev) => {
         scheduler.schedule();
         if (ev.status === "PENDING_APPROVAL") {
@@ -256,7 +277,8 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
       () => scheduler.schedule(),
     );
 
-    const es = FakeEventSource.instances[0]!;
+    await vi.advanceTimersByTimeAsync(0);
+    const sse = sseStreams[0]!;
     const burstCount = 10;
     const baselineUnthrottledRequests = burstCount * 3;
 
@@ -270,8 +292,8 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
         risk_flags: [],
         timestamp: "2026-01-01T00:00:00Z",
       };
-      es.emit("approval", ev);
-      vi.advanceTimersByTime(20);
+      sse.emitApproval(ev);
+      await vi.advanceTimersByTimeAsync(20);
     }
 
     // Immediate toast notifications fire for every PENDING_APPROVAL event before debounce settles
@@ -290,12 +312,21 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
 
   it("emits 0 fetches for a 5-event burst while hidden and runs 1 catch-up refresh on visible", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("EventSource", FakeEventSource);
 
+    const signProof = makeTestAdminProofSigner();
+    const sseStreams: FakeSseStream[] = [];
     let httpRequests = 0;
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      httpRequests += 1;
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/stream")) {
+        const sse = new FakeSseStream(init?.signal);
+        sseStreams.push(sse);
+        return new Response(sse.stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      httpRequests += 1;
       if (url.includes("/activity")) {
         return new Response(JSON.stringify({ c_address: TEST_C_ADDRESS, items: [] }), {
           status: 200,
@@ -311,7 +342,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     const fakeDoc = createFakeDocument("hidden");
     const refresher = createWalletDataRefresher({
       getAccount: (c, s) => turqApi.getAccount(c, s),
-      listApprovals: (c, st, s) => turqApi.listApprovals(c, st, s),
+      listApprovals: (c, st, s) => turqApi.listApprovals(c, signProof, st, s),
       listAccountActivity: (c, l, s) => turqApi.listAccountActivity(c, l, s),
       onAccount: vi.fn(),
       onApprovals: vi.fn(),
@@ -322,15 +353,16 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
       onRefresh: () => refresher.refresh(TEST_C_ADDRESS),
     });
 
-    const unsubscribe = turqApi.subscribeApprovalStream(TEST_C_ADDRESS, () => {
+    const unsubscribe = turqApi.subscribeApprovalStream(TEST_C_ADDRESS, signProof, () => {
       scheduler.schedule();
     });
-    const es = FakeEventSource.instances[0]!;
+    await vi.advanceTimersByTimeAsync(0);
+    const sse = sseStreams[0]!;
 
     const hiddenBurst = 5;
     const baselineHiddenRequests = hiddenBurst * 3;
     for (let i = 0; i < hiddenBurst; i++) {
-      es.emit("approval", {
+      sse.emitApproval({
         approval_id: `apr_hidden_${i}`,
         c_address: TEST_C_ADDRESS,
         status: "APPROVED_SETTLED",
@@ -347,13 +379,13 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
 
     // Becoming visible runs exactly 1 catch-up refresh batch (3 HTTP calls)
     fakeDoc.setVisibility("visible");
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(httpRequests).toBe(3);
 
     // Toggling hidden -> visible with no new events triggers 0 additional requests
     fakeDoc.setVisibility("hidden");
     fakeDoc.setVisibility("visible");
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(httpRequests).toBe(3);
 
     scheduler.dispose();
@@ -444,9 +476,22 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     expect(onAccount).not.toHaveBeenCalled();
   });
 
-  it("triggers one coalesced catch-up refresh on EventSource reconnect and cleans up listeners/timers", async () => {
+  it("triggers one coalesced catch-up refresh on SSE reconnect and cleans up listeners/timers", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("EventSource", FakeEventSource);
+
+    const signProof = makeTestAdminProofSigner();
+    const sseStreams: FakeSseStream[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+        const sse = new FakeSseStream(init?.signal);
+        sseStreams.push(sse);
+        return new Response(sse.stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
 
     const fakeDoc = createFakeDocument("visible");
     const onRefresh = vi.fn();
@@ -458,36 +503,36 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
 
     const unsubscribe = turqApi.subscribeApprovalStream(
       TEST_C_ADDRESS,
+      signProof,
       () => scheduler.schedule(),
       onError,
       () => scheduler.schedule(),
     );
-    const es = FakeEventSource.instances[0]!;
 
     // Initial open does not trigger reconnect refresh
-    es.emit("open");
     await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS);
+    expect(sseStreams).toHaveLength(1);
     expect(onRefresh).toHaveBeenCalledTimes(0);
 
-    // Error followed by reconnect open triggers 1 coalesced catch-up refresh
-    es.emit("error");
+    // Error followed by reconnect triggers 1 coalesced catch-up refresh
+    sseStreams[0]!.error();
+    await vi.advanceTimersByTimeAsync(0);
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(es.closed).toBe(false);
 
-    es.emit("open");
-    await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS);
+    await vi.advanceTimersByTimeAsync(1000 + SSE_REFRESH_DEBOUNCE_MS);
+    expect(sseStreams).toHaveLength(2);
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    // A pending debounce timer is canceled on dispose/unsubscribe and listeners are removed
-    es.emit("error");
-    es.emit("open");
+    // A pending debounce timer is canceled on dispose/unsubscribe and active stream is aborted
+    sseStreams[1]!.error();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sseStreams).toHaveLength(3);
     scheduler.dispose();
     unsubscribe();
 
     await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS * 2);
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    expect(es.closed).toBe(true);
-    expect(es.totalListenerCount()).toBe(0);
+    expect(sseStreams[2]!.aborted).toBe(true);
     expect(fakeDoc.listenerCount()).toBe(0);
   });
 });

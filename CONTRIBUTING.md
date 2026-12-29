@@ -42,8 +42,8 @@ For web, extension, and pulse changes:
 
 ```bash
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run compile && bun run test && bun run build:all && bun run test:e2e
-cd apps/pulse && bun run typecheck && bun run test && bun run build
+cd apps/extension && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
+cd apps/pulse && pnpm typecheck && pnpm test && pnpm build
 ```
 
 ## Security Rules
