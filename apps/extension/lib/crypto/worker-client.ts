@@ -77,7 +77,9 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
         await mirrorPublicIdentity(hydrated.identity);
         return hydrated;
       } finally {
-        seed?.fill(0);
+        if (seed && seed.byteLength > 0) {
+          seed.fill(0);
+        }
       }
     }
     const localSnap = await this.rawCall<VaultStatusSnapshot>({ type: "GET_STATUS" });

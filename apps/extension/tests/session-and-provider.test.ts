@@ -733,7 +733,11 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     class FakeWorker {
       onmessage: ((ev: { data: unknown }) => void) | null = null;
       onerror: ((ev: unknown) => void) | null = null;
-      postMessage(msg: { id: string; type: string }) {
+      postMessage(msg: { id: string; type: string }, transfer?: Transferable[]) {
+        // Mirror real browser Worker.postMessage semantics by detaching transferred ArrayBuffers
+        if (transfer && transfer.length > 0) {
+          structuredClone(msg, { transfer });
+        }
         workerMessages.push({ type: msg.type });
         if (msg.type === "INIT_WASM") {
           this.onmessage?.({ data: { id: msg.id, ok: true, result: { ready: true } } });
