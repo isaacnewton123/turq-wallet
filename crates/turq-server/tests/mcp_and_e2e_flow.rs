@@ -1121,6 +1121,350 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
     let _ = strict_client.cancel().await;
 }
 
+#[tokio::test]
+async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulated_sacs() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .expect("deploy")
+        .json()
+        .await
+        .expect("json");
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
+
+    // Create a transfer-only scoped token (no propose:contract_call scope).
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Transfer-Only Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "50000000",
+        "daily_limit_stroops": "200000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
+
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {raw_token}")).unwrap(),
+    );
+    let http = reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap();
+    let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
+        http,
+        rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+            format!("{}/mcp", harness.base_url),
+        ),
+    );
+    let client = ().serve(transport).await.expect("connect mcp");
+
+    let recipient_g = dummy_g_address(77);
+    let malicious_contract = dummy_c_address(78);
+    let custom_sac = dummy_c_address(79);
+    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
+    let recipient_sc = strkey_to_sc_address(&recipient_g).unwrap();
+
+    let make_inv =
+        |contract: &str, method: &str, args: Vec<ScVal>, subs: Vec<SorobanAuthorizedInvocation>| {
+            SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                    contract_address: strkey_to_sc_address(contract).unwrap(),
+                    function_name: ScSymbol(method.try_into().unwrap()),
+                    args: args.try_into().unwrap(),
+                }),
+                sub_invocations: subs.try_into().unwrap(),
+            }
+        };
+    let make_entry = |root: SorobanAuthorizedInvocation| SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
+            address: wallet_sc.clone(),
+            nonce: 202,
+            signature_expiration_ledger: 60_000,
+            signature: ScVal::Void,
+        }),
+        root_invocation: root,
+    };
+
+    // 1. Transfer targeting the bound wallet Smart Account itself must be rejected.
+    let self_target_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                "recipient": &recipient_g,
+                "asset_sac": &c_address,
+                "amount_stroops": "10000000"
+            }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_target_res.is_error, Some(true));
+    let self_err: McpErrorPayload =
+        serde_json::from_value(self_target_res.structured_content.unwrap()).unwrap();
+    assert_eq!(self_err.error_code, McpErrorCode::ContractNotAllowlisted);
+
+    // 2. Malicious asset contract recording a nested self-call (rotate_signer / set_frozen) must be rejected.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &malicious_contract,
+            "transfer",
+            vec![make_entry(make_inv(
+                &malicious_contract,
+                "transfer",
+                vec![
+                    ScVal::Address(wallet_sc.clone()),
+                    ScVal::Address(recipient_sc.clone()),
+                    i128_to_scval(10_000_000),
+                ],
+                vec![make_inv(
+                    &c_address,
+                    "set_frozen",
+                    vec![ScVal::Bool(false)],
+                    vec![],
+                )],
+            ))],
+        )
+        .await;
+    let nested_self_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                "recipient": &recipient_g,
+                "asset_sac": &malicious_contract,
+                "amount_stroops": "10000000"
+            }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nested_self_res.is_error, Some(true));
+    let nested_self_err: McpErrorPayload =
+        serde_json::from_value(nested_self_res.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        nested_self_err.error_code,
+        McpErrorCode::ContractNotAllowlisted
+    );
+
+    // 3. Malicious asset contract recording a nested XLM drain sub-invocation must be rejected.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &malicious_contract,
+            "transfer",
+            vec![make_entry(make_inv(
+                &malicious_contract,
+                "transfer",
+                vec![
+                    ScVal::Address(wallet_sc.clone()),
+                    ScVal::Address(recipient_sc.clone()),
+                    i128_to_scval(10_000_000),
+                ],
+                vec![make_inv(
+                    NATIVE_XLM_SAC_TESTNET,
+                    "transfer",
+                    vec![
+                        ScVal::Address(wallet_sc.clone()),
+                        ScVal::Address(recipient_sc.clone()),
+                        i128_to_scval(1_000_000),
+                    ],
+                    vec![],
+                )],
+            ))],
+        )
+        .await;
+    let nested_drain_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                "recipient": &recipient_g,
+                "asset_sac": &malicious_contract,
+                "amount_stroops": "10000000"
+            }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nested_drain_res.is_error, Some(true));
+    let nested_drain_err: McpErrorPayload =
+        serde_json::from_value(nested_drain_res.structured_content.unwrap()).unwrap();
+    assert_eq!(nested_drain_err.error_code, McpErrorCode::InvalidInput);
+
+    // 4. Malicious asset contract recording mismatched amount must be rejected.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &malicious_contract,
+            "transfer",
+            vec![make_entry(make_inv(
+                &malicious_contract,
+                "transfer",
+                vec![
+                    ScVal::Address(wallet_sc.clone()),
+                    ScVal::Address(recipient_sc.clone()),
+                    i128_to_scval(40_000_000),
+                ],
+                vec![],
+            ))],
+        )
+        .await;
+    let mismatch_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                "recipient": &recipient_g,
+                "asset_sac": &malicious_contract,
+                "amount_stroops": "10000000"
+            }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mismatch_res.is_error, Some(true));
+    let mismatch_err: McpErrorPayload =
+        serde_json::from_value(mismatch_res.structured_content.unwrap()).unwrap();
+    assert_eq!(mismatch_err.error_code, McpErrorCode::InvalidInput);
+
+    // Verify zero malicious proposals entered the approval queue.
+    let queued_before = harness
+        .state
+        .db
+        .list_approvals_for_wallet(&c_address, None, 20)
+        .await
+        .unwrap();
+    assert!(
+        queued_before.is_empty(),
+        "rejected malicious transfer proposals must never enter the approval queue"
+    );
+
+    // 5. Valid leaf SAC transfers succeed for Native XLM, USDC, AND arbitrary custom regulated SACs.
+    let regulated_issuer_g = dummy_g_address(80);
+    harness
+        .stellar
+        .set_sac_admin(&custom_sac, &regulated_issuer_g)
+        .await;
+    harness
+        .stellar
+        .insert_horizon_account(
+            &regulated_issuer_g,
+            json!({
+                "subentry_count": 0,
+                "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                "flags": { "auth_clawback_enabled": true },
+                "signers": [{ "key": &regulated_issuer_g, "weight": 1, "type": "ed25519_public_key" }],
+                "balances": []
+            }),
+            vec![],
+        )
+        .await;
+
+    for (asset_sac, expect_unverified, expect_regulated) in [
+        (NATIVE_XLM_SAC_TESTNET.to_owned(), false, false),
+        (turq_types::USDC_SAC_TESTNET.to_owned(), false, false),
+        (custom_sac.clone(), true, true),
+    ] {
+        harness
+            .stellar
+            .set_sac_balance(&asset_sac, &c_address, 500_000_000)
+            .await;
+        let ok_res = client
+            .call_tool(
+                CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                    "recipient": &recipient_g,
+                    "asset_sac": &asset_sac,
+                    "amount_stroops": "10000000"
+                }))),
+            )
+            .await
+            .unwrap();
+        assert_ne!(
+            ok_res.is_error,
+            Some(true),
+            "valid leaf SAC transfer for {asset_sac} must succeed"
+        );
+        let out: ProposeActionOutput =
+            serde_json::from_value(ok_res.structured_content.unwrap()).unwrap();
+        assert_eq!(out.status, ApprovalStatus::PendingApproval);
+        assert_eq!(
+            out.risk_flags.contains(&RiskFlag::UnverifiedContract),
+            expect_unverified
+        );
+        assert_eq!(
+            out.risk_flags.contains(&RiskFlag::RegulatedAssetFlag),
+            expect_regulated
+        );
+    }
+
+    let _ = client.cancel().await;
+
+    // 6. Token with strict allowed_contracts must reject transfer targeting an unlisted SAC.
+    let strict_tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Allowlisted Transfer Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "50000000",
+        "daily_limit_stroops": "200000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [NATIVE_XLM_SAC_TESTNET],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let strict_tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(strict_tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &strict_tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let strict_raw = strict_tok_resp["raw_token"].as_str().unwrap().to_owned();
+    let strict_auth = harness
+        .state
+        .db
+        .authenticate_bearer_token(&strict_raw)
+        .await
+        .unwrap();
+
+    let blocked = harness
+        .state
+        .propose_transfer_action(
+            &strict_auth,
+            &turq_types::ProposeTransferInput {
+                recipient: recipient_g.clone(),
+                asset_sac: custom_sac,
+                amount_stroops: StroopAmount(10_000_000),
+                memo: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(blocked.0, McpErrorCode::ContractNotAllowlisted);
+}
+
 fn to_obj(v: Value) -> JsonObject {
     v.as_object().expect("json object").clone()
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import type { xdr } from "@stellar/stellar-sdk";
+import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
 import React, { createContext, useContext } from "react";
 import type {
   AccountInfoResponse,
@@ -249,6 +250,14 @@ export interface PlatformStellarXdr {
     sequence?: string;
     networkPassphrase?: string;
   }) => { unsignedXdrB64: string; cliCommand: string };
+  inspectSorobanTransactionAuthXdr: (
+    unsignedXdrB64: string,
+    options?: {
+      walletCAddress?: string | null;
+      networkPassphrase?: string;
+      expectedNetworkPassphrase?: string;
+    },
+  ) => InspectSorobanTxAuthResult;
 }
 
 export interface PlatformStroopsHelpers {
