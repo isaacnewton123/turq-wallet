@@ -4,7 +4,6 @@ import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
-  NATIVE_XLM_SAC_TESTNET,
   formatFriendlyAmount,
   friendlyApprovalStatus,
   friendlyAssetMeta,
@@ -41,7 +40,7 @@ function TokenDetailDialog({
   token: BalanceEntry;
   onClose: () => void;
 }) {
-  const { approvals, localActivity, openReceiveModal, announceNotice } = useWallet();
+  const { activity, openReceiveModal, announceNotice } = useWallet();
   const [copiedContract, setCopiedContract] = useState(false);
 
   useEffect(() => {
@@ -54,38 +53,13 @@ function TokenDetailDialog({
 
   const meta = friendlyAssetMeta(token.sac_address, token.asset);
 
-  const tokenActivity = useMemo(() => {
-    const fromApprovals = approvals
-      .filter((a) => a.asset_or_contract === token.sac_address)
-      .map((a) => ({
-        id: a.approval_id,
-        summary: a.summary,
-        amountStroops: a.amount_stroops,
-        status: a.status,
-        txHash: a.tx_hash,
-        createdAt: a.updated_at || a.created_at,
-      }));
-
-    const fromLocal = localActivity
-      .filter((item) => {
-        if (token.sac_address === NATIVE_XLM_SAC_TESTNET && item.kind === "faucet") {
-          return true;
-        }
-        return item.summary.includes(` ${meta.symbol}`);
-      })
-      .map((item) => ({
-        id: item.id,
-        summary: item.summary,
-        amountStroops: item.amount_stroops,
-        status: item.status as ApprovalStatus,
-        txHash: item.tx_hash,
-        createdAt: item.created_at,
-      }));
-
-    return [...fromLocal, ...fromApprovals]
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-      .slice(0, 5);
-  }, [approvals, localActivity, meta.symbol, token.sac_address]);
+  const tokenActivity = useMemo(
+    () =>
+      activity
+        .filter((item) => item.asset_sac === token.sac_address)
+        .slice(0, 5),
+    [activity, token.sac_address],
+  );
 
   const handleCopyContract = async () => {
     try {
@@ -187,7 +161,11 @@ function TokenDetailDialog({
                   className="flex min-w-0 items-center justify-between gap-3 py-2.5 text-xs"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    {row.direction === "in" ? (
+                      <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    ) : (
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    )}
                     <span className="min-w-0 flex-1 truncate font-medium text-ink">
                       {row.summary}
                     </span>
@@ -196,9 +174,9 @@ function TokenDetailDialog({
                     <span className={`font-semibold ${statusColor(row.status)}`}>
                       {friendlyApprovalStatus(row.status)}
                     </span>
-                    {row.txHash && (
+                    {row.tx_hash && (
                       <a
-                        href={stellarLabTxUrl(row.txHash)}
+                        href={stellarLabTxUrl(row.tx_hash)}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="Open transaction receipt"

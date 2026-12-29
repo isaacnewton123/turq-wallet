@@ -2,6 +2,7 @@
 #![deny(missing_docs)]
 //! Turq HTTP/SSE API, Testnet fee-payer relayer, classic account auditor, and MCP server.
 
+pub mod activity;
 pub mod auditor;
 pub mod auth;
 pub mod config;

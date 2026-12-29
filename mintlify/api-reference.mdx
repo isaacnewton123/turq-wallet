@@ -34,6 +34,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
 | `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
+| `GET /api/v1/accounts/{c_address}/activity` | Public | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
 | `POST /api/v1/tx/prepare` | Public (stateless simulation) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth | Validates `InvokeHostFunction` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |

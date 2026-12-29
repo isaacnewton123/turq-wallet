@@ -154,9 +154,53 @@ export async function startMockStellarTestnet(options = {}) {
     sacAdmins: new Map([[corpSac, CORP_ISSUER_G]]),
     pulseBalances: new Map(), // `${user}:${token}` => bigint
     settledTxs: new Map(),
+    events: [],
     horizonAccounts: new Map(),
     horizonTxs: new Map(),
   };
+
+  let eventSeq = 0;
+
+  function emitContractEvent(contractId, topics, valueScVal, txHashHex, ledger) {
+    eventSeq += 1;
+    state.events.push({
+      type: "contract",
+      ledger,
+      ledgerClosedAt: new Date().toISOString(),
+      contractId,
+      id: `${String(ledger).padStart(10, "0")}-${String(eventSeq).padStart(10, "0")}`,
+      txHash: txHashHex,
+      inSuccessfulContractCall: true,
+      topic: topics.map((t) => t.toXDR("base64")),
+      value: valueScVal.toXDR("base64"),
+    });
+  }
+
+  function matchTopicPattern(pattern, eventTopics) {
+    let pIdx = 0;
+    let eIdx = 0;
+    while (pIdx < pattern.length) {
+      const token = pattern[pIdx];
+      if (token === "**") return true;
+      if (eIdx >= eventTopics.length) return false;
+      if (token !== "*" && token !== eventTopics[eIdx]) return false;
+      pIdx += 1;
+      eIdx += 1;
+    }
+    return eIdx === eventTopics.length;
+  }
+
+  function matchesEventFilter(ev, filter) {
+    if (filter.type && filter.type !== ev.type) return false;
+    if (Array.isArray(filter.contractIds) && filter.contractIds.length > 0) {
+      if (!filter.contractIds.includes(ev.contractId)) return false;
+    }
+    if (Array.isArray(filter.topics) && filter.topics.length > 0) {
+      const topicMatch = filter.topics.some((pattern) => matchTopicPattern(pattern, ev.topic));
+      if (!topicMatch) return false;
+    }
+    return true;
+  }
 
   state.horizonAccounts.set(EXPOSED_CLASSIC_G, {
     id: EXPOSED_CLASSIC_G,
@@ -275,7 +319,7 @@ export async function startMockStellarTestnet(options = {}) {
     return authEntries;
   }
 
-  function executeOrSimHostFn(hostFn, authEntries, sourceG, authMode, commit) {
+  function executeOrSimHostFn(hostFn, authEntries, sourceG, authMode, commit, txMeta = null) {
     switch (hostFn.type) {
       case "hostFunctionTypeUploadContractWasm": {
         const wasmBuf = Buffer.from(hostFn.wasm?.value ?? hostFn.wasm);
@@ -330,6 +374,15 @@ export async function startMockStellarTestnet(options = {}) {
                 isFrozen: false,
                 maxPerTx: null,
               });
+              if (txMeta) {
+                emitContractEvent(
+                  target,
+                  [xdr.ScVal.scvSymbol("account_deployed"), Address.fromString(cAddr).toScVal()],
+                  nativeToScVal({ public_key_hash: sha256Buf(Buffer.from(pkBytes)) }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
             }
           }
           return { ret: Address.fromString(cAddr).toScVal(), auth: [] };
@@ -349,19 +402,50 @@ export async function startMockStellarTestnet(options = {}) {
           if (method === "set_frozen") {
             const frozen = Boolean(scValToNative(args[0]));
             const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
-            if (commit) acct.isFrozen = frozen;
+            if (commit) {
+              acct.isFrozen = frozen;
+              if (txMeta) {
+                emitContractEvent(
+                  target,
+                  [xdr.ScVal.scvSymbol("freeze_toggled"), Address.fromString(target).toScVal()],
+                  nativeToScVal({ frozen }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
+            }
             return { ret: xdr.ScVal.scvVoid(), auth };
           }
           if (method === "set_max_per_tx") {
             const nextCap = args[0]?.type === "scvVoid" ? null : BigInt(scValToNative(args[0]));
             const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
-            if (commit) acct.maxPerTx = nextCap;
+            if (commit) {
+              acct.maxPerTx = nextCap;
+              if (txMeta) {
+                emitContractEvent(
+                  target,
+                  [xdr.ScVal.scvSymbol("policy_updated"), Address.fromString(target).toScVal()],
+                  xdr.ScVal.scvVoid(),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
+            }
             return { ret: xdr.ScVal.scvVoid(), auth };
           }
           if (method === "rotate_signer") {
             const auth = ensureAuthorizer(target, sourceG, invoke, authEntries, authMode, null);
             if (commit && args[0]?.type === "scvBytes") {
               acct.ownerPkHex = bytesToHex(args[0].bytes.value);
+              if (txMeta) {
+                emitContractEvent(
+                  target,
+                  [xdr.ScVal.scvSymbol("signer_rotated"), Address.fromString(target).toScVal()],
+                  xdr.ScVal.scvVoid(),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
             }
             return { ret: xdr.ScVal.scvVoid(), auth };
           }
@@ -392,6 +476,20 @@ export async function startMockStellarTestnet(options = {}) {
             state.sacBalances.set(`${target}:${from}`, curFrom - amount);
             const curTo = state.sacBalances.get(`${target}:${to}`) ?? 0n;
             state.sacBalances.set(`${target}:${to}`, curTo + amount);
+            if (txMeta) {
+              emitContractEvent(
+                target,
+                [
+                  xdr.ScVal.scvSymbol("transfer"),
+                  Address.fromString(from).toScVal(),
+                  Address.fromString(to).toScVal(),
+                  xdr.ScVal.scvString(target === NATIVE_XLM_SAC_TESTNET ? "native" : "USDC"),
+                ],
+                nativeToScVal(amount, { type: "i128" }),
+                txMeta.txHashHex,
+                txMeta.ledger,
+              );
+            }
           }
           return { ret: xdr.ScVal.scvVoid(), auth };
         }
@@ -414,6 +512,31 @@ export async function startMockStellarTestnet(options = {}) {
               const pulseBal = state.sacBalances.get(`${token}:${target}`) ?? 0n;
               state.sacBalances.set(`${token}:${target}`, pulseBal + amount);
               state.pulseBalances.set(`${user}:${token}`, nextVault);
+              if (txMeta) {
+                emitContractEvent(
+                  token,
+                  [
+                    xdr.ScVal.scvSymbol("transfer"),
+                    Address.fromString(user).toScVal(),
+                    Address.fromString(target).toScVal(),
+                    xdr.ScVal.scvString(token === NATIVE_XLM_SAC_TESTNET ? "native" : "USDC"),
+                  ],
+                  nativeToScVal(amount, { type: "i128" }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+                emitContractEvent(
+                  target,
+                  [
+                    xdr.ScVal.scvSymbol("deposited"),
+                    Address.fromString(user).toScVal(),
+                    Address.fromString(token).toScVal(),
+                  ],
+                  nativeToScVal({ amount, new_balance: nextVault }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
             }
             return { ret: nativeToScVal(nextVault, { type: "i128" }), auth };
           }
@@ -432,6 +555,31 @@ export async function startMockStellarTestnet(options = {}) {
               state.sacBalances.set(`${token}:${target}`, pulseBal - amount);
               const userBal = state.sacBalances.get(`${token}:${user}`) ?? 0n;
               state.sacBalances.set(`${token}:${user}`, userBal + amount);
+              if (txMeta) {
+                emitContractEvent(
+                  token,
+                  [
+                    xdr.ScVal.scvSymbol("transfer"),
+                    Address.fromString(target).toScVal(),
+                    Address.fromString(user).toScVal(),
+                    xdr.ScVal.scvString(token === NATIVE_XLM_SAC_TESTNET ? "native" : "USDC"),
+                  ],
+                  nativeToScVal(amount, { type: "i128" }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+                emitContractEvent(
+                  target,
+                  [
+                    xdr.ScVal.scvSymbol("withdrawn"),
+                    Address.fromString(user).toScVal(),
+                    Address.fromString(token).toScVal(),
+                  ],
+                  nativeToScVal({ amount, remaining_balance: remaining }),
+                  txMeta.txHashHex,
+                  txMeta.ledger,
+                );
+              }
             }
             return { ret: nativeToScVal(remaining, { type: "i128" }), auth };
           }
@@ -457,7 +605,7 @@ export async function startMockStellarTestnet(options = {}) {
       let result;
       switch (method) {
         case "getHealth":
-          result = { status: "healthy", latestLedger: state.ledgerSeq };
+          result = { status: "healthy", latestLedger: state.ledgerSeq, oldestLedger: 1 };
           break;
         case "getLatestLedger":
           result = {
@@ -564,6 +712,8 @@ export async function startMockStellarTestnet(options = {}) {
           }
           const env = xdr.TransactionEnvelope.fromXDR(params.transaction, "base64");
           const op = env.v1.tx.operations[0];
+          const nextLedger = state.ledgerSeq + 1;
+          const preEventCount = state.events.length;
           if (op.body.type === "invokeHostFunction") {
             const ihf = op.body.invokeHostFunctionOp;
             try {
@@ -573,8 +723,10 @@ export async function startMockStellarTestnet(options = {}) {
                 tx.source,
                 ihf.auth.length === 0 ? "record" : "enforce",
                 true,
+                { txHashHex, ledger: nextLedger },
               );
             } catch (execErr) {
+              state.events.length = preEventCount;
               result = {
                 status: "ERROR",
                 errorResultXdr: execErr instanceof Error ? execErr.message : String(execErr),
@@ -583,7 +735,7 @@ export async function startMockStellarTestnet(options = {}) {
             }
           }
           acct.seqNum += 1n;
-          state.ledgerSeq += 1;
+          state.ledgerSeq = nextLedger;
           state.settledTxs.set(txHashHex, {
             hash: txHashHex,
             ledger: state.ledgerSeq,
@@ -593,6 +745,18 @@ export async function startMockStellarTestnet(options = {}) {
             hash: txHashHex,
             latestLedger: state.ledgerSeq,
           };
+          break;
+        }
+        case "getEvents": {
+          const startLedger = Number(params.startLedger ?? 1);
+          const endLedger = params.endLedger != null ? Number(params.endLedger) : Number.MAX_SAFE_INTEGER;
+          const filters = Array.isArray(params.filters) ? params.filters : [];
+          const limit = Math.min(Number(params.pagination?.limit ?? 100), 200);
+          const matched = state.events
+            .filter((ev) => ev.ledger >= startLedger && ev.ledger <= endLedger)
+            .filter((ev) => filters.length === 0 || filters.some((f) => matchesEventFilter(ev, f)))
+            .slice(0, limit);
+          result = { events: matched, latestLedger: state.ledgerSeq };
           break;
         }
         case "getTransaction": {

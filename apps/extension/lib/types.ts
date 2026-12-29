@@ -216,15 +216,35 @@ export interface ApprovalSseEvent {
   timestamp: string;
 }
 
-export interface LocalActivityItem {
+export type WalletActivityKind = "transfer" | "faucet" | "contract_call" | "deploy" | "policy";
+
+export type ActivityDirection = "in" | "out" | "self";
+
+export type ActivitySource = "on_chain" | "ai_assistant" | "faucet";
+
+export interface WalletActivityItem {
   id: string;
+  kind: WalletActivityKind;
+  direction: ActivityDirection;
+  source: ActivitySource;
+  status: ApprovalStatus;
   summary: string;
-  tx_hash: string;
-  status: "APPROVED_SETTLED" | "FAILED_ONCHAIN";
   amount_stroops: string;
-  symbol?: string;
-  kind: "transfer" | "contract_call" | "faucet" | "policy";
+  asset_sac: string | null;
+  symbol: string | null;
+  contract_id: string | null;
+  method: string | null;
+  counterparty: string | null;
+  tx_hash: string | null;
+  ledger: number | null;
+  approval_id: string | null;
+  on_chain: boolean;
   created_at: string;
+}
+
+export interface AccountActivityResponse {
+  c_address: string;
+  items: WalletActivityItem[];
 }
 
 export interface PublicWalletIdentity {

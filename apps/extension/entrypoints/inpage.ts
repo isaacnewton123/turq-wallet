@@ -88,7 +88,7 @@ export default defineUnlistedScript(() => {
     isTurq: true,
     isPostQuantum: true,
     algorithm: "ML-DSA-65",
-    version: "0.1.2",
+    version: "0.1.3",
 
     request<T = unknown>(args: { method: string; params?: Record<string, unknown> }): Promise<T> {
       if (!args || typeof args.method !== "string") {

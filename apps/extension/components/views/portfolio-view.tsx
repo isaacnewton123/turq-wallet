@@ -22,20 +22,20 @@ import {
   orderedWalletBalances,
   stellarExpertTxUrl,
 } from "@/lib/stroops";
-import type { ApprovalStatus, BalanceEntry } from "@/lib/types";
-
-interface UnifiedActivityRow {
-  id: string;
-  source: "You" | "AI Assistant";
-  summary: string;
-  amountStroops: string;
-  symbol: string;
-  status: ApprovalStatus;
-  txHash: string | null;
-  createdAt: string;
-}
+import type { ActivitySource, ApprovalStatus, BalanceEntry } from "@/lib/types";
 
 type HomeTab = "tokens" | "activity";
+
+function sourceLabel(source: ActivitySource): string {
+  switch (source) {
+    case "ai_assistant":
+      return "AI Assistant";
+    case "faucet":
+      return "Faucet";
+    default:
+      return "On-chain";
+  }
+}
 
 function statusTextStyle(status: ApprovalStatus): string {
   switch (status) {
@@ -69,8 +69,7 @@ export function PortfolioView() {
     identity,
     factoryContractId,
     accountInfo,
-    approvals,
-    localActivity,
+    activity,
     fundFromFaucet,
     deployCurrentAccount,
     refreshWalletState,
@@ -97,31 +96,7 @@ export function PortfolioView() {
   const primaryXlmStroops =
     balances.find((b) => b.sac_address === NATIVE_XLM_SAC_TESTNET)?.amount_stroops ?? "0";
 
-  const activityRows = useMemo<UnifiedActivityRow[]>(() => {
-    const merged: UnifiedActivityRow[] = [
-      ...localActivity.map((item) => ({
-        id: item.id,
-        source: "You" as const,
-        summary: item.summary,
-        amountStroops: item.amount_stroops,
-        symbol: item.symbol || (item.kind === "faucet" || item.kind === "transfer" ? "XLM" : ""),
-        status: item.status,
-        txHash: item.tx_hash,
-        createdAt: item.created_at,
-      })),
-      ...approvals.map((a) => ({
-        id: a.approval_id,
-        source: "AI Assistant" as const,
-        summary: a.summary,
-        amountStroops: a.amount_stroops,
-        symbol: friendlyAssetMeta(a.asset_or_contract).symbol,
-        status: a.status,
-        txHash: a.tx_hash,
-        createdAt: a.updated_at || a.created_at,
-      })),
-    ];
-    return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 12);
-  }, [approvals, localActivity]);
+  const activityRows = useMemo(() => activity.slice(0, 20), [activity]);
 
   if (!identity) return null;
 
@@ -377,54 +352,66 @@ export function PortfolioView() {
           </div>
         ) : (
           <div className="divide-y divide-hairline">
-            {activityRows.map((row) => (
-              <div
-                key={row.id}
-                className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <div
-                    aria-hidden="true"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary"
-                  >
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium text-ink sm:text-sm">
-                      {row.summary}
-                    </p>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
-                      <span>{row.source}</span>
-                      {row.txHash ? (
-                        <a
-                          href={stellarExpertTxUrl(row.txHash)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                        >
-                          Receipt
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
+            {activityRows.map((row) => {
+              const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
+              const prefix =
+                row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
+              return (
+                <div
+                  key={row.id}
+                  data-testid="activity-row"
+                  className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <div
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary"
+                    >
+                      {row.direction === "in" ? (
+                        <ArrowDownLeft className="h-3.5 w-3.5" />
+                      ) : row.direction === "self" ? (
+                        <ShieldCheck className="h-3.5 w-3.5" />
                       ) : (
-                        <span>{formatActivityDate(row.createdAt)}</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
                       )}
                     </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-ink sm:text-sm">
+                        {row.summary}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                        <span>{sourceLabel(row.source)}</span>
+                        <span>{formatActivityDate(row.created_at)}</span>
+                        {row.tx_hash && (
+                          <a
+                            href={stellarExpertTxUrl(row.tx_hash)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                          >
+                            Receipt
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    {hasAmount && (
+                      <p className="text-xs font-semibold tabular-nums text-ink sm:text-sm">
+                        {prefix}
+                        {formatFriendlyAmount(row.amount_stroops)}
+                        {row.symbol ? ` ${row.symbol}` : ""}
+                      </p>
+                    )}
+                    <p className={`text-[10px] font-semibold ${statusTextStyle(row.status)}`}>
+                      {friendlyApprovalStatus(row.status)}
+                    </p>
                   </div>
                 </div>
-
-                <div className="shrink-0 text-right">
-                  {BigInt(row.amountStroops || "0") > 0n && (
-                    <p className="text-xs font-semibold tabular-nums text-ink sm:text-sm">
-                      {formatFriendlyAmount(row.amountStroops)}
-                      {row.symbol ? ` ${row.symbol}` : ""}
-                    </p>
-                  )}
-                  <p className={`text-[10px] font-semibold ${statusTextStyle(row.status)}`}>
-                    {friendlyApprovalStatus(row.status)}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

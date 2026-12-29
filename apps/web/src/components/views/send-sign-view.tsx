@@ -32,7 +32,7 @@ export function SendSignView() {
     identity,
     accountInfo,
     approvals,
-    localActivity,
+    activity,
     requestTxApproval,
     announceNotice,
   } = useWallet();
@@ -170,7 +170,7 @@ export function SendSignView() {
     }
 
     const riskFlags: RiskFlag[] = [];
-    if (!knownRecipients.has(cleanRecipient) && localActivity.length > 0) {
+    if (!knownRecipients.has(cleanRecipient) && activity.length > 0) {
       riskFlags.push("NEW_RECIPIENT");
     }
     if (stroops >= 10_000_000_000n) {
@@ -191,9 +191,6 @@ export function SendSignView() {
       summary: `Send ${formatFriendlyAmount(stroops)} ${selectedMeta.symbol} to ${cleanRecipient}${noteSuffix}`,
       balanceDeltaLabel: `-${formatFriendlyAmount(stroops)} ${selectedMeta.symbol}`,
       riskFlags,
-      activityKind: "transfer",
-      activityAmountStroops: stroops.toString(),
-      activitySymbol: selectedMeta.symbol,
     });
 
     if (receipt) {

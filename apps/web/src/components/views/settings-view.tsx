@@ -106,8 +106,6 @@ export function SettingsView() {
       args: [scArg],
       summary,
       balanceDeltaLabel: "Wallet safety rule",
-      activityKind: "policy",
-      activityAmountStroops: "0",
     });
   };
 
@@ -131,8 +129,6 @@ export function SettingsView() {
       summary: "Rotate account signing key",
       balanceDeltaLabel: "Signing key update",
       riskFlags: ["LARGE_AMOUNT"],
-      activityKind: "policy",
-      activityAmountStroops: "0",
     });
     if (receipt) {
       setRotatePkHex("");

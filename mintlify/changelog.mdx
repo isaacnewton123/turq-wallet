@@ -8,6 +8,24 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="2026-12-29"
+  description="v0.1.3: Unified On-Chain Activity History Across Web and Extension"
+  tags={["Activity", "API", "Web Wallet", "Extension"]}
+  rss={{
+    title: "v0.1.3: Unified On-Chain Activity History Across Web and Extension",
+    description: "Replaced browser-local IndexedDB activity logs with a shared blockchain-first activity endpoint backed by StellarExpert, Soroban RPC getEvents, and server records.",
+    date: "2026-12-29"
+  }}
+>
+  Shipped Turq Wallet `v0.1.3` so the web wallet and browser extension always show the same Activity list for any Smart Account address:
+
+  - **Unified Activity Endpoint (`GET /api/v1/accounts/{c_address}/activity`):** Merges full `C...` history from StellarExpert, recent Soroban RPC `getEvents` (transfers, TurqPulse deposits and withdrawals, factory deployments, and account policy updates), server `activity_log` entries, and AI approval records, deduplicated by transaction hash.
+  - **Removed Local Browser Activity Storage:** Dropped `appendLocalActivity` and `readLocalActivity` from IndexedDB in both `apps/web` and `apps/extension`. Token detail sheets now filter structurally by `asset_sac`, and incoming third-party transfers appear automatically across devices.
+  - **Direction-Aware Activity Rows:** Added inflow (`+`), outflow (`-`), and self-action icons, source labels (`On-chain`, `Faucet`, `AI Assistant`), timestamps, and StellarExpert receipt links.
+  - **Extension `v0.1.3`:** Bumped extension manifest and provider version to `0.1.3` across Chrome, Brave, Edge, Opera, and Firefox.
+</Update>
+
+<Update
   label="2026-12-28"
   description="v0.1.2: Live Testnet Fixes, Focused TurqPulse & Inline Docs Controls"
   tags={["Testnet", "TurqPulse", "Docs", "Extension"]}

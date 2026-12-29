@@ -12,7 +12,6 @@ import React, {
 import { xdr } from "@stellar/stellar-sdk";
 import { ToastViewport } from "@/components/toast-viewport";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
-import { appendLocalActivity, readLocalActivity } from "@/lib/crypto/vault-db";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
 import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
@@ -34,10 +33,10 @@ import type {
   ApprovalRecord,
   DeployAccountResponse,
   HealthResponse,
-  LocalActivityItem,
   PublicWalletIdentity,
   RiskFlag,
   SponsorTxResponse,
+  WalletActivityItem,
 } from "@/lib/types";
 
 export type ApprovalModalTarget =
@@ -50,9 +49,6 @@ export type ApprovalModalTarget =
       summary: string;
       balanceDeltaLabel: string;
       riskFlags?: RiskFlag[];
-      activityKind?: LocalActivityItem["kind"];
-      activityAmountStroops?: string;
-      activitySymbol?: string;
       resolve: (res: SponsorTxResponse | null) => void;
     }
   | {
@@ -69,9 +65,6 @@ export interface UserApprovalInput {
   summary: string;
   balanceDeltaLabel: string;
   riskFlags?: RiskFlag[];
-  activityKind?: LocalActivityItem["kind"];
-  activityAmountStroops?: string;
-  activitySymbol?: string;
 }
 
 export type { AnnounceNoticeOptions, ToastKind, ToastMessage };
@@ -88,7 +81,7 @@ interface WalletContextValue {
   accountInfo: AccountInfoResponse | null;
   approvals: ApprovalRecord[];
   pendingCount: number;
-  localActivity: LocalActivityItem[];
+  activity: WalletActivityItem[];
   modalTarget: ApprovalModalTarget | null;
   freezeModalOpen: boolean;
   receiveModalOpen: boolean;
@@ -152,7 +145,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [accountInfo, setAccountInfo] = useState<AccountInfoResponse | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
-  const [localActivity, setLocalActivity] = useState<LocalActivityItem[]>([]);
+  const [activity, setActivity] = useState<WalletActivityItem[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
   const [freezeModalOpen, setFreezeModalOpen] = useState(false);
@@ -200,10 +193,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshWalletData = useCallback(async (cAddress: string) => {
-    const [acctRes, appRes, localRes] = await Promise.allSettled([
+    const [acctRes, appRes, activityRes] = await Promise.allSettled([
       turqApi.getAccount(cAddress),
       turqApi.listApprovals(cAddress),
-      readLocalActivity(cAddress),
+      turqApi.listAccountActivity(cAddress),
     ]);
     if (acctRes.status === "fulfilled") {
       setAccountInfo(acctRes.value);
@@ -211,8 +204,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (appRes.status === "fulfilled") {
       setApprovals(appRes.value);
     }
-    if (localRes.status === "fulfilled") {
-      setLocalActivity(localRes.value);
+    if (activityRes.status === "fulfilled") {
+      setActivity(activityRes.value);
     }
   }, []);
 
@@ -262,12 +255,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     void Promise.allSettled([
       turqApi.getAccount(activeCAddress),
       turqApi.listApprovals(activeCAddress),
-      readLocalActivity(activeCAddress),
-    ]).then(([acctRes, appRes, localRes]) => {
+      turqApi.listAccountActivity(activeCAddress),
+    ]).then(([acctRes, appRes, activityRes]) => {
       if (!active) return;
       if (acctRes.status === "fulfilled") setAccountInfo(acctRes.value);
       if (appRes.status === "fulfilled") setApprovals(appRes.value);
-      if (localRes.status === "fulfilled") setLocalActivity(localRes.value);
+      if (activityRes.status === "fulfilled") setActivity(activityRes.value);
     });
     const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
       void refreshWalletData(activeCAddress);
@@ -321,7 +314,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setIdentity(snap.identity);
     setAccountInfo(null);
     setApprovals([]);
-    setLocalActivity([]);
+    setActivity([]);
     setOnboardingCompletePending(false);
     setTourOpen(false);
     setReceiveModalOpen(false);
@@ -479,15 +472,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    await appendLocalActivity(targetAddress, {
-      id: `faucet_${res.tx_hash}`,
-      summary: `Received ${formatFriendlyAmount(res.amount_stroops)} Testnet XLM`,
-      tx_hash: res.tx_hash,
-      status: "APPROVED_SETTLED",
-      amount_stroops: res.amount_stroops,
-      kind: "faucet",
-      created_at: new Date().toISOString(),
-    });
     await refreshWalletData(targetAddress);
     announceNotice(
       "success",
@@ -542,16 +526,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const cur = modalRef.current;
       if (!cur || cur.mode !== "user") return;
       if (identity?.c_address) {
-        await appendLocalActivity(identity.c_address, {
-          id: `tx_${receipt.tx_hash}`,
-          summary: cur.summary,
-          tx_hash: receipt.tx_hash,
-          status: "APPROVED_SETTLED",
-          amount_stroops: cur.activityAmountStroops ?? "0",
-          symbol: cur.activitySymbol,
-          kind: cur.activityKind ?? "transfer",
-          created_at: new Date().toISOString(),
-        });
         await refreshWalletData(identity.c_address);
       }
       cur.resolve(receipt);
@@ -595,7 +569,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       accountInfo,
       approvals,
       pendingCount,
-      localActivity,
+      activity,
       modalTarget,
       freezeModalOpen,
       receiveModalOpen,
@@ -643,7 +617,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       fundFromFaucet,
       health,
       identity,
-      localActivity,
+      activity,
       lock,
       modalTarget,
       onboardingCompletePending,

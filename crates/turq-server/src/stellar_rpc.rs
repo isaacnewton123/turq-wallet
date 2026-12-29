@@ -22,6 +22,58 @@ pub struct RpcHealth {
     pub status: String,
     /// Latest ledger sequence known to RPC.
     pub latest_ledger: Option<u32>,
+    /// Oldest retained ledger sequence available for `getEvents`.
+    pub oldest_ledger: Option<u32>,
+}
+
+/// Filter passed to Soroban RPC `getEvents`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetEventsFilter {
+    /// Event type (`"contract"` or `"system"`).
+    #[serde(rename = "type")]
+    pub event_type: &'static str,
+    /// Optional list of emitting contract IDs (`C...`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contract_ids: Option<Vec<String>>,
+    /// Topic filter patterns (base64 `ScVal`, `"*"`, or `"**"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topics: Option<Vec<Vec<String>>>,
+}
+
+/// Single event returned by Soroban RPC `getEvents`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RpcEventItem {
+    /// Event type (`"contract"` or `"system"`).
+    #[serde(rename = "type")]
+    pub event_type: String,
+    /// Ledger sequence containing the event.
+    pub ledger: u32,
+    /// ISO-8601 ledger close timestamp.
+    pub ledger_closed_at: String,
+    /// Emitting contract ID (`C...`), if any.
+    pub contract_id: Option<String>,
+    /// Event identifier string.
+    pub id: String,
+    /// Transaction hash that emitted the event.
+    pub tx_hash: String,
+    /// Base64-encoded topic `ScVal` entries.
+    #[serde(default)]
+    pub topic: Vec<String>,
+    /// Base64-encoded value `ScVal`.
+    pub value: String,
+}
+
+/// Result of Soroban RPC `getEvents`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetEventsResult {
+    /// Matching events.
+    #[serde(default)]
+    pub events: Vec<RpcEventItem>,
+    /// Latest ledger sequence known to RPC.
+    pub latest_ledger: u32,
 }
 
 /// Result of RPC `getLatestLedger`.
@@ -213,6 +265,35 @@ impl StellarRpcClient {
     /// Queries latest ledger and Protocol version (`getLatestLedger`).
     pub async fn get_latest_ledger(&self) -> Result<LatestLedger, AppError> {
         self.call_rpc("getLatestLedger", EmptyObject {}).await
+    }
+
+    /// Queries contract events within RPC retention (`getEvents`).
+    pub async fn get_events(
+        &self,
+        start_ledger: u32,
+        filters: Vec<GetEventsFilter>,
+        limit: u32,
+    ) -> Result<GetEventsResult, AppError> {
+        #[derive(Serialize)]
+        struct Pagination {
+            limit: u32,
+        }
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Params {
+            start_ledger: u32,
+            filters: Vec<GetEventsFilter>,
+            pagination: Pagination,
+        }
+        self.call_rpc(
+            "getEvents",
+            Params {
+                start_ledger,
+                filters,
+                pagination: Pagination { limit },
+            },
+        )
+        .await
     }
 
     /// Queries one or more ledger entries (`getLedgerEntries`).

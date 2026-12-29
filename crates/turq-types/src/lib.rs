@@ -24,10 +24,11 @@ pub use constants::{
 pub use dapps::{DappArgSpec, DappCategory, DappEntry, DappMethodSpec};
 pub use error::TypesError;
 pub use mcp::{
-    AuditClassicAccountInput, BalanceEntry, ContractCallArg, GetApprovalStatusInput,
-    GetApprovalStatusOutput, GetPolicyStatusOutput, GetWalletOverviewOutput, ListDappsInput,
-    ListDappsOutput, ListRecentActivityInput, ListRecentActivityOutput, McpErrorPayload,
-    ProposeActionOutput, ProposeContractCallInput, ProposeTransferInput, RecentActivityEntry,
+    ActivityDirection, ActivitySource, AuditClassicAccountInput, BalanceEntry, ContractCallArg,
+    GetApprovalStatusInput, GetApprovalStatusOutput, GetPolicyStatusOutput,
+    GetWalletOverviewOutput, ListDappsInput, ListDappsOutput, ListRecentActivityInput,
+    ListRecentActivityOutput, McpErrorPayload, ProposeActionOutput, ProposeContractCallInput,
+    ProposeTransferInput, RecentActivityEntry, WalletActivityItem, WalletActivityKind,
 };
 pub use policy::{
     validate_contract_call_policy, validate_transfer_policy, ApprovalKind, ApprovalStatus,

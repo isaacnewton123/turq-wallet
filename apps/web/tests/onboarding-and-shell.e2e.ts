@@ -199,5 +199,9 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await navigatePrimary(screen, "Wallet");
 
     await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText("100.00");
+
+    // Verify activity history is sourced from the blockchain/server and survives a full vault wipe.
+    await screen.getByRole("tab", /^Activity/).tap();
+    await expect(screen.getByTestId("activity-row").first()).toContainText(/Testnet faucet/i);
   });
 });

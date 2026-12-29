@@ -104,6 +104,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(fund_account_handler),
         )
         .route("/api/v1/accounts/{c_address}", get(get_account_handler))
+        .route(
+            "/api/v1/accounts/{c_address}/activity",
+            get(get_account_activity_handler),
+        )
         .route("/api/v1/tx/prepare", post(prepare_tx_handler))
         .route("/api/v1/tx/sponsor", post(sponsor_tx_handler))
         .route("/api/v1/audit/{g_address}", get(audit_account_handler))
@@ -315,6 +319,26 @@ async fn deploy_account_handler(
         .relayer
         .deploy_resolved_account(&pk_arr, c_address, factory_id)
         .await?;
+    if let Some(ref tx_hash) = outcome.tx_hash {
+        let meta = serde_json::json!({
+            "factory_contract_id": outcome.factory_contract_id,
+        })
+        .to_string();
+        if let Err(err) = state
+            .db
+            .insert_activity_log(
+                &outcome.c_address,
+                "owner",
+                "deploy",
+                Some(tx_hash),
+                Some("0"),
+                &meta,
+            )
+            .await
+        {
+            tracing::warn!(error = %err, c_address = %outcome.c_address, "failed recording deploy activity_log");
+        }
+    }
     Ok(Json(DeployAccountResponse {
         c_address: outcome.c_address,
         deployed: outcome.deployed,
@@ -349,6 +373,27 @@ async fn fund_account_handler(
     }
     state.rate_limiter.check_fund(ip, &c_address)?;
     let (receipt, amount) = state.relayer.fund_smart_account_faucet(&c_address).await?;
+    let meta = serde_json::json!({
+        "asset_sac": NATIVE_XLM_SAC_TESTNET,
+        "symbol": "XLM",
+        "ledger": receipt.ledger,
+        "counterparty": state.relayer.g_address(),
+    })
+    .to_string();
+    if let Err(err) = state
+        .db
+        .insert_activity_log(
+            &c_address,
+            "faucet",
+            "faucet",
+            Some(&receipt.tx_hash),
+            Some(&amount.to_string()),
+            &meta,
+        )
+        .await
+    {
+        tracing::warn!(error = %err, c_address = %c_address, "failed recording faucet activity_log");
+    }
     Ok(Json(FundAccountResponse {
         c_address,
         asset_sac: NATIVE_XLM_SAC_TESTNET,
@@ -385,6 +430,28 @@ async fn get_account_handler(
         max_per_tx_stroops,
         balances: overview.balances,
     }))
+}
+
+#[derive(Deserialize)]
+struct AccountActivityQuery {
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct AccountActivityResponse {
+    c_address: String,
+    items: Vec<turq_types::WalletActivityItem>,
+}
+
+async fn get_account_activity_handler(
+    State(state): State<Arc<AppState>>,
+    Path(c_address): Path<String>,
+    Query(query): Query<AccountActivityQuery>,
+) -> Result<Json<AccountActivityResponse>, AppError> {
+    validate_c_address(&c_address)?;
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let items = crate::activity::fetch_wallet_activity(&state, &c_address, limit).await?;
+    Ok(Json(AccountActivityResponse { c_address, items }))
 }
 
 #[derive(Deserialize)]
@@ -462,6 +529,42 @@ async fn sponsor_tx_handler(
     .await?;
     state.rate_limiter.check_sponsor(ip, &c_address)?;
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
+    let factory_id = state.relayer.current_factory_id().await.ok().flatten();
+    let pulse_id = state.relayer.current_pulse_id().await.ok().flatten();
+    if let Some(parsed) = crate::activity::parse_signed_tx_activity(
+        &req.signed_tx_xdr,
+        &c_address,
+        state.relayer.g_address(),
+        factory_id.as_deref(),
+        pulse_id.as_deref(),
+    ) {
+        let meta = serde_json::json!({
+            "kind": parsed.kind,
+            "direction": parsed.direction,
+            "summary": parsed.summary,
+            "asset_sac": parsed.asset_sac,
+            "symbol": parsed.symbol,
+            "contract_id": parsed.contract_id,
+            "method": parsed.method,
+            "counterparty": parsed.counterparty,
+            "ledger": receipt.ledger,
+        })
+        .to_string();
+        if let Err(err) = state
+            .db
+            .insert_activity_log(
+                &c_address,
+                "owner",
+                "sponsored_tx",
+                Some(&receipt.tx_hash),
+                Some(&parsed.amount_stroops.to_string()),
+                &meta,
+            )
+            .await
+        {
+            tracing::warn!(error = %err, c_address = %c_address, "failed recording sponsored_tx activity_log");
+        }
+    }
     let stellar_lab_url = stellar_lab_tx_url(&receipt.tx_hash);
     Ok(Json(SponsorTxResponse {
         tx_hash: receipt.tx_hash,

@@ -16,6 +16,7 @@ import type {
   PairingSessionPublic,
   ScopedTokenSummary,
   SponsorTxResponse,
+  WalletActivityItem,
 } from "@/lib/types";
 
 export interface AdminProofHeaders {
@@ -137,6 +138,13 @@ export const turqApi = {
 
   getAccount(cAddress: string): Promise<AccountInfoResponse> {
     return apiRequest(`/api/v1/accounts/${encodeURIComponent(cAddress)}`);
+  },
+
+  async listAccountActivity(cAddress: string, limit = 50): Promise<WalletActivityItem[]> {
+    const res = await apiRequest<{ c_address: string; items: WalletActivityItem[] }>(
+      `/api/v1/accounts/${encodeURIComponent(cAddress)}/activity?limit=${limit}`,
+    );
+    return res.items;
   },
 
   sponsorTx(signedTxXdr: string): Promise<SponsorTxResponse> {

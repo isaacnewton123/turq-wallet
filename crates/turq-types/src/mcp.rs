@@ -210,3 +210,83 @@ pub struct McpErrorPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<serde_json::Value>,
 }
+
+/// High-level category for unified wallet Activity items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WalletActivityKind {
+    /// SEP-41 / SAC token transfer.
+    Transfer,
+    /// Testnet Native XLM SAC faucet drip.
+    Faucet,
+    /// Soroban smart contract invocation (e.g., TurqPulse deposit/withdraw).
+    ContractCall,
+    /// Deterministic Smart Account deployment via TurqFactory.
+    Deploy,
+    /// On-chain Smart Account policy change (freeze/unfreeze, max_per_tx, signer rotation).
+    Policy,
+}
+
+/// Direction of an Activity entry relative to the queried Smart Account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityDirection {
+    /// Value or assets moved into the Smart Account.
+    In,
+    /// Value or assets moved out of the Smart Account.
+    Out,
+    /// Account-level action targeting the Smart Account itself.
+    #[serde(rename = "self")]
+    SelfAction,
+}
+
+/// Originating source shown for unified wallet Activity items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivitySource {
+    /// Direct on-chain transaction sourced from Stellar RPC, indexer, or owner log.
+    OnChain,
+    /// Action proposed through a scoped AI Assistant MCP token.
+    AiAssistant,
+    /// Testnet faucet drip from the Turq relayer.
+    Faucet,
+}
+
+/// Unified blockchain-first, server-enriched wallet Activity entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WalletActivityItem {
+    /// Deterministic item ID (`tx_<hash>` for on-chain txs, approval ID otherwise).
+    pub id: String,
+    /// High-level action category.
+    pub kind: WalletActivityKind,
+    /// Direction relative to the queried Smart Account.
+    pub direction: ActivityDirection,
+    /// Originating actor/source label.
+    pub source: ActivitySource,
+    /// Lifecycle status (`APPROVED_SETTLED`, `PENDING_APPROVAL`, `REJECTED`, etc.).
+    pub status: ApprovalStatus,
+    /// Human-readable activity summary.
+    pub summary: String,
+    /// Base-10 integer amount in stroops (`0` when not applicable).
+    pub amount_stroops: StroopAmount,
+    /// Related SAC token contract address (`C...`), if applicable.
+    pub asset_sac: Option<String>,
+    /// Related token symbol (e.g., `"XLM"`, `"USDC"`), if known.
+    pub symbol: Option<String>,
+    /// Target Soroban contract ID (`C...`), if applicable.
+    pub contract_id: Option<String>,
+    /// Invoked contract method name, if known.
+    pub method: Option<String>,
+    /// Counterparty `G...` or `C...` address, if applicable.
+    pub counterparty: Option<String>,
+    /// Confirmed or attempted Stellar transaction hash, if any.
+    pub tx_hash: Option<String>,
+    /// Confirmed Stellar ledger sequence, if on-chain.
+    pub ledger: Option<u32>,
+    /// Linked AI Assistant approval request ID, if any.
+    pub approval_id: Option<String>,
+    /// Whether this record originates from confirmed/attempted on-chain data.
+    pub on_chain: bool,
+    /// RFC-3339 timestamp for sorting and display.
+    pub created_at: String,
+}

@@ -41,7 +41,7 @@ function verifyAllManifests() {
     assert.ok(fs.existsSync(manifestPath), `Missing manifest: ${manifestPath}`);
     const m = readJson(manifestPath);
     assert.equal(m.manifest_version, 3, `${target} should be MV3`);
-    assert.equal(m.version, "0.1.2", `${target} should be version 0.1.2`);
+    assert.equal(m.version, "0.1.3", `${target} should be version 0.1.3`);
     assert.ok(
       m.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
       `${target} CSP must allow 'wasm-unsafe-eval'`,
@@ -79,7 +79,7 @@ function verifyAllManifests() {
   assert.ok(fs.existsSync(ffPath), `Missing manifest: ${ffPath}`);
   const ff = readJson(ffPath);
   assert.equal(ff.manifest_version, 2, "firefox-mv2 should be MV2");
-  assert.equal(ff.version, "0.1.2", "firefox-mv2 should be version 0.1.2");
+  assert.equal(ff.version, "0.1.3", "firefox-mv2 should be version 0.1.3");
   assert.equal(typeof ff.content_security_policy, "string", "firefox-mv2 CSP must be a string");
   assert.ok(
     ff.content_security_policy.includes("'wasm-unsafe-eval'"),
@@ -395,6 +395,22 @@ async function main() {
     );
     console.log("  ✓ ML-DSA-65 transfer settled; balance is 87.5 XLM");
 
+    await popup2.getByRole("tab", { name: /^Activity/ }).click();
+    await popup2.waitForFunction(
+      () => {
+        const rows = Array.from(document.querySelectorAll('[data-testid="activity-row"]')).map(
+          (el) => el.textContent ?? "",
+        );
+        return (
+          rows.some((t) => /12\.5\s*XLM/i.test(t) && /Sent/i.test(t)) &&
+          rows.some((t) => /100\s*XLM/i.test(t) && /faucet/i.test(t))
+        );
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+    console.log("  ✓ Activity tab synced faucet drip and 12.5 XLM transfer from server/on-chain");
+
     for (const surfacePath of ["sidepanel.html", "wallet.html"]) {
       const p = await context.newPage();
       await p.goto(`chrome-extension://${extensionId}/${surfacePath}`);
@@ -429,7 +445,7 @@ async function main() {
       isTurq: true,
       isPostQuantum: true,
       algorithm: "ML-DSA-65",
-      version: "0.1.2",
+      version: "0.1.3",
       connectedBefore: false,
     });
 

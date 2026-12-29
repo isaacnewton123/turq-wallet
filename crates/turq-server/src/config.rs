@@ -30,6 +30,8 @@ pub struct ServerConfig {
     pub stellar_rpc_url: String,
     /// Stellar Horizon REST endpoint URL.
     pub stellar_horizon_url: String,
+    /// Optional StellarExpert Explorer REST API base URL for full C... account history.
+    pub stellar_expert_api_url: Option<String>,
     /// Stellar Friendbot URL (`None` disables automatic Testnet Friendbot funding).
     pub friendbot_url: Option<String>,
     /// Optional deployed `TurqFactory` contract ID override.
@@ -83,6 +85,7 @@ impl Default for ServerConfig {
             network_passphrase: STELLAR_TESTNET_PASSPHRASE.to_owned(),
             stellar_rpc_url: STELLAR_TESTNET_RPC_URL.to_owned(),
             stellar_horizon_url: STELLAR_TESTNET_HORIZON_URL.to_owned(),
+            stellar_expert_api_url: Some("https://api.stellar.expert/explorer/testnet".to_owned()),
             friendbot_url: Some(STELLAR_TESTNET_FRIENDBOT_URL.to_owned()),
             factory_contract_id: None,
             pulse_contract_id: None,
@@ -165,6 +168,19 @@ impl ServerConfig {
             })
             .unwrap_or_default();
 
+        let stellar_rpc_url = env_non_empty("STELLAR_RPC_URL").unwrap_or(defaults.stellar_rpc_url);
+        let stellar_expert_api_url = match std::env::var("STELLAR_EXPERT_API_URL") {
+            Ok(v) if v.trim().is_empty() => None,
+            Ok(v) => Some(v.trim().trim_end_matches('/').to_owned()),
+            Err(_) => {
+                if stellar_rpc_url.contains("soroban-testnet.stellar.org") {
+                    Some("https://api.stellar.expert/explorer/testnet".to_owned())
+                } else {
+                    None
+                }
+            }
+        };
+
         Self {
             bind_addr: env_non_empty("TURQ_BIND_ADDR").unwrap_or(defaults.bind_addr),
             db_path: env_non_empty("TURQ_DB_PATH").unwrap_or(defaults.db_path),
@@ -180,9 +196,10 @@ impl ServerConfig {
             ),
             network_passphrase: env_non_empty("STELLAR_NETWORK_PASSPHRASE")
                 .unwrap_or(defaults.network_passphrase),
-            stellar_rpc_url: env_non_empty("STELLAR_RPC_URL").unwrap_or(defaults.stellar_rpc_url),
+            stellar_rpc_url,
             stellar_horizon_url: env_non_empty("STELLAR_HORIZON_URL")
                 .unwrap_or(defaults.stellar_horizon_url),
+            stellar_expert_api_url,
             friendbot_url,
             factory_contract_id: env_non_empty("TURQ_FACTORY_CONTRACT_ID"),
             pulse_contract_id: env_non_empty("TURQ_PULSE_CONTRACT_ID"),

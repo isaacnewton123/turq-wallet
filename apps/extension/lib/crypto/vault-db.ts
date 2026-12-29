@@ -1,4 +1,4 @@
-import type { LocalActivityItem, PublicWalletIdentity } from "@/lib/types";
+import type { PublicWalletIdentity } from "@/lib/types";
 
 const DB_NAME = "turq_wallet_vault_v1";
 const DB_VERSION = 2;
@@ -70,50 +70,17 @@ export async function writeStoredVault(
 export async function deleteStoredVault(): Promise<void> {
   const db = await openVaultDb();
   try {
+    const stores = db.objectStoreNames.contains(STORE_ACTIVITY)
+      ? [STORE_VAULTS, STORE_ACTIVITY]
+      : [STORE_VAULTS];
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_VAULTS, STORE_ACTIVITY], "readwrite");
+      const tx = db.transaction(stores, "readwrite");
       tx.objectStore(STORE_VAULTS).clear();
-      tx.objectStore(STORE_ACTIVITY).clear();
+      if (db.objectStoreNames.contains(STORE_ACTIVITY)) {
+        tx.objectStore(STORE_ACTIVITY).clear();
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("Failed clearing IndexedDB vault"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export async function appendLocalActivity(
-  cAddress: string,
-  item: LocalActivityItem,
-): Promise<void> {
-  const db = await openVaultDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_ACTIVITY, "readwrite");
-      tx.objectStore(STORE_ACTIVITY).put({ ...item, cAddress });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Failed writing local activity"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export async function readLocalActivity(cAddress: string): Promise<LocalActivityItem[]> {
-  const db = await openVaultDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_ACTIVITY, "readonly");
-      const req = tx.objectStore(STORE_ACTIVITY).getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as Array<LocalActivityItem & { cAddress?: string }>) ?? [];
-        const filtered = rows
-          .filter((r) => r.cAddress === cAddress)
-          .sort((a, b) => b.created_at.localeCompare(a.created_at))
-          .slice(0, 50);
-        resolve(filtered);
-      };
-      req.onerror = () => reject(req.error ?? new Error("Failed reading local activity"));
     });
   } finally {
     db.close();

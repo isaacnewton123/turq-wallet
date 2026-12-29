@@ -127,6 +127,27 @@ CREATE INDEX IF NOT EXISTS idx_pairing_sessions_expires
     ON pairing_sessions (expires_at);
 "#;
 
+/// Stored `activity_log` row for server-confirmed transactions.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActivityLogRow {
+    /// Row identifier.
+    pub id: i64,
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Actor (`"owner"`, `"faucet"`, `"agent"`, etc.).
+    pub actor: String,
+    /// Action tag (`"deploy"`, `"faucet"`, `"sponsored_tx"`, etc.).
+    pub action: String,
+    /// Confirmed transaction hash, if any.
+    pub tx_hash: Option<String>,
+    /// Amount in stroops, if applicable.
+    pub amount_stroops: Option<String>,
+    /// Structured JSON metadata string.
+    pub metadata_json: String,
+    /// RFC-3339 timestamp.
+    pub created_at: String,
+}
+
 /// Stored public Smart Account metadata row.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WalletRecord {
@@ -1266,6 +1287,68 @@ impl TurqDb {
                 created_at: r.created_at,
             })
             .collect())
+    }
+
+    /// Inserts a standalone row into `activity_log` for server-confirmed wallet actions.
+    pub async fn insert_activity_log(
+        &self,
+        c_address: &str,
+        actor: &str,
+        action: &str,
+        tx_hash: Option<&str>,
+        amount_stroops: Option<&str>,
+        metadata_json: &str,
+    ) -> Result<(), AppError> {
+        let now_str = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        Self::insert_activity_tx(
+            &mut tx,
+            c_address,
+            actor,
+            action,
+            tx_hash,
+            amount_stroops,
+            metadata_json,
+            &now_str,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Lists recent `activity_log` rows for `c_address` (newest first).
+    pub async fn list_activity_log_for_wallet(
+        &self,
+        c_address: &str,
+        limit: u32,
+    ) -> Result<Vec<ActivityLogRow>, AppError> {
+        let capped = i64::from(limit.clamp(1, 200));
+        let rows = sqlx::query(
+            "SELECT id, c_address, actor, action, tx_hash, amount_stroops, metadata_json, created_at
+             FROM activity_log
+             WHERE c_address = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?",
+        )
+        .bind(c_address)
+        .bind(capped)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|row| {
+                Ok(ActivityLogRow {
+                    id: row.try_get("id")?,
+                    c_address: row.try_get("c_address")?,
+                    actor: row.try_get("actor")?,
+                    action: row.try_get("action")?,
+                    tx_hash: row.try_get("tx_hash")?,
+                    amount_stroops: row.try_get("amount_stroops")?,
+                    metadata_json: row.try_get("metadata_json")?,
+                    created_at: row.try_get("created_at")?,
+                })
+            })
+            .collect()
     }
 
     /// Transitions a `PENDING_APPROVAL` request to a terminal state atomically.

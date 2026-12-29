@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Turq Wallet Relayer, Auditor & Pairing API
-  version: "0.1.2"
+  version: "0.1.3"
   summary: Non-custodial post-quantum Stellar Protocol 30 API exposed by turq-server.
   description: |
     HTTP REST and Server-Sent Events (SSE) API exposed by `turq-server` for deterministic
@@ -99,6 +99,91 @@ components:
         - CLAIMED
         - REJECTED
         - EXPIRED
+    WalletActivityKind:
+      type: string
+      enum:
+        - transfer
+        - faucet
+        - contract_call
+        - deploy
+        - policy
+    ActivityDirection:
+      type: string
+      enum:
+        - "in"
+        - out
+        - self
+    ActivitySource:
+      type: string
+      enum:
+        - on_chain
+        - ai_assistant
+        - faucet
+    WalletActivityItem:
+      type: object
+      required:
+        - id
+        - kind
+        - direction
+        - source
+        - status
+        - summary
+        - amount_stroops
+        - on_chain
+        - created_at
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/WalletActivityKind"
+        direction:
+          $ref: "#/components/schemas/ActivityDirection"
+        source:
+          $ref: "#/components/schemas/ActivitySource"
+        status:
+          $ref: "#/components/schemas/ApprovalStatus"
+        summary:
+          type: string
+        amount_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        asset_sac:
+          type: string
+          nullable: true
+        symbol:
+          type: string
+          nullable: true
+        contract_id:
+          type: string
+          nullable: true
+        method:
+          type: string
+          nullable: true
+        counterparty:
+          type: string
+          nullable: true
+        tx_hash:
+          type: string
+          nullable: true
+        ledger:
+          type: integer
+          nullable: true
+        approval_id:
+          type: string
+          nullable: true
+        on_chain:
+          type: boolean
+        created_at:
+          type: string
+    AccountActivityResponse:
+      type: object
+      required: [c_address, items]
+      properties:
+        c_address:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletActivityItem"
     BalanceEntry:
       type: object
       required: [asset, sac_address, amount_stroops, display]
@@ -792,6 +877,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccountInfoResponse"
+  /api/v1/accounts/{c_address}/activity:
+    get:
+      operationId: getAccountActivity
+      tags: [Accounts]
+      summary: Get Unified On-Chain Wallet Activity
+      description: Returns a deduplicated blockchain-first Activity timeline combining StellarExpert history, recent Soroban RPC `getEvents`, owner `activity_log` records, and AI assistant approvals.
+      parameters:
+        - name: c_address
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Unified wallet activity feed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountActivityResponse"
   /api/v1/tx/prepare:
     post:
       operationId: prepareTx
