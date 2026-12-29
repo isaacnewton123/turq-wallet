@@ -11,7 +11,14 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  FieldsetGroup,
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "@/components/form-field";
 import { TechDetails } from "@/components/tech-details";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -121,6 +128,17 @@ export function AgentsView() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
 
+  const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "pairingInput" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+  >();
+  const pairingInputRef = useRef<HTMLInputElement>(null);
+  const perTxRef = useRef<HTMLInputElement>(null);
+  const dailyRef = useRef<HTMLInputElement>(null);
+  const firstScopeRef = useRef<HTMLInputElement>(null);
+  const recipientsRef = useRef<HTMLInputElement>(null);
+  const contractsRef = useRef<HTMLInputElement>(null);
+  const allowlistsDetailsRef = useRef<HTMLDetailsElement>(null);
+
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
   const [tokensLoading, setTokensLoading] = useState(false);
 
@@ -166,6 +184,7 @@ export function AgentsView() {
   const activeTokensCount = tokens.filter((t) => !t.revoked_at).length;
 
   const toggleScope = (scope: TokenScope) => {
+    clearError("scopes");
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
@@ -194,9 +213,16 @@ export function AgentsView() {
     e.preventDefault();
     const parsed = parsePairingInput(pairingInput);
     if (!parsed) {
-      announceNotice("error", "Paste a valid pairing link or session ID starting with pair_.");
+      const message = "Paste a valid pairing link or session ID starting with pair_.";
+      setError("pairingInput", message);
+      focusFirstInvalidField(
+        ["pairingInput"],
+        { pairingInput: message },
+        { pairingInput: pairingInputRef },
+      );
       return;
     }
+    clearError("pairingInput");
     const query = new URLSearchParams({ id: parsed.id });
     if (parsed.code) query.set("code", parsed.code);
     push(`/pair?${query.toString()}`);
@@ -206,23 +232,30 @@ export function AgentsView() {
     e.preventDefault();
     if (createBusy) return;
 
-    if (scopes.length === 0) {
-      announceNotice("error", "Select at least one permission for this assistant.");
-      return;
-    }
+    const nextErrors: FieldErrors<
+      "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+    > = {};
 
-    let perTxStroops: bigint;
-    let dailyStroops: bigint;
+    let perTxStroops: bigint | null = null;
     try {
       perTxStroops = parseUnits7ToStroops(perTxXlm);
+    } catch (err) {
+      nextErrors.perTx = formatActionableError(err);
+    }
+
+    let dailyStroops: bigint | null = null;
+    try {
       dailyStroops = parseUnits7ToStroops(dailyXlm);
     } catch (err) {
-      announceNotice("error", formatActionableError(err));
-      return;
+      nextErrors.daily = formatActionableError(err);
     }
-    if (perTxStroops > dailyStroops) {
-      announceNotice("error", "Max per request cannot be higher than the daily limit.");
-      return;
+
+    if (perTxStroops !== null && dailyStroops !== null && perTxStroops > dailyStroops) {
+      nextErrors.perTx = "Max per request cannot be higher than the daily limit.";
+    }
+
+    if (scopes.length === 0) {
+      nextErrors.scopes = "Select at least one permission for this assistant.";
     }
 
     const recipients = allowedRecipientsText
@@ -231,8 +264,8 @@ export function AgentsView() {
       .filter(Boolean);
     for (const r of recipients) {
       if (!isValidRecipientAddress(r)) {
-        announceNotice("error", `"${r}" is not a valid G… or C… Stellar address.`);
-        return;
+        nextErrors.recipients = `"${r}" is not a valid G… or C… Stellar address.`;
+        break;
       }
     }
 
@@ -242,10 +275,27 @@ export function AgentsView() {
       .filter(Boolean);
     for (const c of contracts) {
       if (!isValidCAddress(c)) {
-        announceNotice("error", `"${c}" is not a valid C… app contract address.`);
-        return;
+        nextErrors.contracts = `"${c}" is not a valid C… app contract address.`;
+        break;
       }
     }
+
+    if (Object.keys(nextErrors).length > 0 || perTxStroops === null || dailyStroops === null) {
+      setErrors(nextErrors);
+      if ((nextErrors.recipients || nextErrors.contracts) && allowlistsDetailsRef.current) {
+        allowlistsDetailsRef.current.open = true;
+      }
+      focusFirstInvalidField(["perTx", "daily", "scopes", "recipients", "contracts"], nextErrors, {
+        perTx: perTxRef,
+        daily: dailyRef,
+        scopes: firstScopeRef,
+        recipients: recipientsRef,
+        contracts: contractsRef,
+      });
+      return;
+    }
+
+    clearAllErrors();
 
     setCreateBusy(true);
     try {
@@ -623,32 +673,47 @@ export function AgentsView() {
 
             <form
               onSubmit={handleOpenPairing}
-              className="flex flex-col gap-2 border-t border-hairline pt-3.5 sm:flex-row"
+              noValidate
+              className="border-t border-hairline pt-3.5"
             >
-              <label htmlFor="pairing-link-input" className="sr-only">
-                Pairing link or session ID
-              </label>
-              <input
+              <FormField
                 id="pairing-link-input"
-                type="text"
-                value={pairingInput}
-                onChange={(e) => setPairingInput(e.target.value)}
-                placeholder="Paste pairing link or pair_… ID"
-                className="min-w-0 flex-1 rounded-2xl border border-input-border bg-well px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted"
-              />
-              <button
-                type="submit"
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 text-xs font-semibold text-ink hover:bg-container-high"
+                label="Pairing link or session ID"
+                srOnlyLabel
+                error={errors.pairingInput}
               >
-                <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                Review pairing
-              </button>
+                {(fieldProps) => (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      {...fieldProps}
+                      ref={pairingInputRef}
+                      type="text"
+                      value={pairingInput}
+                      onChange={(e) => {
+                        setPairingInput(e.target.value);
+                        clearError("pairingInput");
+                      }}
+                      placeholder="Paste pairing link or pair_… ID"
+                      className={`min-w-0 flex-1 rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                        errors.pairingInput ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 text-xs font-semibold text-ink hover:bg-container-high"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                      Review pairing
+                    </button>
+                  </div>
+                )}
+              </FormField>
             </form>
           </section>
 
           <TechDetails label="Manual setup" className="surface-sheet p-4 sm:p-5">
             <div className="space-y-4">
-              <form onSubmit={(e) => void handleCreateToken(e)} className="space-y-4">
+              <form onSubmit={(e) => void handleCreateToken(e)} noValidate className="space-y-4">
                 <div>
                   <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
                     Assistant name
@@ -664,53 +729,73 @@ export function AgentsView() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="agent-pertx" className="block text-xs font-medium text-ink">
-                      Max per request (XLM)
-                    </label>
-                    <input
-                      id="agent-pertx"
-                      type="text"
-                      inputMode="decimal"
-                      value={perTxXlm}
-                      onChange={(e) => setPerTxXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="agent-daily" className="block text-xs font-medium text-ink">
-                      Daily limit (XLM)
-                    </label>
-                    <input
-                      id="agent-daily"
-                      type="text"
-                      inputMode="decimal"
-                      value={dailyXlm}
-                      onChange={(e) => setDailyXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
-                    />
-                  </div>
+                  <FormField
+                    id="agent-pertx"
+                    label="Max per request (XLM)"
+                    error={errors.perTx}
+                  >
+                    {(fieldProps) => (
+                      <input
+                        {...fieldProps}
+                        ref={perTxRef}
+                        type="text"
+                        inputMode="decimal"
+                        value={perTxXlm}
+                        onChange={(e) => {
+                          setPerTxXlm(e.target.value);
+                          clearError("perTx");
+                        }}
+                        className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                          errors.perTx ? "border-danger" : "border-input-border"
+                        }`}
+                      />
+                    )}
+                  </FormField>
+                  <FormField
+                    id="agent-daily"
+                    label="Daily limit (XLM)"
+                    error={errors.daily}
+                  >
+                    {(fieldProps) => (
+                      <input
+                        {...fieldProps}
+                        ref={dailyRef}
+                        type="text"
+                        inputMode="decimal"
+                        value={dailyXlm}
+                        onChange={(e) => {
+                          setDailyXlm(e.target.value);
+                          clearError("daily");
+                        }}
+                        className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink ${
+                          errors.daily ? "border-danger" : "border-input-border"
+                        }`}
+                      />
+                    )}
+                  </FormField>
                 </div>
 
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-ink">Permissions</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_SCOPES.map((item) => (
-                      <label
-                        key={item.scope}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={scopes.includes(item.scope)}
-                          onChange={() => toggleScope(item.scope)}
-                          className="h-3 w-3 accent-[var(--primary)]"
-                        />
-                        {item.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                <FieldsetGroup
+                  legend="What this assistant can do"
+                  contentClassName="mt-1.5 flex flex-wrap gap-1.5"
+                  error={errors.scopes}
+                >
+                  {ALL_SCOPES.map((item, idx) => (
+                    <label
+                      key={item.scope}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
+                    >
+                      <input
+                        ref={idx === 0 ? firstScopeRef : undefined}
+                        type="checkbox"
+                        checked={scopes.includes(item.scope)}
+                        onChange={() => toggleScope(item.scope)}
+                        className="h-3 w-3 accent-[var(--primary)]"
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </FieldsetGroup>
 
                 <fieldset className="min-w-0 border-0 p-0">
                   <legend className="mb-1.5 block text-xs font-medium text-ink">
@@ -743,34 +828,52 @@ export function AgentsView() {
                   </div>
                 </fieldset>
 
-                <TechDetails label="Allowlists (optional)">
+                <TechDetails label="Allowlists (optional)" detailsRef={allowlistsDetailsRef}>
                   <div className="space-y-3">
-                    <div>
-                      <label htmlFor="agent-recipients" className="block text-xs font-medium text-ink">
-                        Only allow recipients (G… or C…)
-                      </label>
-                      <input
-                        id="agent-recipients"
-                        type="text"
-                        value={allowedRecipientsText}
-                        onChange={(e) => setAllowedRecipientsText(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="agent-contracts" className="block text-xs font-medium text-ink">
-                        Only allow apps (C…)
-                      </label>
-                      <input
-                        id="agent-contracts"
-                        type="text"
-                        value={allowedContractsText}
-                        onChange={(e) => setAllowedContractsText(e.target.value)}
-                        placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
-                      />
-                    </div>
+                    <FormField
+                      id="agent-recipients"
+                      label="Only allow recipients (G… or C…)"
+                      error={errors.recipients}
+                    >
+                      {(fieldProps) => (
+                        <input
+                          {...fieldProps}
+                          ref={recipientsRef}
+                          type="text"
+                          value={allowedRecipientsText}
+                          onChange={(e) => {
+                            setAllowedRecipientsText(e.target.value);
+                            clearError("recipients");
+                          }}
+                          placeholder="Optional"
+                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                            errors.recipients ? "border-danger" : "border-input-border"
+                          }`}
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      id="agent-contracts"
+                      label="Only allow apps (C…)"
+                      error={errors.contracts}
+                    >
+                      {(fieldProps) => (
+                        <input
+                          {...fieldProps}
+                          ref={contractsRef}
+                          type="text"
+                          value={allowedContractsText}
+                          onChange={(e) => {
+                            setAllowedContractsText(e.target.value);
+                            clearError("contracts");
+                          }}
+                          placeholder="Optional"
+                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                            errors.contracts ? "border-danger" : "border-input-border"
+                          }`}
+                        />
+                      )}
+                    </FormField>
                   </div>
                 </TechDetails>
 

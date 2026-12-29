@@ -2,7 +2,7 @@
 
 import { AlertTriangle, AlertOctagon, KeyRound, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { formatActionableError } from "@/lib/api-client";
 import { truncateStrKey } from "@turq/wallet-core";
@@ -241,6 +241,8 @@ export function ReviewInlineGateCard({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorId = useId();
+  const passphraseInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -252,6 +254,7 @@ export function ReviewInlineGateCard({
       setPassphrase("");
     } catch (err) {
       setError(formatActionableError(err));
+      passphraseInputRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -293,17 +296,25 @@ export function ReviewInlineGateCard({
               Password
             </label>
             <input
+              ref={passphraseInputRef}
               id="review-unlock-passphrase"
               type="password"
               value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
+              onChange={(e) => {
+                setPassphrase(e.target.value);
+                if (error) setError(null);
+              }}
               required
               autoComplete="current-password"
-              className="w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : undefined}
+              className={`w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink ${
+                error ? "border-danger" : "border-input-border"
+              }`}
             />
           </div>
           {error && (
-            <p role="alert" className="text-xs text-danger">
+            <p id={errorId} role="alert" className="text-xs text-danger">
               {error}
             </p>
           )}

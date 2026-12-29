@@ -1,5 +1,11 @@
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import {
+  FormField,
+  focusFirstInvalidField,
+  useFormErrors,
+  type FieldErrors,
+} from "@/components/form-field";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
@@ -32,7 +38,6 @@ export function SendSignView() {
     approvals,
     activity,
     requestTxApproval,
-    announceNotice,
   } = useWallet();
 
   const initialAsset = searchParams.get("asset")?.trim() ?? "";
@@ -43,6 +48,13 @@ export function SendSignView() {
   const [recipient, setRecipient] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [memoNote, setMemoNote] = useState("");
+
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "customSac" | "recipient" | "amount"
+  >();
+  const customSacRef = useRef<HTMLInputElement>(null);
+  const recipientRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
 
   const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
@@ -118,6 +130,7 @@ export function SendSignView() {
   const isStepForm = activeChoice !== null;
 
   const handleBackToTokens = () => {
+    clearAllErrors();
     setSelectedChoice(null);
     setDidClearInitialAsset(true);
     if (initialAsset) {
@@ -127,6 +140,7 @@ export function SendSignView() {
 
   const handlePresetPercent = (pct: number) => {
     if (availableStroops <= 0n) return;
+    clearError("amount");
     const part = (availableStroops * BigInt(pct)) / 100n;
     if (part <= 0n) {
       setAmountInput("0");
@@ -138,23 +152,33 @@ export function SendSignView() {
   const handleTransferSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    const nextErrors: FieldErrors<"customSac" | "recipient" | "amount"> = {};
     if (!isValidCAddress(selectedSac)) {
-      announceNotice("error", "Enter a valid token contract address starting with C.");
-      return;
+      nextErrors.customSac = "Enter a valid token contract address starting with C.";
     }
     const cleanRecipient = recipient.trim();
     if (!isValidRecipientAddress(cleanRecipient)) {
-      announceNotice("error", "Enter a valid Stellar wallet address starting with G or C.");
-      return;
+      nextErrors.recipient = "Enter a valid Stellar wallet address starting with G or C.";
     }
 
-    let stroops: bigint;
+    let stroops: bigint | null = null;
     try {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
-      announceNotice("error", formatActionableError(err));
+      nextErrors.amount = formatActionableError(err);
+    }
+
+    if (Object.keys(nextErrors).length > 0 || stroops === null) {
+      setErrors(nextErrors);
+      focusFirstInvalidField(["customSac", "recipient", "amount"], nextErrors, {
+        customSac: customSacRef,
+        recipient: recipientRef,
+        amount: amountRef,
+      });
       return;
     }
+
+    clearAllErrors();
 
     const riskFlags: RiskFlag[] = [];
     if (!knownRecipients.has(cleanRecipient) && activity.length > 0) {
@@ -347,76 +371,106 @@ export function SendSignView() {
             </button>
           </div>
 
-          <form onSubmit={(e) => void handleTransferSubmit(e)} className="min-w-0 space-y-4">
+          <form onSubmit={(e) => void handleTransferSubmit(e)} noValidate className="min-w-0 space-y-4">
             {activeChoice === "custom" && (
-              <div className="min-w-0">
-                <label htmlFor="custom-sac-input" className="block text-xs font-medium text-ink">
-                  Token contract address (C…)
-                </label>
-                <input
-                  id="custom-sac-input"
-                  type="text"
-                  value={effectiveCustomSac}
-                  onChange={(e) => setCustomAssetSac(e.target.value)}
-                  placeholder="C…"
-                  spellCheck={false}
-                  className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted"
-                />
-              </div>
+              <FormField
+                id="custom-sac-input"
+                label="Token contract address (C…)"
+                error={errors.customSac}
+              >
+                {(fieldProps) => (
+                  <input
+                    {...fieldProps}
+                    ref={customSacRef}
+                    type="text"
+                    value={effectiveCustomSac}
+                    onChange={(e) => {
+                      setCustomAssetSac(e.target.value);
+                      clearError("customSac");
+                    }}
+                    placeholder="C…"
+                    spellCheck={false}
+                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted ${
+                      errors.customSac ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                )}
+              </FormField>
             )}
 
-            <div className="min-w-0">
-              <label htmlFor="transfer-recipient" className="block text-xs font-medium text-ink">
-                Recipient address
-              </label>
-              <input
-                id="transfer-recipient"
-                type="text"
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-                placeholder="Paste G… or C… Stellar address"
-                spellCheck={false}
-                required
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted"
-              />
-            </div>
+            <FormField
+              id="transfer-recipient"
+              label="Recipient address"
+              error={errors.recipient}
+            >
+              {(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  ref={recipientRef}
+                  type="text"
+                  value={recipient}
+                  onChange={(e) => {
+                    setRecipient(e.target.value);
+                    clearError("recipient");
+                  }}
+                  placeholder="Paste G… or C… Stellar address"
+                  spellCheck={false}
+                  required
+                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted ${
+                    errors.recipient ? "border-danger" : "border-input-border"
+                  }`}
+                />
+              )}
+            </FormField>
 
-            <div className="min-w-0 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="transfer-amount" className="text-xs font-medium text-ink">
-                  Amount ({selectedMeta.symbol})
-                </label>
+            <FormField
+              id="transfer-amount"
+              label={`Amount (${selectedMeta.symbol})`}
+              labelClassName="text-xs font-medium text-ink"
+              labelTrailing={
                 <span className="text-[11px] font-medium tabular-nums text-muted">
                   Available: {formatFriendlyAmount(selectedBalance)} {selectedMeta.symbol}
                 </span>
-              </div>
+              }
+              error={errors.amount}
+              className="min-w-0 space-y-2"
+            >
+              {(fieldProps) => (
+                <>
+                  <input
+                    {...fieldProps}
+                    ref={amountRef}
+                    type="text"
+                    inputMode="decimal"
+                    value={amountInput}
+                    onChange={(e) => {
+                      setAmountInput(e.target.value);
+                      clearError("amount");
+                    }}
+                    placeholder="0.00"
+                    required
+                    className={`w-full min-w-0 rounded-2xl border bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted ${
+                      errors.amount ? "border-danger" : "border-input-border"
+                    }`}
+                  />
 
-              <input
-                id="transfer-amount"
-                type="text"
-                inputMode="decimal"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="0.00"
-                required
-                className="w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted"
-              />
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {AMOUNT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.pct}
-                    type="button"
-                    data-testid={`amount-preset-${preset.pct}`}
-                    disabled={availableStroops <= 0n}
-                    onClick={() => handlePresetPercent(preset.pct)}
-                    className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {AMOUNT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.pct}
+                        type="button"
+                        data-testid={`amount-preset-${preset.pct}`}
+                        disabled={availableStroops <= 0n}
+                        onClick={() => handlePresetPercent(preset.pct)}
+                        className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </FormField>
 
             <div className="min-w-0">
               <label htmlFor="transfer-memo" className="block text-xs font-medium text-ink">
