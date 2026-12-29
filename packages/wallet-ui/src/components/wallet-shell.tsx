@@ -56,7 +56,9 @@ export function WalletShell({
       <>
         {modalTarget?.mode === "user" && <FullTxApprovalView />}
         {freezeModalOpen && <FullPauseApprovalView />}
-        <div hidden={showingFullAction}>{children}</div>
+        <div hidden={showingFullAction} aria-hidden={showingFullAction || undefined}>
+          {children}
+        </div>
       </>
     );
   }
@@ -64,13 +66,15 @@ export function WalletShell({
   if (status === "loading") {
     return (
       <>
-        <div
+        <main
+          id="main-workspace"
+          tabIndex={-1}
           className={`flex items-center justify-center bg-surface text-ink ${
             surface === "popup" ? "h-[600px]" : "min-h-screen"
           }`}
         >
           <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
-        </div>
+        </main>
         {keepChildrenMounted && (
           <div hidden aria-hidden="true">
             {children}
@@ -115,6 +119,7 @@ export function WalletShell({
 
       <div
         hidden={showingFullAction}
+        aria-hidden={showingFullAction || undefined}
         className={`flex flex-col bg-surface text-ink ${
           surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-screen"
         }`}
@@ -172,7 +177,8 @@ export function WalletShell({
         </header>
 
         <main
-          id="main-workspace"
+          id={showingFullAction ? undefined : "main-workspace"}
+          tabIndex={-1}
           className={`mx-auto flex w-full min-w-0 flex-1 flex-col ${
             surface === "popup"
               ? "turq-scroll gap-4 overflow-y-auto px-3.5 pb-4 pt-4"

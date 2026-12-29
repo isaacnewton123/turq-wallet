@@ -175,7 +175,8 @@ describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", (
     expect(button.accessibleName).toBe(`${expectedVisible} Account menu`);
     expect(button.accessibleName).toContain(button.visibleLabel);
     expect(button.accessibleName.startsWith(button.visibleLabel)).toBe(true);
-    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).not.toContain('aria-haspopup="menu"');
+    expect(markup).toContain('aria-controls="');
     expect(markup).toContain('aria-expanded="false"');
   });
 });

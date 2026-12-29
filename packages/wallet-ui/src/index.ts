@@ -63,6 +63,7 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
+export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   StatusBanner,
   type StatusBannerProps,
@@ -95,5 +96,20 @@ export { ExploreView } from "./components/views/explore-view";
 export { PortfolioView } from "./components/views/portfolio-view";
 export { SendSignView } from "./components/views/send-sign-view";
 export { SettingsView } from "./components/views/settings-view";
+
+export {
+  bindDisclosurePopoverEvents,
+  getDisclosurePopoverProps,
+  getDisclosureTriggerProps,
+  useDisclosurePopover,
+  type BindDisclosurePopoverEventsOptions,
+  type CloseDisclosureOptions,
+  type DisclosureContainer,
+  type DisclosureEventTarget,
+  type DisclosurePopoverProps,
+  type DisclosureTriggerProps,
+  type UseDisclosurePopoverOptions,
+  type UseDisclosurePopoverResult,
+} from "./lib/use-disclosure-popover";
 
 export type * from "./types";

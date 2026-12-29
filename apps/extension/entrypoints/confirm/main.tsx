@@ -1,5 +1,5 @@
 import "@/assets/globals.css";
-import { WalletProvider, initThemeFromStorage } from "@turq/wallet-ui";
+import { SkipLink, WalletProvider, initThemeFromStorage } from "@turq/wallet-ui";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
@@ -14,6 +14,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <ExtensionRouterProvider>
       <ExtensionPlatformProvider surface="confirm">
         <WalletProvider>
+          <SkipLink />
           <ConfirmDappView />
         </WalletProvider>
       </ExtensionPlatformProvider>

@@ -1,4 +1,4 @@
-import { WalletShell, useWallet } from "@turq/wallet-ui";
+import { SkipLink, WalletShell, useWallet } from "@turq/wallet-ui";
 import { Maximize2, PanelRightOpen } from "lucide-react";
 import { useExtensionRouter } from "@/context/router-context";
 import {
@@ -44,8 +44,11 @@ export function ExtensionShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <WalletShell isFullScreenRoute={isFullScreenRoute} headerActions={headerActions}>
-      {children}
-    </WalletShell>
+    <>
+      <SkipLink />
+      <WalletShell isFullScreenRoute={isFullScreenRoute} headerActions={headerActions}>
+        {children}
+      </WalletShell>
+    </>
   );
 }

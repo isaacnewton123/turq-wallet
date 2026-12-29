@@ -368,6 +368,20 @@ impl Relayer {
         method: &str,
         args: Vec<ScVal>,
     ) -> Result<(String, u32), McpErrorCode> {
+        let (assembled, latest_ledger, _) = self
+            .prepare_recording_proposal_with_auth(contract_c_address, method, args)
+            .await?;
+        Ok((assembled, latest_ledger))
+    }
+
+    /// Runs Recording Mode simulation for an unsigned contract call and returns assembled base64 XDR,
+    /// latest ledger, and decoded `SorobanAuthorizationEntry` items recorded by Soroban RPC.
+    pub async fn prepare_recording_proposal_with_auth(
+        &self,
+        contract_c_address: &str,
+        method: &str,
+        args: Vec<ScVal>,
+    ) -> Result<(String, u32, Vec<SorobanAuthorizationEntry>), McpErrorCode> {
         let initial_b64 = build_invoke_contract_envelope_b64(
             &self.relayer_g_address,
             1,
@@ -391,10 +405,12 @@ impl Relayer {
 
         let mut env =
             parse_v1_envelope(&initial_b64).map_err(|_| McpErrorCode::SimulationFailed)?;
-        if let Some(first) = sim.results.and_then(|r| r.into_iter().next()) {
+        let recorded_auth = if let Some(first) = sim.results.and_then(|r| r.into_iter().next()) {
             attach_recorded_auth(&mut env, first.auth)
-                .map_err(|_| McpErrorCode::SimulationFailed)?;
-        }
+                .map_err(|_| McpErrorCode::SimulationFailed)?
+        } else {
+            Vec::new()
+        };
 
         if let Some(tx_data_b64) = sim.transaction_data {
             let data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
@@ -413,7 +429,7 @@ impl Relayer {
             .to_xdr_base64(Limits::none())
             .map_err(|_| McpErrorCode::SimulationFailed)?;
 
-        Ok((assembled, sim.latest_ledger))
+        Ok((assembled, sim.latest_ledger, recorded_auth))
     }
 
     /// Validates external XDR, runs Enforcing Mode simulation, sponsors fee, signs Ed25519, submits & polls.
@@ -694,7 +710,7 @@ impl Relayer {
 
         if !enforce_existing_auth {
             if let Some(first) = sim.results.and_then(|r| r.into_iter().next()) {
-                attach_recorded_auth(&mut env, first.auth)?;
+                let _ = attach_recorded_auth(&mut env, first.auth)?;
             }
         }
 
@@ -891,13 +907,14 @@ fn is_tx_no_account_error(err_xdr: &str) -> bool {
 fn attach_recorded_auth(
     env: &mut stellar_xdr::TransactionV1Envelope,
     recorded_auth: Vec<String>,
-) -> Result<(), AppError> {
+) -> Result<Vec<SorobanAuthorizationEntry>, AppError> {
     let mut auths = Vec::with_capacity(recorded_auth.len());
     for auth_b64 in recorded_auth {
         let entry = SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
             .map_err(|e| AppError::UpstreamRpc(format!("invalid auth XDR from RPC: {e}")))?;
         auths.push(entry);
     }
+    let decoded = auths.clone();
     let mut ops = env.tx.operations.to_vec();
     if let Some(op) = ops.first_mut() {
         if let OperationBody::InvokeHostFunction(ref mut ihf) = op.body {
@@ -909,7 +926,7 @@ fn attach_recorded_auth(
     env.tx.operations = ops
         .try_into()
         .map_err(|_| AppError::Internal("ops exceed XDR VecM".into()))?;
-    Ok(())
+    Ok(decoded)
 }
 
 async fn enforce_owner_only_permissions(path: &Path) -> Result<(), AppError> {

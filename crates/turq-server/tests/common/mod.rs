@@ -85,6 +85,7 @@ pub struct MockLedgerState {
     pub settled_txs: HashMap<String, SettledMockTx>,
     pub horizon_accounts: HashMap<String, Value>,
     pub horizon_txs: HashMap<String, Vec<Value>>,
+    pub custom_recorded_auth: HashMap<(String, String), Vec<SorobanAuthorizationEntry>>,
 }
 
 impl Default for MockLedgerState {
@@ -114,6 +115,7 @@ impl Default for MockLedgerState {
             settled_txs: HashMap::new(),
             horizon_accounts: HashMap::new(),
             horizon_txs: HashMap::new(),
+            custom_recorded_auth: HashMap::new(),
         }
     }
 }
@@ -189,6 +191,19 @@ impl MockStellarControl {
             .horizon_accounts
             .insert(g_address.to_owned(), account_json);
         guard.horizon_txs.insert(g_address.to_owned(), txs);
+    }
+
+    pub async fn set_custom_recorded_auth(
+        &self,
+        contract: &str,
+        method: &str,
+        entries: Vec<SorobanAuthorizationEntry>,
+    ) {
+        self.ledger
+            .lock()
+            .await
+            .custom_recorded_auth
+            .insert((contract.to_owned(), method.to_owned()), entries);
     }
 }
 
@@ -911,6 +926,14 @@ fn execute_or_sim_host_fn(
                         .insert((target, author_str), "attested".to_owned());
                 }
                 return Ok((ScVal::Void, recorded));
+            }
+
+            if let Some(custom_entries) = state
+                .custom_recorded_auth
+                .get(&(target.clone(), method.clone()))
+                .cloned()
+            {
+                return Ok((ScVal::Void, custom_entries));
             }
 
             // Generic contract simulation for unknown test contracts (e.g. UNVERIFIED_CONTRACT risk test).

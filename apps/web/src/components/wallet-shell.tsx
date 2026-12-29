@@ -32,6 +32,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
         </header>
         <main
           id="main-workspace"
+          tabIndex={-1}
           className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-10"
         >
           <div className="w-full min-w-0">{children}</div>
