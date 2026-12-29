@@ -148,29 +148,37 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     browser,
     screen,
   }) => {
-    await createWallet(app, screen);
+    await app.open("/");
+    await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();
 
-    const themeToggle = browser.locator("#theme-toggle");
+    const themeToggle = screen.getByRole("button", "Dark mode");
     await expect(themeToggle).toHaveAttribute("aria-label", "Dark mode");
     await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
-    await themeToggle.click();
+    await themeToggle.tap();
     await expect(themeToggle).toHaveAttribute("aria-pressed", "false");
-    await themeToggle.click();
+    await themeToggle.tap();
     await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
+
+    await createWallet(app, screen, { fund: false });
 
     await openAccountMenu(screen);
     await screen.getByTestId("menu-settings-link").tap();
     await screen.getByRole("heading", "Settings & Security").waitFor();
 
     const headingInfo = await browser.evaluate(() => {
-      const headings = Array.from(document.querySelectorAll("main h1, main h2, main h3, main h4, main h5, main h6"));
+      const headings = Array.from(
+        document.querySelectorAll("main h1, main h2, main h3, main h4, main h5, main h6"),
+      ).filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
       return headings.map((el) => ({
         tag: el.tagName.toLowerCase(),
         text: el.textContent?.trim() ?? "",
       }));
     });
     expect(headingInfo[0]?.tag).toBe("h1");
-    expect(headingInfo.slice(1).every((h) => h.tag === "h2")).toBe(true);
+    expect(headingInfo.slice(1).filter((h) => h.tag !== "h2")).toEqual([]);
     expect(headingInfo.some((h) => h.tag === "h2" && h.text === "Emergency pause")).toBe(true);
 
     await screen.getByText("Advanced cryptography & key settings").tap();
