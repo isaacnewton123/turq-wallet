@@ -7,7 +7,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops-format";
 import type { PublicWalletIdentity } from "@/lib/types";
 import { useWallet } from "@/context/wallet-context";
 

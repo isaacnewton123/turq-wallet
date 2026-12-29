@@ -17,7 +17,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTurqTheme } from "@/components/theme-toggle";
-import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops";
+import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops-format";
 import { useWallet } from "@/context/wallet-context";
 
 export function AccountMenu() {
