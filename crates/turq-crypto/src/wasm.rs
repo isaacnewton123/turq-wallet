@@ -197,7 +197,7 @@ pub fn wasm_sign_offchain_message(
     Ok(hex::encode(sig))
 }
 
-/// Signs an HTTP administrative proof under `turq:message:v1` (`turq-admin:v1`).
+/// Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
 #[wasm_bindgen]
 pub fn wasm_sign_admin_proof(
     vault_json: &str,

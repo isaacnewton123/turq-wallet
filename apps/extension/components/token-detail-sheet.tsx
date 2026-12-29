@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { AccessibleDialog } from "@/components/accessible-dialog";
 import { CompactActionLink } from "@/components/compact-target";
 import { ExtLink } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -42,14 +43,6 @@ function TokenDetailDialog({
   const { activity, openReceiveModal, announceNotice } = useWallet();
   const [copiedContract, setCopiedContract] = useState(false);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const meta = friendlyAssetMeta(token.sac_address, token.asset);
 
   const tokenActivity = useMemo(
@@ -72,20 +65,13 @@ function TokenDetailDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 overscroll-contain"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <AccessibleDialog
+      modal={true}
+      onClose={onClose}
+      labelledBy="token-detail-title"
+      testId="token-detail-sheet"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 space-y-4 overflow-y-auto p-5 sm:p-6"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="token-detail-title"
-        data-testid="token-detail-sheet"
-        className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 space-y-4 overflow-y-auto p-5 sm:p-6"
-      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div
@@ -227,8 +213,7 @@ function TokenDetailDialog({
             {token.sac_address}
           </p>
         </div>
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

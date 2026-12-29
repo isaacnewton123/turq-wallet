@@ -259,7 +259,7 @@ CREATE INDEX IF NOT EXISTS idx_pairing_sessions_expires
 
 ## 6. Backend REST & SSE API Surface (`turq-server`)
 
-All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require a short-lived, single-use ML-DSA-65 administrative proof signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography: Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
+All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_address}`, `DELETE /api/v1/tokens/{id}`, `GET /api/v1/approvals/{c_address}`, `GET /api/v1/approvals/{c_address}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{id}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`) require a short-lived, single-use ML-DSA-65 administrative proof signed in the browser under `turq:message:v1` (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature`) binding `HTTP method + path + body SHA-256 + unique nonce` with replay rejection inside the `60s` validity window (see [Cryptography: Browser-to-Server Administrative Proofs](./cryptography.md#browser-to-server-administrative-proofs-replay-protected)).
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
@@ -274,9 +274,9 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `POST /api/v1/tokens` | Owner ML-DSA proof | Issues a new `turq_tok_...` scoped agent token and persists its SHA-256 hash and policy limits. |
 | `GET /api/v1/tokens/{c_address}` | Owner ML-DSA proof | Lists active and revoked scoped agent tokens with 24h budget consumption. |
 | `DELETE /api/v1/tokens/{token_id}` | Owner ML-DSA proof | Immediately revokes a scoped agent token. |
-| `GET /api/v1/approvals/{c_address}` | Public / Owner | Lists pending and historical approval requests for a Smart Account. |
-| `GET /api/v1/approvals/{c_address}/stream` | Public (SSE) | Real-time Server-Sent Events feed pushing new agent proposals and status transitions to the browser UI. |
-| `GET /api/v1/approvals/item/{approval_id}` | Public | Fetches full unsigned XDR, risk flags, and args for the `/approve/[id]` full-screen review view. |
+| `GET /api/v1/approvals/{c_address}` | Owner ML-DSA proof | Lists pending and historical approval requests for a Smart Account. |
+| `GET /api/v1/approvals/{c_address}/stream` | Owner ML-DSA proof (SSE) | Real-time Server-Sent Events feed pushing new agent proposals and status transitions to the browser UI. |
+| `GET /api/v1/approvals/item/{approval_id}` | Owner ML-DSA proof | Fetches full unsigned XDR, risk flags, and args for the `/approve/[id]` full-screen review view (verified against authenticated owner). |
 | `POST /api/v1/approvals/{approval_id}/submit` | Signed ML-DSA auth entry | Accepts browser-signed ML-DSA-65 auth XDR, sponsors on Testnet, and marks `APPROVED_SETTLED`. |
 | `POST /api/v1/approvals/{approval_id}/reject` | Owner ML-DSA proof | Marks request `REJECTED` with optional reason. |
 | `POST /api/v1/wallets/{c_address}/freeze` | Owner ML-DSA proof | Toggles off-chain MCP lock immediately (complemented by on-chain `TurqAccount.set_frozen` tx). |

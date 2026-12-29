@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccessibleDialog } from "@/components/accessible-dialog";
 import { CompactIconButton, CompactTextButton } from "@/components/compact-target";
 import { useWallet } from "@/context/wallet-context";
 
@@ -89,14 +90,6 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     };
   }, [step.selector]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const isLast = stepIdx === TOUR_STEPS.length - 1;
 
   return (
@@ -114,11 +107,13 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         />
       )}
 
-      <div
-        data-testid="wallet-tour-card"
-        role="dialog"
-        aria-modal="false"
-        aria-label="Wallet tour"
+      <AccessibleDialog
+        modal={false}
+        onClose={onClose}
+        labelledBy="wallet-tour-title"
+        describedBy="wallet-tour-description"
+        focusKey={stepIdx}
+        testId="wallet-tour-card"
         className={`surface-sheet pointer-events-auto fixed z-50 border-primary/40 p-4 ${
           isCompact
             ? "inset-x-3 bottom-20"
@@ -141,8 +136,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
           </CompactIconButton>
         </div>
 
-        <h2 className="mt-2 text-sm font-semibold text-ink">{step.title}</h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
+        <h2 id="wallet-tour-title" className="mt-2 text-sm font-semibold text-ink">
+          {step.title}
+        </h2>
+        <p id="wallet-tour-description" className="mt-1 text-xs leading-relaxed text-muted">
+          {step.description}
+        </p>
 
         <div className="mt-3 flex items-center gap-1.5" aria-hidden="true">
           {TOUR_STEPS.map((item, idx) => (
@@ -189,7 +188,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </div>
-      </div>
+      </AccessibleDialog>
     </>
   );
 }

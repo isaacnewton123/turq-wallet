@@ -306,7 +306,7 @@ export function OnboardingStudio() {
                       placeholder="At least 8 characters"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted"
                     />
                   </div>
                   <div>
@@ -321,7 +321,7 @@ export function OnboardingStudio() {
                       placeholder="Re-enter your password"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-hairline bg-well px-4 py-3 text-sm text-ink placeholder:text-muted/60"
+                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted"
                     />
                   </div>
                 </div>
@@ -474,7 +474,7 @@ export function OnboardingStudio() {
                     placeholder="Paste or type your 24 words…"
                     spellCheck={false}
                     autoComplete="off"
-                    className="mt-1.5 w-full rounded-2xl border border-hairline bg-well p-4 font-mono text-sm text-ink placeholder:text-muted/60"
+                    className="mt-1.5 w-full rounded-2xl border border-input-border bg-well p-4 font-mono text-sm text-ink placeholder:text-muted"
                   />
                   <StatusBanner
                     tone="status"

@@ -35,6 +35,49 @@ export interface PopupReplyTarget {
   rpcId: string | number | null;
 }
 
+export const RESERVED_ADMIN_DOMAIN_PREFIX = "turq-admin:";
+
+export function isReservedAdminDomain(domain: string): boolean {
+  return domain.trim().toLowerCase().startsWith(RESERVED_ADMIN_DOMAIN_PREFIX);
+}
+
+export function resolveOffchainSignMessageDomain(input: {
+  postMessageOrigin?: string | null;
+  callbackUrl?: string | null;
+  requestOrigin?: string | null;
+  appName?: string | null;
+}): string {
+  let domain: string;
+  if (input.postMessageOrigin) {
+    const validOrigin = parseValidHttpOrigin(input.postMessageOrigin);
+    if (!validOrigin) {
+      throw new Error("Invalid postMessage origin for message signing");
+    }
+    domain = validOrigin;
+  } else if (input.callbackUrl) {
+    const validOrigin = parseValidHttpOrigin(input.callbackUrl);
+    if (!validOrigin) {
+      throw new Error("Invalid callback origin for message signing");
+    }
+    domain = validOrigin;
+  } else if (input.requestOrigin) {
+    const validOrigin = parseValidHttpOrigin(input.requestOrigin);
+    if (!validOrigin) {
+      throw new Error("Request origin must be a valid http:// or https:// origin");
+    }
+    domain = validOrigin;
+  } else {
+    const trimmedAppName = input.appName?.trim();
+    domain = trimmedAppName || "turqwallet.xyz";
+  }
+
+  if (isReservedAdminDomain(domain)) {
+    throw new Error("Reserved Turq admin domain cannot be used for off-chain message signing");
+  }
+
+  return domain;
+}
+
 export function parseValidHttpOrigin(rawOrigin: string | null | undefined): string | null {
   if (!rawOrigin || rawOrigin === "null") {
     return null;

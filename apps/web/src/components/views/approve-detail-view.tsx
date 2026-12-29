@@ -41,10 +41,10 @@ export function ApproveDetailView() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!approvalId) return;
+    if (!approvalId || status !== "unlocked" || !identity) return;
     let active = true;
     void turqApi
-      .getApprovalItem(approvalId)
+      .getApprovalItem(approvalId, (m, p, b) => cryptoWorker.signAdminProof(m, p, b))
       .then((res) => {
         if (active) {
           setItem(res);
@@ -60,7 +60,7 @@ export function ApproveDetailView() {
     return () => {
       active = false;
     };
-  }, [approvalId, approvals]);
+  }, [approvalId, approvals, identity, status]);
 
   if (status !== "unlocked" || !identity) {
     return (
