@@ -5,7 +5,6 @@ import React, { createContext, useContext } from "react";
 import type {
   AccountInfoResponse,
   AdminProofHeaders,
-  AnnounceNoticeOptions,
   ApprovalItemResponse,
   ApprovalRecord,
   ApprovalSseEvent,
@@ -28,7 +27,6 @@ import type {
   RuntimeEndpointConfig,
   ScopedTokenSummary,
   SponsorTxResponse,
-  ToastKind,
   ToastMessage,
   VaultStatusSnapshot,
   WalletActivityItem,
@@ -287,7 +285,7 @@ export interface PlatformServicesAdapter {
   formatActionableError: (err: unknown) => string;
   isApiError: (err: unknown) => err is { message: string; status: number; code?: string };
   cryptoWorker: PlatformCryptoWorker;
-  stellarXdr: PlatformStellarXdr;
+  loadStellarXdr: () => Promise<PlatformStellarXdr>;
   runtime: {
     getStellarRpcUrl: () => string;
     getTurqApiBaseUrl: () => string;

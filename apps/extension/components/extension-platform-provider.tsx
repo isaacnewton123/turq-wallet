@@ -33,14 +33,6 @@ import {
   subscribeEndpointsChanged,
 } from "@/lib/runtime-config";
 import {
-  buildClassicMigrationXdrAndCli,
-  deriveBootstrapFactoryId,
-  encodeTypedScVal,
-  resolveExpirationLedger,
-  runRecordingSimulation,
-  signAndEnforceEnvelope,
-} from "@/lib/stellar-xdr";
-import {
   ACCOUNT_MENU_SR_LABEL,
   DEFAULT_LOCAL_API_URL,
   DEFAULT_PROD_API_URL,
@@ -101,14 +93,7 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = {
   formatActionableError,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
-  stellarXdr: {
-    deriveBootstrapFactoryId,
-    encodeTypedScVal,
-    runRecordingSimulation,
-    signAndEnforceEnvelope,
-    resolveExpirationLedger,
-    buildClassicMigrationXdrAndCli,
-  },
+  loadStellarXdr: () => import("@/lib/stellar-xdr"),
   runtime: {
     getStellarRpcUrl,
     getTurqApiBaseUrl,

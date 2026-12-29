@@ -130,7 +130,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     api: turqApi,
     isApiError,
     cryptoWorker,
-    stellarXdr,
+    loadStellarXdr,
     stroops,
     toastQueue,
     walletRefresh,
@@ -354,20 +354,54 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     walletRefresher,
   ]);
 
+  const [derivedFactory, setDerivedFactory] = useState<{
+    relayerAddress: string;
+    factoryId: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (health?.factory_contract_id || !health?.relayer_address) {
+      return;
+    }
+    const relayerAddress = health.relayer_address;
+    let active = true;
+    void loadStellarXdr()
+      .then(({ deriveBootstrapFactoryId }) => {
+        if (!active) return;
+        try {
+          const factoryId = deriveBootstrapFactoryId(
+            relayerAddress,
+            stroops.STELLAR_TESTNET_PASSPHRASE,
+          );
+          setDerivedFactory({ relayerAddress, factoryId });
+        } catch {
+          setDerivedFactory(null);
+        }
+      })
+      .catch(() => {
+        if (active) setDerivedFactory(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [health?.factory_contract_id, health?.relayer_address, loadStellarXdr, stroops]);
+
   const factoryContractId = useMemo(() => {
     if (health?.factory_contract_id) return health.factory_contract_id;
-    if (health?.relayer_address) {
-      try {
-        return stellarXdr.deriveBootstrapFactoryId(
-          health.relayer_address,
-          stroops.STELLAR_TESTNET_PASSPHRASE,
-        );
-      } catch {
-        return identity?.factory_contract_id ?? null;
-      }
+    if (
+      health?.relayer_address &&
+      derivedFactory &&
+      derivedFactory.relayerAddress === health.relayer_address
+    ) {
+      return derivedFactory.factoryId;
     }
     return identity?.factory_contract_id ?? null;
-  }, [health, identity?.factory_contract_id, stellarXdr, stroops]);
+  }, [
+    derivedFactory,
+    health?.factory_contract_id,
+    health?.relayer_address,
+    identity?.factory_contract_id,
+  ]);
 
   const pulseContractId = health?.pulse_contract_id ?? null;
   const relayerGAddress = health?.relayer_address ?? null;
@@ -430,12 +464,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             : "Could not reach the Turq server. Verify the backend is running.",
         );
       }
-      const resolvedFactory =
-        currentHealth.factory_contract_id ??
-        stellarXdr.deriveBootstrapFactoryId(
+      let resolvedFactory = currentHealth.factory_contract_id;
+      if (!resolvedFactory) {
+        const { deriveBootstrapFactoryId } = await loadStellarXdr();
+        resolvedFactory = deriveBootstrapFactoryId(
           currentHealth.relayer_address,
           stroops.STELLAR_TESTNET_PASSPHRASE,
         );
+      }
 
       const snap = await cryptoWorker.createOrImportVault({
         mnemonicPhrase: params.mnemonicPhrase,
@@ -492,7 +528,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       health,
       refreshHealth,
       refreshWalletData,
-      stellarXdr,
+      loadStellarXdr,
       stroops,
       turqApi,
     ],

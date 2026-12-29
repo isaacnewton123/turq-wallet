@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useWallet } from "../context/wallet-context";
 import { AccessibleDialog } from "./accessible-dialog";
+import { CompactIconButton, CompactTextButton } from "./compact-target";
 
 interface TourStep {
   selector: string;
@@ -131,14 +132,13 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
               Step {stepIdx + 1} of {TOUR_STEPS.length}
             </span>
           </div>
-          <button
-            type="button"
+          <CompactIconButton
             onClick={onClose}
             aria-label="Close wallet tour"
-            className="rounded-full p-1 text-muted transition-colors duration-150 hover:bg-well hover:text-ink sm:p-1.5"
+            className="p-1 text-muted hover:bg-well hover:text-ink sm:p-1.5"
           >
             <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </CompactIconButton>
         </div>
 
         <h2
@@ -163,13 +163,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="mt-3.5 flex items-center justify-between gap-2 sm:mt-4">
-          <button
-            type="button"
+          <CompactTextButton
             onClick={onClose}
-            className="text-xs font-medium text-muted transition-colors duration-150 hover:text-ink"
+            className="rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
           >
             Skip
-          </button>
+          </CompactTextButton>
           <div className="flex items-center gap-2">
             {stepIdx > 0 && (
               <button

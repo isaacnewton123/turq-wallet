@@ -6,6 +6,7 @@ import { usePlatformAdapter } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
+import { CompactTextButton } from "./compact-target";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
@@ -146,13 +147,12 @@ export function UnlockScreen() {
 
           <div className="mt-5 border-t border-hairline pt-4 sm:mt-6">
             {!confirmReset ? (
-              <button
-                type="button"
+              <CompactTextButton
                 onClick={() => setConfirmReset(true)}
-                className="text-xs text-muted transition-colors duration-150 hover:text-danger"
+                className="rounded-md text-left text-xs text-muted hover:text-danger"
               >
                 Forgot password? Reset wallet on this device
-              </button>
+              </CompactTextButton>
             ) : (
               <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container sm:p-4">
                 <p className="leading-relaxed">

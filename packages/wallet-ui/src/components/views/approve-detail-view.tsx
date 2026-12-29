@@ -30,8 +30,6 @@ export function ApproveDetailView() {
 
   useEffect(() => {
     if (!approvalId) {
-      setLoadError("Missing approval request ID.");
-      setLoading(false);
       return;
     }
     if (status !== "unlocked" || !identity) return;
@@ -77,10 +75,11 @@ export function ApproveDetailView() {
     setBusy(true);
 
     try {
+      const stellarXdr = await services.loadStellarXdr();
       const rpcUrl = services.runtime.getStellarRpcUrl();
-      const expirationLedger = await services.stellarXdr.resolveExpirationLedger(rpcUrl);
+      const expirationLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
 
-      const enforced = await services.stellarXdr.signAndEnforceEnvelope({
+      const enforced = await stellarXdr.signAndEnforceEnvelope({
         rpcUrl,
         assembledXdrB64: item.unsigned_xdr,
         walletCAddress: identity.c_address,
@@ -131,7 +130,10 @@ export function ApproveDetailView() {
     }
   };
 
-  if (loading) {
+  const effectiveLoading = Boolean(approvalId) && loading;
+  const effectiveLoadError = approvalId ? loadError : "Missing approval request ID.";
+
+  if (effectiveLoading) {
     return (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
@@ -146,7 +148,7 @@ export function ApproveDetailView() {
     );
   }
 
-  if (loadError || !item) {
+  if (effectiveLoadError || !item) {
     return (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
@@ -162,7 +164,7 @@ export function ApproveDetailView() {
           </Link>
         }
       >
-        <ReviewErrorBox>{loadError ?? "Approval request not found."}</ReviewErrorBox>
+        <ReviewErrorBox>{effectiveLoadError ?? "Approval request not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
   }

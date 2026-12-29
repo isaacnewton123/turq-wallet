@@ -258,6 +258,7 @@ jobs:
         working-directory: apps/extension
         run: |
           bun install --frozen-lockfile
+          bun run lint
           bun run compile
           bun run test
           bun run build:all
@@ -290,6 +291,7 @@ jobs:
         working-directory: apps/pulse
         run: |
           bun install --frozen-lockfile
+          bun run lint
           bun run typecheck
           bun run test
           bun run build

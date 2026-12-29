@@ -6,6 +6,7 @@ import { usePlatformAdapter } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { CompactActionLink } from "./compact-target";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -163,15 +164,15 @@ function TokenDetailDialog({
                       {stroops.friendlyApprovalStatus(row.status)}
                     </span>
                     {row.tx_hash && (
-                      <a
+                      <CompactActionLink
                         href={stroops.stellarLabTxUrl(row.tx_hash)}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label="Open transaction receipt"
-                        className="text-primary hover:underline"
+                        className="-my-1 -mr-1.5 text-primary hover:bg-container-high"
                       >
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
+                      </CompactActionLink>
                     )}
                   </div>
                 </div>

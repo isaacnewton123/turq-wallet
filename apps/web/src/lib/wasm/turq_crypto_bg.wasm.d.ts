@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_wasmunlockedsigner_free: (a: number, b: number) => void;
 export const turq_crypto_version: (a: number) => void;
 export const wasm_compute_offchain_digest: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number) => void;
 export const wasm_create_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
@@ -13,6 +14,12 @@ export const wasm_sign_offchain_message: (a: number, b: number, c: number, d: nu
 export const wasm_sign_soroban_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const wasm_unlock_vault: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
+export const wasmunlockedsigner_lock: (a: number) => void;
+export const wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
+export const wasmunlockedsigner_sign_admin_proof: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+export const wasmunlockedsigner_sign_offchain_message: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number) => void;
+export const wasmunlockedsigner_sign_soroban_auth: (a: number, b: number, c: number, d: number) => void;
+export const wasmunlockedsigner_unlock: (a: number, b: number, c: number, d: number, e: number) => void;
 export const __wbindgen_export: (a: number) => void;
 export const __wbindgen_export2: () => number;
 export const __wbindgen_externrefs: WebAssembly.Table;

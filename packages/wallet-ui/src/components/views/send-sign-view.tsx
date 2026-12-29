@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { BalanceEntry, RiskFlag } from "../../types";
+import { CompactIconButton } from "../compact-target";
 import {
   FormField,
   focusFirstInvalidField,
@@ -192,15 +193,16 @@ export function SendSignView() {
     }
 
     const noteSuffix = memoNote.trim() ? ` (${memoNote.trim()})` : "";
+    const stellarXdr = await services.loadStellarXdr();
 
     const receipt = await requestTxApproval({
       originLabel: "Send tokens",
       contractId: selectedSac,
       method: "transfer",
       args: [
-        services.stellarXdr.encodeTypedScVal("address", identity.c_address),
-        services.stellarXdr.encodeTypedScVal("address", cleanRecipient),
-        services.stellarXdr.encodeTypedScVal("i128", stroops.toString()),
+        stellarXdr.encodeTypedScVal("address", identity.c_address),
+        stellarXdr.encodeTypedScVal("address", cleanRecipient),
+        stellarXdr.encodeTypedScVal("i128", stroops.toString()),
       ],
       summary: `Send ${services.stroops.formatFriendlyAmount(stroops)} ${selectedMeta.symbol} to ${cleanRecipient}${noteSuffix}`,
       balanceDeltaLabel: `-${services.stroops.formatFriendlyAmount(stroops)} ${selectedMeta.symbol}`,
@@ -247,14 +249,13 @@ export function SendSignView() {
               className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted sm:text-sm"
             />
             {tokenSearch && (
-              <button
-                type="button"
+              <CompactIconButton
                 onClick={() => setTokenSearch("")}
                 aria-label="Clear token search"
-                className="absolute right-2.5 rounded-full p-1 text-muted transition-colors duration-150 hover:bg-card hover:text-ink"
+                className="absolute right-2 p-1 text-muted hover:bg-card hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              </CompactIconButton>
             )}
           </div>
 

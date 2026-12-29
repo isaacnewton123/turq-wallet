@@ -1,17 +1,37 @@
 "use client";
 
 import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { usePlatformAdapter } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
-import { FullPauseApprovalView, FullTxApprovalView } from "./full-approval-screen";
-import { OnboardingStudio } from "./onboarding-studio";
-import { ReceiveModal } from "./receive-modal";
 import { StatusBanner } from "./status-banner";
 import { UnlockScreen } from "./unlock-screen";
-import { WalletTour } from "./wallet-tour";
+
+const DefaultFullPauseApprovalView = lazy(() =>
+  import("./full-approval-screen").then((m) => ({ default: m.FullPauseApprovalView })),
+);
+const DefaultFullTxApprovalView = lazy(() =>
+  import("./full-approval-screen").then((m) => ({ default: m.FullTxApprovalView })),
+);
+const DefaultOnboardingStudio = lazy(() =>
+  import("./onboarding-studio").then((m) => ({ default: m.OnboardingStudio })),
+);
+const DefaultReceiveModal = lazy(() =>
+  import("./receive-modal").then((m) => ({ default: m.ReceiveModal })),
+);
+const DefaultWalletTour = lazy(() =>
+  import("./wallet-tour").then((m) => ({ default: m.WalletTour })),
+);
+
+export interface WalletShellLazyComponents {
+  FullPauseApprovalView: ComponentType;
+  FullTxApprovalView: ComponentType;
+  OnboardingStudio: ComponentType;
+  ReceiveModal: ComponentType;
+  WalletTour: ComponentType;
+}
 
 const NAV_ITEMS = [
   { href: "/", label: "Wallet", icon: Home, tourId: undefined },
@@ -25,14 +45,14 @@ export interface WalletShellProps {
   children: ReactNode;
   isFullScreenRoute?: boolean;
   headerActions?: ReactNode;
-  keepChildrenMounted?: boolean;
+  components?: Partial<WalletShellLazyComponents>;
 }
 
 export function WalletShell({
   children,
   isFullScreenRoute = false,
   headerActions,
-  keepChildrenMounted = false,
+  components,
 }: WalletShellProps) {
   const { navigation } = usePlatformAdapter();
   const {
@@ -43,9 +63,17 @@ export function WalletShell({
     pendingCount,
     modalTarget,
     freezeModalOpen,
+    receiveModalOpen,
     onboardingCompletePending,
+    tourOpen,
     openFreezeModal,
   } = useWallet();
+
+  const FullPauseApprovalView = components?.FullPauseApprovalView ?? DefaultFullPauseApprovalView;
+  const FullTxApprovalView = components?.FullTxApprovalView ?? DefaultFullTxApprovalView;
+  const OnboardingStudio = components?.OnboardingStudio ?? DefaultOnboardingStudio;
+  const ReceiveModal = components?.ReceiveModal ?? DefaultReceiveModal;
+  const WalletTour = components?.WalletTour ?? DefaultWalletTour;
 
   const Link = navigation.Link;
   const pathname = navigation.pathname;
@@ -54,8 +82,10 @@ export function WalletShell({
   if (isFullScreenRoute) {
     return (
       <>
-        {modalTarget?.mode === "user" && <FullTxApprovalView />}
-        {freezeModalOpen && <FullPauseApprovalView />}
+        <Suspense fallback={null}>
+          {modalTarget?.mode === "user" && <FullTxApprovalView />}
+          {freezeModalOpen && <FullPauseApprovalView />}
+        </Suspense>
         <div hidden={showingFullAction} aria-hidden={showingFullAction || undefined}>
           {children}
         </div>
@@ -65,57 +95,38 @@ export function WalletShell({
 
   if (status === "loading") {
     return (
-      <>
-        <main
-          id="main-workspace"
-          tabIndex={-1}
-          className={`flex items-center justify-center bg-surface text-ink ${
-            surface === "popup" ? "h-[600px]" : "min-h-screen"
-          }`}
-        >
-          <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
-        </main>
-        {keepChildrenMounted && (
-          <div hidden aria-hidden="true">
-            {children}
-          </div>
-        )}
-      </>
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className={`flex items-center justify-center bg-surface text-ink ${
+          surface === "popup" ? "h-[600px]" : "min-h-screen"
+        }`}
+      >
+        <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
+      </main>
     );
   }
 
   if (status === "no_vault" || onboardingCompletePending) {
     return (
-      <>
+      <Suspense fallback={null}>
         <OnboardingStudio />
-        {keepChildrenMounted && (
-          <div hidden aria-hidden="true">
-            {children}
-          </div>
-        )}
-      </>
+      </Suspense>
     );
   }
 
   if (status === "locked") {
-    return (
-      <>
-        <UnlockScreen />
-        {keepChildrenMounted && (
-          <div hidden aria-hidden="true">
-            {children}
-          </div>
-        )}
-      </>
-    );
+    return <UnlockScreen />;
   }
 
   const isFrozen = accountInfo?.is_frozen ?? false;
 
   return (
     <>
-      {modalTarget?.mode === "user" && <FullTxApprovalView />}
-      {freezeModalOpen && <FullPauseApprovalView />}
+      <Suspense fallback={null}>
+        {modalTarget?.mode === "user" && <FullTxApprovalView />}
+        {freezeModalOpen && <FullPauseApprovalView />}
+      </Suspense>
 
       <div
         hidden={showingFullAction}
@@ -266,8 +277,10 @@ export function WalletShell({
           </div>
         </nav>
 
-        <ReceiveModal />
-        <WalletTour />
+        <Suspense fallback={null}>
+          {receiveModalOpen && <ReceiveModal />}
+          {tourOpen && <WalletTour />}
+        </Suspense>
       </div>
     </>
   );

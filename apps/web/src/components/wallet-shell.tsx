@@ -6,9 +6,40 @@ import {
   ThemeToggle,
   WalletShell as SharedWalletShell,
   useWallet,
+  type WalletShellLazyComponents,
 } from "@turq/wallet-ui";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+const FullPauseApprovalView = dynamic(
+  () => import("@turq/wallet-ui/full-approval-screen").then((m) => m.FullPauseApprovalView),
+  { ssr: false },
+);
+const FullTxApprovalView = dynamic(
+  () => import("@turq/wallet-ui/full-approval-screen").then((m) => m.FullTxApprovalView),
+  { ssr: false },
+);
+const OnboardingStudio = dynamic(
+  () => import("@turq/wallet-ui/onboarding-studio").then((m) => m.OnboardingStudio),
+  { ssr: false },
+);
+const ReceiveModal = dynamic(
+  () => import("@turq/wallet-ui/receive-modal").then((m) => m.ReceiveModal),
+  { ssr: false },
+);
+const WalletTour = dynamic(
+  () => import("@turq/wallet-ui/wallet-tour").then((m) => m.WalletTour),
+  { ssr: false },
+);
+
+const WEB_LAZY_COMPONENTS: WalletShellLazyComponents = {
+  FullPauseApprovalView,
+  FullTxApprovalView,
+  OnboardingStudio,
+  ReceiveModal,
+  WalletTour,
+};
 
 export function WalletShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/";
@@ -48,7 +79,10 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/pair/");
 
   return (
-    <SharedWalletShell isFullScreenRoute={isFullScreenReviewRoute} keepChildrenMounted>
+    <SharedWalletShell
+      isFullScreenRoute={isFullScreenReviewRoute}
+      components={WEB_LAZY_COMPONENTS}
+    >
       {children}
     </SharedWalletShell>
   );

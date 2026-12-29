@@ -120,6 +120,11 @@ a,
   touch-action: manipulation;
 }
 
+@utility touch-target-24 {
+  min-width: 24px;
+  min-height: 24px;
+}
+
 @layer base {
   a[href],
   button:not(:disabled),

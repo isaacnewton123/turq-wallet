@@ -122,17 +122,18 @@ export function SettingsView() {
   };
 
   const handleSetMaxPerTx = async (clear: boolean) => {
+    const stellarXdr = await services.loadStellarXdr();
     let scArg;
     let summary: string;
     if (clear) {
       clearError("maxPerTx");
-      scArg = services.stellarXdr.encodeTypedScVal("option_i128", "none");
+      scArg = stellarXdr.encodeTypedScVal("option_i128", "none");
       summary = "Remove per-transaction spending limit";
     } else {
       try {
         const stroops = services.stroops.parseUnits7ToStroops(maxPerTxInput);
         clearError("maxPerTx");
-        scArg = services.stellarXdr.encodeTypedScVal("option_i128", stroops.toString());
+        scArg = stellarXdr.encodeTypedScVal("option_i128", stroops.toString());
         summary = `Set per-transaction spending limit to ${services.stroops.formatFriendlyAmount(stroops)} XLM`;
       } catch (err) {
         const msg = services.formatActionableError(err);
@@ -176,11 +177,12 @@ export function SettingsView() {
     clearError("rotatePkHex");
     clearError("rotateAck");
 
+    const stellarXdr = await services.loadStellarXdr();
     const receipt = await requestTxApproval({
       originLabel: "Key rotation",
       contractId: identity.c_address,
       method: "rotate_signer",
-      args: [services.stellarXdr.encodeTypedScVal("bytes", cleanHex)],
+      args: [stellarXdr.encodeTypedScVal("bytes", cleanHex)],
       summary: "Rotate account signing key",
       balanceDeltaLabel: "Signing key update",
       riskFlags: ["LARGE_AMOUNT"],

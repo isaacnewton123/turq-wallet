@@ -33,8 +33,8 @@ impl TurqKeypair {
         message: &[u8],
         context: &[u8],
     ) -> Result<[u8; ML_DSA_65_SIG_LEN], CryptoError> {
-        let sk = Self::expand_signing_key(self.seed());
-        let sig = sk
+        let sig = self
+            .signing_key()
             .expanded_key()
             .sign_deterministic(message, context)
             .map_err(|_| CryptoError::SigningFailed)?;

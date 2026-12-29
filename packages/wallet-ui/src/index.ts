@@ -38,6 +38,11 @@ export { AccountMenu } from "./components/account-menu";
 export { AddressPill } from "./components/address-pill";
 export { BrandLogo } from "./components/brand-logo";
 export {
+  CompactActionLink,
+  CompactIconButton,
+  CompactTextButton,
+} from "./components/compact-target";
+export {
   FieldsetGroup,
   FormField,
   focusFirstInvalidField,
@@ -85,7 +90,11 @@ export {
 } from "./components/toast-viewport";
 export { TokenDetailSheet } from "./components/token-detail-sheet";
 export { UnlockScreen } from "./components/unlock-screen";
-export { WalletShell, type WalletShellProps } from "./components/wallet-shell";
+export {
+  WalletShell,
+  type WalletShellLazyComponents,
+  type WalletShellProps,
+} from "./components/wallet-shell";
 export { WalletTour } from "./components/wallet-tour";
 
 export { AgentPairView } from "./components/views/agent-pair-view";

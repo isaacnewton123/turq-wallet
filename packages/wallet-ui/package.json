@@ -5,6 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./compact-target": "./src/components/compact-target.tsx",
+    "./full-approval-screen": "./src/components/full-approval-screen.tsx",
+    "./onboarding-studio": "./src/components/onboarding-studio.tsx",
+    "./receive-modal": "./src/components/receive-modal.tsx",
+    "./wallet-tour": "./src/components/wallet-tour.tsx",
     "./styles/base.css": "./src/styles/base.css"
   },
   "peerDependencies": {

@@ -216,15 +216,18 @@ function FullTxApprovalInner({
       services.runtime.getStellarRpcUrl(),
     );
 
-    void services.stellarXdr
-      .runRecordingSimulation({
-        rpcUrl,
-        sourceGAddress: relayerG,
-        contractId: target.contractId,
-        method: target.method,
-        args: target.args,
-        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-      })
+    void services
+      .loadStellarXdr()
+      .then((stellarXdr) =>
+        stellarXdr.runRecordingSimulation({
+          rpcUrl,
+          sourceGAddress: relayerG,
+          contractId: target.contractId,
+          method: target.method,
+          args: target.args,
+          networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        }),
+      )
       .then((res) => {
         if (active) setSimResult(res);
       })
@@ -248,10 +251,11 @@ function FullTxApprovalInner({
     setSubmitting(true);
 
     try {
+      const stellarXdr = await services.loadStellarXdr();
       const rpcUrl = services.runtime.getStellarRpcUrl();
       const activeSim =
         simResult ??
-        (await services.stellarXdr.runRecordingSimulation({
+        (await stellarXdr.runRecordingSimulation({
           rpcUrl,
           sourceGAddress: getApprovalDefaults(relayerGAddress, rpcUrl).relayerG,
           contractId: target.contractId,
@@ -261,7 +265,7 @@ function FullTxApprovalInner({
         }));
 
       const signAndEnforce = () =>
-        services.stellarXdr.signAndEnforceEnvelope({
+        stellarXdr.signAndEnforceEnvelope({
           rpcUrl,
           assembledXdrB64: activeSim.assembledXdrB64,
           walletCAddress: identity.c_address,
@@ -444,17 +448,18 @@ function FullPauseApprovalInner({
   const [busy, setBusy] = useState(false);
 
   const submitOnChainFreeze = async (frozen: boolean): Promise<string> => {
+    const stellarXdr = await services.loadStellarXdr();
     const rpcUrl = services.runtime.getStellarRpcUrl();
     const { relayerG } = getApprovalDefaults(relayerGAddress, rpcUrl);
-    const recording = await services.stellarXdr.runRecordingSimulation({
+    const recording = await stellarXdr.runRecordingSimulation({
       rpcUrl,
       sourceGAddress: relayerG,
       contractId: identity.c_address,
       method: "set_frozen",
-      args: [services.stellarXdr.encodeTypedScVal("bool", frozen)],
+      args: [stellarXdr.encodeTypedScVal("bool", frozen)],
       networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
     });
-    const enforced = await services.stellarXdr.signAndEnforceEnvelope({
+    const enforced = await stellarXdr.signAndEnforceEnvelope({
       rpcUrl,
       assembledXdrB64: recording.assembledXdrB64,
       walletCAddress: identity.c_address,
