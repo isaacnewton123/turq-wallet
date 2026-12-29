@@ -98,9 +98,16 @@ CREATE TABLE IF NOT EXISTS server_meta (
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
     ON approval_requests (c_address, status, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_approvals_wallet_created
+    ON approval_requests (c_address, created_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_pending_expires
     ON approval_requests (c_address, expires_at)
     WHERE status = 'PENDING_APPROVAL';
+
+CREATE INDEX IF NOT EXISTS idx_approvals_wallet_recipient_settled
+    ON approval_requests (c_address, recipient)
+    WHERE status = 'APPROVED_SETTLED';
 
 CREATE INDEX IF NOT EXISTS idx_approval_requests_token_status_created
     ON approval_requests (token_id, status, created_at, amount_stroops);
@@ -1080,12 +1087,11 @@ impl TurqDb {
         Ok(total)
     }
 
-    /// Returns `PolicyGuardrails` snapshot for `token` after auto-expiring stale proposals.
-    pub async fn load_policy_guardrails(
+    async fn load_policy_guardrails_with_wallet(
         &self,
         token_id: &str,
         now: DateTime<Utc>,
-    ) -> Result<PolicyGuardrails, McpErrorCode> {
+    ) -> Result<(String, PolicyGuardrails), McpErrorCode> {
         let row = sqlx::query(
             "SELECT t.c_address, t.scopes_json, t.per_tx_limit_stroop, t.daily_limit_stroop,
                     t.allowed_recipients, t.allowed_contracts, t.expires_at, t.revoked_at,
@@ -1123,17 +1129,31 @@ impl TurqDb {
             .await
             .map_err(|_| McpErrorCode::PolicyLimitExceeded)?;
 
-        Ok(PolicyGuardrails {
-            is_frozen,
-            is_revoked: revoked_at.is_some(),
-            is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
-            scopes: decoded.scopes,
-            per_tx_limit_stroops: decoded.per_tx,
-            daily_limit_stroops: decoded.daily,
-            daily_spent_or_pending_stroops: daily_used,
-            allowed_recipients: decoded.allowed_recipients,
-            allowed_contracts: decoded.allowed_contracts,
-        })
+        Ok((
+            c_address,
+            PolicyGuardrails {
+                is_frozen,
+                is_revoked: revoked_at.is_some(),
+                is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
+                scopes: decoded.scopes,
+                per_tx_limit_stroops: decoded.per_tx,
+                daily_limit_stroops: decoded.daily,
+                daily_spent_or_pending_stroops: daily_used,
+                allowed_recipients: decoded.allowed_recipients,
+                allowed_contracts: decoded.allowed_contracts,
+            },
+        ))
+    }
+
+    /// Returns `PolicyGuardrails` snapshot for `token` after auto-expiring stale proposals.
+    pub async fn load_policy_guardrails(
+        &self,
+        token_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<PolicyGuardrails, McpErrorCode> {
+        self.load_policy_guardrails_with_wallet(token_id, now)
+            .await
+            .map(|(_, policy)| policy)
     }
 
     /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
@@ -1145,17 +1165,15 @@ impl TurqDb {
         is_regulated_asset: bool,
         now: DateTime<Utc>,
     ) -> Result<Vec<RiskFlag>, McpErrorCode> {
-        let policy = self.load_policy_guardrails(token_id, now).await?;
-        let c_address: String =
-            sqlx::query_scalar("SELECT c_address FROM scoped_tokens WHERE token_id = ?")
-                .bind(token_id)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|_| McpErrorCode::Unauthorized)?;
+        let (c_address, policy) = self
+            .load_policy_guardrails_with_wallet(token_id, now)
+            .await?;
 
-        let known_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM approval_requests
-             WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'",
+        let known_exists: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM approval_requests
+                 WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'
+             )",
         )
         .bind(&c_address)
         .bind(recipient)
@@ -1166,7 +1184,7 @@ impl TurqDb {
         let input = TransferEvaluationInput {
             recipient: recipient.to_owned(),
             amount_stroops,
-            is_known_recipient: known_count > 0,
+            is_known_recipient: known_exists != 0,
             is_regulated_asset,
         };
         validate_transfer_policy(&policy, &input)
@@ -2380,5 +2398,195 @@ mod tests {
             .expect("get_wallet")
             .expect("wallet exists");
         assert_eq!(fetched.ml_dsa_pk_hex, pk_new_lower);
+    }
+
+    #[tokio::test]
+    async fn approval_queries_use_expected_indexes_without_temp_btree() {
+        let db = TurqDb::connect(":memory:").await.expect("connect memory");
+        let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+        let pk_hex = hex::encode([0x33u8; ML_DSA_65_PK_LEN]);
+        db.upsert_wallet(c_address, &pk_hex)
+            .await
+            .expect("upsert wallet");
+
+        let token = db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: c_address.to_owned(),
+                    label: "index-test-agent".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer, TokenScope::ReadActivity],
+                    per_tx_limit_stroops: StroopAmount(1_000_000_000),
+                    daily_limit_stroops: StroopAmount(10_000_000_000),
+                    allowed_recipients: vec![],
+                    allowed_contracts: vec![],
+                    ttl_seconds: 3_600,
+                },
+                &hex::encode([0x44u8; 32]),
+            )
+            .await
+            .expect("create scoped token");
+
+        let known_recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+        let unsettled_recipient = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let unknown_recipient = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+
+        let base_time = Utc::now() - chrono::TimeDelta::hours(48);
+        let statuses = [
+            "APPROVED_SETTLED",
+            "REJECTED",
+            "EXPIRED",
+            "PENDING_APPROVAL",
+            "FAILED_ONCHAIN",
+        ];
+
+        let mut tx = db.pool().begin().await.expect("begin seed tx");
+        for i in 0..1_000i64 {
+            let status = if i == 0 {
+                "APPROVED_SETTLED"
+            } else if i == 1 {
+                "REJECTED"
+            } else {
+                statuses[usize::try_from(i % 5).expect("non-negative modulo")]
+            };
+            let recipient = if i == 0 {
+                known_recipient.to_owned()
+            } else if i == 1 {
+                unsettled_recipient.to_owned()
+            } else {
+                format!("G_SEED_RECIPIENT_{:04}", i % 50)
+            };
+            let created_at = (base_time + chrono::TimeDelta::seconds(i)).to_rfc3339();
+            let expires_at = (Utc::now() + chrono::TimeDelta::hours(1)).to_rfc3339();
+
+            sqlx::query(
+                "INSERT INTO approval_requests (
+                     approval_id, c_address, token_id, kind, status, asset_or_contract,
+                     method, recipient, amount_stroops, args_json, unsigned_xdr,
+                     risk_flags_json, summary, tx_hash, error_message,
+                     expires_at, created_at, updated_at
+                 ) VALUES (?, ?, ?, 'transfer', ?, 'XLM', 'transfer', ?, '100', '{}', '', '[]', 'seed', NULL, NULL, ?, ?, ?)",
+            )
+            .bind(format!("apr_seed_{i:04}"))
+            .bind(c_address)
+            .bind(&token.token_id)
+            .bind(status)
+            .bind(recipient)
+            .bind(&expires_at)
+            .bind(&created_at)
+            .bind(&created_at)
+            .execute(&mut *tx)
+            .await
+            .expect("insert seeded approval");
+        }
+        tx.commit().await.expect("commit seed tx");
+
+        sqlx::query("ANALYZE")
+            .execute(db.pool())
+            .await
+            .expect("analyze");
+
+        let explain_details = |rows: Vec<sqlx::sqlite::SqliteRow>| -> String {
+            rows.into_iter()
+                .map(|r| r.try_get::<String, _>("detail").expect("detail column"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1. Unfiltered list_approvals_for_wallet query uses idx_approvals_wallet_created without TEMP B-TREE.
+        let unfiltered_plan = explain_details(
+            sqlx::query(
+                "EXPLAIN QUERY PLAN
+                 SELECT * FROM approval_requests
+                 WHERE c_address = ?
+                 ORDER BY created_at DESC LIMIT ?",
+            )
+            .bind(c_address)
+            .bind(25i64)
+            .fetch_all(db.pool())
+            .await
+            .expect("explain unfiltered"),
+        );
+        assert!(
+            unfiltered_plan.contains("idx_approvals_wallet_created"),
+            "expected idx_approvals_wallet_created in plan, got:\n{unfiltered_plan}"
+        );
+        assert!(
+            !unfiltered_plan.contains("TEMP B-TREE"),
+            "unexpected TEMP B-TREE in unfiltered plan:\n{unfiltered_plan}"
+        );
+
+        // 2. Filtered list_approvals_for_wallet query still uses idx_approvals_wallet_status.
+        let filtered_plan = explain_details(
+            sqlx::query(
+                "EXPLAIN QUERY PLAN
+                 SELECT * FROM approval_requests
+                 WHERE c_address = ? AND status = ?
+                 ORDER BY created_at DESC LIMIT ?",
+            )
+            .bind(c_address)
+            .bind(ApprovalStatus::ApprovedSettled.as_str())
+            .bind(25i64)
+            .fetch_all(db.pool())
+            .await
+            .expect("explain filtered"),
+        );
+        assert!(
+            filtered_plan.contains("idx_approvals_wallet_status"),
+            "expected idx_approvals_wallet_status in plan, got:\n{filtered_plan}"
+        );
+        assert!(
+            !filtered_plan.contains("TEMP B-TREE"),
+            "unexpected TEMP B-TREE in filtered plan:\n{filtered_plan}"
+        );
+
+        // 3. Recipient EXISTS query uses COVERING INDEX idx_approvals_wallet_recipient_settled.
+        let exists_plan = explain_details(
+            sqlx::query(
+                "EXPLAIN QUERY PLAN
+                 SELECT EXISTS(
+                     SELECT 1 FROM approval_requests
+                     WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'
+                 )",
+            )
+            .bind(c_address)
+            .bind(known_recipient)
+            .fetch_all(db.pool())
+            .await
+            .expect("explain exists"),
+        );
+        assert!(
+            exists_plan.contains("COVERING INDEX idx_approvals_wallet_recipient_settled"),
+            "expected COVERING INDEX idx_approvals_wallet_recipient_settled in plan, got:\n{exists_plan}"
+        );
+
+        // 4. Functional verification: ordering and known/unknown recipient risk flags.
+        let recent = db
+            .list_approvals_for_wallet(c_address, None, 10)
+            .await
+            .expect("list unfiltered approvals");
+        assert_eq!(recent.len(), 10);
+        assert_eq!(recent[0].approval_id, "apr_seed_0999");
+        assert_eq!(recent[9].approval_id, "apr_seed_0990");
+
+        let now = Utc::now();
+        let amount = StroopAmount(100_000);
+
+        let known_flags = db
+            .evaluate_transfer_under_lock(&token.token_id, known_recipient, amount, false, now)
+            .await
+            .expect("evaluate known recipient");
+        assert!(!known_flags.contains(&RiskFlag::NewRecipient));
+
+        let unsettled_flags = db
+            .evaluate_transfer_under_lock(&token.token_id, unsettled_recipient, amount, false, now)
+            .await
+            .expect("evaluate unsettled recipient");
+        assert!(unsettled_flags.contains(&RiskFlag::NewRecipient));
+
+        let unknown_flags = db
+            .evaluate_transfer_under_lock(&token.token_id, unknown_recipient, amount, false, now)
+            .await
+            .expect("evaluate unknown recipient");
+        assert!(unknown_flags.contains(&RiskFlag::NewRecipient));
     }
 }
