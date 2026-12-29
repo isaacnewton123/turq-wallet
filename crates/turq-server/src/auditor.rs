@@ -1,11 +1,12 @@
 //! Classic Stellar `G...` account quantum exposure & regulated-asset auditor.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+use futures::stream::{self, StreamExt};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use stellar_xdr::ScVal;
@@ -26,6 +27,7 @@ use crate::{
 
 const FLAG_CACHE_TTL: Duration = Duration::from_secs(300);
 const FLAG_CACHE_MAX_ENTRIES: usize = 256;
+const MAX_CONCURRENT_ISSUER_FETCHES: usize = 8;
 
 #[derive(Debug, Deserialize)]
 struct HorizonAccountResponse {
@@ -104,6 +106,16 @@ struct HorizonTransactionRecord {
 struct CachedIssuerFlags {
     flags: AssetFlags,
     fetched_at: Instant,
+}
+
+struct ParsedTrustline<'a> {
+    code: &'a str,
+    issuer: &'a str,
+    sac_address: String,
+    balance_stroops: StroopAmount,
+    selling_liabilities: StroopAmount,
+    trustline_authorized: bool,
+    balance_clawback_enabled: bool,
 }
 
 /// Audits classic Stellar `G...` accounts via Horizon and Soroban RPC.
@@ -196,11 +208,11 @@ impl ClassicAuditor {
     pub async fn audit(&self, g_address: &str) -> Result<ClassicAuditReport, AppError> {
         validate_g_address(g_address)?;
         let acct_url = format!("{}/accounts/{g_address}", self.horizon_url);
-        let resp = self
-            .http
-            .get(&acct_url)
-            .send()
-            .await
+        let (acct_res, txs_res) = tokio::join!(
+            self.http.get(&acct_url).send(),
+            self.count_recent_outbound_txs(g_address),
+        );
+        let resp = acct_res
             .map_err(|e| AppError::UpstreamRpc(format!("Horizon account query failed: {e}")))?;
 
         if resp.status() == StatusCode::NOT_FOUND {
@@ -261,7 +273,7 @@ impl ClassicAuditor {
             }
         }
 
-        let outbound_tx_count_sampled = self.count_recent_outbound_txs(g_address).await?;
+        let outbound_tx_count_sampled = txs_res?;
         let exposure_tier = classify_exposure_tier(
             true,
             master_key_weight,
@@ -285,7 +297,7 @@ impl ClassicAuditor {
 
         let mut xlm_balance_stroops = StroopAmount::ZERO;
         let mut xlm_selling_liabilities = StroopAmount::ZERO;
-        let mut assets = Vec::new();
+        let mut parsed_trustlines = Vec::new();
 
         for bal in &account.balances {
             if bal.asset_type == "native" {
@@ -322,16 +334,67 @@ impl ClassicAuditor {
             let classic_asset =
                 classic_asset_from_parts(&bal.asset_type, Some(code), Some(issuer))?;
             let sac_address = derive_sac_address(&self.network_passphrase, &classic_asset)?;
-            let sac_deployed = self
-                .rpc
-                .is_contract_deployed(&sac_address)
-                .await
-                .unwrap_or(false);
 
-            let issuer_flags = self.fetch_issuer_flags(issuer).await.unwrap_or_default();
-            let trustline_authorized = bal.is_authorized.unwrap_or(true);
-            let clawback =
-                bal.is_clawback_enabled.unwrap_or(false) || issuer_flags.auth_clawback_enabled;
+            parsed_trustlines.push(ParsedTrustline {
+                code,
+                issuer,
+                sac_address,
+                balance_stroops,
+                selling_liabilities,
+                trustline_authorized: bal.is_authorized.unwrap_or(true),
+                balance_clawback_enabled: bal.is_clawback_enabled.unwrap_or(false),
+            });
+        }
+
+        let mut issuer_flags_map: HashMap<String, AssetFlags> = HashMap::new();
+        let mut uncached_issuers = Vec::new();
+        {
+            let cache = self.issuer_cache.lock().ok();
+            let mut seen_issuers = HashSet::new();
+            for tl in &parsed_trustlines {
+                if !seen_issuers.insert(tl.issuer) {
+                    continue;
+                }
+                if let Some(entry) = cache
+                    .as_ref()
+                    .and_then(|guard| guard.get(tl.issuer))
+                    .filter(|entry| entry.fetched_at.elapsed() < FLAG_CACHE_TTL)
+                {
+                    issuer_flags_map.insert(tl.issuer.to_owned(), entry.flags);
+                } else {
+                    uncached_issuers.push(tl.issuer.to_owned());
+                }
+            }
+        }
+
+        let sac_addresses: Vec<String> = parsed_trustlines
+            .iter()
+            .map(|tl| tl.sac_address.clone())
+            .collect();
+
+        let (sac_deployed_map, fetched_issuers) = tokio::join!(
+            self.rpc.are_contracts_deployed(&sac_addresses),
+            stream::iter(uncached_issuers)
+                .map(|issuer| async move {
+                    let flags = self.fetch_issuer_flags(&issuer).await.unwrap_or_default();
+                    (issuer, flags)
+                })
+                .buffer_unordered(MAX_CONCURRENT_ISSUER_FETCHES)
+                .collect::<Vec<_>>(),
+        );
+
+        for (issuer, flags) in fetched_issuers {
+            issuer_flags_map.insert(issuer, flags);
+        }
+
+        let mut assets = Vec::with_capacity(parsed_trustlines.len());
+        for tl in parsed_trustlines {
+            let sac_deployed = sac_deployed_map
+                .get(&tl.sac_address)
+                .copied()
+                .unwrap_or(false);
+            let issuer_flags = issuer_flags_map.get(tl.issuer).copied().unwrap_or_default();
+            let clawback = tl.balance_clawback_enabled || issuer_flags.auth_clawback_enabled;
             let flags = AssetFlags {
                 auth_required: issuer_flags.auth_required,
                 auth_revocable: issuer_flags.auth_revocable,
@@ -340,7 +403,7 @@ impl ClassicAuditor {
             };
 
             let mut blocking_reasons = Vec::new();
-            if !trustline_authorized {
+            if !tl.trustline_authorized {
                 blocking_reasons.push("TRUSTLINE_FROZEN".to_owned());
             }
             if flags.auth_clawback_enabled {
@@ -349,31 +412,31 @@ impl ClassicAuditor {
             if flags.auth_required {
                 blocking_reasons.push("AUTH_REQUIRED".to_owned());
             }
-            if selling_liabilities.as_i128() > 0 {
+            if tl.selling_liabilities.as_i128() > 0 {
                 blocking_reasons.push("LIABILITIES_LOCKED".to_owned());
             }
             if !sac_deployed {
                 blocking_reasons.push("SAC_NOT_DEPLOYED".to_owned());
             }
 
-            let migratable_stroops = if !trustline_authorized || flags.auth_required {
+            let migratable_stroops = if !tl.trustline_authorized || flags.auth_required {
                 StroopAmount::ZERO
             } else {
-                let raw = balance_stroops.as_i128() - selling_liabilities.as_i128();
+                let raw = tl.balance_stroops.as_i128() - tl.selling_liabilities.as_i128();
                 StroopAmount(raw.max(0))
             };
 
-            insert_cached_flags(&self.sac_flags_cache, sac_address.clone(), flags);
+            insert_cached_flags(&self.sac_flags_cache, tl.sac_address.clone(), flags);
 
             assets.push(AssetAuditEntry {
-                code: code.to_owned(),
-                issuer: issuer.to_owned(),
-                sac_address,
+                code: tl.code.to_owned(),
+                issuer: tl.issuer.to_owned(),
+                sac_address: tl.sac_address,
                 sac_deployed,
-                balance_stroops,
+                balance_stroops: tl.balance_stroops,
                 migratable_stroops,
                 flags,
-                trustline_authorized,
+                trustline_authorized: tl.trustline_authorized,
                 blocking_reasons,
             });
         }

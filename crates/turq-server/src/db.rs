@@ -1147,7 +1147,7 @@ impl TurqDb {
         let exp_str = format_rfc3339(expires);
         let approval_id = format!("apr_{}", Uuid::new_v4().simple());
         let kind_str = approval_kind_to_str(params.kind);
-        let status_str = approval_status_to_str(ApprovalStatus::PendingApproval);
+        let status_str = ApprovalStatus::PendingApproval.as_str();
         let args_str = serde_json::to_string(&params.args_json)
             .map_err(|e| AppError::Internal(format!("serialize args_json: {e}")))?;
         let flags_str = serde_json::to_string(&params.risk_flags)
@@ -1289,7 +1289,7 @@ impl TurqDb {
                      ORDER BY created_at DESC LIMIT ?",
                 )
                 .bind(c_address)
-                .bind(approval_status_to_str(status))
+                .bind(status.as_str())
                 .bind(bounded_limit)
                 .fetch_all(&self.pool)
                 .await?
@@ -1420,7 +1420,7 @@ impl TurqDb {
         }
 
         let now_str = now_rfc3339();
-        let next_str = approval_status_to_str(next_status);
+        let next_str = next_status.as_str();
         let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE approval_requests
@@ -1539,6 +1539,24 @@ impl TurqDb {
         tx.commit().await?;
 
         Ok(cancelled)
+    }
+
+    async fn require_pending_pairing_session(&self, pairing_id: &str) -> Result<(), AppError> {
+        let existing = self
+            .get_pairing_session(pairing_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
+        match existing.status {
+            PairingStatus::Pending => Ok(()),
+            PairingStatus::Expired => Err(AppError::conflict(
+                "PAIRING_EXPIRED",
+                "pairing session has expired",
+            )),
+            other => Err(AppError::conflict(
+                "PAIRING_NOT_PENDING",
+                format!("pairing session is already {}", pairing_status_str(other)),
+            )),
+        }
     }
 
     fn sweep_expired_pairing_tokens(&self, now: DateTime<Utc>) {
@@ -1700,25 +1718,7 @@ impl TurqDb {
         let now = Utc::now();
         self.sweep_expired_pairing_tokens(now);
 
-        let existing = self
-            .get_pairing_session(pairing_id)
-            .await?
-            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
-        match existing.status {
-            PairingStatus::Pending => {}
-            PairingStatus::Expired => {
-                return Err(AppError::conflict(
-                    "PAIRING_EXPIRED",
-                    "pairing session has expired",
-                ));
-            }
-            other => {
-                return Err(AppError::conflict(
-                    "PAIRING_NOT_PENDING",
-                    format!("pairing session is already {}", pairing_status_str(other)),
-                ));
-            }
-        }
+        self.require_pending_pairing_session(pairing_id).await?;
 
         let lock = self.wallet_lock(&token_params.c_address).await;
         let _guard = lock.lock().await;
@@ -1802,25 +1802,7 @@ impl TurqDb {
         pairing_id: &str,
         reason: Option<&str>,
     ) -> Result<PairingSessionPublic, AppError> {
-        let existing = self
-            .get_pairing_session(pairing_id)
-            .await?
-            .ok_or_else(|| AppError::not_found("PAIRING_NOT_FOUND", "pairing session not found"))?;
-        match existing.status {
-            PairingStatus::Pending => {}
-            PairingStatus::Expired => {
-                return Err(AppError::conflict(
-                    "PAIRING_EXPIRED",
-                    "pairing session has expired",
-                ));
-            }
-            other => {
-                return Err(AppError::conflict(
-                    "PAIRING_NOT_PENDING",
-                    format!("pairing session is already {}", pairing_status_str(other)),
-                ));
-            }
-        }
+        self.require_pending_pairing_session(pairing_id).await?;
 
         let reason_clean = reason
             .map(str::trim)
@@ -2225,10 +2207,6 @@ fn pairing_status_str(status: PairingStatus) -> &'static str {
         PairingStatus::Rejected => "REJECTED",
         PairingStatus::Expired => "EXPIRED",
     }
-}
-
-fn approval_status_to_str(status: ApprovalStatus) -> &'static str {
-    status.as_str()
 }
 
 /// Parses an approval status query string (`PENDING_APPROVAL`, etc.).
