@@ -718,10 +718,10 @@ export function WalletProvider({
   );
 
   return (
-    <WalletContext.Provider value={value}>
+    <WalletContext value={value}>
       {children}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-    </WalletContext.Provider>
+    </WalletContext>
   );
 }
 

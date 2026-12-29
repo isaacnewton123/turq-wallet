@@ -249,7 +249,7 @@ export default function App() {
     setAmountInput(part > 0n ? formatStroopsExact(part) : "0");
   };
 
-  const handleVaultSubmit = async (e: React.FormEvent) => {
+  const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!account || !walletMode) {
       setConnectMenuOpen(true);
