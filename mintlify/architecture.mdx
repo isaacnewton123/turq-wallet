@@ -97,4 +97,4 @@ Before `turq-server` wraps any browser-submitted transaction with its Testnet `G
 - The transaction contains exactly one `InvokeHostFunction` (or `ExtendFootprintTtl` / `RestoreFootprint`) operation.
 - Neither the operation's `source_account` nor any `SorobanAuthorizationEntry` credential references the relayer's `G...` address (blocking auth spoofing against the fee-payer).
 - Simulated `minResourceFee` and inclusion fees remain within configured relayer ceilings (`TURQ_MAX_RESOURCE_FEE_STROOPS`, `TURQ_MAX_INCLUSION_FEE_STROOPS`).
-- Concurrent submissions serialize through `submit_mutex` so sequence numbers and Enforcing simulations never collide.
+- Concurrent submissions serialize sequence-number assignment, Ed25519 signing, and `sendTransaction` through `Relayer::submit_mutex` so relayer sequence numbers never collide, while steady-state Enforcing simulations run outside the lock.

@@ -246,8 +246,18 @@ CREATE TABLE IF NOT EXISTS pairing_sessions (
     updated_at                      TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_activity_log_wallet
+    ON activity_log (c_address, created_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_approvals_wallet_status
     ON approval_requests (c_address, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_wallet_pending_expires
+    ON approval_requests (c_address, expires_at)
+    WHERE status = 'PENDING_APPROVAL';
+
+CREATE INDEX IF NOT EXISTS idx_approval_requests_token_status_created
+    ON approval_requests (token_id, status, created_at, amount_stroops);
 
 CREATE INDEX IF NOT EXISTS idx_tokens_wallet_active
     ON scoped_tokens (c_address, revoked_at);
@@ -271,6 +281,7 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `POST /api/v1/accounts/deploy` | Public (idempotent, per-IP rate-limited) | Short-circuits already-deployed deterministic accounts via RPC read; otherwise deploys `TurqAccount` via `TurqFactory` under per-IP and global hourly rate limits to prevent fee-payer rent drain. |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (per-IP & per-wallet rate-limited) | Transfers Testnet XLM (e.g., 100 XLM) to a deployed `TurqAccount` `C...` address via Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) from the Friendbot-funded server faucet `G...` account. |
 | `GET /api/v1/accounts/{c_address}` | Public | Queries on-chain deployment status, XLM/SAC balances, `TurqAccount` policy config, and freeze status. |
+| `GET /api/v1/accounts/{c_address}/activity` | Public | Returns recent wallet activity items (optional `?limit=` clamped to `1..=100`, default `50`). |
 | `POST /api/v1/tx/prepare` | Public (stateless) | Runs Recording Mode simulation for a single Soroban contract call and returns validated `unsigned_tx_xdr` and `latest_ledger`. |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or Owner ML-DSA proof for footprint ops) | Validates `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint` XDR (footprint-only operations require the four `turq:admin-proof:v1` headers and fail with `WALLET_FROZEN` if Emergency Freeze is active), Enforcing-mode simulates, signs outer envelope with Testnet fee-payer, submits to Soroban RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet. |
 | `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` quantum exposure and asset compliance audit (see [Quantum Audit & Migration](./quantum-audit-and-migration.md)). |
@@ -290,3 +301,16 @@ All browser-privileged endpoints (`POST /api/v1/tokens`, `GET /api/v1/tokens/{c_
 | `POST /api/v1/pairing/{pairing_id}/reject` | Owner ML-DSA proof | Declines a pending pairing session. |
 | `POST /api/v1/pairing/{pairing_id}/poll` | `poll_secret` | Polls pairing status, claims the single-use `raw_token` once upon `APPROVED`, and scrubs it from memory. |
 | `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for **Turq MCP** (`rmcp::transport::streamable_http_server::tower::StreamableHttpService`). |
+
+---
+
+## 7. Frontend Wallet Shell & Lazy-Loaded Modals (`wallet-shell.tsx`)
+
+The shared wallet shell (`packages/wallet-ui/src/components/wallet-shell.tsx`) used by `apps/web` and `apps/extension` gates workspace rendering before unlock and defers heavy modal/onboarding bundles until needed:
+
+- **Pre-Unlock Gating:**
+  - `status === "loading"`: renders a lightweight loading placeholder inside `#main-workspace`.
+  - `status === "no_vault"` or `onboardingCompletePending`: renders the lazy-loaded `OnboardingStudio` before mounting the main navigation shell.
+  - `status === "locked"`: renders `UnlockScreen` so protected workspace views remain unmounted until the vault is unlocked in the crypto Web Worker.
+  - Full-screen confirmation routes (`isFullScreenRoute`, such as `/approve/[id]`, `/connect`, and `/sign`) bypass standard navigation chrome and mount only the active full-screen approval views when triggered.
+- **Lazy-Loaded Modals & Views (`React.lazy` + `Suspense`):** `FullPauseApprovalView`, `FullTxApprovalView`, `OnboardingStudio`, `ReceiveModal`, and `WalletTour` are lazily imported on demand (and can be overridden via `WalletShellLazyComponents`) so initial wallet boot stays lightweight while live approval updates stream in over `GET /api/v1/approvals/{c_address}/stream`.

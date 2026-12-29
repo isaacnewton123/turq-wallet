@@ -135,14 +135,14 @@ When the user creates or imports a wallet and sets a local unlock passphrase:
 1. A fresh `16-byte` random salt and `12-byte` AES-GCM nonce are sampled from `crypto.getRandomValues`.
 2. **Argon2id** (`m = 65536 KiB`, `t = 3`, `p = 1`, output `32 bytes`) derives the vault encryption key `KEK` (validated on encrypt/decrypt within `8 MiB..=256 MiB`, `t = 1..=16`, `p = 1..=4` to prevent browser WASM OOM/freeze DoS from tampered vault metadata).
 3. **AES-256-GCM** encrypts the 24-word mnemonic (and cached `ml_dsa_pk_hex` / `c_address` metadata as AAD) into IndexedDB.
-4. `KEK`, plaintext mnemonic bytes, `S_bip39`, `ξ`, and the 4,032-byte `SigningKey` are wrapped in `zeroize::Zeroizing` / `ZeroizeOnDrop` structs so WASM linear memory is scrubbed immediately after key generation or signing.
+4. `KEK`, plaintext mnemonic bytes, `S_bip39`, `ξ`, and the 4,032-byte `SigningKey` are wrapped in `zeroize::Zeroizing` / `ZeroizeOnDrop` structs. While a wallet session is unlocked, `WasmUnlockedSigner` (`crates/turq-crypto/src/wasm.rs`) caches the expanded `TurqKeypair` inside WASM linear memory in the Web Worker (`packages/wallet-core/src/crypto/crypto.worker.ts`) so repeated signing calls avoid re-running Argon2id and key expansion; calling `lock()` (explicit lock) or hitting the default 15-minute inactivity auto-lock timer immediately drops and zeroizes the cached keypair.
 
 ### WebAssembly Side-Channel Posture
 
 Browser JavaScript/WASM JIT runtimes do not provide hardware-enforced constant-time execution guarantees due to dynamic compilation and shared CPU caches. Turq mitigates exposure by:
-- Executing `crates/turq-crypto` inside a dedicated **Web Worker** isolated from third-party page scripts,
-- Deriving the 4,032-byte expanded `SigningKey` ephemerally only during an active signing gesture and zeroizing it immediately afterward, and
-- Prohibiting any third-party scripts or inline `eval` via strict Content Security Policy (`CSP`).
+- Executing `crates/turq-crypto` inside a dedicated **Web Worker** (`packages/wallet-core/src/crypto/crypto.worker.ts`) isolated from third-party page scripts,
+- Caching the expanded `TurqKeypair` inside `WasmUnlockedSigner` in WASM linear memory only while the session is unlocked, and immediately dropping and zeroizing it on explicit lock (`WasmUnlockedSigner::lock()`) or when the 15-minute inactivity auto-lock timer expires, and
+- Setting `Content-Security-Policy: frame-ancestors 'none'` (alongside `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`) in `apps/web/next.config.ts` and `crates/turq-server/src/routes.rs` to prevent cross-origin framing and clickjacking.
 
 ---
 

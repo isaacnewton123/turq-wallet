@@ -35,9 +35,9 @@ pub enum DataKey {
 | Function | Signature | Auth | Behavior |
 | :--- | :--- | :--- | :--- |
 | `__constructor` | `(env: Env, account_wasm_hash: BytesN<32>)` | Deploy-time atomic | Stores `AccountWasmHash` in `instance()` storage. |
-| `deploy_account` | `(env: Env, public_key: BytesN<1952>) -> Result<Address, FactoryError>` | Permissionless (idempotent) | Computes `salt = env.crypto().sha256(&(b"turq:account:v1" \|\| public_key))`. If an instance already exists at `deployed_address()`, returns it without error; otherwise deploys `TurqAccount` via `env.deployer().with_current_contract(salt).deploy_v2(...)` passing `(public_key,)` to `__constructor`, and emits `AccountDeployed`. |
+| `deploy_account` | `(env: Env, public_key: BytesN<1952>) -> Result<Address, FactoryError>` | Permissionless (idempotent) | Computes `salt = env.crypto().sha256(&(b"turq:account:v1" \|\| public_key))`. If an instance already exists at `deployed_address()`, returns it without error; otherwise deploys `TurqAccount` via `env.deployer().with_current_contract(salt).deploy_contract(ContractExecutable::Wasm(wasm_hash), (public_key,))`, and emits `AccountDeployed`. |
 | `get_account_address` | `(env: Env, public_key: BytesN<1952>) -> Address` | Read-only | Returns the deterministic `C...` address via `env.deployer().with_current_contract(salt).deployed_address()` prior to deployment. |
-| `get_account_wasm_hash` | `(env: Env) -> BytesN<32>` | Read-only | Returns the stored `AccountWasmHash` used to deploy new `TurqAccount` instances. |
+| `get_account_wasm_hash` | `(env: Env) -> Result<BytesN<32>, FactoryError>` | Read-only | Returns the stored `AccountWasmHash` used to deploy new `TurqAccount` instances (or `FactoryError::NotInitialized` if unset). |
 
 ### Events
 
@@ -88,23 +88,23 @@ pub const CONTEXT_ONCHAIN_AUTH: &[u8] = b"turq:soroban-auth:v1";
 Execution order inside `__check_auth(env, signature_payload: Hash<32>, signature: BytesN<3309>, auth_contexts: Vec<Context>)`:
 
 1. **Extend Instance TTL:** Bump instance storage TTL so active accounts never archive unexpectedly.
-2. **Load State:** Read `OwnerPk` (`BytesN<1952>`), `Frozen` (`bool`), and `MaxPerTx` (`Option<i128>`).
-3. **Post-Quantum Signature Verification (First):**
+2. **Load `OwnerPk` and Verify Post-Quantum Signature (First):** Read `OwnerPk` (`BytesN<1952>`) from instance storage and verify the ML-DSA-65 signature **before** reading `Frozen` or `MaxPerTx`, so unauthenticated callers cannot probe policy errors:
    ```rust
    // Invokes the Protocol 30 CAP-0087 host function `verify_sig_ml_dsa_65`
+   let payload = signature_payload.to_bytes().into_bytes();
    let context = Bytes::from_slice(&env, CONTEXT_ONCHAIN_AUTH);
    env.crypto().ml_dsa_65_verify(
        &owner_pk,
-       &signature_payload.into(),
+       &payload,
        &signature,
        &context,
    );
    ```
    Verifying `signature_payload` directly binds the ML-DSA-65 signature to the exact `network_id`, `nonce`, `signature_expiration_ledger`, and invocation call tree.
-4. **On-Chain Policy Inspection (`auth_contexts`):**
-   - If `Frozen == true`, inspect every `Context` in `auth_contexts`. Reject (`Err(AccountError::AccountFrozen)`) unless every context is a `Context::Contract` targeting `env.current_contract_address()` with `fn_name` equal to `"set_frozen"` or `"rotate_signer"`.
-   - If `MaxPerTx == Some(cap)`, inspect every `Context::Contract` whose `fn_name` is a SEP-41 spending method (`burn` at `args[1]`, `transfer` / `approve` / `burn_from` / `transfer_muxed` at `args[2]`, or `transfer_from` at `args[3]`), validate that each `amount` decodes as `i128` (`AccountError::InvalidContextShape`) and satisfies `amount >= 0` (`AccountError::InvalidAmount`), and accumulate `cumulative_amount` via `checked_add`, rejecting if overflow or `cumulative_amount > cap` (`AccountError::ExceedsMaxPerTx`) so single-call bypasses and mixed-method batches cannot exceed the ceiling.
-5. **Return `Ok(())`.**
+3. **Read and Inspect On-Chain Policy State (`Frozen` and `MaxPerTx`):**
+   - Read `Frozen` (`bool`); if `Frozen == true`, inspect every `Context` in `auth_contexts`. Reject (`Err(AccountError::AccountFrozen)`) unless every context is a `Context::Contract` targeting `env.current_contract_address()` with `fn_name` equal to `"set_frozen"` or `"rotate_signer"`.
+   - Read `MaxPerTx` (`Option<i128>`); if `MaxPerTx == Some(cap)`, inspect every `Context::Contract` whose `fn_name` is a SEP-41 spending method (`burn` at `args[1]`, `transfer` / `approve` / `burn_from` / `transfer_muxed` at `args[2]`, or `transfer_from` at `args[3]`), validate that each `amount` decodes as `i128` (`AccountError::InvalidContextShape`) and satisfies `amount >= 0` (`AccountError::InvalidAmount`), and accumulate `cumulative_amount` via `checked_add`, rejecting if overflow or `cumulative_amount > cap` (`AccountError::ExceedsMaxPerTx`) so single-call bypasses and mixed-method batches cannot exceed the ceiling.
+4. **Return `Ok(())`.**
 
 ### 3.4 Self-Authorized Management Methods
 
