@@ -9,7 +9,6 @@ import initWasm, {
   wasm_sign_offchain_message,
   wasm_sign_soroban_auth,
   wasm_unlock_vault,
-  wasm_verify_offchain_message,
 } from "@/lib/wasm/turq_crypto";
 import {
   deleteStoredVault,
@@ -330,16 +329,6 @@ async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
       };
       return out;
     }
-
-    case "VERIFY_OFFCHAIN_MESSAGE":
-      return wasm_verify_offchain_message(
-        msg.publicKeyHex,
-        msg.domain,
-        msg.cAddress,
-        BigInt(msg.timestamp),
-        msg.message,
-        msg.signatureHex,
-      );
 
     case "SIGN_ADMIN_PROOF": {
       const session = requireUnlocked();

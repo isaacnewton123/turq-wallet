@@ -2,7 +2,6 @@ import {
   Account,
   Address,
   authorizeEntry,
-  buildAuthorizationEntryPreimage,
   Contract,
   hash,
   nativeToScVal,
@@ -19,16 +18,6 @@ import {
   isValidRecipientAddress,
 } from "@/lib/stroops";
 
-export interface PayloadToSign {
-  index: number;
-  payloadHex: string;
-}
-
-export interface SignedAuthPayload {
-  index: number;
-  signatureHex: string;
-}
-
 export interface TwoPassPreviewResult {
   recordingTxXdr: string;
   enforcingTxXdr: string;
@@ -36,12 +25,6 @@ export interface TwoPassPreviewResult {
   latestLedger: number;
   expirationLedger: number;
   returnValue: unknown;
-}
-
-export interface ContractSpecFunction {
-  name: string;
-  doc: string;
-  inputs: Array<{ name: string; type: string }>;
 }
 
 export function bytesToHex(bytes: Uint8Array): string {
@@ -280,129 +263,6 @@ function withUpdatedAuths(
   );
 }
 
-function replaceCredentialsExpiry(
-  creds: xdr.SorobanCredentials,
-  expirationLedger: number,
-  signature?: xdr.ScVal,
-): xdr.SorobanCredentials {
-  switch (creds.type) {
-    case "sorobanCredentialsAddress":
-      return xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: creds.address.address,
-          nonce: creds.address.nonce,
-          signatureExpirationLedger: expirationLedger,
-          signature: signature ?? creds.address.signature,
-        }),
-      );
-    case "sorobanCredentialsAddressV2":
-      return xdr.SorobanCredentials.sorobanCredentialsAddressV2(
-        new xdr.SorobanAddressCredentials({
-          address: creds.addressV2.address,
-          nonce: creds.addressV2.nonce,
-          signatureExpirationLedger: expirationLedger,
-          signature: signature ?? creds.addressV2.signature,
-        }),
-      );
-    case "sorobanCredentialsAddressWithDelegates": {
-      const inner = creds.addressWithDelegates.addressCredentials;
-      return xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
-        new xdr.SorobanAddressCredentialsWithDelegates({
-          addressCredentials: new xdr.SorobanAddressCredentials({
-            address: inner.address,
-            nonce: inner.nonce,
-            signatureExpirationLedger: expirationLedger,
-            signature: signature ?? inner.signature,
-          }),
-          delegates: creds.addressWithDelegates.delegates,
-        }),
-      );
-    }
-    default:
-      return creds;
-  }
-}
-
-export function extractWalletAuthPayloads(
-  txXdrB64: string,
-  walletCAddress: string,
-  networkPassphrase: string,
-  expirationLedger: number,
-): { updatedTxXdrB64: string; payloadsToSign: PayloadToSign[] } {
-  const env = xdr.TransactionEnvelope.fromXDR(txXdrB64, "base64");
-  const invokeOp = getInvokeOp(env);
-  const payloadsToSign: PayloadToSign[] = [];
-  const nextAuths: xdr.SorobanAuthorizationEntry[] = [];
-
-  for (let i = 0; i < invokeOp.auth.length; i++) {
-    const entry = invokeOp.auth[i];
-    const addr = getCredentialAddressStr(entry);
-    if (addr !== walletCAddress) {
-      nextAuths.push(entry);
-      continue;
-    }
-    const preimage = buildAuthorizationEntryPreimage(
-      entry,
-      expirationLedger,
-      networkPassphrase,
-    );
-    const payload32 = hash(Buffer.from(preimage.toXDR()));
-    nextAuths.push(
-      new xdr.SorobanAuthorizationEntry({
-        credentials: replaceCredentialsExpiry(entry.credentials, expirationLedger),
-        rootInvocation: entry.rootInvocation,
-      }),
-    );
-    payloadsToSign.push({
-      index: i,
-      payloadHex: bytesToHex(payload32),
-    });
-  }
-
-  return {
-    updatedTxXdrB64: withUpdatedAuths(env, nextAuths).toXDR("base64"),
-    payloadsToSign,
-  };
-}
-
-export function injectWalletAuthSignatures(
-  txXdrB64: string,
-  signedPayloads: SignedAuthPayload[],
-): string {
-  const env = xdr.TransactionEnvelope.fromXDR(txXdrB64, "base64");
-  const invokeOp = getInvokeOp(env);
-  const byIndex = new Map<number, SignedAuthPayload>(signedPayloads.map((p) => [p.index, p]));
-
-  const nextAuths = invokeOp.auth.map((entry, idx) => {
-    const item = byIndex.get(idx);
-    if (!item) return entry;
-    const sigBytes = Buffer.from(hexToBytes(item.signatureHex));
-    if (sigBytes.length !== 3309) {
-      throw new Error(`Expected 3,309-byte ML-DSA-65 signature, got ${sigBytes.length}`);
-    }
-    const creds = getAddressCreds(entry.credentials);
-    if (!creds) {
-      throw new Error(`Authorization entry at index ${idx} is not an address credential`);
-    }
-    return new xdr.SorobanAuthorizationEntry({
-      credentials: replaceCredentialsExpiry(
-        entry.credentials,
-        creds.signatureExpirationLedger,
-        xdr.ScVal.scvBytes(sigBytes),
-      ),
-      rootInvocation: entry.rootInvocation,
-    });
-  });
-
-  for (const idx of byIndex.keys()) {
-    if (idx < 0 || idx >= invokeOp.auth.length) {
-      throw new Error(`Missing SorobanAuthorizationEntry at index ${idx}`);
-    }
-  }
-
-  return withUpdatedAuths(env, nextAuths).toXDR("base64");
-}
-
 interface RawJsonRpcSimResponse {
   result?: {
     latestLedger: number;
@@ -552,126 +412,6 @@ export async function signAndEnforceEnvelope(params: {
     expirationLedger: params.expirationLedger,
     returnValue: decodeScValReadable(simEnforce.results?.[0]?.xdr),
   };
-}
-
-export async function readSorobanView(params: {
-  rpcUrl: string;
-  sourceGAddress: string;
-  contractId: string;
-  method: string;
-  args: xdr.ScVal[];
-  networkPassphrase: string;
-}): Promise<unknown> {
-  const baseXdr = buildUnsignedInvokeXdr({
-    sourceGAddress: params.sourceGAddress,
-    contractId: params.contractId,
-    method: params.method,
-    args: params.args,
-    networkPassphrase: params.networkPassphrase,
-  });
-  const sim = await simulateRawRpc(params.rpcUrl, baseXdr, "record");
-  return decodeScValReadable(sim.results?.[0]?.xdr);
-}
-
-export async function inspectContractFunctions(
-  rpcUrl: string,
-  contractId: string,
-): Promise<ContractSpecFunction[]> {
-  try {
-    const server = createRpcServer(rpcUrl);
-    const contract = new Contract(contractId);
-    const res = await server.getLedgerEntries(contract.getFootprint());
-    const instanceEntry = res.entries?.[0]?.val;
-    if (!instanceEntry || instanceEntry.type !== "contractData") {
-      return [];
-    }
-    const cdVal = instanceEntry.contractData.val;
-    if (cdVal.type !== "scvContractInstance") {
-      return [];
-    }
-    const exec = cdVal.instance.executable;
-    if (exec.type !== "contractExecutableWasm") {
-      return [];
-    }
-    const codeKey = xdr.LedgerKey.contractCode(
-      new xdr.LedgerKeyContractCode({ hash: exec.wasmHash }),
-    );
-    const codeRes = await server.getLedgerEntries(codeKey);
-    const codeEntry = codeRes.entries?.[0]?.val;
-    if (!codeEntry || codeEntry.type !== "contractCode") {
-      return [];
-    }
-    const wasmBytes = codeEntry.contractCode.code;
-    const mod = await WebAssembly.compile(new Uint8Array(wasmBytes));
-    const sections = WebAssembly.Module.customSections(mod, "contractspecv0");
-    const out: ContractSpecFunction[] = [];
-    for (const sec of sections) {
-      let offset = 0;
-      const buf = Buffer.from(sec);
-      while (offset < buf.length) {
-        try {
-          const slice = buf.subarray(offset);
-          const spec = xdr.ScSpecEntry.fromXDR(slice);
-          const byteLen = spec.toXDR().length;
-          offset += byteLen;
-          if (spec.type === "scSpecEntryFunctionV0") {
-            const fn = spec.functionV0;
-            const fnName = fn.name.toString();
-            if (fnName.startsWith("__")) continue;
-            const inputs = fn.inputs.map((inp) => ({
-              name: inp.name.toString(),
-              type: specTypeToSimpleName(inp.type),
-            }));
-            out.push({
-              name: fnName,
-              doc: fn.doc.toString(),
-              inputs,
-            });
-          }
-        } catch {
-          break;
-        }
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function specTypeToSimpleName(t: xdr.ScSpecTypeDef): string {
-  switch (t.type) {
-    case "scSpecTypeAddress":
-      return "address";
-    case "scSpecTypeI128":
-      return "i128";
-    case "scSpecTypeU128":
-      return "u128";
-    case "scSpecTypeI64":
-      return "i64";
-    case "scSpecTypeU64":
-      return "u64";
-    case "scSpecTypeI32":
-      return "i32";
-    case "scSpecTypeU32":
-      return "u32";
-    case "scSpecTypeBool":
-      return "bool";
-    case "scSpecTypeSymbol":
-      return "symbol";
-    case "scSpecTypeString":
-      return "string";
-    case "scSpecTypeBytesN":
-      return t.bytesN.n === 32 ? "bytesN32" : "bytes";
-    case "scSpecTypeBytes":
-      return "bytes";
-    case "scSpecTypeVoid":
-      return "void";
-    case "scSpecTypeOption":
-      return `option_${specTypeToSimpleName(t.option.valueType)}`;
-    default:
-      return "string";
-  }
 }
 
 export function buildClassicMigrationXdrAndCli(params: {

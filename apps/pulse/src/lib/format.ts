@@ -45,7 +45,3 @@ export function truncateAddress(addr: string, head = 6, tail = 5): string {
   if (addr.length <= head + tail + 3) return addr;
   return `${addr.slice(0, head)}…${addr.slice(-tail)}`;
 }
-
-export function isValidContractAddress(addr: string): boolean {
-  return /^C[A-Z2-7]{55}$/.test(addr.trim());
-}
