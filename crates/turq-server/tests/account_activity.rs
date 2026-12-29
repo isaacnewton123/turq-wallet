@@ -3,7 +3,13 @@
 
 mod common;
 
-use std::net::SocketAddr;
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
 
 use axum::{routing::get, routing::post, Json, Router};
 use reqwest::StatusCode;
@@ -17,6 +23,7 @@ use stellar_xdr::{
     TransactionResult, TransactionResultExt, TransactionResultResult, TransactionV1Envelope,
     Uint256, WriteXdr,
 };
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use turq_server::{
     db::{NewApprovalParams, NewScopedTokenParams},
     tx_builder::strkey_to_sc_address,
@@ -574,6 +581,7 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
         rpc,
         relayer: harness.state.relayer.clone(),
         auditor: harness.state.auditor.clone(),
+        stellar_expert_http: harness.state.stellar_expert_http.clone(),
         rate_limiter: harness.state.rate_limiter.clone(),
         sse_tx: harness.state.sse_tx.clone(),
     };
@@ -598,4 +606,111 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
     assert_eq!(matched[0].symbol.as_deref(), Some("XLM"));
     assert_eq!(matched[0].amount_stroops, StroopAmount(100_000_000));
     assert_eq!(matched[0].summary, "Deposited 10 XLM to TurqPulse");
+}
+
+async fn spawn_counting_stellar_expert_mock() -> (
+    SocketAddr,
+    Arc<AtomicUsize>,
+    Arc<AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted_connections = Arc::new(AtomicUsize::new(0));
+    let handled_requests = Arc::new(AtomicUsize::new(0));
+
+    let accepted_c = Arc::clone(&accepted_connections);
+    let handled_c = Arc::clone(&handled_requests);
+    let task = tokio::spawn(async move {
+        let body = r#"{"_embedded":{"records":[]}}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: keep-alive\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        while let Ok((mut stream, _)) = listener.accept().await {
+            accepted_c.fetch_add(1, Ordering::SeqCst);
+            let handled_conn = Arc::clone(&handled_c);
+            let resp = response.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(1024);
+                let mut chunk = [0u8; 1024];
+                loop {
+                    buf.clear();
+                    loop {
+                        match stream.read(&mut chunk).await {
+                            Ok(0) => return,
+                            Ok(n) => {
+                                buf.extend_from_slice(&chunk[..n]);
+                                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                                    break;
+                                }
+                            }
+                            Err(_) => return,
+                        }
+                    }
+                    handled_conn.fetch_add(1, Ordering::SeqCst);
+                    if stream.write_all(resp.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    if stream.flush().await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    (addr, accepted_connections, handled_requests, task)
+}
+
+#[tokio::test]
+async fn reuses_stellar_expert_http_connection_across_activity_requests() {
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+    let (se_addr, accepted_connections, handled_requests, se_task) =
+        spawn_counting_stellar_expert_mock().await;
+
+    let se_url = format!("http://{se_addr}");
+    let harness = spawn_test_server(|cfg| {
+        cfg.stellar_expert_api_url = Some(se_url);
+    })
+    .await;
+
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_addr = deploy["c_address"].as_str().unwrap().to_owned();
+
+    for _ in 0..5 {
+        let res = harness
+            .http
+            .get(format!(
+                "{}/api/v1/accounts/{c_addr}/activity?limit=20",
+                harness.base_url
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    assert_eq!(
+        handled_requests.load(Ordering::SeqCst),
+        5,
+        "all 5 activity requests should query StellarExpert"
+    );
+    assert_eq!(
+        accepted_connections.load(Ordering::SeqCst),
+        1,
+        "shared StellarExpert HTTP client should reuse a single TCP connection"
+    );
+    se_task.abort();
 }
