@@ -7,12 +7,19 @@ import {
   CompactActionLink,
   CompactIconButton,
   CompactTextButton,
-} from "@/components/compact-target";
+} from "@turq/wallet-ui";
 
 describe("extension 24px hit-target utility and compact primitives", () => {
-  it("defines @utility touch-target-24 with 24x24px minimums in assets/globals.css", () => {
-    const css = readFileSync(resolve(process.cwd(), "assets/globals.css"), "utf8");
-    expect(css).toMatch(/@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*24px;[\s\S]*min-height:\s*24px;/);
+  it("defines @utility touch-target-24 in shared base.css imported by assets/globals.css", () => {
+    const globalsCss = readFileSync(resolve(process.cwd(), "assets/globals.css"), "utf8");
+    expect(globalsCss).toContain('@import "@turq/wallet-ui/styles/base.css"');
+    const baseCss = readFileSync(
+      resolve(process.cwd(), "../../packages/wallet-ui/src/styles/base.css"),
+      "utf8",
+    );
+    expect(baseCss).toMatch(
+      /@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*24px;[\s\S]*min-height:\s*24px;/,
+    );
   });
 
   it("renders CompactIconButton, CompactActionLink, and CompactTextButton with touch-target-24", () => {

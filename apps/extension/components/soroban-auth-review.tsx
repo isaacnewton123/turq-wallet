@@ -1,9 +1,9 @@
-import { ReviewErrorBox, ReviewRow, ReviewWarningBox } from "@/components/review-card";
 import {
   truncateStrKey,
   type DecodedSorobanInvocation,
   type InspectedSorobanAuthPreimage,
 } from "@turq/wallet-core";
+import { ReviewErrorBox, ReviewRow, ReviewWarningBox } from "@turq/wallet-ui";
 
 export function SorobanAuthRiskBanners({
   inspected,

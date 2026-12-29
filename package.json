@@ -5,6 +5,8 @@
   "scripts": {
     "core:lint": "pnpm --filter @turq/wallet-core lint",
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
+    "ui:lint": "pnpm --filter @turq/wallet-ui lint",
+    "ui:typecheck": "pnpm --filter @turq/wallet-ui typecheck",
     "web:lint": "pnpm --filter turq-wallet-web lint",
     "web:typecheck": "pnpm --filter turq-wallet-web typecheck",
     "web:test": "pnpm --filter turq-wallet-web test:unit",

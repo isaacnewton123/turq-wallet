@@ -1,13 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StatusBanner } from "@/components/status-banner";
 import {
   REPEAT_ANNOUNCE_DELAY_MS,
+  StatusBanner,
   ToastViewport,
   createToastLiveAnnouncer,
   type LiveRegionNode,
-} from "@/components/toast-viewport";
+} from "@turq/wallet-ui";
 import type { ToastMessage } from "@turq/wallet-core";
 
 function makeToast(overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">): ToastMessage {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { SettingsView } from "@/components/views/settings-view";
+import { SettingsView } from "@turq/wallet-ui";
 
 export const metadata: Metadata = {
   title: "Settings",

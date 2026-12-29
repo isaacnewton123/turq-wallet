@@ -1,9 +1,19 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { ReceiveModal } from "@/components/receive-modal";
-import { SettingsView } from "@/components/views/settings-view";
+import {
+  PlatformAdapterProvider,
+  ReceiveModal,
+  SettingsView,
+  ThemeToggle,
+  WalletContext,
+  type PlatformAdapter,
+  type PlatformImageProps,
+  type PlatformLinkProps,
+  type WalletContextValue,
+} from "@turq/wallet-ui";
+import { generateQrSvg } from "@turq/wallet-core/qr";
+import * as stroops from "@turq/wallet-core/stroops";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -24,33 +34,68 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
-
-vi.mock("@/context/wallet-context", () => ({
-  useWallet: () => ({
-    identity: {
-      c_address: TEST_C_ADDRESS,
-      public_key_sha256_hex: "ab".repeat(32),
-      public_key_hex: "cd".repeat(1952),
+const mockAdapter = {
+  navigation: {
+    pathname: "/settings",
+    searchParams: new URLSearchParams(),
+    fullPath: "/settings",
+    params: {},
+    push: vi.fn(),
+    replace: vi.fn(),
+    Link: ({ href, children, ...rest }: PlatformLinkProps) =>
+      React.createElement("a", { href, ...rest }, children),
+    approvalHref: (id: string) => `/approve/${id}`,
+    pairingHref: (id: string) => `/agent/pair/${id}`,
+  },
+  surface: { surface: "web", isCompact: false },
+  assets: {
+    resolveAssetUrl: (p: string) => p,
+    Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
+  },
+  services: {
+    qr: { generateQrSvg },
+    stroops,
+    runtime: {
+      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
+      getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
+      getWebAppUrl: () => "http://127.0.0.1:3000",
     },
-    accountInfo: { is_frozen: false, max_per_tx_stroops: null },
-    autoLockMinutes: 15,
-    wasmVersion: "0.1.0",
-    factoryContractId: "CFACTORYTEST",
-    relayerGAddress: "GRELAYERTEST",
-    receiveModalOpen: true,
-    closeReceiveModal: vi.fn(),
-    setAutoLockMinutes: vi.fn(),
-    lock: vi.fn(),
-    wipeVault: vi.fn(),
-    openFreezeModal: vi.fn(),
-    requestTxApproval: vi.fn(),
-    startTour: vi.fn(),
-    announceNotice: vi.fn(),
-  }),
-}));
+  },
+} as unknown as PlatformAdapter;
+
+const mockWallet = {
+  surface: "web",
+  isCompact: false,
+  identity: {
+    c_address: TEST_C_ADDRESS,
+    public_key_sha256_hex: "ab".repeat(32),
+    public_key_hex: "cd".repeat(1952),
+  },
+  accountInfo: { is_frozen: false, max_per_tx_stroops: null },
+  autoLockMinutes: 15,
+  wasmVersion: "0.1.0",
+  factoryContractId: "CFACTORYTEST",
+  relayerGAddress: "GRELAYERTEST",
+  receiveModalOpen: true,
+  closeReceiveModal: vi.fn(),
+  setAutoLockMinutes: vi.fn(),
+  lock: vi.fn(),
+  wipeVault: vi.fn(),
+  openFreezeModal: vi.fn(),
+  requestTxApproval: vi.fn(),
+  startTour: vi.fn(),
+  announceNotice: vi.fn(),
+} as unknown as WalletContextValue;
+
+function renderWithWallet(element: React.ReactElement): string {
+  return renderToStaticMarkup(
+    React.createElement(
+      PlatformAdapterProvider,
+      { adapter: mockAdapter },
+      React.createElement(WalletContext, { value: mockWallet }, element),
+    ),
+  );
+}
 
 describe("web accessibility semantics", () => {
   afterEach(() => {
@@ -58,7 +103,7 @@ describe("web accessibility semantics", () => {
   });
 
   it("exposes stable label and aria-pressed state on ThemeToggle in dark and light modes", () => {
-    const darkHtml = renderToStaticMarkup(React.createElement(ThemeToggle));
+    const darkHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(darkHtml).toContain('aria-label="Dark mode"');
     expect(darkHtml).toContain('aria-pressed="true"');
     expect(darkHtml).toContain('title="Switch to light mode"');
@@ -74,20 +119,20 @@ describe("web accessibility semantics", () => {
       },
     });
 
-    const lightHtml = renderToStaticMarkup(React.createElement(ThemeToggle));
+    const lightHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(lightHtml).toContain('aria-label="Dark mode"');
     expect(lightHtml).toContain('aria-pressed="false"');
     expect(lightHtml).toContain('title="Switch to dark mode"');
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {
-    const html = renderToStaticMarkup(React.createElement(ReceiveModal));
+    const html = renderWithWallet(React.createElement(ReceiveModal));
     expect(html).toContain("Generating QR…");
     expect(html).not.toContain('data-testid="receive-qr-svg"');
   });
 
   it("uses sequential h1/h2 headings and exposes aria-expanded/aria-controls on public-key disclosure in SettingsView", () => {
-    const html = renderToStaticMarkup(React.createElement(SettingsView));
+    const html = renderWithWallet(React.createElement(SettingsView));
 
     const headingLevels = [...html.matchAll(/<(h[1-6])\b/g)].map((m) => m[1]);
     expect(headingLevels[0]).toBe("h1");

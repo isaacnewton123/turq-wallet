@@ -8,6 +8,10 @@ pre-commit:
       root: "packages/wallet-core/"
       glob: "*.ts"
       run: pnpm exec eslint --max-warnings=0 {staged_files}
+    wallet-ui-lint:
+      root: "packages/wallet-ui/"
+      glob: "*.{ts,tsx}"
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
     web-lint:
       root: "apps/web/"
       glob: "*.{ts,tsx}"

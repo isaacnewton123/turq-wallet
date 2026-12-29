@@ -5,7 +5,7 @@ import {
   FieldsetGroup,
   FormField,
   focusFirstInvalidField,
-} from "../components/form-field";
+} from "@turq/wallet-ui";
 
 describe("FormField (extension)", () => {
   it("associates label, hint, and valid ARIA state with the control", () => {

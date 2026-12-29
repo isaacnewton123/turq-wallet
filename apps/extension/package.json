@@ -31,6 +31,7 @@
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
     "@turq/wallet-core": "workspace:*",
+    "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.4",

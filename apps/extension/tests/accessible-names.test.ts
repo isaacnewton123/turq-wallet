@@ -1,37 +1,65 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { truncateStrKey } from "@turq/wallet-core";
+import * as stroops from "@turq/wallet-core/stroops";
+import {
+  AccountMenu,
+  AddressPill,
+  PlatformAdapterProvider,
+  WalletContext,
+  type PlatformAdapter,
+  type PlatformImageProps,
+  type PlatformLinkProps,
+  type WalletContextValue,
+} from "@turq/wallet-ui";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
-vi.mock("@/components/theme-toggle", () => ({
-  useTurqTheme: () => ({ theme: "dark", toggleTheme: vi.fn() }),
-}));
+const mockAdapter = {
+  navigation: {
+    pathname: "/",
+    searchParams: new URLSearchParams(),
+    fullPath: "/",
+    params: {},
+    push: vi.fn(),
+    replace: vi.fn(),
+    Link: ({ href, children, ...rest }: PlatformLinkProps) =>
+      createElement("a", { href, ...rest }, children),
+    approvalHref: (id: string) => `/approve?id=${id}`,
+    pairingHref: (id: string) => `/pair?id=${id}`,
+  },
+  surface: { surface: "popup", isCompact: true },
+  assets: {
+    resolveAssetUrl: (path: string) => path,
+    Image: ({ alt, ...rest }: PlatformImageProps) => createElement("img", { alt, ...rest }),
+  },
+  extension: {
+    openFullTab: vi.fn(),
+  },
+  services: { stroops },
+} as unknown as PlatformAdapter;
 
-vi.mock("@/context/router-context", () => ({
-  useExtensionRouter: () => ({ pathname: "/", fullPath: "/", push: vi.fn() }),
-}));
+const mockWallet = {
+  surface: "popup",
+  isCompact: true,
+  identity: { c_address: TEST_C_ADDRESS },
+  accountInfo: { is_frozen: false },
+  openReceiveModal: vi.fn(),
+  openFreezeModal: vi.fn(),
+  startTour: vi.fn(),
+  lock: vi.fn(),
+  announceNotice: vi.fn(),
+} as unknown as WalletContextValue;
 
-vi.mock("@/lib/extension-bridge", () => ({
-  openWalletInFullTab: vi.fn(),
-}));
-
-vi.mock("@/context/wallet-context", () => ({
-  useWallet: () => ({
-    surface: "popup",
-    identity: { c_address: TEST_C_ADDRESS },
-    accountInfo: { is_frozen: false },
-    openReceiveModal: vi.fn(),
-    openFreezeModal: vi.fn(),
-    startTour: vi.fn(),
-    lock: vi.fn(),
-    announceNotice: vi.fn(),
-  }),
-}));
-
-import { AccountMenu } from "@/components/account-menu";
-import { AddressPill } from "@/components/address-pill";
+function renderWithWallet(node: ReactNode): string {
+  return renderToStaticMarkup(
+    createElement(
+      PlatformAdapterProvider,
+      { adapter: mockAdapter },
+      createElement(WalletContext, { value: mockWallet }, node),
+    ),
+  );
+}
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -105,14 +133,14 @@ function inspectButton(markup: string): {
 
 describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", () => {
   it("computes AddressPill accessible name containing the visible truncated address and copy action", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderWithWallet(
       createElement(AddressPill, {
         address: TEST_C_ADDRESS,
         labelPrefix: "Wallet address",
       }),
     );
 
-    const expectedVisible = truncateStrKey(TEST_C_ADDRESS);
+    const expectedVisible = stroops.truncateStrKey(TEST_C_ADDRESS);
     const button = inspectButton(markup);
 
     expect(button.ariaLabel).toBeNull();
@@ -124,11 +152,11 @@ describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", (
   });
 
   it("uses default Address prefix when labelPrefix is omitted on AddressPill", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderWithWallet(
       createElement(AddressPill, { address: TEST_C_ADDRESS }),
     );
 
-    const expectedVisible = truncateStrKey(TEST_C_ADDRESS);
+    const expectedVisible = stroops.truncateStrKey(TEST_C_ADDRESS);
     const button = inspectButton(markup);
 
     expect(button.ariaLabel).toBeNull();
@@ -138,8 +166,8 @@ describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", (
   });
 
   it("hides decorative avatar initials and includes truncated address and Account menu in AccountMenu trigger", () => {
-    const markup = renderToStaticMarkup(createElement(AccountMenu));
-    const expectedVisible = truncateStrKey(TEST_C_ADDRESS, 4, 4);
+    const markup = renderWithWallet(createElement(AccountMenu));
+    const expectedVisible = stroops.truncateStrKey(TEST_C_ADDRESS, 4, 4);
     const button = inspectButton(markup);
 
     expect(button.ariaLabel).toBeNull();

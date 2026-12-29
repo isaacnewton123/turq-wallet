@@ -1,0 +1,42 @@
+{
+  "name": "@turq/wallet-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./compact-target": "./src/components/compact-target.tsx",
+    "./full-approval-screen": "./src/components/full-approval-screen.tsx",
+    "./onboarding-studio": "./src/components/onboarding-studio.tsx",
+    "./receive-modal": "./src/components/receive-modal.tsx",
+    "./wallet-tour": "./src/components/wallet-tour.tsx",
+    "./styles/base.css": "./src/styles/base.css"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@turq/wallet-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@stellar/stellar-sdk": "^17.0.0",
+    "lucide-react": "^1.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "lucide-react": "^1.93.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.79.0"
+  }
+}

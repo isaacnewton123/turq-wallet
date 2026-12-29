@@ -4,21 +4,22 @@ import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
+  FullReviewScaffold,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
-} from "@/components/review-card";
+  TechDetails,
+  useWallet,
+} from "@turq/wallet-ui";
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
-import { TechDetails } from "@/components/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
@@ -40,7 +41,6 @@ import {
   type BoundPostMessageRequest,
   type TurqConnectRequestPayload,
 } from "@turq/wallet-core";
-import { useWallet } from "@/context/wallet-context";
 
 function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {
   const appLabel = req?.appName?.trim() || requestingOrigin;

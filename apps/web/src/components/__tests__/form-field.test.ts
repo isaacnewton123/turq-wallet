@@ -7,7 +7,7 @@ import {
   focusFirstInvalidField,
   type FieldsetGroupProps,
   type FormFieldProps,
-} from "../form-field";
+} from "@turq/wallet-ui";
 
 function renderFormField(props: FormFieldProps): string {
   return renderToStaticMarkup(React.createElement(FormField, props));

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const globalsCssPath = resolve(currentDir, "../../app/globals.css");
+const sharedBaseCssPath = resolve(currentDir, "../../../../../packages/wallet-ui/src/styles/base.css");
 
 function extractBlock(css: string, selector: string): Record<string, string> {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -49,7 +50,10 @@ function contrastRatio(foreground: string, background: string): number {
 }
 
 describe("apps/web CSS theme token WCAG 2.2 AA contrast", () => {
-  const css = readFileSync(globalsCssPath, "utf8");
+  const globalsCss = readFileSync(globalsCssPath, "utf8");
+  const css = globalsCss.includes('@import "@turq/wallet-ui/styles/base.css"')
+    ? `${readFileSync(sharedBaseCssPath, "utf8")}\n${globalsCss}`
+    : globalsCss;
   const light = extractBlock(css, ":root");
   const dark = extractBlock(css, "html.dark");
   const theme = extractBlock(css, "@theme inline");

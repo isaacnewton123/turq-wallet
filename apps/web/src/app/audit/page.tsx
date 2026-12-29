@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuditView } from "@/components/views/audit-view";
+import { AuditView } from "@turq/wallet-ui";
 
 export const metadata: Metadata = {
   title: "Upgrade Audit",

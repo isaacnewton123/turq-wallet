@@ -9,7 +9,7 @@ import {
   getDisclosureTriggerProps,
   useDisclosurePopover,
   type DisclosureEventTarget,
-} from "@/lib/use-disclosure-popover";
+} from "@turq/wallet-ui";
 
 function createFakeEventTarget(): DisclosureEventTarget & {
   dispatch(type: string, event: Record<string, unknown>): void;
@@ -176,7 +176,7 @@ describe("useDisclosurePopover (web)", () => {
 
   it("ensures AccountMenu removes invalid ARIA menu roles and uses useDisclosurePopover", () => {
     const source = readFileSync(
-      resolve(__dirname, "../../components/account-menu.tsx"),
+      resolve(__dirname, "../../../../../packages/wallet-ui/src/components/account-menu.tsx"),
       "utf8",
     );
     expect(source).toContain("useDisclosurePopover");

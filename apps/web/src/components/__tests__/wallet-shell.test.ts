@@ -36,32 +36,61 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 
-vi.mock("@/context/wallet-context", () => ({
-  useWallet: () => mockWalletState,
-}));
-
-vi.mock("@/components/account-menu", () => ({
-  AccountMenu: () => React.createElement("div", { "data-testid": "mock-account-menu" }),
-}));
-
-vi.mock("@/components/address-pill", () => ({
-  AddressPill: ({ address }: { address: string }) =>
-    React.createElement("span", { "data-testid": "mock-address-pill" }, address),
-}));
-
-vi.mock("@/components/brand-logo", () => ({
-  BrandLogo: () => React.createElement("span", { "data-testid": "mock-brand-logo" }),
-}));
-
-vi.mock("@/components/theme-toggle", () => ({
-  ThemeToggle: () => React.createElement("button", { "data-testid": "mock-theme-toggle" }),
-}));
-
-vi.mock("@/components/unlock-screen", () => ({
-  UnlockScreen: () => React.createElement("div", { "data-testid": "mock-unlock-screen" }),
-}));
-
+import {
+  PlatformAdapterProvider,
+  WalletContext,
+  type PlatformAdapter,
+  type PlatformLinkProps,
+  type WalletContextValue,
+} from "@turq/wallet-ui";
 import { WalletShell } from "@/components/wallet-shell";
+
+function createTestAdapter(): PlatformAdapter {
+  return {
+    navigation: {
+      pathname: mockPathname,
+      searchParams: new URLSearchParams(),
+      fullPath: mockPathname,
+      params: {},
+      push: vi.fn(),
+      replace: vi.fn(),
+      Link: ({ href, children, ...props }: PlatformLinkProps) =>
+        React.createElement("a", { href, ...props }, children),
+      approvalHref: (id: string) => `/approve/${id}`,
+      pairingHref: (id: string) => `/pair/${id}`,
+    },
+    surface: { surface: "web", isCompact: false },
+    assets: {
+      resolveAssetUrl: (p: string) => p,
+      Image: ({ alt }: { alt: string }) => React.createElement("img", { alt }),
+    },
+    services: {
+      stroops: {
+        formatAddressPillLabel: (a: string) => a,
+        formatAddressPillActionText: () => "Copy",
+        ACCOUNT_MENU_SR_LABEL: "Account menu",
+        formatAccountMenuLabel: (a: string) => a,
+        truncateStrKey: (a: string) => a,
+        stellarExpertContractUrl: (a: string) => a,
+      },
+      formatActionableError: (e: unknown) => String(e),
+    } as unknown as PlatformAdapter["services"],
+  };
+}
+
+function renderShell(children: React.ReactNode): string {
+  return renderToStaticMarkup(
+    React.createElement(
+      PlatformAdapterProvider,
+      { adapter: createTestAdapter() },
+      React.createElement(
+        WalletContext.Provider,
+        { value: mockWalletState as unknown as WalletContextValue },
+        React.createElement(WalletShell, null, children),
+      ),
+    ),
+  );
+}
 
 function baseWalletState(overrides: Record<string, unknown> = {}) {
   return {
@@ -97,7 +126,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       { status: "unlocked", onboardingCompletePending: true },
       "mock-onboarding-studio",
     ],
-    ["locked", { status: "locked" }, "mock-unlock-screen"],
+    ["locked", { status: "locked" }, "Unlock wallet"],
   ])(
     "does not mount children on protected routes during %s state",
     (_label, overrides, expectedMarker) => {
@@ -107,9 +136,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
         React.createElement("div", { "data-testid": "protected-child" }, "SECRET_CHILD"),
       );
 
-      const html = renderToStaticMarkup(
-        React.createElement(WalletShell, null, React.createElement(childSpy)),
-      );
+      const html = renderShell(React.createElement(childSpy));
 
       expect(childSpy).not.toHaveBeenCalled();
       expect(html).not.toContain("SECRET_CHILD");
@@ -130,13 +157,11 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       React.createElement("div", { "data-testid": "public-child" }, "PUBLIC_CONTENT"),
     );
 
-    const html = renderToStaticMarkup(
-      React.createElement(WalletShell, null, React.createElement(childSpy)),
-    );
+    const html = renderShell(React.createElement(childSpy));
 
     expect(childSpy).toHaveBeenCalledTimes(1);
     expect(html).toContain("PUBLIC_CONTENT");
-    expect(html).not.toContain("mock-unlock-screen");
+    expect(html).not.toContain("Unlock wallet");
   });
 
   it("mounts children when unlocked and gates ReceiveModal and WalletTour on open flags", () => {
@@ -150,9 +175,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       React.createElement("div", { "data-testid": "unlocked-child" }, "EXPLORE_CONTENT"),
     );
 
-    const closedHtml = renderToStaticMarkup(
-      React.createElement(WalletShell, null, React.createElement(childSpy)),
-    );
+    const closedHtml = renderShell(React.createElement(childSpy));
 
     expect(childSpy).toHaveBeenCalledTimes(1);
     expect(closedHtml).toContain("EXPLORE_CONTENT");
@@ -165,9 +188,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       tourOpen: true,
     });
 
-    const openHtml = renderToStaticMarkup(
-      React.createElement(WalletShell, null, React.createElement(childSpy)),
-    );
+    const openHtml = renderShell(React.createElement(childSpy));
 
     expect(openHtml).toContain("mock-receive-modal");
     expect(openHtml).toContain("mock-wallet-tour");
@@ -180,9 +201,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       modalTarget: { mode: "user" },
     });
 
-    const txHtml = renderToStaticMarkup(
-      React.createElement(WalletShell, null, React.createElement("div", null, "WORKSPACE")),
-    );
+    const txHtml = renderShell(React.createElement("div", null, "WORKSPACE"));
     expect(txHtml).toContain("mock-full-tx-approval");
     expect(txHtml).toContain('hidden=""');
 
@@ -192,9 +211,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
       freezeModalOpen: true,
     });
 
-    const reviewHtml = renderToStaticMarkup(
-      React.createElement(WalletShell, null, React.createElement("div", null, "CONNECT_VIEW")),
-    );
+    const reviewHtml = renderShell(React.createElement("div", null, "CONNECT_VIEW"));
     expect(reviewHtml).toContain("mock-full-pause-approval");
     expect(reviewHtml).toContain('hidden=""');
   });

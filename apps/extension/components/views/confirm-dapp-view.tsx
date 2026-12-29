@@ -1,21 +1,21 @@
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
+  FullReviewScaffold,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
-} from "@/components/review-card";
+  TechDetails,
+  useWallet,
+} from "@turq/wallet-ui";
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
   UnverifiedAppSummaryNote,
 } from "@/components/soroban-auth-review";
-import { TechDetails } from "@/components/tech-details";
-import { useWallet } from "@/context/wallet-context";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
