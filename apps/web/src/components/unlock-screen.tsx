@@ -1,7 +1,7 @@
 "use client";
 
 import { KeyRound, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
 import { CompactTextButton } from "@/components/compact-target";
@@ -15,6 +15,8 @@ export function UnlockScreen() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const errorId = useId();
+  const passphraseInputRef = useRef<HTMLInputElement>(null);
 
   const handleUnlock = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -26,6 +28,7 @@ export function UnlockScreen() {
       setPassphrase("");
     } catch (err) {
       setErrorMsg(formatActionableError(err));
+      passphraseInputRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -69,20 +72,29 @@ export function UnlockScreen() {
                 Password
               </label>
               <input
+                ref={passphraseInputRef}
                 id="unlock-passphrase"
                 type="password"
                 value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
+                onChange={(e) => {
+                  setPassphrase(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 placeholder="Enter password"
                 autoComplete="current-password"
                 autoFocus
                 required
-                className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted"
+                aria-invalid={Boolean(errorMsg)}
+                aria-describedby={errorMsg ? errorId : undefined}
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3 text-sm text-ink placeholder:text-muted ${
+                  errorMsg ? "border-danger" : "border-input-border"
+                }`}
               />
             </div>
 
             {errorMsg && (
               <div
+                id={errorId}
                 role="alert"
                 className="rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container break-words [overflow-wrap:anywhere]"
               >

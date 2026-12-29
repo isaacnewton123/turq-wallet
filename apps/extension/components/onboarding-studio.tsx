@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
 import { CompactTextButton } from "@/components/compact-target";
@@ -50,6 +50,17 @@ export function OnboardingStudio() {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorTarget, setErrorTarget] = useState<
+    "password" | "confirm" | "backup" | "restore" | null
+  >(null);
+
+  const passwordErrorId = useId();
+  const backupErrorId = useId();
+  const importErrorId = useId();
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
+  const backupCheckboxRef = useRef<HTMLInputElement>(null);
+  const restoreTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const effectiveStep: 1 | 2 | 3 | 4 = onboardingCompletePending ? 4 : step;
 
@@ -171,12 +182,17 @@ export function OnboardingStudio() {
   const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
+    setErrorTarget(null);
     if (passphrase.length < 8) {
       setErrorMsg("Choose a password with at least 8 characters.");
+      setErrorTarget("password");
+      passwordRef.current?.focus();
       return;
     }
     if (passphrase !== confirmPassphrase) {
       setErrorMsg("Your passwords do not match yet.");
+      setErrorTarget("confirm");
+      confirmPasswordRef.current?.focus();
       return;
     }
     if (flow === "create") {
@@ -189,12 +205,17 @@ export function OnboardingStudio() {
   const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
+    setErrorTarget(null);
     if (importWordCount !== 24) {
       setErrorMsg(`Enter all 24 recovery words (${importWordCount} entered so far).`);
+      setErrorTarget("restore");
+      restoreTextareaRef.current?.focus();
       return;
     }
     if (previewError) {
       setErrorMsg(previewError);
+      setErrorTarget("restore");
+      restoreTextareaRef.current?.focus();
       return;
     }
     setStep(3);
@@ -203,9 +224,12 @@ export function OnboardingStudio() {
   const handleFinalDeploy = async () => {
     if (busy) return;
     setErrorMsg(null);
+    setErrorTarget(null);
 
     if (flow === "create" && !backedUp) {
       setErrorMsg("Confirm you saved your 24-word recovery phrase before creating your wallet.");
+      setErrorTarget("backup");
+      backupCheckboxRef.current?.focus();
       return;
     }
     const wordCount = activeMnemonic.split(/\s+/).filter(Boolean).length;
@@ -215,6 +239,8 @@ export function OnboardingStudio() {
     }
     if (passphrase.length < 8 || passphrase !== confirmPassphrase) {
       setErrorMsg("Check your password before continuing.");
+      setErrorTarget("password");
+      passwordRef.current?.focus();
       return;
     }
 
@@ -237,11 +263,13 @@ export function OnboardingStudio() {
   const startFlow = (nextFlow: FlowMode) => {
     setFlow(nextFlow);
     setErrorMsg(null);
+    setErrorTarget(null);
     setStep(2);
   };
 
   const goBack = () => {
     setErrorMsg(null);
+    setErrorTarget(null);
     setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : 1));
   };
 
@@ -337,7 +365,7 @@ export function OnboardingStudio() {
 
             {((flow === "create" && effectiveStep === 2) ||
               (flow === "import" && effectiveStep === 3)) && (
-              <form onSubmit={handlePasswordContinue} className="space-y-4">
+              <form noValidate onSubmit={handlePasswordContinue} className="space-y-4">
                 <CompactTextButton
                   onClick={goBack}
                   className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
@@ -361,14 +389,27 @@ export function OnboardingStudio() {
                       Password
                     </label>
                     <input
+                      ref={passwordRef}
                       id="onboard-password"
                       type="password"
                       value={passphrase}
-                      onChange={(e) => setPassphrase(e.target.value)}
+                      onChange={(e) => {
+                        setPassphrase(e.target.value);
+                        if (errorMsg) {
+                          setErrorMsg(null);
+                          setErrorTarget(null);
+                        }
+                      }}
                       placeholder="At least 8 characters"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted"
+                      aria-invalid={Boolean(errorMsg && errorTarget !== "confirm")}
+                      aria-describedby={errorMsg ? passwordErrorId : undefined}
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted ${
+                        errorMsg && errorTarget !== "confirm"
+                          ? "border-danger"
+                          : "border-input-border"
+                      }`}
                     />
                   </div>
                   <div>
@@ -379,20 +420,34 @@ export function OnboardingStudio() {
                       Confirm password
                     </label>
                     <input
+                      ref={confirmPasswordRef}
                       id="onboard-password-confirm"
                       type="password"
                       value={confirmPassphrase}
-                      onChange={(e) => setConfirmPassphrase(e.target.value)}
+                      onChange={(e) => {
+                        setConfirmPassphrase(e.target.value);
+                        if (errorMsg) {
+                          setErrorMsg(null);
+                          setErrorTarget(null);
+                        }
+                      }}
                       placeholder="Re-enter your password"
                       autoComplete="new-password"
                       required
-                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted"
+                      aria-invalid={Boolean(errorMsg && errorTarget === "confirm")}
+                      aria-describedby={errorMsg ? passwordErrorId : undefined}
+                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted ${
+                        errorMsg && errorTarget === "confirm"
+                          ? "border-danger"
+                          : "border-input-border"
+                      }`}
                     />
                   </div>
                 </div>
 
                 {errorMsg && (
                   <div
+                    id={passwordErrorId}
                     role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
                   >
@@ -478,10 +533,19 @@ export function OnboardingStudio() {
                   className="flex cursor-pointer items-center gap-2.5 rounded-2xl bg-well p-3 text-xs text-ink"
                 >
                   <input
+                    ref={backupCheckboxRef}
                     id="confirm-mnemonic-backup"
                     type="checkbox"
                     checked={backedUp}
-                    onChange={(e) => setBackedUp(e.target.checked)}
+                    aria-invalid={Boolean(errorMsg && errorTarget === "backup")}
+                    aria-describedby={errorMsg ? backupErrorId : undefined}
+                    onChange={(e) => {
+                      setBackedUp(e.target.checked);
+                      if (errorMsg) {
+                        setErrorMsg(null);
+                        setErrorTarget(null);
+                      }
+                    }}
                     className="h-4 w-4 accent-[var(--primary)]"
                   />
                   <span>I saved my 24-word recovery phrase in a safe place</span>
@@ -489,6 +553,7 @@ export function OnboardingStudio() {
 
                 {errorMsg && (
                   <div
+                    id={backupErrorId}
                     role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
                   >
@@ -509,7 +574,7 @@ export function OnboardingStudio() {
             )}
 
             {flow === "import" && effectiveStep === 2 && (
-              <form onSubmit={handleImportPhraseContinue} className="space-y-4">
+              <form noValidate onSubmit={handleImportPhraseContinue} className="space-y-4">
                 <CompactTextButton
                   onClick={goBack}
                   className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
@@ -533,14 +598,25 @@ export function OnboardingStudio() {
                     <span className="font-mono text-xs text-muted">{importWordCount} / 24 words</span>
                   </div>
                   <textarea
+                    ref={restoreTextareaRef}
                     id="restore-mnemonic-input"
                     rows={4}
                     value={restorePhrase}
-                    onChange={(e) => setRestorePhrase(e.target.value)}
+                    onChange={(e) => {
+                      setRestorePhrase(e.target.value);
+                      if (errorMsg) {
+                        setErrorMsg(null);
+                        setErrorTarget(null);
+                      }
+                    }}
                     placeholder="Paste or type your 24 words…"
                     spellCheck={false}
                     autoComplete="off"
-                    className="mt-1.5 w-full rounded-2xl border border-input-border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted"
+                    aria-invalid={Boolean(errorMsg)}
+                    aria-describedby={errorMsg ? importErrorId : undefined}
+                    className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted ${
+                      errorMsg ? "border-danger" : "border-input-border"
+                    }`}
                   />
                   <StatusBanner
                     tone="status"
@@ -558,6 +634,7 @@ export function OnboardingStudio() {
 
                 {errorMsg && (
                   <div
+                    id={importErrorId}
                     role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
                   >
