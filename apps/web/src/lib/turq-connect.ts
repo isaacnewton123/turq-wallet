@@ -4,6 +4,13 @@ export type TurqConnectMethod =
   | "turq:sign_transaction"
   | "turq:sign_message";
 
+export const SUPPORTED_TURQ_CONNECT_METHODS: readonly TurqConnectMethod[] = [
+  "turq:connect",
+  "turq:sign_auth_entry",
+  "turq:sign_transaction",
+  "turq:sign_message",
+];
+
 export interface TurqConnectRequestPayload {
   rpcId?: string | number | null;
   method: TurqConnectMethod;
@@ -14,6 +21,189 @@ export interface TurqConnectRequestPayload {
   preimageXdr?: string;
   networkPassphrase?: string;
   summary?: string;
+}
+
+export interface BoundPostMessageRequest {
+  rpcId: string | number | null;
+  origin: string;
+  payload: TurqConnectRequestPayload;
+}
+
+export interface PopupReplyTarget {
+  target: WindowProxy;
+  origin: string;
+  rpcId: string | number | null;
+}
+
+export function parseValidHttpOrigin(rawOrigin: string | null | undefined): string | null {
+  if (!rawOrigin || rawOrigin === "null") {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawOrigin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    if (!parsed.origin || parsed.origin === "null") {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function validateIncomingPostMessageRequest(input: {
+  eventSource: MessageEventSource | null;
+  eventOrigin: string;
+  eventData: unknown;
+  opener: WindowProxy | null;
+  urlPayload: TurqConnectRequestPayload | null;
+  urlParseError: string | null;
+  lockedRequest: BoundPostMessageRequest | null;
+  isTerminalState: boolean;
+}): BoundPostMessageRequest | null {
+  if (input.isTerminalState || input.lockedRequest !== null || input.urlParseError) {
+    return null;
+  }
+  if (!input.opener || !input.eventSource || input.eventSource !== input.opener) {
+    return null;
+  }
+
+  const validatedOrigin = parseValidHttpOrigin(input.eventOrigin);
+  if (!validatedOrigin || validatedOrigin !== input.eventOrigin) {
+    return null;
+  }
+
+  if (typeof input.eventData !== "object" || input.eventData === null) {
+    return null;
+  }
+
+  const data = input.eventData as {
+    jsonrpc?: unknown;
+    id?: unknown;
+    method?: unknown;
+    params?: Partial<TurqConnectRequestPayload>;
+  };
+
+  if (data.jsonrpc !== "2.0" || typeof data.method !== "string") {
+    return null;
+  }
+  if (!SUPPORTED_TURQ_CONNECT_METHODS.includes(data.method as TurqConnectMethod)) {
+    return null;
+  }
+
+  const method = data.method as TurqConnectMethod;
+  const rpcId: string | number | null =
+    typeof data.id === "string" || typeof data.id === "number" ? data.id : null;
+  const params =
+    typeof data.params === "object" && data.params !== null ? data.params : undefined;
+
+  if (input.urlPayload) {
+    if (input.urlPayload.origin !== undefined) {
+      const expectedOrigin = parseValidHttpOrigin(input.urlPayload.origin);
+      if (!expectedOrigin || expectedOrigin !== validatedOrigin) {
+        return null;
+      }
+    }
+    if (input.urlPayload.rpcId !== undefined && input.urlPayload.rpcId !== null) {
+      if (rpcId !== input.urlPayload.rpcId) {
+        return null;
+      }
+    }
+    if (method !== input.urlPayload.method) {
+      return null;
+    }
+    if ((params?.message ?? undefined) !== (input.urlPayload.message ?? undefined)) {
+      return null;
+    }
+    if ((params?.unsignedXdr ?? undefined) !== (input.urlPayload.unsignedXdr ?? undefined)) {
+      return null;
+    }
+    if ((params?.preimageXdr ?? undefined) !== (input.urlPayload.preimageXdr ?? undefined)) {
+      return null;
+    }
+    if (
+      (params?.networkPassphrase ?? undefined) !== (input.urlPayload.networkPassphrase ?? undefined)
+    ) {
+      return null;
+    }
+    if ((params?.summary ?? undefined) !== (input.urlPayload.summary ?? undefined)) {
+      return null;
+    }
+    if ((params?.appName ?? undefined) !== (input.urlPayload.appName ?? undefined)) {
+      return null;
+    }
+
+    const boundRpcId = input.urlPayload.rpcId ?? rpcId;
+    return {
+      rpcId: boundRpcId,
+      origin: validatedOrigin,
+      payload: {
+        ...input.urlPayload,
+        rpcId: boundRpcId,
+        origin: validatedOrigin,
+      },
+    };
+  }
+
+  return {
+    rpcId,
+    origin: validatedOrigin,
+    payload: {
+      rpcId,
+      method,
+      origin: validatedOrigin,
+      appName: params?.appName,
+      message: params?.message,
+      unsignedXdr: params?.unsignedXdr,
+      preimageXdr: params?.preimageXdr,
+      networkPassphrase: params?.networkPassphrase,
+      summary: params?.summary,
+    },
+  };
+}
+
+export function resolvePopupReplyTarget(input: {
+  opener: WindowProxy | null;
+  lockedRequest: BoundPostMessageRequest | null;
+  urlPayload: TurqConnectRequestPayload | null;
+}): PopupReplyTarget | null {
+  if (!input.opener) {
+    return null;
+  }
+
+  if (input.lockedRequest) {
+    const validOrigin = parseValidHttpOrigin(input.lockedRequest.origin);
+    if (!validOrigin) {
+      return null;
+    }
+    if (input.urlPayload?.origin !== undefined) {
+      const expectedOrigin = parseValidHttpOrigin(input.urlPayload.origin);
+      if (!expectedOrigin || expectedOrigin !== validOrigin) {
+        return null;
+      }
+    }
+    return {
+      target: input.opener,
+      origin: validOrigin,
+      rpcId: input.lockedRequest.rpcId,
+    };
+  }
+
+  if (input.urlPayload?.origin) {
+    const validOrigin = parseValidHttpOrigin(input.urlPayload.origin);
+    if (!validOrigin) {
+      return null;
+    }
+    return {
+      target: input.opener,
+      origin: validOrigin,
+      rpcId: input.urlPayload.rpcId ?? null,
+    };
+  }
+
+  return null;
 }
 
 export function encodeConnectPayload(payload: unknown): string {

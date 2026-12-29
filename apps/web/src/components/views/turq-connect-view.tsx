@@ -4,7 +4,7 @@ import { hash as stellarSha256 } from "@stellar/stellar-sdk";
 import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
   ReviewErrorBox,
@@ -27,18 +27,14 @@ import { STELLAR_TESTNET_PASSPHRASE, truncateStrKey } from "@/lib/stroops";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
+  parseValidHttpOrigin,
+  resolvePopupReplyTarget,
   validateCallbackUrl,
-  type TurqConnectMethod,
+  validateIncomingPostMessageRequest,
+  type BoundPostMessageRequest,
   type TurqConnectRequestPayload,
 } from "@/lib/turq-connect";
 import { useWallet } from "@/context/wallet-context";
-
-interface PostMessagePendingRequest {
-  rpcId: string | number | null;
-  origin: string;
-  source: WindowProxy;
-  payload: TurqConnectRequestPayload;
-}
 
 function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {
   const appLabel = req?.appName?.trim() || requestingOrigin;
@@ -90,11 +86,13 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   const requestParam = searchParams.get("request");
   const callbackParam = searchParams.get("callback");
 
-  const [postMsgReq, setPostMsgReq] = useState<PostMessagePendingRequest | null>(null);
+  const [postMsgReq, setPostMsgReq] = useState<BoundPostMessageRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [signedOutput, setSignedOutput] = useState<unknown>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [rejected, setRejected] = useState(false);
+  const lockedPostMsgRef = useRef<BoundPostMessageRequest | null>(null);
+  const terminalStateRef = useRef(false);
 
   const urlParsed = useMemo<{
     payload: TurqConnectRequestPayload | null;
@@ -125,22 +123,11 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   // Announce readiness to opener window when launched from a real external dApp popup
   useEffect(() => {
     if (typeof window === "undefined" || !window.opener) return;
-    let targetOrigin: string | null = null;
-    if (urlParsed.payload?.origin) {
-      try {
-        targetOrigin = new URL(urlParsed.payload.origin).origin;
-      } catch {
-        targetOrigin = null;
-      }
-    }
+    let targetOrigin = parseValidHttpOrigin(urlParsed.payload?.origin);
     if (!targetOrigin && document.referrer) {
-      try {
-        targetOrigin = new URL(document.referrer).origin;
-      } catch {
-        targetOrigin = null;
-      }
+      targetOrigin = parseValidHttpOrigin(document.referrer);
     }
-    if (targetOrigin && targetOrigin !== "null") {
+    if (targetOrigin) {
       try {
         (window.opener as WindowProxy).postMessage({ type: "turq:ready" }, targetOrigin);
       } catch {
@@ -151,44 +138,25 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (!event.source || typeof event.data !== "object" || event.data === null) return;
-      const data = event.data as {
-        jsonrpc?: string;
-        id?: string | number | null;
-        method?: string;
-        params?: Partial<TurqConnectRequestPayload>;
-      };
-      if (data.jsonrpc !== "2.0" || typeof data.method !== "string") return;
-      const supported: TurqConnectMethod[] = [
-        "turq:connect",
-        "turq:sign_auth_entry",
-        "turq:sign_transaction",
-        "turq:sign_message",
-      ];
-      if (!supported.includes(data.method as TurqConnectMethod)) return;
-
-      setPostMsgReq({
-        rpcId: data.id ?? null,
-        origin: event.origin,
-        source: event.source as WindowProxy,
-        payload: {
-          method: data.method as TurqConnectMethod,
-          origin: event.origin,
-          appName: data.params?.appName,
-          message: data.params?.message,
-          unsignedXdr: data.params?.unsignedXdr,
-          preimageXdr: data.params?.preimageXdr,
-          networkPassphrase: data.params?.networkPassphrase,
-          summary: data.params?.summary,
-        },
+      const validated = validateIncomingPostMessageRequest({
+        eventSource: event.source,
+        eventOrigin: event.origin,
+        eventData: event.data,
+        opener: (window.opener as WindowProxy | null) ?? null,
+        urlPayload: urlParsed.payload,
+        urlParseError: urlParsed.parseError,
+        lockedRequest: lockedPostMsgRef.current,
+        isTerminalState: terminalStateRef.current,
       });
-      setSignedOutput(null);
-      setRejected(false);
+      if (!validated) return;
+
+      lockedPostMsgRef.current = validated;
+      setPostMsgReq(validated);
     };
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [urlParsed.payload, urlParsed.parseError]);
 
   const activeRequest = postMsgReq?.payload ?? urlParsed.payload;
   const requestingOrigin =
@@ -203,32 +171,15 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     return inspectSorobanTransactionXdr(activeRequest.unsignedXdr);
   }, [activeRequest]);
 
-  const resolveReplyTarget = (): { target: WindowProxy; origin: string; rpcId: string | number | null } | null => {
-    if (postMsgReq && postMsgReq.origin && postMsgReq.origin !== "null") {
-      return {
-        target: postMsgReq.source,
-        origin: postMsgReq.origin,
-        rpcId: postMsgReq.rpcId,
-      };
-    }
-    if (typeof window !== "undefined" && window.opener && urlParsed.payload?.origin) {
-      try {
-        const parsed = new URL(urlParsed.payload.origin);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-          return {
-            target: window.opener as WindowProxy,
-            origin: parsed.origin,
-            rpcId: urlParsed.payload.rpcId ?? null,
-          };
-        }
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  };
+  const resolveReplyTarget = () =>
+    resolvePopupReplyTarget({
+      opener: typeof window !== "undefined" ? ((window.opener as WindowProxy | null) ?? null) : null,
+      lockedRequest: lockedPostMsgRef.current ?? postMsgReq,
+      urlPayload: urlParsed.payload,
+    });
 
   const handleReject = () => {
+    terminalStateRef.current = true;
     setRejected(true);
     const reply = resolveReplyTarget();
     if (reply) {
@@ -336,6 +287,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         }
       }
 
+      terminalStateRef.current = true;
       setSignedOutput(result);
       announceNotice("success", "Request approved and signed.");
       const reply = resolveReplyTarget();

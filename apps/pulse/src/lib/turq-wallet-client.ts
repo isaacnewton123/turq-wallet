@@ -51,7 +51,7 @@ function openWebWalletPopup<T>(
 
   const popup = window.open(
     `${walletOrigin}${route}?request=${encodeURIComponent(encodedReq)}`,
-    "turq-wallet-popup",
+    `turq-wallet-popup-${rpcId}`,
     "width=460,height=720,resizable=yes,scrollbars=yes",
   );
   if (!popup) {
