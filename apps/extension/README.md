@@ -14,12 +14,25 @@ Self-custodial post-quantum Stellar Smart Account wallet for **Chrome, Brave, Ed
 
 ## Download & Install
 
-Pre-built `v0.1.2` archives for **Chrome, Brave, Edge, Opera, and Firefox** are published on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
+Pre-built archives for **Chrome, Brave, Edge, Opera, and Firefox** (plus the Firefox source archive, `SHA256SUMS.txt`, and SLSA build provenance attestations) are published automatically on [GitHub Releases](https://github.com/isaacnewton123/turq-wallet/releases/latest) and linked from [turqwallet.xyz/#extension](https://turqwallet.xyz/#extension).
 
 - Web Wallet: [https://app.turqwallet.xyz](https://app.turqwallet.xyz)
 - TurqPulse dApp: [https://pulse.turqwallet.xyz](https://pulse.turqwallet.xyz)
 - Docs: [https://docs.turqwallet.xyz](https://docs.turqwallet.xyz)
 - Support: [support@turqwallet.xyz](mailto:support@turqwallet.xyz)
+
+### Verifying a Release
+
+Before sideloading a downloaded archive, verify its SHA-256 digest and GitHub SLSA build provenance attestation:
+
+```bash
+# 1. Verify the downloaded archive against SHA256SUMS.txt from the same release
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# 2. Verify SLSA build provenance with GitHub CLI (replace <version> and <browser>)
+gh attestation verify turq-wallet-<version>-chrome.zip --repo isaacnewton123/turq-wallet
+gh attestation verify SHA256SUMS.txt --repo isaacnewton123/turq-wallet
+```
 
 ## Development & Packaging
 
@@ -39,9 +52,21 @@ bun run dev:firefox   # Firefox
 # Production builds
 bun run build:all     # Builds Chrome, Brave, Edge, Opera, and Firefox targets
 
-# Store-ready zip archives (written to .output/)
+# Local packaging verification (writes all 5 browser ZIPs + Firefox sources to .output/)
 bun run zip:all
 ```
+
+### Cutting a Release
+
+Official releases are built and published automatically by `.github/workflows/release.yml`:
+
+1. Update `"version"` in `apps/extension/package.json` to `X.Y.Z` and verify locally with `bun run compile && bun run test && bun run zip:all`.
+2. Merge the version bump to `main` and push a matching semver tag:
+   ```bash
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+3. GitHub Actions validates tag/version parity, compiles `crates/turq-crypto` to WASM, tests and packages all 5 browser targets plus the Firefox source archive, generates `SHA256SUMS.txt`, signs SLSA build provenance attestations, and publishes the GitHub Release.
 
 ## Installing Locally
 

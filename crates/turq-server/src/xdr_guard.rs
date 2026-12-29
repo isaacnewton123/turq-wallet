@@ -261,6 +261,18 @@ pub fn verify_approval_submission_xdr(
     Ok(())
 }
 
+/// Result of validating an externally submitted sponsored transaction (`POST /api/v1/tx/sponsor`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedSponsoredTx {
+    /// Registered Turq Smart Account `C...` StrKey to charge against per-wallet quotas.
+    pub c_address: String,
+    /// `true` for footprint-only operations (`ExtendFootprintTtl` / `RestoreFootprint`) that carry
+    /// no Soroban authorization entry and therefore require HTTP-level ML-DSA-65 admin proof.
+    pub requires_admin_proof: bool,
+    /// Whether Emergency Freeze is currently active on `c_address` in SQLite.
+    pub is_frozen: bool,
+}
+
 /// Validates and authenticates an externally submitted sponsored transaction (`POST /api/v1/tx/sponsor`).
 ///
 /// Prevents unauthenticated fee-drain abuse by requiring:
@@ -270,16 +282,19 @@ pub fn verify_approval_submission_xdr(
 ///    When `wallet.is_frozen`, only direct self-calls (`set_frozen` / `rotate_signer` on `c_address`)
 ///    are permitted.
 /// 3. For `ExtendFootprintTtl` / `RestoreFootprint`: non-empty footprint touching exclusively
-///    `LedgerKey::ContractData` belonging to a single registered Turq Smart Account.
+///    `LedgerKey::ContractData` belonging to a single registered Turq Smart Account; sets
+///    `requires_admin_proof = true` so the route handler enforces `verify_admin_request` bound to
+///    `c_address` before rate-limiting or sponsoring.
 ///
-/// Returns the authenticated `C...` Smart Account StrKey to charge against per-wallet quotas.
+/// Returns `VerifiedSponsoredTx` with the target `C...` Smart Account StrKey, whether HTTP-level
+/// ML-DSA-65 admin proof is required, and the wallet's freeze state.
 pub async fn verify_sponsored_wallet_transaction(
     db: &TurqDb,
     rpc: &StellarRpcClient,
     xdr_b64: &str,
     network_passphrase: &str,
     relayer_pk: &[u8; 32],
-) -> Result<String, AppError> {
+) -> Result<VerifiedSponsoredTx, AppError> {
     let tx = validate_sponsored_xdr(xdr_b64, relayer_pk)?;
 
     match &tx.operations[0].body {
@@ -292,7 +307,7 @@ pub async fn verify_sponsored_wallet_transaction(
             };
 
             let network_id = sha256_bytes(network_passphrase.as_bytes());
-            let mut authenticated_wallet: Option<String> = None;
+            let mut authenticated_wallet: Option<(String, bool)> = None;
 
             for entry in ihf.auth.iter() {
                 let Some(creds) = primary_address_credentials(&entry.credentials) else {
@@ -339,14 +354,20 @@ pub async fn verify_sponsored_wallet_transaction(
                     }
                 }
 
-                authenticated_wallet.get_or_insert(cand_c);
+                authenticated_wallet.get_or_insert((cand_c, wallet.is_frozen));
             }
 
-            authenticated_wallet.ok_or_else(|| {
+            let (c_address, is_frozen) = authenticated_wallet.ok_or_else(|| {
                 AppError::unauthorized(
                     "UNAUTHORIZED_SPONSOR_REQUEST",
                     "sponsored transactions must carry a valid ML-DSA-65 authorization from a registered Turq Smart Account",
                 )
+            })?;
+
+            Ok(VerifiedSponsoredTx {
+                c_address,
+                requires_admin_proof: false,
+                is_frozen,
             })
         }
         OperationBody::ExtendFootprintTtl(_) | OperationBody::RestoreFootprint(_) => {
@@ -356,7 +377,7 @@ pub async fn verify_sponsored_wallet_transaction(
                 ));
             };
 
-            let mut target_wallet: Option<String> = None;
+            let mut target_wallet: Option<(String, bool)> = None;
             for ledger_key in soroban_data
                 .resources
                 .footprint
@@ -377,7 +398,7 @@ pub async fn verify_sponsored_wallet_transaction(
                     ));
                 };
                 let cand_c = contract_strkey(*bytes);
-                if let Some(ref existing) = target_wallet {
+                if let Some((ref existing, _)) = target_wallet {
                     if existing != &cand_c {
                         return Err(AppError::forbidden(
                             "UNAUTHORIZED_FOOTPRINT_TARGET",
@@ -385,21 +406,27 @@ pub async fn verify_sponsored_wallet_transaction(
                         ));
                     }
                 } else {
-                    if db.get_wallet(&cand_c).await?.is_none() {
+                    let Some(wallet) = db.get_wallet(&cand_c).await? else {
                         return Err(AppError::forbidden(
                             "UNAUTHORIZED_FOOTPRINT_TARGET",
                             "footprint sponsorship targets an unregistered contract",
                         ));
-                    }
-                    target_wallet = Some(cand_c);
+                    };
+                    target_wallet = Some((cand_c, wallet.is_frozen));
                 }
             }
 
-            target_wallet.ok_or_else(|| {
+            let (c_address, is_frozen) = target_wallet.ok_or_else(|| {
                 AppError::forbidden(
                     "UNAUTHORIZED_FOOTPRINT_TARGET",
                     "footprint sponsorship requires at least one registered Smart Account ContractData key",
                 )
+            })?;
+
+            Ok(VerifiedSponsoredTx {
+                c_address,
+                requires_admin_proof: true,
+                is_frozen,
             })
         }
         _ => Err(AppError::forbidden(

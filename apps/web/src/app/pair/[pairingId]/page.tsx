@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AgentPairView } from "@/components/views/agent-pair-view";
+
+export const metadata: Metadata = {
+  title: "Pair Assistant",
+};
 
 export function generateStaticParams() {
   return [{ pairingId: "pair_0" }];

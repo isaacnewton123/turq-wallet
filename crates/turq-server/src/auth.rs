@@ -200,3 +200,112 @@ fn decode_ml_dsa_signature(encoded: &str) -> Result<[u8; ML_DSA_65_SIG_LEN], App
         )
     })
 }
+
+enum MlDsaPkDecodeError {
+    InvalidHex,
+    InvalidLength,
+    AllZeros,
+}
+
+fn decode_ml_dsa_pk_hex_inner(
+    hex_str: &str,
+    reject_all_zeros: bool,
+) -> Result<[u8; ML_DSA_65_PK_LEN], MlDsaPkDecodeError> {
+    let bytes = hex::decode(hex_str.trim()).map_err(|_| MlDsaPkDecodeError::InvalidHex)?;
+    let arr: [u8; ML_DSA_65_PK_LEN] = bytes
+        .try_into()
+        .map_err(|_| MlDsaPkDecodeError::InvalidLength)?;
+    if reject_all_zeros && arr.iter().all(|&b| b == 0) {
+        return Err(MlDsaPkDecodeError::AllZeros);
+    }
+    Ok(arr)
+}
+
+/// Decodes a user-supplied hex ML-DSA-65 public key, rejecting all-zero keys with HTTP 400.
+pub(crate) fn decode_user_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    decode_ml_dsa_pk_hex_inner(hex_str, true).map_err(|err| match err {
+        MlDsaPkDecodeError::InvalidHex => {
+            AppError::invalid_input("ml_dsa_public_key_hex must be valid hex")
+        }
+        MlDsaPkDecodeError::InvalidLength => {
+            AppError::invalid_input("ml_dsa_public_key_hex must decode to exactly 1,952 bytes")
+        }
+        MlDsaPkDecodeError::AllZeros => {
+            AppError::invalid_input("ML-DSA-65 public key must not be all zeros")
+        }
+    })
+}
+
+/// Decodes a persisted hex ML-DSA-65 public key from SQLite, mapping corruption to HTTP 500.
+#[cfg(test)]
+pub(crate) fn decode_stored_ml_dsa_pk_hex(
+    hex_str: &str,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    decode_ml_dsa_pk_hex_inner(hex_str, false).map_err(|err| match err {
+        MlDsaPkDecodeError::InvalidHex => {
+            AppError::Internal("corrupt stored ml_dsa_pk_hex".to_owned())
+        }
+        MlDsaPkDecodeError::InvalidLength => {
+            AppError::Internal("corrupt stored ml_dsa_pk length".to_owned())
+        }
+        MlDsaPkDecodeError::AllZeros => {
+            AppError::Internal("corrupt stored ml_dsa_pk (all zeros)".to_owned())
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{http::StatusCode, response::IntoResponse};
+
+    use super::*;
+
+    #[test]
+    fn decode_user_ml_dsa_pk_hex_validates_format_length_and_all_zeros() {
+        let mut raw = [0u8; ML_DSA_65_PK_LEN];
+        raw[0] = 0x42;
+        raw[ML_DSA_65_PK_LEN - 1] = 0x99;
+        let valid_hex = format!("  {}  ", hex::encode(raw));
+        assert_eq!(decode_user_ml_dsa_pk_hex(&valid_hex).unwrap(), raw);
+
+        for bad in [
+            "not-valid-hex!".to_owned(),
+            hex::encode([0x11u8; ML_DSA_65_PK_LEN - 1]),
+            hex::encode([0x00u8; ML_DSA_65_PK_LEN]),
+        ] {
+            let err = decode_user_ml_dsa_pk_hex(&bad).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    AppError::BadRequest {
+                        code: "INVALID_INPUT",
+                        ..
+                    }
+                ),
+                "expected INVALID_INPUT BadRequest, got {err:?}"
+            );
+            assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+        }
+    }
+
+    #[test]
+    fn decode_stored_ml_dsa_pk_hex_maps_corruption_to_internal_error() {
+        let raw = [0xABu8; ML_DSA_65_PK_LEN];
+        assert_eq!(decode_stored_ml_dsa_pk_hex(&hex::encode(raw)).unwrap(), raw);
+
+        for corrupt in [
+            "zzzz".to_owned(),
+            hex::encode([0xABu8; ML_DSA_65_PK_LEN - 1]),
+        ] {
+            let err = decode_stored_ml_dsa_pk_hex(&corrupt).unwrap_err();
+            assert!(
+                matches!(err, AppError::Internal(_)),
+                "expected Internal error, got {err:?}"
+            );
+            assert_eq!(
+                err.into_response().status(),
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
+        }
+    }
+}

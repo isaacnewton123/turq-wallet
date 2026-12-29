@@ -20,7 +20,7 @@ use crate::{
     rate_limit::EndpointRateLimiter,
     relayer::Relayer,
     stellar_rpc::StellarRpcClient,
-    tx_builder::{encode_contract_call_arg, i128_to_scval, scval_to_i128, strkey_to_sc_address},
+    tx_builder::{encode_contract_call_args, i128_to_scval, scval_to_i128, strkey_to_sc_address},
 };
 
 /// Shared thread-safe state passed across Axum REST routes and Turq MCP sessions.
@@ -102,31 +102,46 @@ impl AppState {
         ),
         AppError,
     > {
-        let wallet = self.db.get_wallet(c_address).await?;
-        let deployed = self
-            .rpc
-            .is_contract_deployed(c_address)
-            .await
-            .unwrap_or(false);
+        let (wallet_res, instance_res) = tokio::join!(
+            self.db.get_wallet(c_address),
+            self.rpc.inspect_contract_instance(c_address),
+        );
+        let mut wallet = wallet_res?;
+        let (deployed, onchain_owner_pk) = instance_res.unwrap_or((false, None));
+
+        if deployed {
+            if let (Some(ref mut existing), Some(onchain_pk)) = (&mut wallet, onchain_owner_pk) {
+                let onchain_pk_hex = hex::encode(onchain_pk);
+                if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+                    let sync_lock = self.db.pk_sync_lock(c_address).await;
+                    let _sync_guard = sync_lock.lock().await;
+                    if let Ok(updated) = self.db.update_wallet_pk(c_address, &onchain_pk_hex).await
+                    {
+                        *existing = updated;
+                    }
+                }
+            }
+        }
 
         let mut is_frozen = wallet.as_ref().is_some_and(|w| w.is_frozen);
         let mut max_per_tx = None;
         let mut balances = Vec::new();
         if deployed {
-            if let Ok((chain_frozen, chain_max)) = self
-                .rpc
-                .read_turq_account_policy(self.relayer.g_address(), c_address)
-                .await
-            {
+            let caller = self.relayer.g_address();
+            let (policy_res, xlm_res, usdc_res) = tokio::join!(
+                self.rpc.read_turq_account_policy(caller, c_address),
+                self.rpc
+                    .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
+                self.rpc
+                    .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
+            );
+
+            if let Ok((chain_frozen, chain_max)) = policy_res {
                 is_frozen = is_frozen || chain_frozen;
                 max_per_tx = chain_max;
             }
 
-            if let Ok(xlm_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), NATIVE_XLM_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(xlm_bal) = xlm_res {
                 balances.push(BalanceEntry {
                     asset: "XLM".to_owned(),
                     sac_address: NATIVE_XLM_SAC_TESTNET.to_owned(),
@@ -135,11 +150,7 @@ impl AppState {
                 });
             }
 
-            if let Ok(usdc_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), USDC_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(usdc_bal) = usdc_res {
                 if usdc_bal.as_i128() > 0 {
                     balances.push(BalanceEntry {
                         asset: "USDC".to_owned(),
@@ -245,40 +256,21 @@ impl AppState {
             "memo": &input.memo,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::Transfer,
-                asset_or_contract: input.asset_sac.clone(),
-                method: "transfer".to_owned(),
-                recipient: Some(input.recipient.clone()),
-                amount_stroops: input.amount_stroops,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
-                )
-            })?;
-
-        self.emit_approval_event(&record);
-
-        Ok(ProposeActionOutput {
-            approval_url: self.approval_url(&record.approval_id),
-            approval_id: record.approval_id,
-            status: ApprovalStatus::PendingApproval,
-            risk_flags: record.risk_flags,
-            expires_at: record.expires_at,
-            summary: record.summary,
+        self.persist_and_emit_proposal(NewApprovalParams {
+            c_address: token.c_address.clone(),
+            token_id: token.token_id.clone(),
+            kind: ApprovalKind::Transfer,
+            asset_or_contract: input.asset_sac.clone(),
+            method: "transfer".to_owned(),
+            recipient: Some(input.recipient.clone()),
+            amount_stroops: input.amount_stroops,
+            args_json,
+            unsigned_xdr,
+            risk_flags,
+            summary,
+            ttl_secs: self.config.approval_ttl_secs,
         })
+        .await
     }
 
     /// Evaluates policy, simulates in Recording Mode, and queues a Soroban contract-call approval.
@@ -315,12 +307,8 @@ impl AppState {
             ));
         }
 
-        let mut encoded_args = Vec::with_capacity(input.args.len());
-        for arg in &input.args {
-            let val = encode_contract_call_arg(arg)
-                .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
-            encoded_args.push(val);
-        }
+        let encoded_args = encode_contract_call_args(&input.args)
+            .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
 
         // Bind value for SEP-41 transfer/approve/deposit to max(estimated, arg[2]).
         let mut effective_value = input.estimated_value_stroops;
@@ -388,29 +376,33 @@ impl AppState {
             "reason": &input.reason,
         });
 
-        let record = self
-            .db
-            .insert_approval(NewApprovalParams {
-                c_address: token.c_address.clone(),
-                token_id: token.token_id.clone(),
-                kind: ApprovalKind::ContractCall,
-                asset_or_contract: input.contract_id.clone(),
-                method: input.method.clone(),
-                recipient: None,
-                amount_stroops: effective_value,
-                args_json,
-                unsigned_xdr,
-                risk_flags,
-                summary,
-                ttl_secs: self.config.approval_ttl_secs,
-            })
-            .await
-            .map_err(|_| {
-                (
-                    McpErrorCode::InvalidInput,
-                    "failed to persist proposal".to_owned(),
-                )
-            })?;
+        self.persist_and_emit_proposal(NewApprovalParams {
+            c_address: token.c_address.clone(),
+            token_id: token.token_id.clone(),
+            kind: ApprovalKind::ContractCall,
+            asset_or_contract: input.contract_id.clone(),
+            method: input.method.clone(),
+            recipient: None,
+            amount_stroops: effective_value,
+            args_json,
+            unsigned_xdr,
+            risk_flags,
+            summary,
+            ttl_secs: self.config.approval_ttl_secs,
+        })
+        .await
+    }
+
+    async fn persist_and_emit_proposal(
+        &self,
+        params: NewApprovalParams,
+    ) -> Result<ProposeActionOutput, (McpErrorCode, String)> {
+        let record = self.db.insert_approval(params).await.map_err(|_| {
+            (
+                McpErrorCode::InvalidInput,
+                "failed to persist proposal".to_owned(),
+            )
+        })?;
 
         self.emit_approval_event(&record);
 
@@ -438,7 +430,7 @@ pub(crate) fn stellar_lab_tx_url(tx_hash: &str) -> String {
     format!("https://stellar.expert/explorer/testnet/tx/{tx_hash}")
 }
 
-fn short_addr(addr: &str) -> String {
+pub(crate) fn short_addr(addr: &str) -> String {
     if addr.len() <= 12 {
         addr.to_owned()
     } else {
