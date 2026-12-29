@@ -18,7 +18,12 @@ import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { openWalletInFullTab } from "@/lib/extension-bridge";
-import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops";
+import {
+  ACCOUNT_MENU_SR_LABEL,
+  formatAccountMenuLabel,
+  stellarExpertContractUrl,
+  truncateStrKey,
+} from "@/lib/stroops";
 import { useDisclosurePopover } from "@/lib/use-disclosure-popover";
 
 export function AccountMenu() {
@@ -70,10 +75,12 @@ export function AccountMenu() {
         ref={triggerRef}
         {...triggerProps}
         data-testid="account-menu-trigger"
-        aria-label="Account menu"
         className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full border border-hairline bg-well pl-1 pr-2 text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
       >
-        <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[10px] font-semibold tracking-tight text-on-secondary-container">
+        <span
+          aria-hidden="true"
+          className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[10px] font-semibold tracking-tight text-on-secondary-container"
+        >
           <span translate="no">{avatarInitials}</span>
           <span
             aria-hidden="true"
@@ -83,8 +90,9 @@ export function AccountMenu() {
           />
         </span>
         <span className="min-w-0 truncate font-mono text-[11px] text-ink" translate="no">
-          {truncateStrKey(identity.c_address, 4, 3)}
+          {formatAccountMenuLabel(identity.c_address)}
         </span>
+        <span className="sr-only">{` ${ACCOUNT_MENU_SR_LABEL}`}</span>
         <ChevronDown
           className={`h-3 w-3 shrink-0 text-muted transition-transform duration-150 ${
             open ? "rotate-180" : ""

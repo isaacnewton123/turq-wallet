@@ -17,7 +17,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useTurqTheme } from "@/components/theme-toggle";
-import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops";
+import {
+  ACCOUNT_MENU_SR_LABEL,
+  formatAccountMenuLabel,
+  stellarExpertContractUrl,
+  truncateStrKey,
+} from "@/lib/stroops";
 import { useDisclosurePopover } from "@/lib/use-disclosure-popover";
 import { useWallet } from "@/context/wallet-context";
 
@@ -63,10 +68,12 @@ export function AccountMenu() {
         ref={triggerRef}
         {...triggerProps}
         data-testid="account-menu-trigger"
-        aria-label="Account menu"
         className="inline-flex h-10 max-w-[calc(100vw-8.5rem)] min-w-0 items-center gap-2 rounded-full border border-hairline bg-well pl-1.5 pr-3 text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
       >
-        <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold tracking-tight text-on-secondary-container">
+        <span
+          aria-hidden="true"
+          className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold tracking-tight text-on-secondary-container"
+        >
           <span translate="no">{avatarInitials}</span>
           <span
             aria-hidden="true"
@@ -76,8 +83,9 @@ export function AccountMenu() {
           />
         </span>
         <span className="min-w-0 truncate font-mono text-xs text-ink" translate="no">
-          {truncateStrKey(identity.c_address, 4, 4)}
+          {formatAccountMenuLabel(identity.c_address)}
         </span>
+        <span className="sr-only">{` ${ACCOUNT_MENU_SR_LABEL}`}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ${
             open ? "rotate-180" : ""
