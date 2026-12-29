@@ -153,8 +153,7 @@ export async function buildSimulatedCallXdr(params: {
   method: "deposit" | "withdraw";
   args: xdr.ScVal[];
 }): Promise<string> {
-  const server = createRpcServer();
-  const account = await server.getAccount(params.relayerAddress);
+  const account = new Account(params.relayerAddress, "0");
   const tx = new TransactionBuilder(account, {
     fee: "100",
     networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
