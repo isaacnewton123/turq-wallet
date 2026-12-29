@@ -1,5 +1,5 @@
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { FullReviewScaffold } from "@/components/full-approval-screen";
 import {
   ReviewErrorBox,
@@ -47,6 +47,7 @@ export function AgentPairView() {
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
+  const expirationGroupName = useId();
 
   useEffect(() => {
     if (!pairingId) {
@@ -362,25 +363,36 @@ export function AgentPairView() {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-ink">Expires after</span>
+              <fieldset className="min-w-0 border-0 p-0">
+                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
+                  Expires after
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
-                  {EXPIRATION_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => setTtlSeconds(opt.seconds)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                        ttlSeconds === opt.seconds
-                          ? "bg-tab-active text-ink"
-                          : "border border-hairline bg-card text-muted hover:text-ink"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                  {EXPIRATION_OPTIONS.map((opt) => {
+                    const active = ttlSeconds === opt.seconds;
+                    return (
+                      <label
+                        key={opt.seconds}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
+                          active
+                            ? "bg-tab-active text-ink"
+                            : "border border-hairline bg-card text-muted hover:text-ink"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={expirationGroupName}
+                          value={opt.seconds}
+                          checked={active}
+                          onChange={() => setTtlSeconds(opt.seconds)}
+                          className="sr-only"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
-              </div>
+              </fieldset>
 
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-medium text-ink">Granted scopes</span>

@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { getToggleButtonProps, getToggleGroupProps } from "./lib/a11y-controls";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -514,7 +515,10 @@ export default function App() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div
+            {...getToggleGroupProps("Select vault asset")}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          >
             {(["xlm", "usdc"] as const).map((key) => {
               const cfg = VAULT_ASSETS[key];
               const vaultBal = key === "xlm" ? balances.vaultXlmStroops : balances.vaultUsdcStroops;
@@ -524,6 +528,7 @@ export default function App() {
                 <button
                   key={key}
                   type="button"
+                  {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
                   onClick={() => setVaultAsset(key)}
                   className={`flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors ${
@@ -555,9 +560,13 @@ export default function App() {
 
         <section className="pulse-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+            <div
+              {...getToggleGroupProps("Vault action")}
+              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
+            >
               <button
                 type="button"
+                {...getToggleButtonProps(vaultAction === "deposit")}
                 data-testid="pulse-action-deposit"
                 onClick={() => setVaultAction("deposit")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
@@ -568,6 +577,7 @@ export default function App() {
               </button>
               <button
                 type="button"
+                {...getToggleButtonProps(vaultAction === "withdraw")}
                 data-testid="pulse-action-withdraw"
                 onClick={() => setVaultAction("withdraw")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
