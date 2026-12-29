@@ -9,7 +9,7 @@ import { SendSignView } from "@/components/views/send-sign-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-context";
 import { WalletProvider } from "@/context/wallet-context";
-import type { ExtensionSurface } from "@/lib/types";
+import type { ExtensionSurface } from "@/lib/extension-types";
 
 function ActiveRouteView() {
   const { pathname } = useExtensionRouter();

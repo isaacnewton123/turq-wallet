@@ -12,8 +12,8 @@ import {
   readOnboardingDraft,
   saveOnboardingDraft,
 } from "@/lib/extension-bridge";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
-import type { PublicWalletIdentity } from "@/lib/types";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+import type { PublicWalletIdentity } from "@turq/wallet-core";
 
 type FlowMode = "create" | "import";
 

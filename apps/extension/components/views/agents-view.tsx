@@ -28,12 +28,8 @@ import {
   isValidRecipientAddress,
   parseUnits7ToStroops,
   stellarLabTxUrl,
-} from "@/lib/stroops";
-import type {
-  CreateTokenResponse,
-  ScopedTokenSummary,
-  TokenScope,
-} from "@/lib/types";
+} from "@turq/wallet-core";
+import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "@turq/wallet-core";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "read:balances", label: "View balances" },

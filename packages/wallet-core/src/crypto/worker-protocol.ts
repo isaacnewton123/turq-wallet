@@ -1,4 +1,4 @@
-import type { PublicWalletIdentity } from "@/lib/types";
+import type { PublicWalletIdentity } from "../types";
 
 export type VaultWorkerStatus = "no_vault" | "locked" | "unlocked";
 
@@ -82,4 +82,5 @@ export type WorkerRequestMessage = WorkerMethod & { id: string };
 
 export type WorkerResponseMessage =
   | { id: string; ok: true; result: unknown }
-  | { id: string; ok: false; error: string };
+  | { id: string; ok: false; error: string }
+  | { id: "__event_locked__"; ok: true; result: VaultStatusSnapshot };

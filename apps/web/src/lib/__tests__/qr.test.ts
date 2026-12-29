@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateQrSvg } from "@/lib/qr";
+import { generateQrSvg } from "@turq/wallet-core";
 
 describe("QR SVG generator", () => {
   it("renders a valid white-backed SVG for a 56-character C... address and rejects empty input", async () => {

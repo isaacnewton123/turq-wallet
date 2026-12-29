@@ -8,7 +8,7 @@ import {
   validateCallbackUrl,
   validateIncomingPostMessageRequest,
   type TurqConnectRequestPayload,
-} from "@/lib/turq-connect";
+} from "@turq/wallet-core";
 
 describe("Turq Connect protocol & security validation", () => {
   it("encodes and decodes base64url request payloads cleanly", () => {

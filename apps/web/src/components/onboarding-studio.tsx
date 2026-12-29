@@ -7,8 +7,8 @@ import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
-import type { PublicWalletIdentity } from "@/lib/types";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+import type { PublicWalletIdentity } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 type FlowMode = "create" | "import";

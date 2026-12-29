@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
-import { encodeTypedScVal } from "@/lib/stellar-xdr";
+import { encodeTypedScVal } from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   formatFriendlyAmount,
@@ -13,8 +13,8 @@ import {
   isValidRecipientAddress,
   orderedWalletBalances,
   parseUnits7ToStroops,
-} from "@/lib/stroops";
-import type { BalanceEntry, RiskFlag } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { BalanceEntry, RiskFlag } from "@turq/wallet-core";
 
 const AMOUNT_PRESETS = [
   { label: "25%", pct: 25 },

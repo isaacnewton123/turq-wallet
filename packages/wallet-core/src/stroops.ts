@@ -1,5 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
-import type { ApprovalStatus, BalanceEntry, RiskFlag } from "@/lib/types";
+import type { ApprovalStatus, BalanceEntry, RiskFlag } from "./types";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 export const MAX_I128 = (1n << 127n) - 1n;
@@ -12,6 +12,9 @@ export const USDC_ISSUER_TESTNET =
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 export const DEFAULT_TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
+export const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:4000";
+export const DEFAULT_PROD_API_URL = "https://api.turqwallet.xyz";
+export const DEFAULT_WEB_APP_URL = "https://app.turqwallet.xyz";
 
 export function parseUnits7ToStroops(input: string, allowZero = false): bigint {
   const trimmed = input.trim();
@@ -21,7 +24,7 @@ export function parseUnits7ToStroops(input: string, allowZero = false): bigint {
   if (!/^\d+(\.\d+)?$/.test(trimmed)) {
     throw new Error("Amount must be a plain base-10 decimal number (up to 7 decimal places)");
   }
-  const [wholePart, fracPart = ""] = trimmed.split(".");
+  const [wholePart = "0", fracPart = ""] = trimmed.split(".");
   if (fracPart.length > 7) {
     throw new Error("Stellar supports at most 7 decimal places (1 stroop = 0.0000001)");
   }
@@ -43,6 +46,18 @@ export function formatStroopsToUnits7(stroops: string | bigint): string {
   const whole = abs / STROOPS_PER_UNIT;
   const frac = (abs % STROOPS_PER_UNIT).toString().padStart(7, "0");
   return `${negative ? "-" : ""}${whole.toString()}.${frac}`;
+}
+
+/** Formats integer stroops trimming trailing fractional zeros (and decimal point if whole). */
+export function formatStroopsExact(stroops: string | bigint): string {
+  const raw = typeof stroops === "bigint" ? stroops : BigInt(stroops.trim() || "0");
+  const negative = raw < 0n;
+  const abs = negative ? -raw : raw;
+  const whole = abs / STROOPS_PER_UNIT;
+  const frac = abs % STROOPS_PER_UNIT;
+  const fracStr = frac.toString().padStart(7, "0").replace(/0+$/, "");
+  const sign = negative ? "-" : "";
+  return fracStr ? `${sign}${whole.toString()}.${fracStr}` : `${sign}${whole.toString()}`;
 }
 
 /** Formats integer stroops for consumer display with commas and trimmable decimals (minimum 2 digits). */

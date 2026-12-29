@@ -13,7 +13,7 @@ import {
   truncateStrKey,
   USDC_ISSUER_TESTNET,
   USDC_SAC_TESTNET,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 
 describe("integer stroop math and StrKey helpers", () => {
   it("parses exact 7-decimal units to integer BigInt stroops without float drift", () => {

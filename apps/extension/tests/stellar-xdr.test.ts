@@ -9,12 +9,12 @@ import {
   extractWalletAuthPayloads,
   hexToBytes,
   injectWalletAuthSignatures,
-} from "@/lib/stellar-xdr";
+} from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   isValidCAddress,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 

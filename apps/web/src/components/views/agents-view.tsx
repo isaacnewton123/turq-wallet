@@ -29,12 +29,12 @@ import {
   isValidRecipientAddress,
   parseUnits7ToStroops,
   stellarLabTxUrl,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 import type {
   CreateTokenResponse,
   ScopedTokenSummary,
   TokenScope,
-} from "@/lib/types";
+} from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [

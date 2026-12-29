@@ -22,8 +22,8 @@ import {
   friendlyAssetMeta,
   orderedWalletBalances,
   stellarExpertTxUrl,
-} from "@/lib/stroops";
-import type { ActivitySource, ApprovalStatus, BalanceEntry } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ActivitySource, ApprovalStatus, BalanceEntry } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 type HomeTab = "tokens" | "activity";

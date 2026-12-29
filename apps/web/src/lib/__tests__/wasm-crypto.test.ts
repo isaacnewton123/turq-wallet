@@ -14,13 +14,15 @@ import {
   wasm_sign_soroban_auth,
   wasm_unlock_vault,
   wasm_verify_offchain_message,
-} from "@/lib/wasm/turq_crypto";
+} from "@turq/wallet-core/wasm";
 
 const SAMPLE_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TESTNET = "Test SDF Network ; September 2015";
 
 function initTestWasm() {
-  const wasmBytes = readFileSync(resolve(process.cwd(), "src/lib/wasm/turq_crypto_bg.wasm"));
+  const wasmBytes = readFileSync(
+    resolve(process.cwd(), "../../packages/wallet-core/wasm/turq_crypto_bg.wasm"),
+  );
   initSync({ module: wasmBytes });
 }
 

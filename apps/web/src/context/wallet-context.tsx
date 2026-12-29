@@ -13,21 +13,21 @@ import { xdr } from "@stellar/stellar-sdk";
 import { ToastViewport } from "@/components/toast-viewport";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import type { VaultWorkerStatus } from "@/lib/crypto/worker-protocol";
-import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
+import type { VaultWorkerStatus } from "@turq/wallet-core";
+import { deriveBootstrapFactoryId } from "@turq/wallet-core";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
   stellarLabTxUrl,
-} from "@/lib/stroops";
+} from "@turq/wallet-core";
 import {
   enqueueToast,
   removeToast,
   type AnnounceNoticeOptions,
   type ToastKind,
   type ToastMessage,
-} from "@/lib/toast-queue";
+} from "@turq/wallet-core";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
@@ -37,7 +37,7 @@ import type {
   RiskFlag,
   SponsorTxResponse,
   WalletActivityItem,
-} from "@/lib/types";
+} from "@turq/wallet-core";
 
 export type ApprovalModalTarget =
   | {

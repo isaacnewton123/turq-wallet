@@ -18,7 +18,7 @@ import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
 import { openWalletInFullTab } from "@/lib/extension-bridge";
-import { stellarExpertContractUrl, truncateStrKey } from "@/lib/stroops";
+import { stellarExpertContractUrl, truncateStrKey } from "@turq/wallet-core";
 
 export function AccountMenu() {
   const { pathname, fullPath, push } = useExtensionRouter();

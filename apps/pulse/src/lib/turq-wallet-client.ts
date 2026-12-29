@@ -1,16 +1,10 @@
+import { encodeConnectPayload } from "@turq/wallet-core";
 import { STELLAR_TESTNET_PASSPHRASE, getWebWalletUrl } from "./constants";
 import type { TurqAccount, TurqSignedTransaction } from "../vite-env";
 
-export type WalletConnectionMode = "extension" | "web";
+export { encodeConnectPayload };
 
-export function encodeConnectPayload(payload: Record<string, unknown>): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  let binary = "";
-  for (const b of bytes) {
-    binary += String.fromCharCode(b);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
+export type WalletConnectionMode = "extension" | "web";
 
 export function isExtensionInstalled(): boolean {
   return typeof window !== "undefined" && Boolean(window.turq?.isTurq);

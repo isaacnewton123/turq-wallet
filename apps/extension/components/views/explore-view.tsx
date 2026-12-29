@@ -2,7 +2,7 @@ import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError, turqApi } from "@/lib/api-client";
-import type { DappEntry } from "@/lib/types";
+import type { DappEntry } from "@turq/wallet-core";
 
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);

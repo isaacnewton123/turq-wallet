@@ -24,15 +24,15 @@ import {
   getConnectedSites,
 } from "@/lib/extension-bridge";
 import { getCachedEndpoints, saveStoredEndpoints } from "@/lib/runtime-config";
-import { encodeTypedScVal } from "@/lib/stellar-xdr";
+import { encodeTypedScVal } from "@turq/wallet-core";
 import {
   DEFAULT_LOCAL_API_URL,
   DEFAULT_PROD_API_URL,
   DEFAULT_TESTNET_RPC_URL,
   formatFriendlyAmount,
   parseUnits7ToStroops,
-} from "@/lib/stroops";
-import type { ConnectedSiteRecord } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ConnectedSiteRecord } from "@/lib/extension-types";
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 5, label: "5m" },

@@ -2,7 +2,7 @@
 
 import { Check, Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
-import { truncateStrKey } from "@/lib/stroops";
+import { truncateStrKey } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 interface AddressPillProps {

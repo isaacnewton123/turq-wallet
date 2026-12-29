@@ -19,16 +19,16 @@ import {
   encodeTypedScVal,
   runRecordingSimulation,
   signAndEnforceEnvelope,
-} from "@/lib/stellar-xdr";
+} from "@turq/wallet-core";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatStroopsToUnits7,
   friendlyRiskMeta,
   stellarLabTxUrl,
   truncateStrKey,
-} from "@/lib/stroops";
-import type { AnnounceNoticeOptions, ToastKind } from "@/lib/toast-queue";
-import type { PublicWalletIdentity, RiskFlag } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { AnnounceNoticeOptions, ToastKind } from "@turq/wallet-core";
+import type { PublicWalletIdentity, RiskFlag } from "@turq/wallet-core";
 import {
   type ApprovalModalTarget,
   getApprovalDefaults,

@@ -14,16 +14,19 @@ import {
   wasm_sign_soroban_auth,
   wasm_unlock_vault,
   wasm_verify_offchain_message,
-} from "@/lib/wasm/turq_crypto";
-import { deriveBootstrapFactoryId } from "@/lib/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+} from "@turq/wallet-core/wasm";
+import { deriveBootstrapFactoryId } from "@turq/wallet-core";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
 
 const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
 const TEST_PASSPHRASE = "correct horse battery staple 2026";
 
 beforeAll(async () => {
-  const wasmPath = path.resolve(__dirname, "../public/wasm/turq_crypto_bg.wasm");
+  const wasmPath = path.resolve(
+    __dirname,
+    "../../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
+  );
   const bytes = await readFile(wasmPath);
   initSync({ module: bytes });
 });

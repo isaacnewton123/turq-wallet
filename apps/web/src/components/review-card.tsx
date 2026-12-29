@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { formatActionableError } from "@/lib/api-client";
-import { truncateStrKey } from "@/lib/stroops";
+import { truncateStrKey } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 interface ReviewCardProps {

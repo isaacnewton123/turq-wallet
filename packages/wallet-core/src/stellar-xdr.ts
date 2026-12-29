@@ -16,7 +16,7 @@ import {
   DEFAULT_TESTNET_RPC_URL,
   STELLAR_TESTNET_PASSPHRASE,
   isValidRecipientAddress,
-} from "@/lib/stroops";
+} from "./stroops";
 
 export interface PayloadToSign {
   index: number;
@@ -43,11 +43,13 @@ export interface ContractSpecFunction {
   inputs: Array<{ name: string; type: string }>;
 }
 
-function bytesToHex(bytes: Uint8Array): string {
+const textEncoder = new TextEncoder();
+
+export function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function hexToBytes(hexStr: string): Uint8Array {
+export function hexToBytes(hexStr: string): Uint8Array {
   const clean = hexStr.trim().replace(/^0x/i, "");
   if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
     throw new Error("Expected even-length hexadecimal bytes");
@@ -90,8 +92,8 @@ export function deriveBootstrapFactoryId(
   relayerGAddress: string,
   networkPassphrase = STELLAR_TESTNET_PASSPHRASE,
 ): string {
-  const networkId = Buffer.from(hash(Buffer.from(networkPassphrase, "utf8")));
-  const salt = Buffer.from(hash(Buffer.from("turq:bootstrap:factory:v1", "utf8")));
+  const networkId = hash(textEncoder.encode(networkPassphrase));
+  const salt = hash(textEncoder.encode("turq:bootstrap:factory:v1"));
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
       networkId,
@@ -103,8 +105,8 @@ export function deriveBootstrapFactoryId(
       ),
     }),
   );
-  const contractIdBytes = hash(Buffer.from(preimage.toXDR()));
-  return StrKey.encodeContract(Buffer.from(contractIdBytes));
+  const contractIdBytes = hash(preimage.toXDR());
+  return StrKey.encodeContract(contractIdBytes);
 }
 
 export function encodeTypedScVal(argType: string, rawValue: unknown): xdr.ScVal {
@@ -148,10 +150,10 @@ export function encodeTypedScVal(argType: string, rawValue: unknown): xdr.ScVal 
       if (bytes.length !== 32) {
         throw new Error(`bytesN32 requires 32 bytes (64 hex chars), got ${bytes.length}`);
       }
-      return xdr.ScVal.scvBytes(Buffer.from(bytes));
+      return xdr.ScVal.scvBytes(bytes);
     }
     case "bytes":
-      return xdr.ScVal.scvBytes(Buffer.from(hexToBytes(String(rawValue ?? ""))));
+      return xdr.ScVal.scvBytes(hexToBytes(String(rawValue ?? "")));
     case "void":
       return xdr.ScVal.scvVoid();
     case "option_i128": {
@@ -190,7 +192,7 @@ function normalizeReadableValue(val: unknown): unknown {
   if (typeof val === "bigint") {
     return val.toString();
   }
-  if (val instanceof Uint8Array || Buffer.isBuffer(val)) {
+  if (val instanceof Uint8Array) {
     return bytesToHex(val);
   }
   if (Array.isArray(val)) {
@@ -236,10 +238,11 @@ function getInvokeOp(env: xdr.TransactionEnvelope): xdr.InvokeHostFunctionOp {
     throw new Error("Expected TransactionV1Envelope");
   }
   const ops = env.v1.tx.operations;
-  if (ops.length !== 1 || ops[0].body.type !== "invokeHostFunction") {
+  const firstOp = ops[0];
+  if (ops.length !== 1 || !firstOp || firstOp.body.type !== "invokeHostFunction") {
     throw new Error("Expected single-operation InvokeHostFunction transaction");
   }
-  return ops[0].body.invokeHostFunctionOp;
+  return firstOp.body.invokeHostFunctionOp;
 }
 
 function withUpdatedAuths(
@@ -253,6 +256,9 @@ function withUpdatedAuths(
   const v1 = env.v1;
   const invokeOp = getInvokeOp(env);
   const firstOp = v1.tx.operations[0];
+  if (!firstOp) {
+    throw new Error("Expected single-operation InvokeHostFunction transaction");
+  }
   const newOp = new xdr.Operation({
     sourceAccount: firstOp.sourceAccount,
     body: xdr.OperationBody.invokeHostFunction(
@@ -335,6 +341,7 @@ export function extractWalletAuthPayloads(
 
   for (let i = 0; i < invokeOp.auth.length; i++) {
     const entry = invokeOp.auth[i];
+    if (!entry) continue;
     const addr = getCredentialAddressStr(entry);
     if (addr !== walletCAddress) {
       nextAuths.push(entry);
@@ -345,7 +352,7 @@ export function extractWalletAuthPayloads(
       expirationLedger,
       networkPassphrase,
     );
-    const payload32 = hash(Buffer.from(preimage.toXDR()));
+    const payload32 = hash(preimage.toXDR());
     nextAuths.push(
       new xdr.SorobanAuthorizationEntry({
         credentials: replaceCredentialsExpiry(entry.credentials, expirationLedger),
@@ -375,7 +382,7 @@ export function injectWalletAuthSignatures(
   const nextAuths = invokeOp.auth.map((entry, idx) => {
     const item = byIndex.get(idx);
     if (!item) return entry;
-    const sigBytes = Buffer.from(hexToBytes(item.signatureHex));
+    const sigBytes = hexToBytes(item.signatureHex);
     if (sigBytes.length !== 3309) {
       throw new Error(`Expected 3,309-byte ML-DSA-65 signature, got ${sigBytes.length}`);
     }
@@ -530,7 +537,7 @@ export async function signAndEnforceEnvelope(params: {
       entry,
       async (_preimage, payload) => {
         const sigHex = await params.signPayloadHex(bytesToHex(payload));
-        const sigBytes = Buffer.from(hexToBytes(sigHex));
+        const sigBytes = hexToBytes(sigHex);
         return { signatureScVal: xdr.ScVal.scvBytes(sigBytes) };
       },
       params.expirationLedger,
@@ -600,16 +607,16 @@ export async function inspectContractFunctions(
     if (!codeEntry || codeEntry.type !== "contractCode") {
       return [];
     }
-    const wasmBytes = codeEntry.contractCode.code;
-    const mod = await WebAssembly.compile(new Uint8Array(wasmBytes));
+    const wasmBytes = new Uint8Array(codeEntry.contractCode.code);
+    const mod = await WebAssembly.compile(wasmBytes);
     const sections = WebAssembly.Module.customSections(mod, "contractspecv0");
     const out: ContractSpecFunction[] = [];
     for (const sec of sections) {
       let offset = 0;
-      const buf = Buffer.from(sec);
-      while (offset < buf.length) {
+      const bytes = new Uint8Array(sec);
+      while (offset < bytes.length) {
         try {
-          const slice = buf.subarray(offset);
+          const slice = bytes.subarray(offset);
           const spec = xdr.ScSpecEntry.fromXDR(slice);
           const byteLen = spec.toXDR().length;
           offset += byteLen;
@@ -716,7 +723,6 @@ export function buildClassicMigrationXdrAndCli(params: {
   };
 }
 
-/** Returns latest ledger + 60 as the auth signature expiration, falling back to 60,000 if RPC lookup fails. */
 export async function resolveExpirationLedger(rpcUrl: string): Promise<number> {
   try {
     const latest = await createRpcServer(rpcUrl).getLatestLedger();

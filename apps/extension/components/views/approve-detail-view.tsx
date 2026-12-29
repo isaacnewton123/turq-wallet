@@ -14,7 +14,7 @@ import { useWallet } from "@/context/wallet-context";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import { resolveExpirationLedger, signAndEnforceEnvelope } from "@/lib/stellar-xdr";
+import { resolveExpirationLedger, signAndEnforceEnvelope } from "@turq/wallet-core";
 import {
   STELLAR_TESTNET_PASSPHRASE,
   formatFriendlyAmount,
@@ -22,8 +22,8 @@ import {
   friendlyAssetMeta,
   friendlyRiskMeta,
   stellarLabTxUrl,
-} from "@/lib/stroops";
-import type { ApprovalItemResponse } from "@/lib/types";
+} from "@turq/wallet-core";
+import type { ApprovalItemResponse } from "@turq/wallet-core";
 
 export function ApproveDetailView() {
   const { searchParams, push } = useExtensionRouter();

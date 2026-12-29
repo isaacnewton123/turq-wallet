@@ -147,7 +147,7 @@ stellar contract build
 cargo test --workspace
 
 # 3. Build and test browser WASM crypto crate
-wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 wasm-pack test --headless --chrome crates/turq-crypto
 
 # 4. Formatting and strict static analysis (zero warnings)
@@ -155,9 +155,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
 # 5. Frontend lint, typecheck, unit tests, build, and E2E
+pnpm --filter @turq/wallet-core typecheck
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
-cd apps/extension && bun run compile && bun run test && bun run build:all
-cd apps/pulse && bun run typecheck && bun run test && bun run build
+cd apps/extension && pnpm compile && pnpm test && pnpm build:all
+cd apps/pulse && pnpm typecheck && pnpm test && pnpm build
 
 # 6. Mintlify documentation validation
 cd mintlify && mint validate && mint broken-links

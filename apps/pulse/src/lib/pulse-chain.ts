@@ -8,6 +8,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { createRpcServer } from "@turq/wallet-core";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   NATIVE_XLM_SAC_TESTNET,
@@ -40,10 +41,8 @@ export interface SponsorResult {
   explorerUrl: string;
 }
 
-function createRpcServer(): rpc.Server {
-  const rpcUrl = getStellarRpcUrl();
-  const allowHttp = rpcUrl.startsWith("http://");
-  return new rpc.Server(rpcUrl, { allowHttp });
+function createPulseRpcServer(): rpc.Server {
+  return createRpcServer(getStellarRpcUrl());
 }
 
 export async function fetchPulseHealth(): Promise<PulseHealthInfo> {
@@ -107,7 +106,7 @@ export async function fetchAllBalances(params: {
   pulseContractId: string;
   relayerAddress: string;
 }): Promise<PulseBalances> {
-  const server = createRpcServer();
+  const server = createPulseRpcServer();
   const userSc = Address.fromString(params.userCAddress).toScVal();
   const xlmSc = Address.fromString(NATIVE_XLM_SAC_TESTNET).toScVal();
   const usdcSc = Address.fromString(USDC_SAC_TESTNET).toScVal();
@@ -153,7 +152,7 @@ export async function buildSimulatedCallXdr(params: {
   method: "deposit" | "withdraw";
   args: xdr.ScVal[];
 }): Promise<string> {
-  const server = createRpcServer();
+  const server = createPulseRpcServer();
   const account = await server.getAccount(params.relayerAddress);
   const tx = new TransactionBuilder(account, {
     fee: "100",

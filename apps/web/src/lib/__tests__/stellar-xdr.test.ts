@@ -10,8 +10,8 @@ import {
   getAddressCreds,
   injectWalletAuthSignatures,
   inspectSorobanTransactionXdr,
-} from "@/lib/stellar-xdr";
-import { NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE } from "@/lib/stroops";
+} from "@turq/wallet-core";
+import { NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";

@@ -13,8 +13,8 @@ import {
 } from "@/components/review-card";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import { formatFriendlyAmount, parseUnits7ToStroops } from "@/lib/stroops";
-import type { PairingSessionPublic, TokenScope } from "@/lib/types";
+import { formatFriendlyAmount, parseUnits7ToStroops } from "@turq/wallet-core";
+import type { PairingSessionPublic, TokenScope } from "@turq/wallet-core";
 import { useWallet } from "@/context/wallet-context";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [

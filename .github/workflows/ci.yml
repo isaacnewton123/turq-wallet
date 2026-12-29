@@ -80,7 +80,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../apps/web/src/lib/wasm
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 
       - name: Build turq-server binary for E2E verification
         run: cargo build -p turq-server --locked
@@ -109,7 +109,7 @@ jobs:
             target/wasm32v1-none/release/turq_account.wasm
             target/wasm32v1-none/release/turq_factory.wasm
             target/wasm32v1-none/release/turq_pulse.wasm
-            apps/web/src/lib/wasm/
+            packages/wallet-core/wasm/
             target/debug/turq-server
 
   web-wallet:
@@ -142,9 +142,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install web dependencies
+      - name: Install workspace dependencies
+        working-directory: .
         run: pnpm install --frozen-lockfile
 
       - name: Install e2e Chromium browser
@@ -180,26 +181,46 @@ jobs:
 
   extension-and-pulse:
     name: Browser Extension & TurqPulse
+    needs: rust-soroban-wasm
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Download Rust, Soroban & WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: ${{ github.workspace }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify packages/wallet-core
+        run: pnpm --filter @turq/wallet-core typecheck
 
       - name: Verify apps/extension
         working-directory: apps/extension
         run: |
-          bun install --frozen-lockfile
-          bun run compile
-          bun run test
-          bun run build:all
+          pnpm compile
+          pnpm test
+          pnpm build:all
 
       - name: Verify apps/pulse
         working-directory: apps/pulse
         run: |
-          bun install --frozen-lockfile
-          bun run typecheck
-          bun run test
-          bun run build
+          pnpm typecheck
+          pnpm test
+          pnpm build
