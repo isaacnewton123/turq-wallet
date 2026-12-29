@@ -751,10 +751,14 @@ struct ListApprovalsResponse {
 
 async fn list_approvals_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
     Query(query): Query<ApprovalsQuery>,
 ) -> Result<Json<ListApprovalsResponse>, AppError> {
     validate_c_address(&c_address)?;
+    verify_admin_request(&state.db, &headers, &method, &uri, &[], Some(&c_address)).await?;
     let status_filter = match query.status.as_deref() {
         Some(raw) if !raw.trim().is_empty() => Some(str_to_approval_status(raw.trim())?),
         _ => None,
@@ -769,9 +773,13 @@ async fn list_approvals_handler(
 
 async fn approval_stream_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
     validate_c_address(&c_address)?;
+    verify_admin_request(&state.db, &headers, &method, &uri, &[], Some(&c_address)).await?;
     let rx = state.sse_tx.subscribe();
 
     let initial = tokio_stream::once(Ok(Event::default()
@@ -804,13 +812,26 @@ struct ApprovalItemResponse {
 
 async fn get_approval_item_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(approval_id): Path<String>,
 ) -> Result<Json<ApprovalItemResponse>, AppError> {
+    let owner_c_address =
+        verify_admin_request(&state.db, &headers, &method, &uri, &[], None).await?;
+
     let rec = state
         .db
         .get_approval(&approval_id)
         .await?
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    if rec.c_address != owner_c_address {
+        return Err(AppError::not_found(
+            "NOT_FOUND",
+            "approval request not found",
+        ));
+    }
 
     let wallet = state
         .db

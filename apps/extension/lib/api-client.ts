@@ -207,19 +207,27 @@ export const turqApi = {
 
   async listApprovals(
     cAddress: string,
+    signProof: AdminProofSigner,
     status?: string,
     signal?: AbortSignal,
   ): Promise<ApprovalRecord[]> {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`;
+    const adminProof = await signProof("GET", path, "");
     const res = await apiRequest<{ approvals: ApprovalRecord[] }>(
-      `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`,
-      signal ? { signal } : undefined,
+      path,
+      signal ? { adminProof, signal } : { adminProof },
     );
     return res.approvals;
   },
 
-  getApprovalItem(approvalId: string): Promise<ApprovalItemResponse> {
-    return apiRequest(`/api/v1/approvals/item/${encodeURIComponent(approvalId)}`);
+  async getApprovalItem(
+    approvalId: string,
+    signProof: AdminProofSigner,
+  ): Promise<ApprovalItemResponse> {
+    const path = `/api/v1/approvals/item/${encodeURIComponent(approvalId)}`;
+    const adminProof = await signProof("GET", path, "");
+    return apiRequest(path, { adminProof });
   },
 
   submitApproval(
@@ -299,16 +307,42 @@ export const turqApi = {
 
   subscribeApprovalStream(
     cAddress: string,
+    signProof: AdminProofSigner,
     onEvent: (ev: ApprovalSseEvent) => void,
     onError?: () => void,
     onReconnect?: () => void,
   ): () => void {
-    const base = getTurqApiBaseUrl();
-    const es = new EventSource(`${base}/api/v1/approvals/${encodeURIComponent(cAddress)}/stream`);
-    let hadError = false;
-    const handler = (raw: MessageEvent) => {
+    const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}/stream`;
+    let closed = false;
+    let hadDisconnect = false;
+    let controller: AbortController | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const scheduleReconnect = () => {
+      if (closed) return;
+      const delayMs = Math.min(1000 * 2 ** attempt, 15_000);
+      attempt = Math.min(attempt + 1, 10);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, delayMs);
+    };
+
+    const dispatchBlock = (block: string) => {
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const rawLine of block.split("\n")) {
+        if (!rawLine || rawLine.startsWith(":")) continue;
+        if (rawLine.startsWith("event:")) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith("data:")) {
+          dataLines.push(rawLine.slice(5).trimStart());
+        }
+      }
+      if (eventName !== "approval" || dataLines.length === 0) return;
       try {
-        const parsed = JSON.parse(String(raw.data)) as ApprovalSseEvent;
+        const parsed = JSON.parse(dataLines.join("\n")) as ApprovalSseEvent;
         if (parsed?.approval_id) {
           onEvent(parsed);
         }
@@ -316,24 +350,84 @@ export const turqApi = {
         // Ignore keepalive or malformed frame
       }
     };
-    const handleOpen = () => {
-      if (hadError) {
-        hadError = false;
-        onReconnect?.();
+
+    const connect = async () => {
+      if (closed) return;
+      const currentController = new AbortController();
+      controller = currentController;
+      try {
+        const adminProof = await signProof("GET", path, "");
+        if (closed || currentController.signal.aborted) return;
+
+        const base = getTurqApiBaseUrl().replace(/\/+$/, "");
+        const resp = await fetch(`${base}${path}`, {
+          method: "GET",
+          headers: {
+            accept: "text/event-stream",
+            "x-turq-address": adminProof.address,
+            "x-turq-timestamp": String(adminProof.timestamp),
+            "x-turq-nonce": adminProof.nonce,
+            "x-turq-signature": adminProof.signatureHex,
+          },
+          cache: "no-store",
+          signal: currentController.signal,
+        });
+
+        if (!resp.ok || !resp.body) {
+          hadDisconnect = true;
+          onError?.();
+          if (resp.status === 401 || resp.status === 403) {
+            return;
+          }
+          scheduleReconnect();
+          return;
+        }
+
+        attempt = 0;
+        if (hadDisconnect) {
+          hadDisconnect = false;
+          onReconnect?.();
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+          let sepIdx = buffer.indexOf("\n\n");
+          while (sepIdx !== -1) {
+            const block = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            dispatchBlock(block);
+            sepIdx = buffer.indexOf("\n\n");
+          }
+        }
+
+        if (!closed) {
+          hadDisconnect = true;
+          scheduleReconnect();
+        }
+      } catch {
+        if (closed || currentController.signal.aborted) return;
+        hadDisconnect = true;
+        onError?.();
+        scheduleReconnect();
       }
     };
-    const handleError = () => {
-      hadError = true;
-      onError?.();
-    };
-    es.addEventListener("approval", handler as EventListener);
-    es.addEventListener("open", handleOpen);
-    es.addEventListener("error", handleError);
+
+    void connect();
+
     return () => {
-      es.removeEventListener("approval", handler as EventListener);
-      es.removeEventListener("open", handleOpen);
-      es.removeEventListener("error", handleError);
-      es.close();
+      closed = true;
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      controller?.abort();
+      controller = null;
     };
   },
 };

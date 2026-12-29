@@ -834,18 +834,19 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
         .await
         .expect("propose transfer");
 
-    let detail: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, prop.approval_id
-        ))
-        .send()
-        .await
-        .expect("detail")
-        .json()
-        .await
-        .expect("detail json");
+    let item_path = format!("/api/v1/approvals/item/{}", prop.approval_id);
+    let detail: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("detail")
+    .json()
+    .await
+    .expect("detail json");
     let unsigned_xdr = detail["unsigned_xdr"].as_str().expect("unsigned_xdr");
 
     // 1. Tamper signed XDR so InvokeContract sends 999_000_000 instead of 25_000_000
@@ -1143,6 +1144,220 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
         .await
         .expect("fund unreg");
     assert_eq!(fund_resp.status(), 404);
+}
+
+#[tokio::test]
+async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
+    use futures::StreamExt;
+    use std::time::Duration;
+
+    let harness = spawn_test_server(|_| {}).await;
+    let owner_kp = generate_test_keypair();
+    let other_kp = generate_test_keypair();
+
+    let deploy_owner: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": owner_kp.public_key_hex() }))
+        .send()
+        .await
+        .expect("deploy owner")
+        .json()
+        .await
+        .expect("deploy owner json");
+    let owner_c = deploy_owner["c_address"].as_str().unwrap().to_owned();
+
+    let deploy_other: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": other_kp.public_key_hex() }))
+        .send()
+        .await
+        .expect("deploy other")
+        .json()
+        .await
+        .expect("deploy other json");
+    let other_c = deploy_other["c_address"].as_str().unwrap().to_owned();
+
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &owner_c, 1_000_000_000)
+        .await;
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": owner_c,
+        "label": "Approval Read Auth Agent",
+        "scopes": ["read:balances", "propose:transfer", "read:activity"],
+        "per_tx_limit_stroops": "500000000",
+        "daily_limit_stroops": "1000000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&owner_kp, &owner_c, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .expect("create token")
+    .json()
+    .await
+    .expect("token json");
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
+    let tok_row = harness
+        .state
+        .db
+        .authenticate_bearer_token(&raw_token)
+        .await
+        .expect("auth token");
+
+    let prop = harness
+        .state
+        .propose_transfer_action(
+            &tok_row,
+            &turq_types::ProposeTransferInput {
+                recipient: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned(),
+                asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                amount_stroops: turq_types::StroopAmount(15_000_000),
+                memo: Some("Private agent proposal".to_owned()),
+            },
+        )
+        .await
+        .expect("propose transfer");
+
+    let list_path = format!("/api/v1/approvals/{owner_c}");
+    let list_query_path = format!("/api/v1/approvals/{owner_c}?status=PENDING_APPROVAL");
+    let stream_path = format!("/api/v1/approvals/{owner_c}/stream");
+    let item_path = format!("/api/v1/approvals/item/{}", prop.approval_id);
+
+    // 1. Unauthenticated requests to all three endpoints must return 401 UNAUTHORIZED.
+    for path in [&list_path, &stream_path, &item_path] {
+        let resp = harness
+            .http
+            .get(format!("{}{}", harness.base_url, path))
+            .send()
+            .await
+            .expect("unauth request");
+        assert_eq!(
+            resp.status(),
+            401,
+            "expected 401 for unauthenticated {path}"
+        );
+        let body: Value = resp.json().await.expect("unauth json");
+        assert_eq!(body["error"]["code"], "UNAUTHORIZED");
+    }
+
+    // 2. Cross-wallet authenticated requests must be rejected (403 for list/stream, 404 for item).
+    let cross_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &list_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross list");
+    assert_eq!(cross_list.status(), 403);
+
+    let cross_stream = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, stream_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &stream_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross stream");
+    assert_eq!(cross_stream.status(), 403);
+
+    let cross_item = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&other_kp, &other_c, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("cross item");
+    assert_eq!(cross_item.status(), 404);
+    assert_eq!(
+        cross_item.json::<Value>().await.unwrap()["error"]["code"],
+        "NOT_FOUND"
+    );
+
+    // 3. Valid owner requests succeed (200) and replayed nonces are rejected (401).
+    let owner_list_headers = sign_admin_headers(&owner_kp, &owner_c, "GET", &list_query_path, b"");
+    let owner_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_query_path)),
+        owner_list_headers.clone(),
+    )
+    .send()
+    .await
+    .expect("owner list");
+    assert_eq!(owner_list.status(), 200);
+    let list_json: Value = owner_list.json().await.expect("list json");
+    let approvals = list_json["approvals"].as_array().expect("approvals array");
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0]["approval_id"], prop.approval_id);
+
+    let replay_list = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, list_query_path)),
+        owner_list_headers,
+    )
+    .send()
+    .await
+    .expect("replay list");
+    assert_eq!(replay_list.status(), 401);
+    assert_eq!(
+        replay_list.json::<Value>().await.unwrap()["error"]["code"],
+        "ADMIN_PROOF_REPLAYED"
+    );
+
+    let owner_item = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item_path)),
+        sign_admin_headers(&owner_kp, &owner_c, "GET", &item_path, b""),
+    )
+    .send()
+    .await
+    .expect("owner item");
+    assert_eq!(owner_item.status(), 200);
+    let item_json: Value = owner_item.json().await.expect("item json");
+    assert_eq!(item_json["approval_id"], prop.approval_id);
+    assert!(item_json["unsigned_xdr"].as_str().is_some());
+
+    let owner_stream = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, stream_path)),
+        sign_admin_headers(&owner_kp, &owner_c, "GET", &stream_path, b""),
+    )
+    .send()
+    .await
+    .expect("owner stream");
+    assert_eq!(owner_stream.status(), 200);
+    let mut sse_stream = owner_stream.bytes_stream();
+    let first_chunk = tokio::time::timeout(Duration::from_secs(3), sse_stream.next())
+        .await
+        .expect("sse chunk timeout")
+        .expect("sse stream open")
+        .expect("sse chunk ok");
+    let sse_text = String::from_utf8_lossy(&first_chunk);
+    assert!(
+        sse_text.contains("event: connected") && sse_text.contains(&owner_c),
+        "unexpected initial SSE payload: {sse_text}"
+    );
 }
 
 #[tokio::test]

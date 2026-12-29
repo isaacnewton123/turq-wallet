@@ -444,18 +444,19 @@ async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement(
         )
         .await
         .unwrap();
-    let item1: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, p1.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item1_path = format!("/api/v1/approvals/item/{}", p1.approval_id);
+    let item1: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item1_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item1_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed1 = sign_soroban_auth_entries(
         item1["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
@@ -512,18 +513,19 @@ async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement(
         )
         .await
         .unwrap();
-    let item2: Value = harness
-        .http
-        .get(format!(
-            "{}/api/v1/approvals/item/{}",
-            harness.base_url, p2.approval_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let item2_path = format!("/api/v1/approvals/item/{}", p2.approval_id);
+    let item2: Value = apply_headers(
+        harness
+            .http
+            .get(format!("{}{}", harness.base_url, item2_path)),
+        sign_admin_headers(&kp, &c_address, "GET", &item2_path, b""),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
     let signed2 = sign_soroban_auth_entries(
         item2["unsigned_xdr"].as_str().unwrap(),
         STELLAR_TESTNET_PASSPHRASE,
