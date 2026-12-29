@@ -1,5 +1,12 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PortfolioView } from "@/components/views/portfolio-view";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: "Portfolio | Turq Wallet",
+  },
+};
 
 export default function HomePage() {
   return (
