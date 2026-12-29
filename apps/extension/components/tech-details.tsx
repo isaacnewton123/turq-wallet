@@ -6,6 +6,7 @@ interface TechDetailsProps {
   defaultOpen?: boolean;
   className?: string;
   testId?: string;
+  detailsRef?: React.RefObject<HTMLDetailsElement | null>;
 }
 
 export function TechDetails({
@@ -14,9 +15,11 @@ export function TechDetails({
   defaultOpen = false,
   className = "",
   testId,
+  detailsRef,
 }: TechDetailsProps) {
   return (
     <details
+      ref={detailsRef}
       open={defaultOpen}
       data-testid={testId}
       className={`group w-full min-w-0 max-w-full ${className}`}
