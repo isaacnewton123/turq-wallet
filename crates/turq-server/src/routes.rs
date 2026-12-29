@@ -34,7 +34,8 @@ use zeroize::Zeroizing;
 use crate::{
     auth::{
         decode_user_ml_dsa_pk_hex, resolve_active_wallet_pk, sync_deployed_wallet_pk,
-        verify_admin_request, HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
+        verify_admin_request, verify_admin_request_with_pk, HEADER_ADDRESS, HEADER_NONCE,
+        HEADER_SIGNATURE, HEADER_TIMESTAMP,
     },
     config::{ProxyHeaderMode, ServerConfig},
     dapps::filter_dapps,
@@ -592,8 +593,6 @@ async fn sponsor_tx_handler(
     let receipt = state.relayer.sponsor_and_submit(&req.signed_tx_xdr).await?;
 
     if let Some(rotated_pk) = extract_self_rotate_signer_pk(&req.signed_tx_xdr, &c_address) {
-        let sync_lock = state.db.pk_sync_lock(&c_address).await;
-        let _sync_guard = sync_lock.lock().await;
         let effective_pk = match state.rpc.get_account_owner_pk(&c_address).await {
             Ok(Some(onchain_pk)) => onchain_pk,
             Ok(None) => {
@@ -614,6 +613,8 @@ async fn sponsor_tx_handler(
                 rotated_pk
             }
         };
+        let sync_lock = state.db.pk_sync_lock(&c_address).await;
+        let _sync_guard = sync_lock.lock().await;
         state
             .db
             .update_wallet_pk(&c_address, &hex::encode(effective_pk))
@@ -914,8 +915,9 @@ async fn get_approval_item_handler(
     OriginalUri(uri): OriginalUri,
     Path(approval_id): Path<String>,
 ) -> Result<Json<ApprovalItemResponse>, AppError> {
-    let owner_c_address =
-        verify_admin_request(&state.db, &state.rpc, &headers, &method, &uri, &[], None).await?;
+    let verified =
+        verify_admin_request_with_pk(&state.db, &state.rpc, &headers, &method, &uri, &[], None)
+            .await?;
 
     let rec = state
         .db
@@ -923,21 +925,14 @@ async fn get_approval_item_handler(
         .await?
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
 
-    if rec.c_address != owner_c_address {
+    if rec.c_address != verified.c_address {
         return Err(AppError::not_found(
             "NOT_FOUND",
             "approval request not found",
         ));
     }
 
-    let wallet = state
-        .db
-        .get_wallet(&rec.c_address)
-        .await?
-        .ok_or_else(|| AppError::not_found("NOT_FOUND", "bound wallet not found"))?;
-    let ml_dsa_pk_hex = resolve_active_wallet_pk(&state.db, &state.rpc, &rec.c_address)
-        .await?
-        .map_or(wallet.ml_dsa_pk_hex, hex::encode);
+    let ml_dsa_pk_hex = hex::encode(verified.owner_pk);
 
     Ok(Json(ApprovalItemResponse {
         approval: rec,

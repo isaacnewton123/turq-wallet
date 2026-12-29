@@ -9,7 +9,11 @@ use turq_crypto::{
 };
 use turq_types::validate_c_address;
 
-use crate::{db::TurqDb, error::AppError, stellar_rpc::StellarRpcClient};
+use crate::{
+    db::{OwnerPkLookupSlot, TurqDb},
+    error::AppError,
+    stellar_rpc::StellarRpcClient,
+};
 
 /// HTTP header carrying the owner's `C...` Smart Account address.
 pub const HEADER_ADDRESS: &str = "x-turq-address";
@@ -20,8 +24,22 @@ pub const HEADER_NONCE: &str = "x-turq-nonce";
 /// HTTP header carrying the base64 or hex-encoded 3,309-byte ML-DSA-65 signature.
 pub const HEADER_SIGNATURE: &str = "x-turq-signature";
 
+/// Authenticated owner address and live on-chain `OwnerPk` returned by
+/// [`verify_admin_request_with_pk`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedAdminRequest {
+    /// Authenticated owner `C...` Smart Account address.
+    pub c_address: String,
+    /// Live on-chain 1,952-byte ML-DSA-65 `OwnerPk` used to verify the admin proof.
+    pub owner_pk: [u8; ML_DSA_65_PK_LEN],
+}
+
 /// Resolves the authoritative on-chain ML-DSA-65 `OwnerPk` for a registered Smart Account,
 /// atomically syncing SQLite (`wallets.ml_dsa_pk_hex`) if the signer was rotated on-chain.
+///
+/// Concurrent calls for the same `c_address` are coalesced into a single in-flight Soroban RPC
+/// lookup; once the RPC finishes, the in-flight slot is cleared immediately so subsequent requests
+/// always query fresh on-chain state. `pk_sync_lock` is never held across network I/O.
 ///
 /// - Returns `Ok(None)` without querying RPC if `c_address` is not registered in SQLite.
 /// - Returns `Ok(None)` if the contract instance does not exist on-chain.
@@ -32,27 +50,63 @@ pub async fn resolve_active_wallet_pk(
     rpc: &StellarRpcClient,
     c_address: &str,
 ) -> Result<Option<[u8; ML_DSA_65_PK_LEN]>, AppError> {
-    if db.get_wallet(c_address).await?.is_none() {
-        return Ok(None);
-    }
-
-    let sync_lock = db.pk_sync_lock(c_address).await;
-    let _sync_guard = sync_lock.lock().await;
-
     let Some(existing) = db.get_wallet(c_address).await? else {
         return Ok(None);
     };
 
-    let Some(onchain_pk) = rpc.get_account_owner_pk(c_address).await? else {
-        return Ok(None);
-    };
+    loop {
+        match db.claim_or_join_owner_pk_lookup(c_address) {
+            OwnerPkLookupSlot::Leader(mut leader) => {
+                let start_gen = db.pk_sync_generation(c_address);
+                let rpc_result = rpc.get_account_owner_pk(c_address).await;
+                leader.finish_in_flight();
 
-    let onchain_pk_hex = hex::encode(onchain_pk);
-    if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
-        db.update_wallet_pk(c_address, &onchain_pk_hex).await?;
+                let final_result = match rpc_result {
+                    Ok(Some(onchain_pk)) => {
+                        let onchain_pk_hex = hex::encode(onchain_pk);
+                        let mut sync_res = Ok(Some(onchain_pk));
+                        if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+                            let sync_lock = db.pk_sync_lock(c_address).await;
+                            let _sync_guard = sync_lock.lock().await;
+                            if db.pk_sync_generation(c_address) == start_gen {
+                                match db.get_wallet(c_address).await {
+                                    Ok(Some(current)) => {
+                                        if !current
+                                            .ml_dsa_pk_hex
+                                            .eq_ignore_ascii_case(&onchain_pk_hex)
+                                        {
+                                            if let Err(err) = db
+                                                .update_wallet_pk(c_address, &onchain_pk_hex)
+                                                .await
+                                            {
+                                                sync_res = Err(err);
+                                            }
+                                        }
+                                    }
+                                    Ok(None) => sync_res = Ok(None),
+                                    Err(err) => sync_res = Err(err),
+                                }
+                            }
+                        }
+                        sync_res
+                    }
+                    Ok(None) => Ok(None),
+                    Err(err) => Err(err),
+                };
+
+                leader.publish(final_result.clone());
+                return final_result;
+            }
+            OwnerPkLookupSlot::Follower(mut rx) => {
+                if let Ok(res) = rx.wait_for(Option::is_some).await {
+                    if let Some(val) = res.clone() {
+                        return val;
+                    }
+                }
+                // Leader task was dropped before publishing; loop to elect a new leader.
+            }
+        }
     }
-
-    Ok(Some(onchain_pk))
 }
 
 /// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
@@ -63,9 +117,7 @@ pub async fn sync_deployed_wallet_pk(
     rpc: &StellarRpcClient,
     c_address: &str,
 ) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    let sync_lock = db.pk_sync_lock(c_address).await;
-    let _sync_guard = sync_lock.lock().await;
-
+    let start_gen = db.pk_sync_generation(c_address);
     let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
         AppError::UpstreamRpc(format!(
             "deployed smart account {c_address} is missing on-chain OwnerPk"
@@ -73,12 +125,17 @@ pub async fn sync_deployed_wallet_pk(
     })?;
     let onchain_pk_hex = hex::encode(onchain_pk);
 
-    if let Some(existing) = db.get_wallet(c_address).await? {
-        if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
-            db.update_wallet_pk(c_address, &onchain_pk_hex).await?;
+    let sync_lock = db.pk_sync_lock(c_address).await;
+    let _sync_guard = sync_lock.lock().await;
+
+    if db.pk_sync_generation(c_address) == start_gen {
+        if let Some(existing) = db.get_wallet(c_address).await? {
+            if !existing.ml_dsa_pk_hex.eq_ignore_ascii_case(&onchain_pk_hex) {
+                db.update_wallet_pk(c_address, &onchain_pk_hex).await?;
+            }
+        } else {
+            db.upsert_wallet(c_address, &onchain_pk_hex).await?;
         }
-    } else {
-        db.upsert_wallet(c_address, &onchain_pk_hex).await?;
     }
 
     Ok(onchain_pk)
@@ -100,6 +157,22 @@ pub async fn verify_admin_request(
     raw_body: &[u8],
     expected_c_address: Option<&str>,
 ) -> Result<String, AppError> {
+    verify_admin_request_with_pk(db, rpc, headers, method, uri, raw_body, expected_c_address)
+        .await
+        .map(|verified| verified.c_address)
+}
+
+/// Same as [`verify_admin_request`], returning both the authenticated owner `C...` address and the
+/// resolved live on-chain `OwnerPk` bytes so callers do not repeat the RPC lookup.
+pub async fn verify_admin_request_with_pk(
+    db: &TurqDb,
+    rpc: &StellarRpcClient,
+    headers: &HeaderMap,
+    method: &Method,
+    uri: &Uri,
+    raw_body: &[u8],
+    expected_c_address: Option<&str>,
+) -> Result<VerifiedAdminRequest, AppError> {
     let c_address = header_str(headers, HEADER_ADDRESS)?;
     validate_c_address(c_address)
         .map_err(|_| AppError::unauthorized("UNAUTHORIZED", "invalid X-Turq-Address header"))?;
@@ -168,7 +241,10 @@ pub async fn verify_admin_request(
     db.consume_admin_nonce(c_address, nonce, expires_at, now_i64)
         .await?;
 
-    Ok(c_address.to_owned())
+    Ok(VerifiedAdminRequest {
+        c_address: c_address.to_owned(),
+        owner_pk: pk_arr,
+    })
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, AppError> {
