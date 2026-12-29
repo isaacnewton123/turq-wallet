@@ -20,6 +20,12 @@ const PENDING_DAPP_STORAGE_KEY = "turq_pending_dapp_v1";
 const AUTO_LOCK_ALARM = "turq-auto-lock";
 const BADGE_POLL_ALARM = "turq-badge-poll";
 const DAPP_REQ_TTL_MS = 5 * 60_000;
+const MAX_PENDING_DAPP_REQUESTS_PER_ORIGIN = 1;
+const MAX_PENDING_DAPP_REQUESTS = 5;
+const SITE_NOT_CONNECTED_ERROR = {
+  code: 4100,
+  message: "Site is not connected to Turq Wallet yet.",
+} as const;
 
 interface WaitingDappResolver {
   record: PendingDappApproval;
@@ -155,6 +161,7 @@ async function removeConnectedSite(origin: string): Promise<ConnectedSiteRecord[
   const sites = await readConnectedSites();
   const next = sites.filter((s) => s.origin !== origin);
   await browser.storage.local.set({ [CONNECTED_SITES_KEY]: next });
+  cancelPendingSigningRequests(origin);
   await broadcastDappEventToOrigin(origin, "disconnect", { origin });
   return next;
 }
@@ -162,6 +169,7 @@ async function removeConnectedSite(origin: string): Promise<ConnectedSiteRecord[
 async function removeAllConnectedSites(): Promise<void> {
   const sites = await readConnectedSites();
   await browser.storage.local.set({ [CONNECTED_SITES_KEY]: [] });
+  cancelPendingSigningRequests();
   for (const s of sites) {
     await broadcastDappEventToOrigin(s.origin, "disconnect", { origin: s.origin });
   }
@@ -250,12 +258,48 @@ function finalizeDappRequest(
   entry.resolve(payload);
 }
 
+function cancelPendingSigningRequests(origin?: string) {
+  for (const [reqId, entry] of [...waitingDappRequests.entries()]) {
+    if (entry.record.method === "turq:connect") continue;
+    if (origin !== undefined && entry.record.origin !== origin) continue;
+    finalizeDappRequest(reqId, {
+      ok: false,
+      error: { ...SITE_NOT_CONNECTED_ERROR },
+    });
+  }
+}
+
 async function queueDappApprovalPopup(params: {
   origin: string;
   method: PendingDappApproval["method"];
   dappParams: DappApprovalParams;
   tabId?: number;
 }): Promise<{ ok: boolean; result?: unknown; error?: { code: number; message: string } }> {
+  let pendingForOrigin = 0;
+  for (const entry of waitingDappRequests.values()) {
+    if (entry.record.origin === params.origin) {
+      pendingForOrigin += 1;
+    }
+  }
+  if (pendingForOrigin >= MAX_PENDING_DAPP_REQUESTS_PER_ORIGIN) {
+    return {
+      ok: false,
+      error: {
+        code: -32002,
+        message: "A Turq Wallet approval request is already pending for this site.",
+      },
+    };
+  }
+  if (waitingDappRequests.size >= MAX_PENDING_DAPP_REQUESTS) {
+    return {
+      ok: false,
+      error: {
+        code: -32002,
+        message: "Too many Turq Wallet approval requests are already pending.",
+      },
+    };
+  }
+
   const reqId = `req_${crypto.randomUUID()}`;
   const record: PendingDappApproval = {
     reqId,
@@ -293,6 +337,8 @@ async function queueDappApprovalPopup(params: {
         if (current && win?.id) {
           current.record.windowId = win.id;
           void persistPendingDappSnapshot();
+        } else if (!current && win?.id) {
+          void browser.windows.remove(win.id).catch(() => {});
         }
       })
       .catch(() => {
@@ -370,7 +416,7 @@ async function handleDappRpc(
       if (params.onlyIfTrusted) {
         return {
           ok: false,
-          error: { code: 4100, message: "Site is not connected to Turq Wallet yet." },
+          error: { ...SITE_NOT_CONNECTED_ERROR },
         };
       }
       return queueDappApprovalPopup({
@@ -383,6 +429,12 @@ async function handleDappRpc(
     case "turq:sign_message":
     case "turq:sign_auth_entry":
     case "turq:sign_transaction":
+      if (!isConnected || !identity) {
+        return {
+          ok: false,
+          error: { ...SITE_NOT_CONNECTED_ERROR },
+        };
+      }
       return queueDappApprovalPopup({
         origin,
         method,
@@ -554,17 +606,34 @@ export default defineBackground(() => {
         case "TURQ_INTERNAL_RESOLVE_DAPP_REQ": {
           const reqId = String(msg.reqId ?? "");
           const entry = waitingDappRequests.get(reqId);
-          if (msg.approved && entry?.record.method === "turq:connect") {
-            const resultObj = msg.result as { cAddress?: string } | undefined;
-            if (resultObj?.cAddress) {
-              await saveConnectedSite(
-                entry.record.origin,
-                resultObj.cAddress,
-                entry.record.params.appName,
+          if (msg.approved && entry) {
+            if (entry.record.method === "turq:connect") {
+              const resultObj = msg.result as { cAddress?: string } | undefined;
+              if (resultObj?.cAddress) {
+                await saveConnectedSite(
+                  entry.record.origin,
+                  resultObj.cAddress,
+                  entry.record.params.appName,
+                );
+                await broadcastDappEventToOrigin(entry.record.origin, "accountsChanged", {
+                  cAddress: resultObj.cAddress,
+                });
+              }
+            } else {
+              const [identity, sites] = await Promise.all([
+                readMirroredPublicIdentity(),
+                readConnectedSites(),
+              ]);
+              const stillConnected = Boolean(
+                identity && sites.some((s) => s.origin === entry.record.origin),
               );
-              await broadcastDappEventToOrigin(entry.record.origin, "accountsChanged", {
-                cAddress: resultObj.cAddress,
-              });
+              if (!stillConnected) {
+                finalizeDappRequest(reqId, {
+                  ok: false,
+                  error: { ...SITE_NOT_CONNECTED_ERROR },
+                });
+                return { ok: false, error: SITE_NOT_CONNECTED_ERROR.message };
+              }
             }
           }
           finalizeDappRequest(
