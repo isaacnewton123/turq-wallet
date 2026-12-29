@@ -102,31 +102,32 @@ impl AppState {
         ),
         AppError,
     > {
-        let wallet = self.db.get_wallet(c_address).await?;
-        let deployed = self
-            .rpc
-            .is_contract_deployed(c_address)
-            .await
-            .unwrap_or(false);
+        let (wallet_res, deployed_res) = tokio::join!(
+            self.db.get_wallet(c_address),
+            self.rpc.is_contract_deployed(c_address),
+        );
+        let wallet = wallet_res?;
+        let deployed = deployed_res.unwrap_or(false);
 
         let mut is_frozen = wallet.as_ref().is_some_and(|w| w.is_frozen);
         let mut max_per_tx = None;
         let mut balances = Vec::new();
         if deployed {
-            if let Ok((chain_frozen, chain_max)) = self
-                .rpc
-                .read_turq_account_policy(self.relayer.g_address(), c_address)
-                .await
-            {
+            let caller = self.relayer.g_address();
+            let (policy_res, xlm_res, usdc_res) = tokio::join!(
+                self.rpc.read_turq_account_policy(caller, c_address),
+                self.rpc
+                    .read_sac_balance(caller, NATIVE_XLM_SAC_TESTNET, c_address),
+                self.rpc
+                    .read_sac_balance(caller, USDC_SAC_TESTNET, c_address),
+            );
+
+            if let Ok((chain_frozen, chain_max)) = policy_res {
                 is_frozen = is_frozen || chain_frozen;
                 max_per_tx = chain_max;
             }
 
-            if let Ok(xlm_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), NATIVE_XLM_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(xlm_bal) = xlm_res {
                 balances.push(BalanceEntry {
                     asset: "XLM".to_owned(),
                     sac_address: NATIVE_XLM_SAC_TESTNET.to_owned(),
@@ -135,11 +136,7 @@ impl AppState {
                 });
             }
 
-            if let Ok(usdc_bal) = self
-                .rpc
-                .read_sac_balance(self.relayer.g_address(), USDC_SAC_TESTNET, c_address)
-                .await
-            {
+            if let Ok(usdc_bal) = usdc_res {
                 if usdc_bal.as_i128() > 0 {
                     balances.push(BalanceEntry {
                         asset: "USDC".to_owned(),

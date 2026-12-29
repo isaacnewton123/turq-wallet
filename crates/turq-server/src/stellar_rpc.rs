@@ -506,14 +506,6 @@ impl StellarRpcClient {
             Vec::new(),
             100,
         )?;
-        let frozen_sim = self
-            .simulate_transaction(&frozen_tx, Some("record"), false)
-            .await?;
-        let is_frozen = match frozen_sim.results.and_then(|r| r.into_iter().next()) {
-            Some(item) => matches!(decode_scval_b64(&item.xdr)?, ScVal::Bool(true)),
-            None => false,
-        };
-
         let cap_tx = build_invoke_contract_envelope_b64(
             caller_g_address,
             1,
@@ -523,9 +515,16 @@ impl StellarRpcClient {
             Vec::new(),
             100,
         )?;
-        let cap_sim = self
-            .simulate_transaction(&cap_tx, Some("record"), false)
-            .await?;
+
+        let (frozen_sim, cap_sim) = tokio::try_join!(
+            self.simulate_transaction(&frozen_tx, Some("record"), false),
+            self.simulate_transaction(&cap_tx, Some("record"), false),
+        )?;
+
+        let is_frozen = match frozen_sim.results.and_then(|r| r.into_iter().next()) {
+            Some(item) => matches!(decode_scval_b64(&item.xdr)?, ScVal::Bool(true)),
+            None => false,
+        };
         let max_per_tx = match cap_sim.results.and_then(|r| r.into_iter().next()) {
             Some(item) => match decode_scval_b64(&item.xdr)? {
                 ScVal::Void => None,
