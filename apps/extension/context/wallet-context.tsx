@@ -35,6 +35,7 @@ import {
   type ToastKind,
   type ToastMessage,
 } from "@/lib/toast-queue";
+import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
@@ -219,24 +220,29 @@ export function WalletProvider({
     return loaded;
   }, []);
 
-  const refreshWalletData = useCallback(async (cAddress: string) => {
-    const [acctRes, appRes, activityRes] = await Promise.allSettled([
-      turqApi.getAccount(cAddress),
-      turqApi.listApprovals(cAddress),
-      turqApi.listAccountActivity(cAddress),
-    ]);
-    if (acctRes.status === "fulfilled") {
-      setAccountInfo(acctRes.value);
-    }
-    if (appRes.status === "fulfilled") {
-      setApprovals(appRes.value);
-      const count = appRes.value.filter((a) => a.status === "PENDING_APPROVAL").length;
-      void syncBackgroundBadgeCount(count);
-    }
-    if (activityRes.status === "fulfilled") {
-      setActivity(activityRes.value);
-    }
-  }, []);
+  const [walletRefresher] = useState(() =>
+    createWalletDataRefresher({
+      getAccount: (cAddress, signal) => turqApi.getAccount(cAddress, signal),
+      listApprovals: (cAddress, approvalStatus, signal) =>
+        turqApi.listApprovals(cAddress, approvalStatus, signal),
+      listAccountActivity: (cAddress, limit, signal) =>
+        turqApi.listAccountActivity(cAddress, limit, signal),
+      onAccount: setAccountInfo,
+      onApprovals: (nextApprovals) => {
+        setApprovals(nextApprovals);
+        const count = nextApprovals.filter((a) => a.status === "PENDING_APPROVAL").length;
+        void syncBackgroundBadgeCount(count);
+      },
+      onActivity: setActivity,
+    }),
+  );
+
+  useEffect(() => () => walletRefresher.cancel(), [walletRefresher]);
+
+  const refreshWalletData = useCallback(
+    (cAddress: string) => walletRefresher.refresh(cAddress),
+    [walletRefresher],
+  );
 
   const refreshWalletState = useCallback(async () => {
     const h = await refreshHealth();
@@ -313,34 +319,31 @@ export function WalletProvider({
 
   useEffect(() => {
     if (status !== "unlocked" || !activeCAddress || surface === "confirm") return;
-    let active = true;
-    void Promise.allSettled([
-      turqApi.getAccount(activeCAddress),
-      turqApi.listApprovals(activeCAddress),
-      turqApi.listAccountActivity(activeCAddress),
-    ]).then(([acctRes, appRes, activityRes]) => {
-      if (!active) return;
-      if (acctRes.status === "fulfilled") setAccountInfo(acctRes.value);
-      if (appRes.status === "fulfilled") {
-        setApprovals(appRes.value);
-        const count = appRes.value.filter((a) => a.status === "PENDING_APPROVAL").length;
-        void syncBackgroundBadgeCount(count);
-      }
-      if (activityRes.status === "fulfilled") setActivity(activityRes.value);
+    void refreshWalletData(activeCAddress);
+    const scheduler = createSseRefreshScheduler({
+      onRefresh: () => refreshWalletData(activeCAddress),
     });
-    const unsubscribe = turqApi.subscribeApprovalStream(activeCAddress, (ev) => {
-      void refreshWalletData(activeCAddress);
-      if (ev.status === "PENDING_APPROVAL") {
-        announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
-          action: { label: "Review", href: "/agents" },
-        });
-      }
-    });
+    const unsubscribe = turqApi.subscribeApprovalStream(
+      activeCAddress,
+      (ev) => {
+        scheduler.schedule();
+        if (ev.status === "PENDING_APPROVAL") {
+          announceNotice("info", `New AI assistant request waiting: ${ev.summary}`, {
+            action: { label: "Review", href: "/agents" },
+          });
+        }
+      },
+      undefined,
+      () => {
+        scheduler.schedule();
+      },
+    );
     return () => {
-      active = false;
+      scheduler.dispose();
       unsubscribe();
+      walletRefresher.cancel();
     };
-  }, [activeCAddress, announceNotice, endpoints?.apiUrl, refreshWalletData, status, surface]);
+  }, [activeCAddress, announceNotice, endpoints?.apiUrl, refreshWalletData, status, surface, walletRefresher]);
 
   const factoryContractId = useMemo(() => {
     if (health?.factory_contract_id) return health.factory_contract_id;
@@ -718,10 +721,10 @@ export function WalletProvider({
   );
 
   return (
-    <WalletContext.Provider value={value}>
+    <WalletContext value={value}>
       {children}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-    </WalletContext.Provider>
+    </WalletContext>
   );
 }
 

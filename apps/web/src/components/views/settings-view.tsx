@@ -84,7 +84,7 @@ export function SettingsView() {
     router.push("/");
   };
 
-  const handleExportMnemonic = async (e: React.FormEvent) => {
+  const handleExportMnemonic = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       const phrase = await cryptoWorker.exportMnemonic(revealPassphrase);
@@ -126,7 +126,7 @@ export function SettingsView() {
     });
   };
 
-  const handleRotateSigner = async (e: React.FormEvent) => {
+  const handleRotateSigner = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
     const nextErrors: FieldErrors<"rotatePkHex" | "rotateAck"> = {};

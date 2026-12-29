@@ -17,7 +17,7 @@ export function UnlockScreen() {
   const errorId = useId();
   const passphraseInputRef = useRef<HTMLInputElement>(null);
 
-  const handleUnlock = async (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy || !passphrase) return;
     setBusy(true);

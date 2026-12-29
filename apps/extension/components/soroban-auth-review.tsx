@@ -1,0 +1,257 @@
+import { ReviewErrorBox, ReviewRow, ReviewWarningBox } from "@/components/review-card";
+import type {
+  DecodedSorobanInvocation,
+  InspectedSorobanAuthPreimage,
+} from "@/lib/stellar-xdr";
+import { truncateStrKey } from "@/lib/stroops";
+
+export function SorobanAuthRiskBanners({
+  inspected,
+}: {
+  inspected: InspectedSorobanAuthPreimage;
+}) {
+  if (inspected.risks.warnings.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-2" data-testid="soroban-auth-risk-banners">
+      {inspected.risks.warnings.map((warning) =>
+        warning.severity === "danger" ? (
+          <ReviewErrorBox
+            key={`${warning.code}-${warning.title}`}
+            title={warning.title}
+            testId={`soroban-auth-risk-${warning.code.toLowerCase()}`}
+          >
+            {warning.description}
+          </ReviewErrorBox>
+        ) : (
+          <ReviewWarningBox
+            key={`${warning.code}-${warning.title}`}
+            title={warning.title}
+            testId={`soroban-auth-risk-${warning.code.toLowerCase()}`}
+          >
+            {warning.description}
+          </ReviewWarningBox>
+        ),
+      )}
+    </div>
+  );
+}
+
+function SubInvocationTree({
+  invocations,
+  walletCAddress,
+  depth = 0,
+}: {
+  invocations: DecodedSorobanInvocation[];
+  walletCAddress?: string | null;
+  depth?: number;
+}) {
+  return (
+    <ul className={depth > 0 ? "mt-1.5 space-y-1.5 border-l border-hairline pl-2.5" : "space-y-1.5"}>
+      {invocations.map((inv, idx) => {
+        const isSelfCall = Boolean(walletCAddress && inv.contractId === walletCAddress);
+        return (
+          <li
+            key={`${depth}-${idx}-${inv.functionName}-${inv.contractId ?? inv.kind}`}
+            className="rounded-xl border border-hairline bg-card p-2 text-[11px]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span
+                className={`font-mono font-semibold ${isSelfCall ? "text-danger" : "text-ink"}`}
+                translate="no"
+              >
+                {inv.functionName}
+              </span>
+              {inv.contractId ? (
+                <span
+                  className={`font-mono text-[10px] ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
+                  title={inv.contractId}
+                  translate="no"
+                >
+                  {truncateStrKey(inv.contractId, 6, 5)}
+                  {isSelfCall ? " (Your Smart Account)" : ""}
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] text-muted">{inv.kind}</span>
+              )}
+            </div>
+            {inv.args.length > 0 && (
+              <ol className="mt-1 space-y-0.5 font-mono text-[10px] text-muted">
+                {inv.args.map((arg, argIdx) => (
+                  <li key={argIdx} className="break-words [overflow-wrap:anywhere]">
+                    <span className="text-muted/75">#{argIdx + 1}:</span>{" "}
+                    <span className="text-ink">{arg}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {inv.subInvocations.length > 0 && (
+              <SubInvocationTree
+                invocations={inv.subInvocations}
+                walletCAddress={walletCAddress}
+                depth={depth + 1}
+              />
+            )}
+            {inv.subInvocationsTruncated && (
+              <p className="mt-1 text-[10px] text-caution">
+                Additional nested sub-invocations truncated — see View Details.
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function SorobanAuthReviewRows({
+  inspected,
+  walletCAddress,
+}: {
+  inspected: InspectedSorobanAuthPreimage;
+  walletCAddress?: string | null;
+}) {
+  const { rootInvocation } = inspected;
+  const isRootSelfCall = Boolean(
+    walletCAddress && rootInvocation.contractId === walletCAddress,
+  );
+
+  return (
+    <>
+      <ReviewRow
+        label="Network"
+        value={
+          inspected.networkMatchesExpected
+            ? `${inspected.networkName} (Verified)`
+            : `${inspected.networkName} (Mismatch)`
+        }
+        valueClassName={inspected.networkMatchesExpected ? "text-ink" : "text-danger"}
+        testId="soroban-auth-network"
+      />
+
+      {rootInvocation.contractId ? (
+        <ReviewRow
+          label="Contract"
+          value={
+            <span title={rootInvocation.contractId}>
+              {truncateStrKey(rootInvocation.contractId, 6, 5)}
+              {isRootSelfCall ? " (Your Smart Account)" : ""}
+            </span>
+          }
+          valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
+          mono
+          testId="soroban-auth-contract"
+        />
+      ) : (
+        <ReviewRow
+          label="Action"
+          value="Create Contract (Host Function)"
+          testId="soroban-auth-contract"
+        />
+      )}
+
+      <ReviewRow
+        label="Function"
+        value={rootInvocation.functionName}
+        valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
+        mono
+        testId="soroban-auth-function"
+      />
+
+      {rootInvocation.createContractDetails?.deployerAddress && (
+        <ReviewRow
+          label="Deployer"
+          value={truncateStrKey(rootInvocation.createContractDetails.deployerAddress, 6, 5)}
+          mono
+        />
+      )}
+
+      {rootInvocation.createContractDetails?.wasmHashHex && (
+        <ReviewRow
+          label="WASM Hash"
+          value={truncateStrKey(rootInvocation.createContractDetails.wasmHashHex, 8, 8)}
+          mono
+        />
+      )}
+
+      {rootInvocation.args.length > 0 ? (
+        <div className="min-w-0 py-2.5" data-testid="soroban-auth-args">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
+            {rootInvocation.argsTruncated && (
+              <span className="text-[10px] font-medium text-caution">Truncated</span>
+            )}
+          </div>
+          <ol className="mt-1.5 max-h-32 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2 font-mono text-[11px] text-ink">
+            {rootInvocation.args.map((arg, idx) => (
+              <li key={idx} className="break-words [overflow-wrap:anywhere]">
+                <span className="text-muted">#{idx + 1}:</span> {arg}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
+      )}
+
+      {rootInvocation.subInvocations.length > 0 && (
+        <div className="min-w-0 py-2.5" data-testid="soroban-auth-sub-invocations">
+          <p className="mb-1.5 text-muted">
+            Sub-invocations ({rootInvocation.subInvocations.length})
+          </p>
+          <SubInvocationTree
+            invocations={rootInvocation.subInvocations}
+            walletCAddress={walletCAddress}
+          />
+          {rootInvocation.subInvocationsTruncated && (
+            <p className="mt-1.5 text-[10px] text-caution">
+              Additional sub-invocations were truncated. Inspect the raw XDR in View Details.
+            </p>
+          )}
+        </div>
+      )}
+
+      <ReviewRow
+        label="Expires Ledger"
+        value={inspected.signatureExpirationLedger.toLocaleString("en-US")}
+        mono
+        testId="soroban-auth-expiration"
+      />
+
+      <ReviewRow
+        label="Nonce"
+        value={inspected.nonce}
+        mono
+        breakAll
+        testId="soroban-auth-nonce"
+      />
+
+      {inspected.hasTruncatedValues && (
+        <p className="py-2 text-[11px] text-caution" data-testid="soroban-auth-truncated-note">
+          Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function UnverifiedAppSummaryNote({ summary }: { summary: string }) {
+  const trimmed = summary.trim();
+  if (!trimmed) return null;
+
+  return (
+    <div
+      className="min-w-0 py-2.5"
+      data-testid="unverified-app-summary"
+    >
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+        App-provided note (unverified)
+      </span>
+      <p className="mt-1 rounded-xl border border-dashed border-hairline bg-card/60 p-2 text-xs text-muted break-words [overflow-wrap:anywhere]">
+        {trimmed}
+      </p>
+    </div>
+  );
+}

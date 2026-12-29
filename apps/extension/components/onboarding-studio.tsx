@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
+import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useWallet } from "@/context/wallet-context";
 import { formatActionableError } from "@/lib/api-client";
@@ -177,7 +178,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handlePasswordContinue = (e: React.FormEvent) => {
+  const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     setErrorTarget(null);
@@ -200,7 +201,7 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleImportPhraseContinue = (e: React.FormEvent) => {
+  const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     setErrorTarget(null);
@@ -620,15 +621,19 @@ export function OnboardingStudio() {
                       errorMsg ? "border-danger" : "border-hairline"
                     }`}
                   />
+                  <StatusBanner
+                    tone="status"
+                    className={preview || previewError ? "mt-2" : undefined}
+                  >
+                    {preview ? (
+                      <p className="text-xs font-medium text-success">
+                        ✓ Valid 24-word recovery phrase
+                      </p>
+                    ) : (
+                      previewError && <p className="text-xs text-caution">{previewError}</p>
+                    )}
+                  </StatusBanner>
                 </div>
-
-                {preview ? (
-                  <p className="text-xs font-medium text-success">
-                    ✓ Valid 24-word recovery phrase
-                  </p>
-                ) : (
-                  previewError && <p className="text-xs text-caution">{previewError}</p>
-                )}
 
                 {errorMsg && (
                   <div

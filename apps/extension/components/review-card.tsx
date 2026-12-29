@@ -238,7 +238,7 @@ export function ReviewInlineGateCard({
   const errorId = useId();
   const passphraseRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
     if (!passphrase) {
