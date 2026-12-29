@@ -10,8 +10,9 @@ import {
   Sun,
   Wallet,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CompactTextButton } from "./components/compact-target";
+import { StatusBanner } from "./components/status-banner";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -204,9 +205,8 @@ export default function App() {
       setAccount(connected);
       setWalletMode(mode);
       setConnectMenuOpen(false);
-      const info = health ?? (await loadHealth());
-      if (info) {
-        await refreshBalances(connected.cAddress, info);
+      if (!health) {
+        await loadHealth();
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not connect Turq Wallet.");
@@ -226,12 +226,28 @@ export default function App() {
     setTxStep(null);
   };
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyAddress = async () => {
     if (!account) return;
     try {
       await navigator.clipboard.writeText(account.cAddress);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopiedAddr(true);
-      setTimeout(() => setCopiedAddr(false), 1600);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedAddr(false);
+      }, 1600);
     } catch {
       // Ignore clipboard failure
     }
@@ -250,7 +266,7 @@ export default function App() {
     setAmountInput(part > 0n ? formatStroopsExact(part) : "0");
   };
 
-  const handleVaultSubmit = async (e: React.FormEvent) => {
+  const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!account || !walletMode) {
       setConnectMenuOpen(true);
@@ -367,6 +383,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handleCopyAddress()}
                   data-testid="pulse-connected-address"
+                  aria-label="Copy connected address"
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
                 >
                   <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
@@ -377,6 +394,15 @@ export default function App() {
                     <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                   )}
                 </button>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  data-testid="pulse-copy-status"
+                  className="sr-only"
+                >
+                  {copiedAddr ? "Address copied" : ""}
+                </span>
                 <a
                   href={stellarExpertContractUrl(account.cAddress)}
                   target="_blank"
@@ -465,10 +491,13 @@ export default function App() {
         </div>
 
         {healthError && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container">
+          <StatusBanner
+            tone="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+          >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{healthError}</span>
-          </div>
+          </StatusBanner>
         )}
 
         {txStep && (

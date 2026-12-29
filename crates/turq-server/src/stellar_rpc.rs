@@ -1,7 +1,8 @@
 //! Async Stellar Soroban JSON-RPC 2.0 and Friendbot HTTP client (Protocol 30).
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
+use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use stellar_xdr::{LedgerEntryData, Limits, ReadXdr, ScVal};
 use turq_types::StroopAmount;
@@ -13,6 +14,11 @@ use crate::{
         contract_instance_ledger_key_b64, decode_scval_b64, scval_to_i128, strkey_to_sc_address,
     },
 };
+
+/// Maximum number of ledger keys sent in a single `getLedgerEntries` RPC call.
+pub const MAX_LEDGER_ENTRIES_BATCH: usize = 100;
+
+const MAX_CONCURRENT_LEDGER_BATCHES: usize = 4;
 
 /// Result of RPC `getHealth`.
 #[derive(Debug, Clone, Deserialize)]
@@ -339,6 +345,58 @@ impl StellarRpcClient {
         Ok(res.entries.is_some_and(|list| !list.is_empty()))
     }
 
+    /// Checks whether multiple Soroban `C...` contract instances exist on ledger using batched
+    /// `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`] keys each.
+    ///
+    /// Input addresses are deduplicated. Invalid addresses and failed RPC chunks are treated as
+    /// undeployed (`false`) to preserve non-fatal fallback semantics.
+    pub async fn are_contracts_deployed(&self, c_addresses: &[String]) -> HashMap<String, bool> {
+        let mut deployed = HashMap::new();
+        let mut encoded = Vec::new();
+        let mut key_to_addr = HashMap::new();
+
+        for addr in c_addresses {
+            if deployed.contains_key(addr) {
+                continue;
+            }
+            deployed.insert(addr.clone(), false);
+            if let Ok(key_b64) = contract_instance_ledger_key_b64(addr) {
+                key_to_addr.insert(key_b64.clone(), addr.clone());
+                encoded.push(key_b64);
+            }
+        }
+
+        if encoded.is_empty() {
+            return deployed;
+        }
+
+        let key_batches: Vec<Vec<String>> = encoded
+            .chunks(MAX_LEDGER_ENTRIES_BATCH)
+            .map(<[String]>::to_vec)
+            .collect();
+
+        let results = stream::iter(key_batches)
+            .map(|keys| async move { self.get_ledger_entries(&keys).await })
+            .buffer_unordered(MAX_CONCURRENT_LEDGER_BATCHES)
+            .collect::<Vec<_>>()
+            .await;
+
+        for res in results {
+            let Ok(batch) = res else {
+                continue;
+            };
+            if let Some(entries) = batch.entries {
+                for item in entries {
+                    if let Some(c_addr) = key_to_addr.get(&item.key) {
+                        deployed.insert(c_addr.clone(), true);
+                    }
+                }
+            }
+        }
+
+        deployed
+    }
+
     /// Simulates a Soroban transaction with optional `authMode` (`"record"` or `"enforce"`).
     ///
     /// Pass `auth_mode = None` for `ExtendFootprintTTLOp` / `RestoreFootprintOp` per Protocol 30 RPC rules.
@@ -506,14 +564,6 @@ impl StellarRpcClient {
             Vec::new(),
             100,
         )?;
-        let frozen_sim = self
-            .simulate_transaction(&frozen_tx, Some("record"), false)
-            .await?;
-        let is_frozen = match frozen_sim.results.and_then(|r| r.into_iter().next()) {
-            Some(item) => matches!(decode_scval_b64(&item.xdr)?, ScVal::Bool(true)),
-            None => false,
-        };
-
         let cap_tx = build_invoke_contract_envelope_b64(
             caller_g_address,
             1,
@@ -523,9 +573,16 @@ impl StellarRpcClient {
             Vec::new(),
             100,
         )?;
-        let cap_sim = self
-            .simulate_transaction(&cap_tx, Some("record"), false)
-            .await?;
+
+        let (frozen_sim, cap_sim) = tokio::try_join!(
+            self.simulate_transaction(&frozen_tx, Some("record"), false),
+            self.simulate_transaction(&cap_tx, Some("record"), false),
+        )?;
+
+        let is_frozen = match frozen_sim.results.and_then(|r| r.into_iter().next()) {
+            Some(item) => matches!(decode_scval_b64(&item.xdr)?, ScVal::Bool(true)),
+            None => false,
+        };
         let max_per_tx = match cap_sim.results.and_then(|r| r.into_iter().next()) {
             Some(item) => match decode_scval_b64(&item.xdr)? {
                 ScVal::Void => None,
