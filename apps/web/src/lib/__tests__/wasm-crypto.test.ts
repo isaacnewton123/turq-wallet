@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  WasmUnlockedSigner,
   initSync,
   wasm_compute_offchain_digest,
   wasm_create_wallet,
@@ -104,6 +105,37 @@ describe("turq-crypto browser WASM module", () => {
       "nonce_12345678",
     );
     expect(adminSig).toHaveLength(3309 * 2);
+
+    // WasmUnlockedSigner caches expanded key in WASM memory and zeroizes on lock()
+    expect(() => WasmUnlockedSigner.unlock(created.vault_json, "wrong-pass")).toThrow();
+    const signer = WasmUnlockedSigner.unlock(created.vault_json, "strong-pass");
+    try {
+      const id = JSON.parse(signer.public_identity_json());
+      expect(id.c_address).toBe(created.c_address);
+      expect(id.public_key_hex).toBe(created.public_key_hex);
+      expect(signer.sign_soroban_auth(payloadHex)).toBe(sorobanSig);
+      expect(signer.sign_offchain_message("turq.local", ts, "hello post-quantum stellar")).toBe(
+        msgSig,
+      );
+      expect(
+        signer.sign_admin_proof(ts, "POST", "/api/v1/tokens", "{}", "nonce_12345678"),
+      ).toBe(adminSig);
+      expect(() =>
+        signer.sign_offchain_message("turq-admin:v1", ts, "hello"),
+      ).toThrow(/reserved admin domain/i);
+
+      signer.lock();
+      expect(() => signer.public_identity_json()).toThrow();
+      expect(() => signer.sign_soroban_auth(payloadHex)).toThrow();
+      expect(() =>
+        signer.sign_offchain_message("turq.local", ts, "hello post-quantum stellar"),
+      ).toThrow();
+      expect(() =>
+        signer.sign_admin_proof(ts, "POST", "/api/v1/tokens", "{}", "nonce_12345678"),
+      ).toThrow();
+    } finally {
+      signer.free();
+    }
 
     // Off-chain signing must reject reserved turq-admin: domains (case-insensitive, trimmed).
     expect(() =>
