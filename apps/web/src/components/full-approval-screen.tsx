@@ -107,7 +107,11 @@ export function FullReviewScaffold({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[500px] flex-1 flex-col gap-4 px-4 pb-8 pt-6">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-[500px] flex-1 flex-col gap-4 px-4 pb-8 pt-6"
+      >
         <div className="flex flex-col items-center text-center">
           <BrandLogo size={32} showWordmark={false} />
           {statusBadge && <div className="mt-2.5">{statusBadge}</div>}

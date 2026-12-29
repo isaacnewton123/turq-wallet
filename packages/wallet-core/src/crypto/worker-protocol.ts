@@ -63,15 +63,6 @@ export type WorkerMethod =
       timestamp?: number;
     }
   | {
-      type: "VERIFY_OFFCHAIN_MESSAGE";
-      publicKeyHex: string;
-      domain: string;
-      cAddress: string;
-      timestamp: number;
-      message: string;
-      signatureHex: string;
-    }
-  | {
       type: "SIGN_ADMIN_PROOF";
       method: string;
       pathAndQuery: string;

@@ -13,7 +13,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTurqTheme } from "@/components/theme-toggle";
 import { useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
@@ -24,6 +24,7 @@ import {
   stellarExpertContractUrl,
   truncateStrKey,
 } from "@turq/wallet-core";
+import { useDisclosurePopover } from "@/lib/use-disclosure-popover";
 
 export function AccountMenu() {
   const { pathname, fullPath, push } = useExtensionRouter();
@@ -39,29 +40,9 @@ export function AccountMenu() {
   } = useWallet();
   const { theme, toggleTheme } = useTurqTheme();
 
-  const [open, setOpen] = useState(false);
+  const { open, close, containerRef, triggerRef, triggerProps, popoverProps } =
+    useDisclosurePopover();
   const [copied, setCopied] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
 
   if (!identity) return null;
 
@@ -81,7 +62,7 @@ export function AccountMenu() {
   };
 
   const handleOpenTour = () => {
-    setOpen(false);
+    close({ restoreFocus: true });
     if (pathname !== "/") {
       push("/");
     }
@@ -89,13 +70,11 @@ export function AccountMenu() {
   };
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={containerRef} className="relative">
       <button
-        type="button"
+        ref={triggerRef}
+        {...triggerProps}
         data-testid="account-menu-trigger"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-haspopup="menu"
-        aria-expanded={open}
         className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full border border-hairline bg-well pl-1 pr-2 text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
       >
         <span
@@ -124,7 +103,7 @@ export function AccountMenu() {
 
       {open && (
         <div
-          role="menu"
+          {...popoverProps}
           data-testid="account-menu-dropdown"
           className="surface-sheet absolute right-0 top-10 z-50 w-64 max-w-[calc(100vw-1.5rem)] p-2 shadow-none"
         >
@@ -155,7 +134,7 @@ export function AccountMenu() {
                   href={stellarExpertContractUrl(identity.c_address)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setOpen(false)}
+                  onClick={() => close({ restoreFocus: true })}
                   aria-label="View smart account on StellarExpert"
                   className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
                 >
@@ -182,10 +161,9 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-receive-qr"
             onClick={() => {
-              setOpen(false);
+              close({ restoreFocus: true });
               openReceiveModal();
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -197,10 +175,9 @@ export function AccountMenu() {
           {surface !== "tab" && (
             <button
               type="button"
-              role="menuitem"
               data-testid="menu-open-full-tab"
               onClick={() => {
-                setOpen(false);
+                close({ restoreFocus: true });
                 void openWalletInFullTab(fullPath);
               }}
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -212,10 +189,9 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-connected-sites"
             onClick={() => {
-              setOpen(false);
+              close({ restoreFocus: true });
               push("/settings?section=sites");
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -226,7 +202,6 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-theme-toggle"
             onClick={toggleTheme}
             className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -246,7 +221,6 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-wallet-tour"
             onClick={handleOpenTour}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -257,10 +231,9 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-settings-link"
             onClick={() => {
-              setOpen(false);
+              close({ restoreFocus: true });
               push("/settings");
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
@@ -273,10 +246,9 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-emergency-pause"
             onClick={() => {
-              setOpen(false);
+              close({ restoreFocus: true });
               openFreezeModal();
             }}
             className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 hover:bg-well ${
@@ -289,10 +261,9 @@ export function AccountMenu() {
 
           <button
             type="button"
-            role="menuitem"
             data-testid="menu-lock-wallet"
             onClick={() => {
-              setOpen(false);
+              close({ restoreFocus: true });
               void lock();
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-muted transition-colors duration-150 hover:bg-well hover:text-ink"

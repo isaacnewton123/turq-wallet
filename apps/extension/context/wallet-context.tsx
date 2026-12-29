@@ -48,23 +48,17 @@ import type {
 } from "@turq/wallet-core";
 import type { ExtensionSurface, RuntimeEndpointConfig } from "@/lib/extension-types";
 
-export type ApprovalModalTarget =
-  | {
-      mode: "user";
-      originLabel: string;
-      contractId: string;
-      method: string;
-      args: xdr.ScVal[];
-      summary: string;
-      balanceDeltaLabel: string;
-      riskFlags?: RiskFlag[];
-      resolve: (res: SponsorTxResponse | null) => void;
-    }
-  | {
-      mode: "agent";
-      approval: ApprovalRecord;
-      resolve: (res: ApprovalRecord | null) => void;
-    };
+export type ApprovalModalTarget = {
+  mode: "user";
+  originLabel: string;
+  contractId: string;
+  method: string;
+  args: xdr.ScVal[];
+  summary: string;
+  balanceDeltaLabel: string;
+  riskFlags?: RiskFlag[];
+  resolve: (res: SponsorTxResponse | null) => void;
+};
 
 export interface UserApprovalInput {
   originLabel: string;
@@ -120,10 +114,8 @@ interface WalletContextValue {
   fundFromFaucet: () => Promise<void>;
   deployCurrentAccount: () => Promise<DeployAccountResponse>;
   requestTxApproval: (input: UserApprovalInput) => Promise<SponsorTxResponse | null>;
-  openAgentApprovalModal: (approval: ApprovalRecord) => Promise<ApprovalRecord | null>;
   closeApprovalModal: () => void;
   completeUserApproval: (receipt: SponsorTxResponse) => Promise<void>;
-  completeAgentApproval: (updated: ApprovalRecord) => Promise<void>;
   openFreezeModal: () => void;
   closeFreezeModal: () => void;
 }
@@ -579,16 +571,6 @@ export function WalletProvider({
     });
   }, []);
 
-  const openAgentApprovalModal = useCallback((approval: ApprovalRecord) => {
-    return new Promise<ApprovalRecord | null>((resolve) => {
-      setModalTarget({
-        mode: "agent",
-        approval,
-        resolve,
-      });
-    });
-  }, []);
-
   const closeApprovalModal = useCallback(() => {
     const cur = modalRef.current;
     if (cur) {
@@ -605,20 +587,6 @@ export function WalletProvider({
         await refreshWalletData(identity.c_address);
       }
       cur.resolve(receipt);
-      setModalTarget(null);
-    },
-    [identity, refreshWalletData],
-  );
-
-  const completeAgentApproval = useCallback(
-    async (updated: ApprovalRecord) => {
-      const cur = modalRef.current;
-      if (identity?.c_address) {
-        await refreshWalletData(identity.c_address);
-      }
-      if (cur && cur.mode === "agent") {
-        cur.resolve(updated);
-      }
       setModalTarget(null);
     },
     [identity, refreshWalletData],
@@ -671,10 +639,8 @@ export function WalletProvider({
       fundFromFaucet,
       deployCurrentAccount,
       requestTxApproval,
-      openAgentApprovalModal,
       closeApprovalModal,
       completeUserApproval,
-      completeAgentApproval,
       openFreezeModal,
       closeFreezeModal,
     }),
@@ -687,7 +653,6 @@ export function WalletProvider({
       closeFreezeModal,
       closeReceiveModal,
       closeTour,
-      completeAgentApproval,
       completeUserApproval,
       createOrRestoreAndDeploy,
       deployCurrentAccount,
@@ -703,7 +668,6 @@ export function WalletProvider({
       lock,
       modalTarget,
       onboardingCompletePending,
-      openAgentApprovalModal,
       openFreezeModal,
       openReceiveModal,
       pendingCount,
