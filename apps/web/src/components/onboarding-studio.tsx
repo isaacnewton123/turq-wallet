@@ -4,6 +4,7 @@ import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, RefreshCw } from "lucid
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AddressPill } from "@/components/address-pill";
 import { BrandLogo } from "@/components/brand-logo";
+import { CompactTextButton } from "@/components/compact-target";
 import { StatusBanner } from "@/components/status-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatActionableError } from "@/lib/api-client";
@@ -291,14 +292,13 @@ export function OnboardingStudio() {
             {((flow === "create" && effectiveStep === 2) ||
               (flow === "import" && effectiveStep === 3)) && (
               <form onSubmit={handlePasswordContinue} noValidate className="space-y-5">
-                <button
-                  type="button"
+                <CompactTextButton
                   onClick={goBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
+                  className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
-                </button>
+                </CompactTextButton>
 
                 <div>
                   <h1 className="text-xl font-semibold text-ink">
@@ -385,15 +385,14 @@ export function OnboardingStudio() {
             {/* Create Path Step 3: Save 24-Word Phrase */}
             {flow === "create" && effectiveStep === 3 && (
               <div className="space-y-5">
-                <button
-                  type="button"
+                <CompactTextButton
                   onClick={goBack}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
+                  className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
-                </button>
+                </CompactTextButton>
 
                 <div>
                   <h1 className="text-xl font-semibold text-ink">Save your recovery phrase</h1>
@@ -485,14 +484,13 @@ export function OnboardingStudio() {
             {/* Import Path Step 2: Paste 24 Words */}
             {flow === "import" && effectiveStep === 2 && (
               <form onSubmit={handleImportPhraseContinue} className="space-y-5">
-                <button
-                  type="button"
+                <CompactTextButton
                   onClick={goBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
+                  className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Back
-                </button>
+                </CompactTextButton>
 
                 <div>
                   <h1 className="text-xl font-semibold text-ink">Import your wallet</h1>

@@ -123,6 +123,11 @@
   background-color: var(--card);
 }
 
+@utility touch-target-24 {
+  min-width: 24px;
+  min-height: 24px;
+}
+
 .skip-link {
   position: fixed;
   left: 1rem;
