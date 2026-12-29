@@ -70,9 +70,10 @@ struct GlobalIpLimit {
     ip_msg: &'static str,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct RateLimitState {
     last_sweep: Option<Instant>,
+    next_sweep_key_threshold: usize,
     deploy_global: VecDeque<Instant>,
     deploy_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     fund_global: VecDeque<Instant>,
@@ -85,6 +86,27 @@ struct RateLimitState {
     prepare_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     pairing_global: VecDeque<Instant>,
     pairing_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+}
+
+impl Default for RateLimitState {
+    fn default() -> Self {
+        Self {
+            last_sweep: None,
+            next_sweep_key_threshold: SWEEP_KEY_THRESHOLD,
+            deploy_global: VecDeque::new(),
+            deploy_by_ip: HashMap::new(),
+            fund_global: VecDeque::new(),
+            fund_by_ip: HashMap::new(),
+            fund_by_account: HashMap::new(),
+            sponsor_global: VecDeque::new(),
+            sponsor_by_ip: HashMap::new(),
+            sponsor_by_wallet: HashMap::new(),
+            prepare_global: VecDeque::new(),
+            prepare_by_ip: HashMap::new(),
+            pairing_global: VecDeque::new(),
+            pairing_by_ip: HashMap::new(),
+        }
+    }
 }
 
 /// Thread-safe rate limiter protecting the Testnet fee-payer and faucet account from drain.
@@ -168,13 +190,16 @@ impl EndpointRateLimiter {
         Self::shrink_if_sparse(&mut guard.fund_by_account);
 
         guard.last_sweep = Some(now);
+        guard.next_sweep_key_threshold = Self::total_map_keys(guard)
+            .saturating_mul(2)
+            .max(SWEEP_KEY_THRESHOLD);
     }
 
     fn maybe_sweep(&self, guard: &mut RateLimitState, now: Instant) {
         let time_due = guard
             .last_sweep
             .is_none_or(|last| now.saturating_duration_since(last) >= SWEEP_INTERVAL);
-        if time_due || Self::total_map_keys(guard) >= SWEEP_KEY_THRESHOLD {
+        if time_due || Self::total_map_keys(guard) >= guard.next_sweep_key_threshold {
             self.sweep_expired(guard, now);
         }
     }
@@ -609,5 +634,103 @@ mod tests {
 
         let later = t0 + Duration::from_secs(3_660);
         assert_eq!(limiter.sweep_and_count_at(later).unwrap(), 0);
+    }
+
+    #[test]
+    fn dynamic_sweep_watermark_doubles_during_burst_without_sweeping_every_request() {
+        let limiter = EndpointRateLimiter::with_limits(RateLimitConfig {
+            deploy_ip_hourly_limit: 2,
+            deploy_global_hourly_limit: 2_000,
+            fund_cooldown: Duration::from_secs(3_600),
+            fund_ip_hourly_limit: 2,
+            fund_global_hourly_limit: 2_000,
+            sponsor_ip_hourly_limit: 3,
+            sponsor_wallet_hourly_limit: 2,
+            sponsor_global_hourly_limit: 2_000,
+            prepare_ip_hourly_limit: 2,
+            prepare_global_hourly_limit: 2_000,
+            pairing_ip_hourly_limit: 2,
+            pairing_global_hourly_limit: 2_000,
+        });
+        let start = Instant::now();
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(guard.next_sweep_key_threshold, SWEEP_KEY_THRESHOLD);
+        }
+
+        // Insert 1,000 unique keys within 1 second (well below SWEEP_INTERVAL = 30s).
+        // Advancing `now` by 1ms per call lets us assert the exact call that triggered the last sweep.
+        for i in 0..1_000u32 {
+            let ip = IpAddr::V4(Ipv4Addr::new(
+                10,
+                ((i >> 8) & 0xff) as u8,
+                (i & 0xff) as u8,
+                1,
+            ));
+            let now = start + Duration::from_millis(u64::from(i));
+            limiter.check_deploy_at(ip, now).unwrap();
+
+            if i == 256 {
+                let guard = limiter.state.lock().unwrap();
+                assert_eq!(guard.next_sweep_key_threshold, SWEEP_KEY_THRESHOLD * 2);
+                assert_eq!(guard.last_sweep, Some(now));
+            } else if i == 512 {
+                let guard = limiter.state.lock().unwrap();
+                assert_eq!(guard.next_sweep_key_threshold, SWEEP_KEY_THRESHOLD * 4);
+                assert_eq!(guard.last_sweep, Some(now));
+            }
+        }
+
+        let guard = limiter.state.lock().unwrap();
+        assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 1_000);
+        assert_eq!(guard.next_sweep_key_threshold, 1_024);
+        // The last sweep happened at key 512, not on request 999.
+        assert_eq!(guard.last_sweep, Some(start + Duration::from_millis(512)));
+    }
+
+    #[test]
+    fn dynamic_sweep_watermark_resets_after_expiry_and_time_based_sweep() {
+        let limiter = EndpointRateLimiter::with_limits(RateLimitConfig {
+            deploy_ip_hourly_limit: 2,
+            deploy_global_hourly_limit: 2_000,
+            fund_cooldown: Duration::from_secs(3_600),
+            fund_ip_hourly_limit: 2,
+            fund_global_hourly_limit: 2_000,
+            sponsor_ip_hourly_limit: 3,
+            sponsor_wallet_hourly_limit: 2,
+            sponsor_global_hourly_limit: 2_000,
+            prepare_ip_hourly_limit: 2,
+            prepare_global_hourly_limit: 2_000,
+            pairing_ip_hourly_limit: 2,
+            pairing_global_hourly_limit: 2_000,
+        });
+        let start = Instant::now();
+
+        for i in 0..600u32 {
+            let ip = IpAddr::V4(Ipv4Addr::new(
+                10,
+                ((i >> 8) & 0xff) as u8,
+                (i & 0xff) as u8,
+                2,
+            ));
+            limiter.check_deploy_at(ip, start).unwrap();
+        }
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(guard.next_sweep_key_threshold, 1_024);
+        }
+
+        // Advance past the 1-hour window so all keys expire and a time-based sweep clears the maps.
+        let later = start + HOUR + Duration::from_secs(60);
+        let fresh_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 42));
+        limiter.check_deploy_at(fresh_ip, later).unwrap();
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 1);
+            assert_eq!(guard.next_sweep_key_threshold, SWEEP_KEY_THRESHOLD);
+        }
     }
 }

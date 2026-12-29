@@ -50,7 +50,11 @@ export function UnlockScreen() {
         <ThemeToggle />
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6"
+      >
         <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-7 sm:p-9">
           <header className="flex flex-col items-center space-y-2.5 text-center">
             <BrandLogo size={38} />

@@ -10,9 +10,15 @@ export default function ConnectPage() {
   return (
     <Suspense
       fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">
-          Loading connection request…
-        </div>
+        <main
+          id="main-workspace"
+          tabIndex={-1}
+          className="flex min-h-screen items-center justify-center bg-surface p-4 text-ink"
+        >
+          <div className="surface-sheet p-6 text-sm text-muted">
+            Loading connection request…
+          </div>
+        </main>
       }
     >
       <TurqConnectView defaultMode="connect" />

@@ -6,7 +6,6 @@ import initWasm, {
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
   wasm_import_wallet,
-  wasm_verify_offchain_message,
 } from "@/lib/wasm/turq_crypto";
 import {
   deleteStoredVault,
@@ -346,16 +345,6 @@ export async function handleRequest(msg: WorkerRequestMessage): Promise<unknown>
       };
       return out;
     }
-
-    case "VERIFY_OFFCHAIN_MESSAGE":
-      return wasm_verify_offchain_message(
-        msg.publicKeyHex,
-        msg.domain,
-        msg.cAddress,
-        BigInt(msg.timestamp),
-        msg.message,
-        msg.signatureHex,
-      );
 
     case "SIGN_ADMIN_PROOF": {
       const session = requireUnlocked();
