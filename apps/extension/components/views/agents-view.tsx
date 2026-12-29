@@ -11,10 +11,15 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { TechDetails } from "@/components/tech-details";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
 import { useWallet } from "@/context/wallet-context";
+import {
+  getToggleButtonProps,
+  getToggleGroupProps,
+  useRovingTablist,
+} from "@/lib/a11y-controls";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -53,6 +58,7 @@ const EXPIRATION_OPTIONS = [
 ] as const;
 
 type AgentsTab = "requests" | "connected" | "new";
+const AGENTS_TABS: readonly AgentsTab[] = ["requests", "connected", "new"];
 type SnippetTab = "http" | "stdio" | "cli";
 
 function parsePairingInput(raw: string): { id: string; code: string } | null {
@@ -90,6 +96,21 @@ export function AgentsView() {
   const rawTab = searchParams.get("tab");
   const activeTab: AgentsTab =
     rawTab === "connected" || rawTab === "new" || rawTab === "requests" ? rawTab : "requests";
+  const expirationGroupName = useId();
+
+  const switchTab = useCallback(
+    (next: AgentsTab) => {
+      replace(next === "requests" ? "/agents" : `/agents?tab=${next}`);
+    },
+    [replace],
+  );
+
+  const sectionTabs = useRovingTablist({
+    items: AGENTS_TABS,
+    value: activeTab,
+    onChange: switchTab,
+    idPrefix: "agents-sections",
+  });
 
   const [pairingInput, setPairingInput] = useState("");
   const [label, setLabel] = useState("Claude Desktop");
@@ -147,10 +168,6 @@ export function AgentsView() {
   const pendingApprovals = approvals.filter((a) => a.status === "PENDING_APPROVAL");
   const historyApprovals = approvals.filter((a) => a.status !== "PENDING_APPROVAL");
   const activeTokensCount = tokens.filter((t) => !t.revoked_at).length;
-
-  const switchTab = (next: AgentsTab) => {
-    replace(next === "requests" ? "/agents" : `/agents?tab=${next}`);
-  };
 
   const toggleScope = (scope: TokenScope) => {
     setScopes((prev) =>
@@ -346,8 +363,7 @@ export function AgentsView() {
       >
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "requests"}
+          {...sectionTabs.getTabProps("requests")}
           onClick={() => switchTab("requests")}
           className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
             activeTab === "requests" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
@@ -362,8 +378,7 @@ export function AgentsView() {
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "connected"}
+          {...sectionTabs.getTabProps("connected")}
           onClick={() => switchTab("connected")}
           className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
             activeTab === "connected" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
@@ -373,8 +388,7 @@ export function AgentsView() {
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "new"}
+          {...sectionTabs.getTabProps("new")}
           onClick={() => switchTab("new")}
           className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
             activeTab === "new" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
@@ -384,6 +398,8 @@ export function AgentsView() {
         </button>
       </div>
 
+      <div className="min-w-0">
+      <div {...sectionTabs.getTabPanelProps("requests")} hidden={activeTab !== "requests"}>
       {activeTab === "requests" && (
         <div className="space-y-4">
           <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6"}`}>
@@ -497,7 +513,9 @@ export function AgentsView() {
           )}
         </div>
       )}
+      </div>
 
+      <div {...sectionTabs.getTabPanelProps("connected")} hidden={activeTab !== "connected"}>
       {activeTab === "connected" && (
         <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6"}`}>
           <div className="flex items-center justify-between gap-2">
@@ -578,7 +596,9 @@ export function AgentsView() {
           )}
         </section>
       )}
+      </div>
 
+      <div {...sectionTabs.getTabPanelProps("new")} hidden={activeTab !== "new"}>
       {activeTab === "new" && (
         <div className="space-y-4">
           {/* Quick one-line prompt */}
@@ -618,7 +638,7 @@ export function AgentsView() {
                 value={pairingInput}
                 onChange={(e) => setPairingInput(e.target.value)}
                 placeholder="Paste pairing link or pair_… ID"
-                className="min-w-0 flex-1 rounded-2xl border border-hairline bg-well px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted/60"
+                className="min-w-0 flex-1 rounded-2xl border border-input-border bg-well px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted"
               />
               <button
                 type="submit"
@@ -643,7 +663,7 @@ export function AgentsView() {
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     placeholder="Claude Desktop"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3.5 py-2 text-xs text-ink"
+                    className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3.5 py-2 text-xs text-ink placeholder:text-muted"
                   />
                 </div>
 
@@ -658,7 +678,7 @@ export function AgentsView() {
                       inputMode="decimal"
                       value={perTxXlm}
                       onChange={(e) => setPerTxXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                      className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                     />
                   </div>
                   <div>
@@ -671,7 +691,7 @@ export function AgentsView() {
                       inputMode="decimal"
                       value={dailyXlm}
                       onChange={(e) => setDailyXlm(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
+                      className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs tabular-nums text-ink"
                     />
                   </div>
                 </div>
@@ -696,25 +716,36 @@ export function AgentsView() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-ink">Expires after</span>
+                <fieldset className="min-w-0 border-0 p-0">
+                  <legend className="mb-1.5 block text-xs font-medium text-ink">
+                    Expires after
+                  </legend>
                   <div className="flex flex-wrap gap-1.5">
-                    {EXPIRATION_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.seconds}
-                        type="button"
-                        onClick={() => setTtlSeconds(opt.seconds)}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                          ttlSeconds === opt.seconds
-                            ? "bg-tab-active text-ink"
-                            : "border border-hairline bg-card text-muted hover:text-ink"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                    {EXPIRATION_OPTIONS.map((opt) => {
+                      const active = ttlSeconds === opt.seconds;
+                      return (
+                        <label
+                          key={opt.seconds}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
+                            active
+                              ? "bg-tab-active text-ink"
+                              : "border border-hairline bg-card text-muted hover:text-ink"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={expirationGroupName}
+                            value={opt.seconds}
+                            checked={active}
+                            onChange={() => setTtlSeconds(opt.seconds)}
+                            className="sr-only"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
                   </div>
-                </div>
+                </fieldset>
 
                 <TechDetails label="Allowlists (optional)">
                   <div className="space-y-3">
@@ -728,7 +759,7 @@ export function AgentsView() {
                         value={allowedRecipientsText}
                         onChange={(e) => setAllowedRecipientsText(e.target.value)}
                         placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
                       />
                     </div>
                     <div>
@@ -741,7 +772,7 @@ export function AgentsView() {
                         value={allowedContractsText}
                         onChange={(e) => setAllowedContractsText(e.target.value)}
                         placeholder="Optional"
-                        className="mt-1.5 w-full rounded-xl border border-hairline bg-card px-3 py-2 font-mono text-xs text-ink"
+                        className="mt-1.5 w-full rounded-xl border border-input-border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted"
                       />
                     </div>
                   </div>
@@ -795,7 +826,10 @@ export function AgentsView() {
 
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full">
+                      <div
+                        {...getToggleGroupProps("Configuration snippet format")}
+                        className="inline-flex flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
+                      >
                         {(
                           [
                             ["http", "Claude / Cursor JSON"],
@@ -806,6 +840,7 @@ export function AgentsView() {
                           <button
                             key={id}
                             type="button"
+                            {...getToggleButtonProps(snippetTab === id)}
                             onClick={() => setSnippetTab(id)}
                             className={`rounded-full px-2.5 py-1 font-semibold ${
                               snippetTab === id
@@ -853,6 +888,8 @@ export function AgentsView() {
           </TechDetails>
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }

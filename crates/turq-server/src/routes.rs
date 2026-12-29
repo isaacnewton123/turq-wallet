@@ -36,6 +36,7 @@ use crate::{
         decode_user_ml_dsa_pk_hex, resolve_active_wallet_pk, sync_deployed_wallet_pk,
         verify_admin_request, HEADER_ADDRESS, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP,
     },
+    config::{ProxyHeaderMode, ServerConfig},
     dapps::filter_dapps,
     db::{
         str_to_approval_status, ApprovalRecord, NewPairingSessionParams, NewScopedTokenParams,
@@ -62,7 +63,7 @@ impl FromRequestParts<Arc<AppState>> for ClientIp {
         Ok(Self(resolve_client_ip(
             &parts.headers,
             parts.extensions.get::<ConnectInfo<SocketAddr>>(),
-            state.config.trust_proxy_headers,
+            &state.config,
         )))
     }
 }
@@ -70,27 +71,62 @@ impl FromRequestParts<Arc<AppState>> for ClientIp {
 fn resolve_client_ip(
     headers: &HeaderMap,
     connect_info: Option<&ConnectInfo<SocketAddr>>,
-    trust_proxy_headers: bool,
+    config: &ServerConfig,
 ) -> IpAddr {
-    if trust_proxy_headers {
-        if let Some(ip) = headers
-            .get("cf-connecting-ip")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|raw| raw.trim().parse::<IpAddr>().ok())
-        {
-            return ip;
-        }
-        if let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|raw| raw.split(',').next())
-            .and_then(|first| first.trim().parse::<IpAddr>().ok())
-        {
-            return ip;
-        }
+    let Some(peer_ip) = connect_info.map(|ci| ci.0.ip().to_canonical()) else {
+        return IpAddr::V4(Ipv4Addr::LOCALHOST);
+    };
+
+    if !config.trust_proxy_headers
+        || config.trusted_proxies.is_empty()
+        || !config.is_trusted_proxy(peer_ip)
+    {
+        return peer_ip;
     }
 
-    connect_info.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |ci| ci.0.ip())
+    match config.proxy_header_mode {
+        ProxyHeaderMode::CfConnectingIp => {
+            let mut values = headers.get_all("cf-connecting-ip").iter();
+            let Some(first) = values.next() else {
+                return peer_ip;
+            };
+            if values.next().is_some() {
+                return peer_ip;
+            }
+            first
+                .to_str()
+                .ok()
+                .and_then(|raw| raw.trim().parse::<IpAddr>().ok())
+                .map_or(peer_ip, |ip| ip.to_canonical())
+        }
+        ProxyHeaderMode::XForwardedFor => {
+            let header_values: Vec<&str> = match headers
+                .get_all("x-forwarded-for")
+                .iter()
+                .map(|v| v.to_str())
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(values) => values,
+                Err(_) => return peer_ip,
+            };
+
+            for raw in header_values.into_iter().rev() {
+                for entry in raw.rsplit(',') {
+                    let trimmed = entry.trim();
+                    let Ok(ip) = trimmed.parse::<IpAddr>() else {
+                        // Fail closed on malformed or empty entries rather than skipping past untrusted garbage.
+                        return peer_ip;
+                    };
+                    let canonical = ip.to_canonical();
+                    if !config.is_trusted_proxy(canonical) {
+                        return canonical;
+                    }
+                }
+            }
+
+            peer_ip
+        }
+    }
 }
 
 /// Builds the Axum router serving the REST/SSE API and `/mcp`.
@@ -794,10 +830,23 @@ struct ListApprovalsResponse {
 
 async fn list_approvals_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
     Query(query): Query<ApprovalsQuery>,
 ) -> Result<Json<ListApprovalsResponse>, AppError> {
     validate_c_address(&c_address)?;
+    verify_admin_request(
+        &state.db,
+        &state.rpc,
+        &headers,
+        &method,
+        &uri,
+        &[],
+        Some(&c_address),
+    )
+    .await?;
     let status_filter = match query.status.as_deref() {
         Some(raw) if !raw.trim().is_empty() => Some(str_to_approval_status(raw.trim())?),
         _ => None,
@@ -812,9 +861,22 @@ async fn list_approvals_handler(
 
 async fn approval_stream_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
     validate_c_address(&c_address)?;
+    verify_admin_request(
+        &state.db,
+        &state.rpc,
+        &headers,
+        &method,
+        &uri,
+        &[],
+        Some(&c_address),
+    )
+    .await?;
     let rx = state.sse_tx.subscribe();
 
     let initial = tokio_stream::once(Ok(Event::default()
@@ -847,13 +909,26 @@ struct ApprovalItemResponse {
 
 async fn get_approval_item_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     Path(approval_id): Path<String>,
 ) -> Result<Json<ApprovalItemResponse>, AppError> {
+    let owner_c_address =
+        verify_admin_request(&state.db, &state.rpc, &headers, &method, &uri, &[], None).await?;
+
     let rec = state
         .db
         .get_approval(&approval_id)
         .await?
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    if rec.c_address != owner_c_address {
+        return Err(AppError::not_found(
+            "NOT_FOUND",
+            "approval request not found",
+        ));
+    }
 
     let wallet = state
         .db
@@ -1527,23 +1602,138 @@ mod tests {
         );
         headers.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("203.0.113.9, 10.0.0.1"),
+            HeaderValue::from_static("203.0.113.9, 198.51.100.10, 10.0.0.1"),
         );
-        let peer = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54321)));
+        let trusted_peer = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54321)));
+        let untrusted_peer = ConnectInfo(SocketAddr::from(([192, 0, 2, 55], 54321)));
 
+        // Disabled by default.
+        let cfg_disabled = ServerConfig::default();
         assert_eq!(
-            resolve_client_ip(&headers, Some(&peer), false),
+            resolve_client_ip(&headers, Some(&trusted_peer), &cfg_disabled),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+
+        // Enabled without trusted_proxies must fail closed to peer IP.
+        let cfg_no_proxies = ServerConfig {
+            trust_proxy_headers: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&trusted_peer), &cfg_no_proxies),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+
+        // Enabled with trusted proxies in default X-Forwarded-For mode:
+        // - untrusted peer cannot spoof headers
+        // - missing ConnectInfo fails closed
+        // - trusted peer ignores CF-Connecting-IP and extracts rightmost untrusted XFF hop
+        let cfg_xff = ServerConfig {
+            trust_proxy_headers: true,
+            trusted_proxies: vec![
+                "127.0.0.1".parse().expect("localhost proxy"),
+                "10.0.0.0/8".parse().expect("internal proxy cidr"),
+            ],
+            proxy_header_mode: ProxyHeaderMode::XForwardedFor,
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&untrusted_peer), &cfg_xff),
+            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 55))
+        );
+        assert_eq!(
+            resolve_client_ip(&headers, None, &cfg_xff),
             IpAddr::V4(Ipv4Addr::LOCALHOST)
         );
         assert_eq!(
-            resolve_client_ip(&headers, Some(&peer), true),
-            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 24))
+            resolve_client_ip(&headers, Some(&trusted_peer), &cfg_xff),
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 10))
         );
 
-        headers.remove("cf-connecting-ip");
+        // Cloudflare mode trusts CF-Connecting-IP only when direct peer is trusted.
+        let cfg_cf = ServerConfig {
+            trust_proxy_headers: true,
+            trusted_proxies: vec!["127.0.0.1".parse().expect("localhost proxy")],
+            proxy_header_mode: ProxyHeaderMode::CfConnectingIp,
+            ..Default::default()
+        };
         assert_eq!(
-            resolve_client_ip(&headers, Some(&peer), true),
-            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9))
+            resolve_client_ip(&headers, Some(&trusted_peer), &cfg_cf),
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 24))
+        );
+        assert_eq!(
+            resolve_client_ip(&headers, Some(&untrusted_peer), &cfg_cf),
+            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 55))
+        );
+    }
+
+    #[test]
+    fn client_ip_xff_handles_edge_cases_and_fails_closed_on_malformed() {
+        let peer = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54321)));
+        let cfg = ServerConfig {
+            trust_proxy_headers: true,
+            trusted_proxies: vec![
+                "127.0.0.1".parse().expect("localhost"),
+                "10.0.0.0/8".parse().expect("internal cidr"),
+            ],
+            proxy_header_mode: ProxyHeaderMode::XForwardedFor,
+            ..Default::default()
+        };
+
+        // Malformed rightmost entry fails closed to direct peer IP rather than skipping past garbage.
+        let mut malformed = HeaderMap::new();
+        malformed.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("198.51.100.10, not-an-ip"),
+        );
+        assert_eq!(
+            resolve_client_ip(&malformed, Some(&peer), &cfg),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+
+        // Trailing comma (empty entry) fails closed to direct peer IP.
+        let mut trailing_comma = HeaderMap::new();
+        trailing_comma.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("198.51.100.10, "),
+        );
+        assert_eq!(
+            resolve_client_ip(&trailing_comma, Some(&peer), &cfg),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+
+        // Garbage spoofed on the left does not prevent extracting the real client IP appended on the right.
+        let mut spoofed_left_garbage = HeaderMap::new();
+        spoofed_left_garbage.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("not-an-ip, 198.51.100.10, 10.0.0.5"),
+        );
+        assert_eq!(
+            resolve_client_ip(&spoofed_left_garbage, Some(&peer), &cfg),
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 10))
+        );
+
+        // All entries trusted falls back to direct peer IP.
+        let mut all_trusted = HeaderMap::new();
+        all_trusted.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("10.0.0.1, 10.0.0.2"),
+        );
+        assert_eq!(
+            resolve_client_ip(&all_trusted, Some(&peer), &cfg),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+
+        // Multiple X-Forwarded-For headers are evaluated right-to-left in header order.
+        let mut multi_header = HeaderMap::new();
+        multi_header.append("x-forwarded-for", HeaderValue::from_static("203.0.113.1"));
+        multi_header.append(
+            "x-forwarded-for",
+            HeaderValue::from_static("198.51.100.10, 10.1.2.3"),
+        );
+        assert_eq!(
+            resolve_client_ip(&multi_header, Some(&peer), &cfg),
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 10))
         );
     }
 
