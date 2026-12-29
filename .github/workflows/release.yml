@@ -4,53 +4,83 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, verify, package, and checksum release archives without publishing a GitHub Release"
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  STELLAR_CLI_VERSION: '30.1.0'
 
 jobs:
   validate-tag:
-    name: Validate Release Tag
+    name: Validate Release Version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate semver tag and package.json parity
+      - name: Validate semver version and tag parity
         id: check
         env:
+          EVENT_NAME: ${{ github.event_name }}
           TAG_NAME: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: Tag '$TAG_NAME' does not match required semver pattern vX.Y.Z" >&2
-            exit 1
-          fi
-
           PKG_VERSION="$(jq -r '.version' apps/extension/package.json)"
           if [[ -z "$PKG_VERSION" || "$PKG_VERSION" == "null" ]]; then
             echo "ERROR: Could not read version from apps/extension/package.json" >&2
             exit 1
           fi
 
-          TAG_VERSION="${TAG_NAME#v}"
-          if [[ "$TAG_VERSION" != "$PKG_VERSION" ]]; then
-            echo "ERROR: Tag version ($TAG_VERSION) does not match apps/extension/package.json version ($PKG_VERSION)" >&2
+          if [[ ! "$PKG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: apps/extension/package.json version '$PKG_VERSION' does not match required semver pattern X.Y.Z" >&2
             exit 1
           fi
 
-          echo "Verified tag $TAG_NAME matches apps/extension/package.json version $PKG_VERSION"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$DRY_RUN" != "true" ]]; then
+              echo "ERROR: workflow_dispatch only supports dry_run=true; push a semver tag (vX.Y.Z) to publish a release" >&2
+              exit 1
+            fi
+            echo "Dry-run mode: using apps/extension/package.json version $PKG_VERSION"
+          else
+            if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "ERROR: Tag '$TAG_NAME' does not match required semver pattern vX.Y.Z" >&2
+              exit 1
+            fi
+
+            TAG_VERSION="${TAG_NAME#v}"
+            if [[ "$TAG_VERSION" != "$PKG_VERSION" ]]; then
+              echo "ERROR: Tag version ($TAG_VERSION) does not match apps/extension/package.json version ($PKG_VERSION)" >&2
+              exit 1
+            fi
+
+            echo "Verified tag $TAG_NAME matches apps/extension/package.json version $PKG_VERSION"
+          fi
+
           printf 'version=%s\n' "$PKG_VERSION" >> "$GITHUB_OUTPUT"
 
   build-wasm:
-    name: Build turq-crypto WASM
+    name: Build Soroban, turq-crypto WASM & turq-server
     needs: validate-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -58,29 +88,137 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32v1-none
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@v2
 
+      - name: Ensure native TLS system headers
+        run: |
+          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
       - name: Install wasm-pack
         uses: taiki-e/install-action@wasm-pack
+
+      - name: Cache stellar-cli
+        id: stellar-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/stellar
+          key: ${{ runner.os }}-stellar-cli-${{ env.STELLAR_CLI_VERSION }}
+
+      - name: Install stellar-cli
+        if: steps.stellar-cli-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/stellar"
+
+      - name: Verify stellar-cli
+        run: stellar --version
+
+      - name: Build Soroban contracts and verify 128 KB limit
+        run: |
+          stellar contract build
+          for wasm in \
+            target/wasm32v1-none/release/turq_account.wasm \
+            target/wasm32v1-none/release/turq_factory.wasm \
+            target/wasm32v1-none/release/turq_pulse.wasm; do
+            test -f "$wasm"
+            size=$(wc -c < "$wasm")
+            echo "$wasm: $size bytes"
+            if [ "$size" -ge 131072 ]; then
+              echo "ERROR: $wasm exceeds 128 KB limit ($size >= 131072)" >&2
+              exit 1
+            fi
+          done
 
       - name: Build turq-crypto web WASM package
         run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 
-      - name: Upload turq-crypto WASM artifact
+      - name: Build turq-server binary for E2E verification
+        run: cargo build -p turq-server --locked
+
+      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: extension-wasm-turq-crypto
-          path: packages/wallet-core/wasm/
+          name: turq-build-artifacts
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            packages/wallet-core/wasm/
+            target/debug/turq-server
           if-no-files-found: error
           retention-days: 7
 
-  package-extension:
-    name: Package Extension (${{ matrix.browser }})
+  verify-extension:
+    name: Verify Extension & MV3 E2E
     needs: [validate-tag, build-wasm]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Rust, Soroban & WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: ${{ github.workspace }}
+
+      - name: Restore turq-server executable bit
+        run: chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify packages/wallet-core and packages/wallet-ui
+        run: |
+          pnpm --filter @turq/wallet-core lint
+          pnpm --filter @turq/wallet-core typecheck
+          pnpm --filter @turq/wallet-ui lint
+          pnpm --filter @turq/wallet-ui typecheck
+
+      - name: Setup Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+
+      - name: Lint, typecheck, test, and build apps/extension
+        working-directory: apps/extension
+        run: |
+          pnpm lint
+          pnpm compile
+          pnpm test
+          pnpm build:all
+
+      - name: Run extension MV3 E2E suite
+        working-directory: apps/extension
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: pnpm test:e2e
+
+  package-extension:
+    name: Package Extension (${{ matrix.browser }})
+    needs: [validate-tag, build-wasm, verify-extension]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -99,11 +237,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download turq-crypto WASM artifact
+      - name: Download Rust, Soroban & WASM build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: extension-wasm-turq-crypto
-          path: packages/wallet-core/wasm
+          name: turq-build-artifacts
+          path: ${{ github.workspace }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -120,18 +258,11 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify packages/wallet-core
-        run: pnpm --filter @turq/wallet-core typecheck
-
-      - name: Verify and package extension ZIP
+      - name: Package extension ZIP
         working-directory: apps/extension
         env:
           ZIP_SCRIPT: ${{ matrix.zip_script }}
-        run: |
-          set -euo pipefail
-          pnpm compile
-          pnpm test
-          pnpm "$ZIP_SCRIPT"
+        run: pnpm "$ZIP_SCRIPT"
 
       - name: Upload browser extension ZIP artifact
         uses: actions/upload-artifact@v4
@@ -141,14 +272,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-release:
-    name: Attest & Publish GitHub Release
+  verify-archives:
+    name: Verify Archives & Generate Checksums
     needs: [validate-tag, package-extension]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
+    timeout-minutes: 10
     steps:
       - name: Download extension ZIP artifacts
         uses: actions/download-artifact@v4
@@ -190,6 +318,39 @@ jobs:
           LC_ALL=C sha256sum "${expected[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
+      - name: Upload verified release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: |
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Attest & Publish GitHub Release
+    needs: [validate-tag, verify-archives]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified release bundle artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: release-assets
+
+      - name: Re-verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+
       - name: Generate SLSA build provenance attestations
         uses: actions/attest-build-provenance@v2
         with:
@@ -204,9 +365,17 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$TAG_NAME" \
-            release-assets/*.zip \
-            release-assets/SHA256SUMS.txt \
-            --title "Turq Wallet ${TAG_NAME}" \
-            --generate-notes \
-            --verify-tag
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists; uploading assets with --clobber"
+            gh release upload "$TAG_NAME" \
+              release-assets/*.zip \
+              release-assets/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              release-assets/*.zip \
+              release-assets/SHA256SUMS.txt \
+              --title "Turq Wallet ${TAG_NAME}" \
+              --generate-notes \
+              --verify-tag
+          fi

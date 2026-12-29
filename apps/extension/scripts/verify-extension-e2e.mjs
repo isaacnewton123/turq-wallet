@@ -33,6 +33,12 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
 
+const EXPECTED_VERSION = readJson(path.join(EXT_ROOT, "package.json")).version;
+assert.ok(
+  typeof EXPECTED_VERSION === "string" && EXPECTED_VERSION.length > 0,
+  "apps/extension/package.json must define a non-empty version",
+);
+
 function verifyAllManifests() {
   console.log("[1/6] Verifying generated manifests across all 5 browser targets...");
 
@@ -41,7 +47,11 @@ function verifyAllManifests() {
     assert.ok(fs.existsSync(manifestPath), `Missing manifest: ${manifestPath}`);
     const m = readJson(manifestPath);
     assert.equal(m.manifest_version, 3, `${target} should be MV3`);
-    assert.equal(m.version, "0.1.3", `${target} should be version 0.1.3`);
+    assert.equal(
+      m.version,
+      EXPECTED_VERSION,
+      `${target} should be version ${EXPECTED_VERSION}`,
+    );
     assert.ok(
       m.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
       `${target} CSP must allow 'wasm-unsafe-eval'`,
@@ -60,6 +70,11 @@ function verifyAllManifests() {
   assert.ok(fs.existsSync(operaPath), `Missing manifest: ${operaPath}`);
   const opera = readJson(operaPath);
   assert.equal(opera.manifest_version, 3, "opera-mv3 should be MV3");
+  assert.equal(
+    opera.version,
+    EXPECTED_VERSION,
+    `opera-mv3 should be version ${EXPECTED_VERSION}`,
+  );
   assert.ok(
     opera.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
     "opera-mv3 CSP must allow 'wasm-unsafe-eval'",
@@ -79,7 +94,11 @@ function verifyAllManifests() {
   assert.ok(fs.existsSync(ffPath), `Missing manifest: ${ffPath}`);
   const ff = readJson(ffPath);
   assert.equal(ff.manifest_version, 2, "firefox-mv2 should be MV2");
-  assert.equal(ff.version, "0.1.3", "firefox-mv2 should be version 0.1.3");
+  assert.equal(
+    ff.version,
+    EXPECTED_VERSION,
+    `firefox-mv2 should be version ${EXPECTED_VERSION}`,
+  );
   assert.equal(typeof ff.content_security_policy, "string", "firefox-mv2 CSP must be a string");
   assert.ok(
     ff.content_security_policy.includes("'wasm-unsafe-eval'"),
@@ -568,7 +587,7 @@ async function main() {
       isTurq: true,
       isPostQuantum: true,
       algorithm: "ML-DSA-65",
-      version: "0.1.3",
+      version: EXPECTED_VERSION,
       connectedBefore: false,
     });
 
