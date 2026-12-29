@@ -157,6 +157,20 @@ export function truncateStrKey(address: string, head = 6, tail = 6): string {
   return `${trimmed.slice(0, head)}…${trimmed.slice(-tail)}`;
 }
 
+export const ACCOUNT_MENU_SR_LABEL = "Account menu";
+
+export function formatAddressPillLabel(address: string): string {
+  return truncateStrKey(address);
+}
+
+export function formatAddressPillActionText(labelPrefix = "Address"): string {
+  return `Copy ${labelPrefix}`;
+}
+
+export function formatAccountMenuLabel(address: string): string {
+  return truncateStrKey(address, 4, 4);
+}
+
 export function isValidCAddress(address: string): boolean {
   try {
     return StrKey.isValidContract(address.trim());
