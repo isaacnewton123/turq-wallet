@@ -101,6 +101,8 @@ function ReceiveModalDialog({
             {qrSvg ? (
               <div
                 data-testid="receive-qr-svg"
+                role="img"
+                aria-label="QR code for your Stellar receive address"
                 className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
                 dangerouslySetInnerHTML={{ __html: qrSvg }}
               />

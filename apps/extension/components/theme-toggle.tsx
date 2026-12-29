@@ -115,7 +115,8 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       id="theme-toggle"
       type="button"
       onClick={toggleTheme}
-      aria-label="Toggle color mode"
+      aria-label="Dark mode"
+      aria-pressed={isDark}
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
       className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 ease-out hover:bg-container-high hover:text-ink ${className}`}
     >
