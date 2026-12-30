@@ -165,6 +165,37 @@ pub struct ActivityLogRow {
     pub created_at: String,
 }
 
+/// Slim projected `approval_requests` row for wallet activity endpoints.
+///
+/// Omits large or unused columns (`unsigned_xdr`, `args_json`, `risk_flags_json`,
+/// `c_address`, `token_id`, `error_message`, `expires_at`) so activity reads avoid
+/// unnecessary blob decoding and JSON deserialization.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalActivityRow {
+    /// Unique approval ID (`apr_...`).
+    pub approval_id: String,
+    /// Action kind (`transfer` or `contract_call`).
+    pub kind: ApprovalKind,
+    /// Current lifecycle state.
+    pub status: ApprovalStatus,
+    /// Target SAC address or contract ID.
+    pub asset_or_contract: String,
+    /// Soroban method name (`transfer` or custom symbol).
+    pub method: String,
+    /// Transfer destination (`G...` or `C...`), if applicable.
+    pub recipient: Option<String>,
+    /// Amount or estimated value in stroops.
+    pub amount_stroops: StroopAmount,
+    /// Human-readable action summary.
+    pub summary: String,
+    /// Confirmed Testnet transaction hash, if settled.
+    pub tx_hash: Option<String>,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+    /// RFC-3339 last-update timestamp.
+    pub updated_at: String,
+}
+
 /// Stored public Smart Account metadata row.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WalletRecord {
@@ -1532,6 +1563,35 @@ impl TurqDb {
         rows.into_iter().map(Self::row_to_approval).collect()
     }
 
+    /// Lists projected approval activity rows for `c_address` without reading
+    /// `unsigned_xdr` or parsing `args_json` / `risk_flags_json`.
+    pub async fn list_approval_activity_for_wallet(
+        &self,
+        c_address: &str,
+        limit: u32,
+    ) -> Result<Vec<ApprovalActivityRow>, AppError> {
+        let now = Utc::now();
+        self.expire_stale_approvals_for_wallet(c_address, now)
+            .await?;
+        let bounded_limit = i64::from(limit.clamp(1, 100));
+
+        let rows = sqlx::query(
+            "SELECT approval_id, kind, status, asset_or_contract, method, recipient,
+                    amount_stroops, summary, tx_hash, created_at, updated_at
+             FROM approval_requests
+             WHERE c_address = ?
+             ORDER BY created_at DESC LIMIT ?",
+        )
+        .bind(c_address)
+        .bind(bounded_limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(Self::row_to_approval_activity)
+            .collect()
+    }
+
     /// Lists recent activity entries formatted for `turq_list_recent_activity`.
     pub async fn list_recent_activity(
         &self,
@@ -1539,7 +1599,7 @@ impl TurqDb {
         limit: u32,
     ) -> Result<Vec<RecentActivityEntry>, AppError> {
         let records = self
-            .list_approvals_for_wallet(c_address, None, limit)
+            .list_approval_activity_for_wallet(c_address, limit)
             .await?;
         Ok(records
             .into_iter()
@@ -2341,6 +2401,28 @@ impl TurqDb {
             tx_hash: row.try_get("tx_hash")?,
             error_message: row.try_get("error_message")?,
             expires_at: row.try_get("expires_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+
+    fn row_to_approval_activity(
+        row: sqlx::sqlite::SqliteRow,
+    ) -> Result<ApprovalActivityRow, AppError> {
+        let kind_str: String = row.try_get("kind")?;
+        let status_str: String = row.try_get("status")?;
+        let amount_str: String = row.try_get("amount_stroops")?;
+
+        Ok(ApprovalActivityRow {
+            approval_id: row.try_get("approval_id")?,
+            kind: str_to_approval_kind(&kind_str)?,
+            status: str_to_approval_status(&status_str)?,
+            asset_or_contract: row.try_get("asset_or_contract")?,
+            method: row.try_get("method")?,
+            recipient: row.try_get("recipient")?,
+            amount_stroops: amount_str.parse()?,
+            summary: row.try_get("summary")?,
+            tx_hash: row.try_get("tx_hash")?,
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         })
