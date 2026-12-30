@@ -2,24 +2,30 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import {
-  applyBackgroundInert,
-  handleDialogKeyDown,
+  attachDialogClosedByFallback,
   moveFocusToDialog,
   restoreFocus,
+  supportsNativeDialogClosedBy,
 } from "./dialog-focus";
 
 export interface UseDialogFocusOptions {
-  dialogRef: RefObject<HTMLElement | null>;
-  portalRef?: RefObject<HTMLElement | null>;
+  dialogRef: RefObject<HTMLDialogElement | null>;
   modal?: boolean;
   onClose: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusKey?: string | number;
 }
 
+function isPopoverOpen(el: HTMLElement): boolean {
+  try {
+    return el.matches(":popover-open");
+  } catch {
+    return false;
+  }
+}
+
 export function useDialogFocus({
   dialogRef,
-  portalRef,
   modal = true,
   onClose,
   initialFocusRef,
@@ -39,41 +45,66 @@ export function useDialogFocus({
     const doc = dialogEl.ownerDocument;
     const previousFocus = doc.activeElement;
 
-    const portalRoot = portalRef?.current ?? dialogEl;
-    const releaseInert = modal ? applyBackgroundInert(portalRoot, doc) : () => {};
+    if (modal) {
+      if (!dialogEl.open && typeof dialogEl.showModal === "function") {
+        dialogEl.showModal();
+      }
+
+      if (initialFocusRef?.current) {
+        moveFocusToDialog(dialogEl, initialFocusRef.current);
+      }
+
+      const handleNativeClose = () => {
+        onCloseRef.current();
+      };
+
+      dialogEl.addEventListener("close", handleNativeClose);
+      const detachClosedByFallback = supportsNativeDialogClosedBy()
+        ? () => {}
+        : attachDialogClosedByFallback(dialogEl);
+
+      return () => {
+        detachClosedByFallback();
+        dialogEl.removeEventListener("close", handleNativeClose);
+        if (dialogEl.open && typeof dialogEl.close === "function") {
+          dialogEl.close();
+        }
+        const active = doc.activeElement;
+        if (
+          !previousFocus?.isConnected ||
+          !active ||
+          active === doc.body ||
+          active === doc.documentElement ||
+          dialogEl.contains(active)
+        ) {
+          restoreFocus(previousFocus, doc);
+        }
+      };
+    }
+
+    if (typeof dialogEl.showPopover === "function" && !isPopoverOpen(dialogEl)) {
+      dialogEl.showPopover();
+    }
 
     moveFocusToDialog(dialogEl, initialFocusRef?.current);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      handleDialogKeyDown(event, dialogEl, {
-        modal,
-        onClose: () => onCloseRef.current(),
-        doc,
-      });
-    };
-
-    const onFocusIn = (event: FocusEvent) => {
-      if (!modal) return;
-      const target = event.target;
-      if (target instanceof Node && !dialogEl.contains(target)) {
-        moveFocusToDialog(dialogEl, initialFocusRef?.current);
-      }
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
     };
 
     doc.addEventListener("keydown", onKeyDown);
-    if (modal) {
-      doc.addEventListener("focusin", onFocusIn);
-    }
 
     return () => {
       doc.removeEventListener("keydown", onKeyDown);
-      if (modal) {
-        doc.removeEventListener("focusin", onFocusIn);
+      if (typeof dialogEl.hidePopover === "function" && isPopoverOpen(dialogEl)) {
+        dialogEl.hidePopover();
       }
-      releaseInert();
       restoreFocus(previousFocus, doc);
     };
-  }, [dialogRef, portalRef, initialFocusRef, modal]);
+  }, [dialogRef, initialFocusRef, modal]);
 
   useEffect(() => {
     if (focusKey === prevFocusKeyRef.current) return;

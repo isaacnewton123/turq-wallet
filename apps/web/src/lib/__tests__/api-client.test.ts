@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { turqApi } from "@/lib/api-client";
-import type { AdminProofSigner, ApprovalSseEvent } from "@turq/wallet-core";
+import { formatActionableError, turqApi } from "@/lib/api-client";
+import {
+  FetchTimeoutError,
+  fetchWithTimeout,
+  isAbortError,
+  isTimeoutError,
+  type AdminProofSigner,
+  type ApprovalSseEvent,
+} from "@turq/wallet-core";
 
 describe("turqApi approval read auth and SSE client", () => {
   afterEach(() => {
@@ -153,6 +160,85 @@ describe("turqApi approval read auth and SSE client", () => {
     expect(seenNonces).toEqual(["stream_nonce_1", "stream_nonce_2"]);
     expect(seenUrls.every((u) => !u.includes("nonce") && !u.includes("signature"))).toBe(true);
 
+    // Advance well past standard request timeouts (35s) and verify the SSE stream stays open.
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(attempt).toBe(2);
+
     unsubscribe();
+  });
+
+  it("attaches a bounded AbortSignal.timeout() on apiRequest and composes caller signal via AbortSignal.any()", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      signals.push(init?.signal);
+      return new Response(
+        JSON.stringify({
+          c_address: "C1",
+          deployed: true,
+          xlm_stroops: "0",
+          usdc_stroops: "0",
+          is_frozen: false,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    await turqApi.getAccount("C1");
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]?.aborted).toBe(false);
+
+    const callerController = new AbortController();
+    await turqApi.getAccount("C1", callerController.signal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).not.toBe(callerController.signal);
+    expect(signals[1]?.aborted).toBe(false);
+    callerController.abort();
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it("normalizes TimeoutError and AbortError with preserved cause and formats actionable timeout messages", async () => {
+    const rawTimeoutCause = new DOMException(
+      "The operation was aborted due to timeout",
+      "TimeoutError",
+    );
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(rawTimeoutCause);
+
+    let caughtTimeout: unknown;
+    try {
+      await fetchWithTimeout("https://example.test/slow", { timeoutMs: 250 });
+    } catch (err) {
+      caughtTimeout = err;
+    }
+
+    expect(caughtTimeout).toBeInstanceOf(FetchTimeoutError);
+    expect(isTimeoutError(caughtTimeout)).toBe(true);
+    expect(isAbortError(caughtTimeout)).toBe(false);
+    expect((caughtTimeout as Error).cause).toBe(rawTimeoutCause);
+    expect(formatActionableError(caughtTimeout)).toMatch(/timed out/i);
+    expect(formatActionableError(rawTimeoutCause)).toMatch(/timed out/i);
+
+    const callerController = new AbortController();
+    const rawAbortCause = new DOMException("Caller aborted", "AbortError");
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_input, init) => {
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(rawAbortCause));
+        callerController.abort();
+      });
+    });
+
+    let caughtAbort: unknown;
+    try {
+      await fetchWithTimeout("https://example.test/cancel", {
+        signal: callerController.signal,
+        timeoutMs: 5_000,
+      });
+    } catch (err) {
+      caughtAbort = err;
+    }
+
+    expect(isAbortError(caughtAbort)).toBe(true);
+    expect(isTimeoutError(caughtAbort)).toBe(false);
+    expect((caughtAbort as Error).cause).toBe(rawAbortCause);
+    expect(formatActionableError(caughtAbort)).toMatch(/cancelled/i);
   });
 });

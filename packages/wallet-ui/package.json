@@ -21,6 +21,7 @@
     "./form-field": "./src/components/form-field.tsx",
     "./full-approval-screen": "./src/components/full-approval-screen.tsx",
     "./onboarding-studio": "./src/components/onboarding-studio.tsx",
+    "./password-input": "./src/components/password-input.tsx",
     "./receive-modal": "./src/components/receive-modal.tsx",
     "./review-card": "./src/components/review-card.tsx",
     "./skip-link": "./src/components/skip-link.tsx",

@@ -10,19 +10,64 @@ const sharedBaseCssPath = resolve(
   "../../../../../packages/wallet-ui/src/styles/base.css",
 );
 
-function extractBlock(css: string, selector: string): Record<string, string> {
+function extractBlockBody(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
   if (!match) {
     throw new Error(`Could not find CSS block for selector "${selector}"`);
   }
+  return match[1];
+}
+
+function extractBlock(css: string, selector: string): Record<string, string> {
+  const body = extractBlockBody(css, selector);
   const tokens: Record<string, string> = {};
   const propRe = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
   let propMatch: RegExpExecArray | null;
-  while ((propMatch = propRe.exec(match[1])) !== null) {
+  while ((propMatch = propRe.exec(body)) !== null) {
     tokens[propMatch[1].trim()] = propMatch[2].trim();
   }
   return tokens;
+}
+
+function parseLightDarkPair(value: string): [string, string] | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("light-dark(") || !trimmed.endsWith(")")) {
+    return null;
+  }
+  const inner = trimmed.slice("light-dark(".length, -1);
+  let depth = 0;
+  let splitIndex = -1;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    else if (ch === "," && depth === 0) {
+      splitIndex = i;
+      break;
+    }
+  }
+  if (splitIndex === -1) return null;
+  return [inner.slice(0, splitIndex).trim(), inner.slice(splitIndex + 1).trim()];
+}
+
+function extractLightDarkThemes(rootTokens: Record<string, string>): {
+  light: Record<string, string>;
+  dark: Record<string, string>;
+  pairCount: number;
+} {
+  const light: Record<string, string> = {};
+  const dark: Record<string, string> = {};
+  let pairCount = 0;
+  for (const [key, value] of Object.entries(rootTokens)) {
+    const pair = parseLightDarkPair(value);
+    if (pair) {
+      light[key] = pair[0];
+      dark[key] = pair[1];
+      pairCount += 1;
+    }
+  }
+  return { light, dark, pairCount };
 }
 
 function parseHexColor(hex: string): [number, number, number] {
@@ -57,8 +102,9 @@ describe("apps/web CSS theme token WCAG 2.2 AA contrast", () => {
   const css = globalsCss.includes('@import "@turq/wallet-ui/styles/base.css"')
     ? `${readFileSync(sharedBaseCssPath, "utf8")}\n${globalsCss}`
     : globalsCss;
-  const light = extractBlock(css, ":root");
-  const dark = extractBlock(css, "html.dark");
+  const rootBody = extractBlockBody(css, ":root");
+  const rootTokens = extractBlock(css, ":root");
+  const { light, dark, pairCount } = extractLightDarkThemes(rootTokens);
   const theme = extractBlock(css, "@theme inline");
 
   const backgrounds = ["--surface-card", "--surface", "--surface-well"] as const;
@@ -70,6 +116,14 @@ describe("apps/web CSS theme token WCAG 2.2 AA contrast", () => {
     "--warning",
     "--error",
   ] as const;
+
+  it("declares color-scheme: light dark, :has() meta overrides, and 27 light-dark() tokens without html.dark", () => {
+    expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
+    expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
+    expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
+    expect(css).not.toMatch(/\bhtml\.dark\b/);
+    expect(pairCount).toBe(27);
+  });
 
   it("maps --input-border to Tailwind --color-input-border", () => {
     expect(theme["--color-input-border"]).toBe("var(--input-border)");

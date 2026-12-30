@@ -2,7 +2,7 @@ import { NATIVE_XLM_SAC_TESTNET } from "../scripts/mock-stellar-testnet.mjs";
 import { createWallet, describe, expect, test } from "./support/fixtures";
 
 describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () => {
-  test("ReceiveModal traps Tab/Shift+Tab, marks background inert, and restores focus on Escape and backdrop click", async ({
+  test("ReceiveModal opens as native modal dialog, supports keyboard navigation, drag-safe backdrop dismiss, copy toast, and focus restoration", async ({
     app,
     browser,
     screen,
@@ -15,78 +15,110 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
 
     const openState = await browser.evaluate(() => {
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-      const portal = document.querySelector<HTMLElement>('[data-turq-dialog-portal="true"]');
-      const nonScriptSiblings = Array.from(document.body.children).filter(
-        (el) => el !== portal && !["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(el.tagName),
+      const dialog = document.querySelector<HTMLDialogElement>("dialog:modal");
+      const portal = document.querySelector('[data-turq-dialog-portal="true"]');
+      const anyManualInert = Array.from(document.body.children).some(
+        (el) => (el as HTMLElement).inert || el.getAttribute("aria-hidden") === "true",
       );
       return {
-        ariaModal: dialog?.getAttribute("aria-modal") ?? null,
+        isDialogTag: dialog?.tagName === "DIALOG",
+        isOpen: Boolean(dialog?.open),
+        isModal: Boolean(dialog?.matches(":modal")),
+        closedBy: dialog?.getAttribute("closedby") ?? null,
+        roleAttr: dialog?.getAttribute("role") ?? null,
+        ariaModalAttr: dialog?.getAttribute("aria-modal") ?? null,
         ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
-        activeIsDialog: document.activeElement === dialog,
+        hasPortal: Boolean(portal),
+        anyManualInert,
         dialogContainsActive: Boolean(dialog?.contains(document.activeElement)),
-        portalInert: Boolean((portal as HTMLElement | null)?.inert),
-        allSiblingsInert:
-          nonScriptSiblings.length > 0 &&
-          nonScriptSiblings.every(
-            (el) => (el as HTMLElement).inert && el.getAttribute("aria-hidden") === "true",
-          ),
+        activeLabel: document.activeElement?.getAttribute("aria-label") ?? "",
       };
     });
 
     expect(openState).toEqual({
-      ariaModal: "true",
+      isDialogTag: true,
+      isOpen: true,
+      isModal: true,
+      closedBy: "any",
+      roleAttr: null,
+      ariaModalAttr: null,
       ariaLabelledBy: "receive-modal-title",
-      activeIsDialog: true,
+      hasPortal: false,
+      anyManualInert: false,
       dialogContainsActive: true,
-      portalInert: false,
-      allSiblingsInert: true,
+      activeLabel: "Close receive modal",
     });
 
-    // Forward Tab from dialog container -> Close button -> Copy address -> StellarExpert link -> wraps to Close button
+    // Tab moves across focusable controls inside the modal dialog (Close -> Copy address -> StellarExpert)
     await browser.keyboard.press("Tab");
-    const firstLabel = await browser.evaluate(
-      () => document.activeElement?.getAttribute("aria-label") ?? "",
+    const copyBtnText = await browser.evaluate(
+      () => document.activeElement?.textContent?.trim() ?? "",
     );
-    expect(firstLabel).toBe("Close receive modal");
+    expect(copyBtnText).toBe("Copy address");
 
-    await browser.keyboard.press("Tab");
     await browser.keyboard.press("Tab");
     const lastText = await browser.evaluate(
       () => document.activeElement?.textContent?.trim() ?? "",
     );
     expect(lastText).toContain("View on StellarExpert");
 
-    // Next Tab wraps back to first focusable control inside the dialog
-    await browser.keyboard.press("Tab");
-    const wrappedFirst = await browser.evaluate(
-      () => document.activeElement?.getAttribute("aria-label") ?? "",
-    );
-    expect(wrappedFirst).toBe("Close receive modal");
-
-    // Shift+Tab from first wraps back to last focusable control inside the dialog
+    // Shift+Tab returns back to Copy address inside the modal
     await browser.keyboard.press("Shift+Tab");
-    const wrappedLast = await browser.evaluate(
+    const backToCopy = await browser.evaluate(
       () => document.activeElement?.textContent?.trim() ?? "",
     );
-    expect(wrappedLast).toContain("View on StellarExpert");
+    expect(backToCopy).toBe("Copy address");
 
-    // Escape closes dialog, removes inert, and restores focus to Receive button
+    // Clicking Copy address keeps inline confirmation inside modal and opens ToastViewport in top layer
+    await browser.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.resolve() },
+      });
+      return true;
+    });
+    await screen.getByRole("button", "Copy address").tap();
+    await expect(screen.getByRole("button", "Address copied")).toBeVisible();
+    await expect(screen.getByTestId("toast-success")).toBeVisible();
+    const toastOverlayState = await browser.evaluate(() => {
+      const viewport = document.querySelector<HTMLElement>('[data-testid="toast-viewport"]');
+      const modalStatus = document.querySelector<HTMLElement>('dialog:modal [role="status"]');
+      return {
+        popoverAttr: viewport?.getAttribute("popover") ?? null,
+        isPopoverOpen: Boolean(viewport?.matches(":popover-open")),
+        modalStatusText: modalStatus?.textContent?.trim() ?? "",
+      };
+    });
+    expect(toastOverlayState).toEqual({
+      popoverAttr: "manual",
+      isPopoverOpen: true,
+      modalStatusText: "Wallet address copied.",
+    });
+
+    // Dragging from inside the dialog out to the backdrop must NOT close the modal
+    const dialogRect = await browser.evaluate(() => {
+      const dialog = document.querySelector<HTMLDialogElement>("dialog:modal");
+      const r = dialog?.getBoundingClientRect();
+      return r ? { cx: r.left + r.width / 2, cy: r.top + r.height / 2 } : null;
+    });
+    expect(dialogRect).not.toBeNull();
+    await browser.mouse.move(dialogRect!.cx, dialogRect!.cy);
+    await browser.mouse.down();
+    await browser.mouse.move(8, 8);
+    await browser.mouse.up();
+    await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
+
+    // Escape closes dialog and restores focus to Receive button
     await browser.keyboard.press("Escape");
     await expect(screen.getByRole("heading", "Receive tokens")).not.toBeVisible();
 
-    const afterEscape = await browser.evaluate(() => {
-      const anyInert = Array.from(document.body.children).some(
-        (el) => (el as HTMLElement).inert || el.getAttribute("aria-hidden") === "true",
-      );
-      return {
-        anyInert,
-        activeTag: document.activeElement?.tagName ?? "",
-        activeText: document.activeElement?.textContent?.trim() ?? "",
-      };
-    });
+    const afterEscape = await browser.evaluate(() => ({
+      openModalCount: document.querySelectorAll("dialog:modal").length,
+      activeTag: document.activeElement?.tagName ?? "",
+      activeText: document.activeElement?.textContent?.trim() ?? "",
+    }));
     expect(afterEscape).toEqual({
-      anyInert: false,
+      openModalCount: 0,
       activeTag: "BUTTON",
       activeText: "Receive",
     });
@@ -105,7 +137,7 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     expect(restoredText).toBe("Receive");
   });
 
-  test("TokenDetailSheet traps keyboard focus, marks background inert, and restores focus to token card", async ({
+  test("TokenDetailSheet opens as native modal dialog, preserves focus containment, and restores focus to token card", async ({
     app,
     browser,
     screen,
@@ -117,48 +149,49 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     await expect(screen.getByTestId("token-detail-sheet")).toBeVisible();
 
     const sheetState = await browser.evaluate(() => {
-      const dialog = document.querySelector<HTMLElement>('[data-testid="token-detail-sheet"]');
-      const portal = document.querySelector<HTMLElement>('[data-turq-dialog-portal="true"]');
-      const siblings = Array.from(document.body.children).filter(
-        (el) => el !== portal && !["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(el.tagName),
+      const dialog = document.querySelector<HTMLDialogElement>(
+        '[data-testid="token-detail-sheet"]',
+      );
+      const portal = document.querySelector('[data-turq-dialog-portal="true"]');
+      const anyManualInert = Array.from(document.body.children).some(
+        (el) => (el as HTMLElement).inert || el.getAttribute("aria-hidden") === "true",
       );
       return {
+        tagName: dialog?.tagName ?? null,
+        isModal: Boolean(dialog?.matches(":modal")),
+        closedBy: dialog?.getAttribute("closedby") ?? null,
         role: dialog?.getAttribute("role") ?? null,
         ariaModal: dialog?.getAttribute("aria-modal") ?? null,
         ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
+        hasPortal: Boolean(portal),
+        anyManualInert,
         activeInside: Boolean(dialog?.contains(document.activeElement)),
-        allSiblingsInert:
-          siblings.length > 0 &&
-          siblings.every(
-            (el) => (el as HTMLElement).inert && el.getAttribute("aria-hidden") === "true",
-          ),
+        activeLabel: document.activeElement?.getAttribute("aria-label") ?? "",
       };
     });
 
     expect(sheetState).toEqual({
-      role: "dialog",
-      ariaModal: "true",
+      tagName: "DIALOG",
+      isModal: true,
+      closedBy: "any",
+      role: null,
+      ariaModal: null,
       ariaLabelledBy: "token-detail-title",
+      hasPortal: false,
+      anyManualInert: false,
       activeInside: true,
-      allSiblingsInert: true,
+      activeLabel: "Close token details",
     });
 
-    // Tab moves to close button; Shift+Tab wraps to last control inside the sheet
+    // Tab moves to Send button inside the modal sheet
     await browser.keyboard.press("Tab");
-    const firstBtnLabel = await browser.evaluate(
-      () => document.activeElement?.getAttribute("aria-label") ?? "",
+    const secondFocusTestId = await browser.evaluate(
+      () => document.activeElement?.getAttribute("data-testid") ?? "",
     );
-    expect(firstBtnLabel).toBe("Close token details");
+    expect(secondFocusTestId).toBe("token-detail-send-btn");
 
+    // Shift+Tab returns to Close token details
     await browser.keyboard.press("Shift+Tab");
-    const wrappedInside = await browser.evaluate(() => {
-      const dialog = document.querySelector<HTMLElement>('[data-testid="token-detail-sheet"]');
-      return Boolean(dialog?.contains(document.activeElement)) && document.activeElement !== dialog;
-    });
-    expect(wrappedInside).toBe(true);
-
-    // Tab from last wraps back to Close token details
-    await browser.keyboard.press("Tab");
     const backToFirst = await browser.evaluate(
       () => document.activeElement?.getAttribute("aria-label") ?? "",
     );
@@ -174,7 +207,7 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     expect(restoredTestId).toBe(tokenCardTestId);
   });
 
-  test("WalletTour stays non-modal, refocuses on step changes, and restores focus on Escape", async ({
+  test("WalletTour opens as non-modal popover dialog, refocuses on step changes, and restores focus on Escape", async ({
     app,
     browser,
     screen,
@@ -185,9 +218,13 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     await tourCard.filter({ hasText: "Step 1 of 5" }).waitFor();
 
     const initialTourState = await browser.evaluate(() => {
-      const dialog = document.querySelector<HTMLElement>('[data-testid="wallet-tour-card"]');
+      const dialog = document.querySelector<HTMLDialogElement>('[data-testid="wallet-tour-card"]');
       const anyInert = Array.from(document.body.children).some((el) => (el as HTMLElement).inert);
       return {
+        tagName: dialog?.tagName ?? null,
+        popover: dialog?.getAttribute("popover") ?? null,
+        isPopoverOpen: Boolean(dialog?.matches(":popover-open")),
+        isModal: Boolean(dialog?.matches(":modal")),
         role: dialog?.getAttribute("role") ?? null,
         ariaModal: dialog?.getAttribute("aria-modal") ?? null,
         ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
@@ -198,8 +235,12 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     });
 
     expect(initialTourState).toEqual({
-      role: "dialog",
-      ariaModal: "false",
+      tagName: "DIALOG",
+      popover: "manual",
+      isPopoverOpen: true,
+      isModal: false,
+      role: null,
+      ariaModal: null,
       ariaLabelledBy: "wallet-tour-title",
       ariaDescribedBy: "wallet-tour-description",
       activeIsDialog: true,

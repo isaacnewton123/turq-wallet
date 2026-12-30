@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  applyBackgroundInert,
-  getFocusableElements,
-  handleDialogKeyDown,
+  attachDialogClosedByFallback,
+  findFallbackFocusTarget,
+  isPointerOutsideRect,
   moveFocusToDialog,
   restoreFocus,
+  type ClosedByFallbackDialogLike,
+  type RectBounds,
 } from "../dialog-focus";
 
 class MockElement {
@@ -91,29 +93,6 @@ class MockElement {
     return null;
   }
 
-  querySelectorAll(): MockElement[] {
-    const result: MockElement[] = [];
-    const visit = (node: MockElement) => {
-      for (const child of node.children) {
-        const tag = child.tagName;
-        const isCandidate =
-          (tag === "A" && child.hasAttribute("href")) ||
-          (tag === "BUTTON" && !child.disabled && !child.hasAttribute("disabled")) ||
-          (tag === "INPUT" &&
-            !child.disabled &&
-            !child.hasAttribute("disabled") &&
-            child.getAttribute("type") !== "hidden") ||
-          (child.hasAttribute("tabindex") && child.getAttribute("tabindex") !== "-1");
-        if (isCandidate) {
-          result.push(child);
-        }
-        visit(child);
-      }
-    };
-    visit(this);
-    return result;
-  }
-
   focus(): void {
     this.focusCalls += 1;
     this.ownerDocument.activeElement = this;
@@ -166,55 +145,51 @@ class MockDocument {
   }
 }
 
-function makeKeyEvent(
-  key: string,
-  options: { shiftKey?: boolean; defaultPrevented?: boolean } = {},
-) {
-  const preventDefault = vi.fn();
-  const stopPropagation = vi.fn();
-  return {
-    key,
-    shiftKey: options.shiftKey ?? false,
-    defaultPrevented: options.defaultPrevented ?? false,
-    preventDefault,
-    stopPropagation,
+function createMockDialogForClosedBy(rect: RectBounds) {
+  const listeners = new Map<string, Set<EventListener>>();
+  const close = vi.fn();
+
+  const dialog: ClosedByFallbackDialogLike = {
+    getBoundingClientRect: () => rect,
+    close,
+    addEventListener(type, listener) {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(listener);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
   };
+
+  const dispatch = (
+    type: string,
+    event: { clientX: number; clientY: number; pointerType?: string; button?: number },
+  ) => {
+    const payload = {
+      pointerType: "mouse",
+      button: 0,
+      ...event,
+    } as unknown as Event;
+    for (const listener of listeners.get(type) ?? []) {
+      listener(payload);
+    }
+  };
+
+  return { dialog, close, dispatch };
 }
 
 describe("dialog focus utilities", () => {
-  it("discovers tabbable elements while excluding disabled, hidden, inert, and negative tabindex", () => {
+  it("moves focus to explicit initialFocusEl when visible and enabled, otherwise dialog container with tabindex=-1", () => {
     const doc = new MockDocument();
-    const dialog = doc.createElement("div", { role: "dialog", tabindex: "-1" });
-    doc.body.appendChild(dialog);
-
+    const dialog = doc.createElement("dialog");
     const closeBtn = doc.createElement("button");
     const disabledBtn = doc.createElement("button", { disabled: "" });
-    const hiddenBtn = doc.createElement("button", { hidden: "" });
-    const invisibleBtn = doc.createElement("button");
-    invisibleBtn.computedStyle = { display: "none", visibility: "visible" };
-    const negTabBtn = doc.createElement("button", { tabindex: "-1" });
-    const inertWrapper = doc.createElement("div", { inert: "" });
-    const inertBtn = doc.createElement("button");
-    inertWrapper.appendChild(inertBtn);
-    const link = doc.createElement("a", { href: "https://stellar.expert" });
-
     dialog.appendChild(closeBtn);
     dialog.appendChild(disabledBtn);
-    dialog.appendChild(hiddenBtn);
-    dialog.appendChild(invisibleBtn);
-    dialog.appendChild(negTabBtn);
-    dialog.appendChild(inertWrapper);
-    dialog.appendChild(link);
-
-    const focusables = getFocusableElements(dialog as unknown as HTMLElement);
-    expect(focusables).toEqual([closeBtn, link]);
-  });
-
-  it("moves initial focus to explicit ref, otherwise dialog container with tabindex=-1", () => {
-    const doc = new MockDocument();
-    const dialog = doc.createElement("div", { role: "dialog" });
-    const closeBtn = doc.createElement("button");
-    dialog.appendChild(closeBtn);
     doc.body.appendChild(dialog);
 
     const target1 = moveFocusToDialog(
@@ -224,148 +199,13 @@ describe("dialog focus utilities", () => {
     expect(target1).toBe(closeBtn);
     expect(doc.activeElement).toBe(closeBtn);
 
-    const target2 = moveFocusToDialog(dialog as unknown as HTMLElement);
+    const target2 = moveFocusToDialog(
+      dialog as unknown as HTMLElement,
+      disabledBtn as unknown as HTMLElement,
+    );
     expect(target2).toBe(dialog);
     expect(dialog.getAttribute("tabindex")).toBe("-1");
     expect(doc.activeElement).toBe(dialog);
-  });
-
-  it("traps forward Tab and backward Shift+Tab in modal dialogs and handles Escape", () => {
-    const doc = new MockDocument();
-    const dialog = doc.createElement("div", { role: "dialog", tabindex: "-1" });
-    const first = doc.createElement("button");
-    const middle = doc.createElement("button");
-    const last = doc.createElement("a", { href: "https://stellar.expert" });
-    dialog.appendChild(first);
-    dialog.appendChild(middle);
-    dialog.appendChild(last);
-    doc.body.appendChild(dialog);
-
-    const onClose = vi.fn();
-
-    // From dialog container -> Tab goes to first
-    dialog.focus();
-    const tabFromDialog = makeKeyEvent("Tab");
-    handleDialogKeyDown(tabFromDialog, dialog as unknown as HTMLElement, {
-      modal: true,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(tabFromDialog.preventDefault).toHaveBeenCalledTimes(1);
-    expect(doc.activeElement).toBe(first);
-
-    // From middle -> Tab is not intercepted
-    middle.focus();
-    const tabFromMiddle = makeKeyEvent("Tab");
-    handleDialogKeyDown(tabFromMiddle, dialog as unknown as HTMLElement, {
-      modal: true,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(tabFromMiddle.preventDefault).not.toHaveBeenCalled();
-
-    // From last -> Tab wraps to first
-    last.focus();
-    const tabFromLast = makeKeyEvent("Tab");
-    handleDialogKeyDown(tabFromLast, dialog as unknown as HTMLElement, {
-      modal: true,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(tabFromLast.preventDefault).toHaveBeenCalledTimes(1);
-    expect(doc.activeElement).toBe(first);
-
-    // From first -> Shift+Tab wraps to last
-    first.focus();
-    const shiftTabFromFirst = makeKeyEvent("Tab", { shiftKey: true });
-    handleDialogKeyDown(shiftTabFromFirst, dialog as unknown as HTMLElement, {
-      modal: true,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(shiftTabFromFirst.preventDefault).toHaveBeenCalledTimes(1);
-    expect(doc.activeElement).toBe(last);
-
-    // Escape closes dialog
-    const escapeEvt = makeKeyEvent("Escape");
-    handleDialogKeyDown(escapeEvt, dialog as unknown as HTMLElement, {
-      modal: true,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(escapeEvt.preventDefault).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not trap Tab when modal is false while still supporting Escape", () => {
-    const doc = new MockDocument();
-    const dialog = doc.createElement("div", { role: "dialog", tabindex: "-1" });
-    const btn = doc.createElement("button");
-    dialog.appendChild(btn);
-    doc.body.appendChild(dialog);
-    btn.focus();
-
-    const onClose = vi.fn();
-    const tabEvt = makeKeyEvent("Tab");
-    handleDialogKeyDown(tabEvt, dialog as unknown as HTMLElement, {
-      modal: false,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(tabEvt.preventDefault).not.toHaveBeenCalled();
-
-    const escEvt = makeKeyEvent("Escape");
-    handleDialogKeyDown(escEvt, dialog as unknown as HTMLElement, {
-      modal: false,
-      onClose,
-      doc: doc as unknown as Document,
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("applies inert and aria-hidden to background siblings and reference-counts restoration", () => {
-    const doc = new MockDocument();
-    const appRoot = doc.createElement("div");
-    const preHidden = doc.createElement("div", { "aria-hidden": "true" });
-    const scriptEl = doc.createElement("script");
-    const portal1 = doc.createElement("div", { "data-turq-dialog-portal": "true" });
-    const portal2 = doc.createElement("div", { "data-turq-dialog-portal": "true" });
-
-    doc.body.appendChild(appRoot);
-    doc.body.appendChild(preHidden);
-    doc.body.appendChild(scriptEl);
-    doc.body.appendChild(portal1);
-
-    const release1 = applyBackgroundInert(
-      portal1 as unknown as Element,
-      doc as unknown as Document,
-    );
-
-    expect(appRoot.inert).toBe(true);
-    expect(appRoot.hasAttribute("inert")).toBe(true);
-    expect(appRoot.getAttribute("aria-hidden")).toBe("true");
-    expect(scriptEl.inert).toBe(false);
-    expect(portal1.inert).toBe(false);
-
-    // Overlapping second modal (e.g. TokenDetailSheet -> ReceiveModal)
-    doc.body.appendChild(portal2);
-    const release2 = applyBackgroundInert(
-      portal2 as unknown as Element,
-      doc as unknown as Document,
-    );
-
-    // Releasing first keeps appRoot inert because second modal is still open
-    release1();
-    expect(appRoot.inert).toBe(true);
-    expect(appRoot.getAttribute("aria-hidden")).toBe("true");
-
-    // Releasing second restores exact original state
-    release2();
-    expect(appRoot.inert).toBe(false);
-    expect(appRoot.hasAttribute("inert")).toBe(false);
-    expect(appRoot.getAttribute("aria-hidden")).toBeNull();
-    // Pre-existing aria-hidden="true" is preserved
-    expect(preHidden.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("restores focus to trigger when connected, or falls back to main heading when removed", () => {
@@ -377,6 +217,8 @@ describe("dialog focus utilities", () => {
     main.appendChild(trigger);
     doc.body.appendChild(main);
 
+    expect(findFallbackFocusTarget(doc as unknown as Document)).toBe(heading);
+
     const restored1 = restoreFocus(trigger as unknown as Element, doc as unknown as Document);
     expect(restored1).toBe(trigger);
     expect(doc.activeElement).toBe(trigger);
@@ -387,5 +229,52 @@ describe("dialog focus utilities", () => {
     expect(restored2).toBe(heading);
     expect(heading.getAttribute("tabindex")).toBe("-1");
     expect(doc.activeElement).toBe(heading);
+  });
+
+  it("detects pointer coordinates outside dialog bounds", () => {
+    const rect: RectBounds = { top: 100, right: 500, bottom: 400, left: 100 };
+    expect(isPointerOutsideRect({ clientX: 50, clientY: 200 }, rect)).toBe(true);
+    expect(isPointerOutsideRect({ clientX: 520, clientY: 200 }, rect)).toBe(true);
+    expect(isPointerOutsideRect({ clientX: 250, clientY: 50 }, rect)).toBe(true);
+    expect(isPointerOutsideRect({ clientX: 250, clientY: 450 }, rect)).toBe(true);
+    expect(isPointerOutsideRect({ clientX: 100, clientY: 100 }, rect)).toBe(false);
+    expect(isPointerOutsideRect({ clientX: 300, clientY: 250 }, rect)).toBe(false);
+  });
+
+  it("closedby fallback closes only when both pointerdown and pointerup occur outside dialog bounds", () => {
+    const rect: RectBounds = { top: 100, right: 500, bottom: 400, left: 100 };
+    const { dialog, close, dispatch } = createMockDialogForClosedBy(rect);
+    const detach = attachDialogClosedByFallback(dialog);
+
+    // Dragging text selection from inside dialog to backdrop must not close
+    dispatch("pointerdown", { clientX: 250, clientY: 250 });
+    dispatch("pointerup", { clientX: 20, clientY: 20 });
+    expect(close).not.toHaveBeenCalled();
+
+    // Dragging from backdrop into dialog must not close
+    dispatch("pointerdown", { clientX: 20, clientY: 20 });
+    dispatch("pointerup", { clientX: 250, clientY: 250 });
+    expect(close).not.toHaveBeenCalled();
+
+    // Right-click on backdrop must not close
+    dispatch("pointerdown", { clientX: 20, clientY: 20, button: 2 });
+    dispatch("pointerup", { clientX: 20, clientY: 20, button: 2 });
+    expect(close).not.toHaveBeenCalled();
+
+    // Clicking inside dialog must not close
+    dispatch("pointerdown", { clientX: 200, clientY: 200 });
+    dispatch("pointerup", { clientX: 200, clientY: 200 });
+    expect(close).not.toHaveBeenCalled();
+
+    // Clicking outside (both pointerdown and pointerup outside) closes the dialog
+    dispatch("pointerdown", { clientX: 20, clientY: 20 });
+    dispatch("pointerup", { clientX: 25, clientY: 25 });
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // After detaching, outside clicks no longer trigger close
+    detach();
+    dispatch("pointerdown", { clientX: 20, clientY: 20 });
+    dispatch("pointerup", { clientX: 20, clientY: 20 });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,7 +13,7 @@ export default function ConnectPage() {
         <main
           id="main-workspace"
           tabIndex={-1}
-          className="flex min-h-screen items-center justify-center bg-surface p-4 text-ink"
+          className="flex min-h-dvh items-center justify-center bg-surface p-4 text-ink"
         >
           <div className="surface-sheet p-6 text-sm text-muted">Loading connection request…</div>
         </main>
