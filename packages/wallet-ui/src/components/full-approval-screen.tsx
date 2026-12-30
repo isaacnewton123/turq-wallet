@@ -8,6 +8,7 @@ import {
   getApprovalDefaults,
   useWallet,
 } from "../context/wallet-context";
+import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { BrandLogo } from "./brand-logo";
 import {
@@ -52,6 +53,12 @@ export function FullReviewScaffold({
   const { services } = usePlatformServices();
   const { surface, isCompact } = useWallet();
   const isPopup = surface === "popup";
+  const footerRef = useRef<HTMLElement>(null);
+
+  useStickyFooterScrollPadding({
+    footerRef,
+    enabled: !isPopup && Boolean(footer),
+  });
 
   return (
     <div
@@ -137,6 +144,7 @@ export function FullReviewScaffold({
 
       {footer && (
         <footer
+          ref={footerRef}
           className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 px-4 backdrop-blur ${
             isCompact
               ? "pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
