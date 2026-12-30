@@ -8,7 +8,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { createRpcServer } from "@turq/wallet-core";
+import { createRpcServer } from "@turq/wallet-core/stellar-xdr";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   NATIVE_XLM_SAC_TESTNET,

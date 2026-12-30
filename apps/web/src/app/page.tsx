@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PortfolioView } from "@turq/wallet-ui";
+import { PortfolioView } from "@turq/wallet-ui/views/portfolio-view";
 
 export const metadata: Metadata = {
   title: {

@@ -297,8 +297,8 @@ function createMockPlatformAdapter(overrides?: {
     surface: { surface: "tab", isCompact: false },
     assets: {
       resolveAssetUrl: (p: string) => p,
-      Image: ({ alt, priority, ...rest }: PlatformImageProps) => {
-        void priority;
+      Image: ({ alt, preload, ...rest }: PlatformImageProps) => {
+        void preload;
         return React.createElement("img", { alt, ...rest });
       },
     },

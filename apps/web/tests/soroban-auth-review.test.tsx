@@ -29,8 +29,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mockedSearchParams,
 }));
 
-vi.mock("@turq/wallet-ui", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@turq/wallet-ui")>();
+vi.mock("@turq/wallet-ui/full-approval-screen", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@turq/wallet-ui/full-approval-screen")>();
   return {
     ...actual,
     FullReviewScaffold: ({
@@ -47,6 +47,13 @@ vi.mock("@turq/wallet-ui", async (importOriginal) => {
         {footer}
       </div>
     ),
+  };
+});
+
+vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>();
+  return {
+    ...actual,
     useWallet: () => ({
       status: "unlocked",
       identity: {

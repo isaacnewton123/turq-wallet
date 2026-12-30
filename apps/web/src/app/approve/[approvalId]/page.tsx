@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ApproveDetailView } from "@turq/wallet-ui";
+import { ApproveDetailView } from "@turq/wallet-ui/views/approve-detail-view";
 
 export const metadata: Metadata = {
   title: "Approve Request",

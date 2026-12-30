@@ -108,7 +108,7 @@ jobs:
                 packages/wallet-ui/*)
                   wallet_ui=true
                   ;;
-                package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
+                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|scripts/verify-bundle-guardrails.mjs)
                   workspace_js=true
                   ;;
                 apps/web/*)
@@ -446,6 +446,10 @@ jobs:
       - name: Build production Next.js app
         run: pnpm build
 
+      - name: Verify web startup bundle guardrails
+        working-directory: .
+        run: node scripts/verify-bundle-guardrails.mjs --target web
+
       - name: Run full-stack e2e suite
         run: pnpm test:e2e --reporter list,junit
 
@@ -518,6 +522,9 @@ jobs:
           pnpm test
           pnpm build:all
 
+      - name: Verify extension startup bundle guardrails
+        run: node scripts/verify-bundle-guardrails.mjs --target extension
+
       - name: Run extension MV3 E2E suite
         working-directory: apps/extension
         env:
@@ -559,6 +566,9 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm build
+
+      - name: Verify Pulse startup bundle guardrails
+        run: node scripts/verify-bundle-guardrails.mjs --target pulse
 
   docs:
     name: Mintlify Docs Validation

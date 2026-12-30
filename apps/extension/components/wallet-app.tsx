@@ -1,15 +1,6 @@
-import {
-  AgentPairView,
-  AgentsView,
-  ApproveDetailView,
-  AuditView,
-  ExploreView,
-  PortfolioView,
-  SendSignView,
-  SettingsView,
-  WalletProvider,
-} from "@turq/wallet-ui";
-import { useEffect } from "react";
+import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
+import { PortfolioView } from "@turq/wallet-ui/views/portfolio-view";
+import { lazy, Suspense, useEffect } from "react";
 import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
 import { ExtensionShell } from "@/components/extension-shell";
 import {
@@ -18,6 +9,30 @@ import {
   useExtensionRouter,
 } from "@/context/router-context";
 import type { ExtensionSurface } from "@/lib/extension-types";
+
+const SendSignView = lazy(() =>
+  import("@turq/wallet-ui/views/send-sign-view").then((m) => ({ default: m.SendSignView })),
+);
+const ExploreView = lazy(() =>
+  import("@turq/wallet-ui/views/explore-view").then((m) => ({ default: m.ExploreView })),
+);
+const AgentsView = lazy(() =>
+  import("@turq/wallet-ui/views/agents-view").then((m) => ({ default: m.AgentsView })),
+);
+const AuditView = lazy(() =>
+  import("@turq/wallet-ui/views/audit-view").then((m) => ({ default: m.AuditView })),
+);
+const SettingsView = lazy(() =>
+  import("@turq/wallet-ui/views/settings-view").then((m) => ({ default: m.SettingsView })),
+);
+const AgentPairView = lazy(() =>
+  import("@turq/wallet-ui/views/agent-pair-view").then((m) => ({ default: m.AgentPairView })),
+);
+const ApproveDetailView = lazy(() =>
+  import("@turq/wallet-ui/views/approve-detail-view").then((m) => ({
+    default: m.ApproveDetailView,
+  })),
+);
 
 export const ROUTE_TITLES: Record<RoutePath, string> = {
   "/": "Portfolio",
@@ -45,24 +60,60 @@ function DocumentTitleSync() {
   return null;
 }
 
+function RouteViewFallback() {
+  return (
+    <div role="status" className="py-12 text-center text-sm text-muted">
+      Loading…
+    </div>
+  );
+}
+
 function ActiveRouteView() {
   const { pathname } = useExtensionRouter();
 
   switch (pathname) {
     case "/send":
-      return <SendSignView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <SendSignView />
+        </Suspense>
+      );
     case "/explore":
-      return <ExploreView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <ExploreView />
+        </Suspense>
+      );
     case "/agents":
-      return <AgentsView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <AgentsView />
+        </Suspense>
+      );
     case "/audit":
-      return <AuditView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <AuditView />
+        </Suspense>
+      );
     case "/settings":
-      return <SettingsView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <SettingsView />
+        </Suspense>
+      );
     case "/pair":
-      return <AgentPairView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <AgentPairView />
+        </Suspense>
+      );
     case "/approve":
-      return <ApproveDetailView />;
+      return (
+        <Suspense fallback={<RouteViewFallback />}>
+          <ApproveDetailView />
+        </Suspense>
+      );
     case "/":
     default:
       return <PortfolioView />;

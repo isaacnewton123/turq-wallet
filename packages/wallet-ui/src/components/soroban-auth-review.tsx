@@ -1,11 +1,11 @@
 "use client";
 
-import {
-  truncateStrKey,
-  type DecodedSorobanInvocation,
-  type DecodedSorobanAuthReviewEntry,
-  type InspectedSorobanTxAuth,
-} from "@turq/wallet-core";
+import type {
+  DecodedSorobanAuthReviewEntry,
+  DecodedSorobanInvocation,
+  InspectedSorobanTxAuth,
+} from "@turq/wallet-core/stellar-xdr";
+import { truncateStrKey } from "@turq/wallet-core/stroops-format";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 
 function InvocationSubtree({

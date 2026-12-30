@@ -4,7 +4,7 @@ import type {
   VaultStatusSnapshot,
   VaultStatusWithSeed,
   WorkerMethod,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/crypto/worker-protocol";
 import { CryptoWorkerClient } from "@turq/wallet-core/crypto/worker-client";
 import { mirrorPublicIdentity } from "@/lib/crypto/identity-mirror";
 import {

@@ -1,4 +1,4 @@
-import type { AccountInfoResponse, ApprovalRecord, WalletActivityItem } from "@turq/wallet-core";
+import type { AccountInfoResponse, ApprovalRecord, WalletActivityItem } from "@turq/wallet-core/types";
 
 export const SSE_REFRESH_DEBOUNCE_MS = 200;
 

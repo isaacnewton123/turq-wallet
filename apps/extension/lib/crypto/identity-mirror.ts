@@ -1,4 +1,4 @@
-import type { PublicWalletIdentity } from "@turq/wallet-core";
+import type { PublicWalletIdentity } from "@turq/wallet-core/types";
 
 export const PUBLIC_IDENTITY_STORAGE_KEY = "turq_public_identity_v1";
 
