@@ -12,7 +12,7 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import { generateQrSvg } from "@turq/wallet-core/qr";
+import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
 import * as stroops from "@turq/wallet-core/stroops";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
@@ -53,7 +53,7 @@ const mockAdapter = {
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
   },
   services: {
-    qr: { generateQrSvg },
+    qr: { generateQrMatrix, generateQrSvg },
     stroops,
     runtime: {
       getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",

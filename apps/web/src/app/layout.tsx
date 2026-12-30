@@ -2,9 +2,11 @@ import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
 import { SkipLink } from "@turq/wallet-ui/skip-link";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { headers } from "next/headers";
 import { Suspense } from "react";
 import { WalletShell } from "@/components/wallet-shell";
 import { WebPlatformProvider } from "@/components/web-platform-provider";
+import { CSP_NONCE_HEADER } from "@/proxy";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -55,7 +57,9 @@ export const viewport: Viewport = {
 
 const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('turq_theme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(!m){m=document.createElement('meta');m.name='color-scheme';document.head.appendChild(m);}m.content=s;}}catch(e){}})();`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get(CSP_NONCE_HEADER) ?? undefined;
+
   return (
     <html
       lang="en"
@@ -63,7 +67,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full bg-surface text-ink font-sans">
         <SkipLink />

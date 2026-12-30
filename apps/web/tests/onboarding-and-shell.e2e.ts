@@ -357,4 +357,55 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await screen.getByRole("tab", /^Activity/).tap();
     await expect(screen.getByTestId("activity-row").first()).toContainText(/Testnet faucet/i);
   });
+
+  test("serves per-request nonce CSP, security headers, and popup-safe COOP across wallet routes", async ({
+    app,
+    browser,
+  }) => {
+    await app.open("/");
+    const origin = await browser.evaluate(() => window.location.origin);
+
+    const [firstRes, secondRes, connectRes, signRes] = await Promise.all([
+      fetch(`${origin}/`),
+      fetch(`${origin}/`),
+      fetch(`${origin}/connect`),
+      fetch(`${origin}/sign`),
+    ]);
+
+    const firstCsp = firstRes.headers.get("content-security-policy") ?? "";
+    const secondCsp = secondRes.headers.get("content-security-policy") ?? "";
+    const firstNonce = /'nonce-([^']+)'/.exec(firstCsp)?.[1];
+    const secondNonce = /'nonce-([^']+)'/.exec(secondCsp)?.[1];
+    const firstHtml = await firstRes.text();
+
+    expect(firstNonce).toBeTruthy();
+    expect(secondNonce).toBeTruthy();
+    expect(firstNonce).not.toBe(secondNonce);
+    expect(firstHtml).toContain(`nonce="${firstNonce}"`);
+
+    expect(firstCsp).toContain("'strict-dynamic'");
+    expect(firstCsp).toContain("'wasm-unsafe-eval'");
+    expect(firstCsp).toContain("object-src 'none'");
+    expect(firstCsp).toContain("base-uri 'none'");
+    expect(firstCsp).toContain("frame-ancestors 'none'");
+    expect(firstCsp).toContain("form-action 'self'");
+    expect(firstCsp).toContain("worker-src 'self'");
+
+    expect(firstRes.headers.get("content-security-policy-report-only")).toContain(
+      "require-trusted-types-for 'script'",
+    );
+    expect(firstRes.headers.get("reporting-endpoints")).toContain("csp-endpoint=");
+    expect(firstRes.headers.get("strict-transport-security")).toMatch(/^max-age=\d+/);
+    expect(firstRes.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(firstRes.headers.get("permissions-policy")).toBe(
+      "camera=(), geolocation=(), microphone=()",
+    );
+    expect(firstRes.headers.get("x-frame-options")).toBe("DENY");
+    expect(firstRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(firstRes.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(firstRes.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+
+    expect(connectRes.headers.get("cross-origin-opener-policy")).toBeNull();
+    expect(signRes.headers.get("cross-origin-opener-policy")).toBeNull();
+  });
 });
