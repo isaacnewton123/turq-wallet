@@ -51,11 +51,11 @@ export function ReviewCard({
 
       <header className="flex flex-col items-center text-center">
         <BrandLogo size={32} showWordmark={false} />
-        <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:mt-3 sm:text-[22px]">
+        <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted break-words [overflow-wrap:anywhere] sm:mt-1.5">
+          <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
             {subtitle}
           </p>
         )}
@@ -116,7 +116,7 @@ export function ReviewRow({
         data-testid={testId}
         translate={mono ? "no" : undefined}
         className={`min-w-0 text-right font-semibold ${mono ? "font-mono" : ""} ${
-          breakAll ? "break-all" : "break-words [overflow-wrap:anywhere]"
+          breakAll ? "break-all" : "wrap-anywhere"
         } ${valueClassName}`}
       >
         {value}
@@ -140,7 +140,7 @@ export function ReviewWarningBox({
       className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3 text-xs sm:p-3.5"
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1 text-ink break-words [overflow-wrap:anywhere]">
+      <div className="min-w-0 flex-1 space-y-1 text-ink wrap-anywhere">
         {title && <p className="font-semibold text-caution">{title}</p>}
         <div className="text-muted">{children}</div>
       </div>
@@ -164,7 +164,7 @@ export function ReviewErrorBox({
       className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
     >
       <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1 break-words [overflow-wrap:anywhere]">
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         {title && <p className="font-semibold">{title}</p>}
         <div>{children}</div>
       </div>
