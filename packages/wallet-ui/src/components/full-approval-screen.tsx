@@ -18,6 +18,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./review-card";
+import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -369,11 +370,9 @@ function FullTxApprovalInner({
         </ReviewWarningBox>
       )}
 
-      {simLoading && (
-        <p className="text-center text-xs text-muted">
-          Checking transaction details on Stellar Testnet…
-        </p>
-      )}
+      <StatusMessage className="text-center text-xs text-muted">
+        {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
+      </StatusMessage>
 
       {simError && (
         <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>
