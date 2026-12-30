@@ -196,7 +196,10 @@ cd mintlify && mint validate && mint broken-links
 
 ### Extension Release Flow & Artifact Verification
 
-Extension releases are published automatically by `.github/workflows/release.yml` when a semver tag (`vX.Y.Z`) matching `apps/extension/package.json` `"version"` is pushed. The workflow validates tag/version parity, rebuilds `crates/turq-crypto` WASM from tagged source, runs `pnpm compile && pnpm test`, packages all 5 browser ZIPs (`chrome`, `brave`, `edge`, `opera`, `firefox`) plus the Firefox `sources` ZIP, generates `SHA256SUMS.txt`, signs SLSA build provenance attestations (`actions/attest-build-provenance`), and creates the GitHub Release.
+Extension releases are managed by `.github/workflows/release.yml` and support both pre-release dry-runs and tagged release publication:
+
+- **Dry-run (`workflow_dispatch`, `dry_run: true` by default):** Trigger `Release Extension` manually on any branch to validate the semver version in `apps/extension/package.json` without requiring a git tag, build the Soroban contract WASMs (with 128 KB size checks), `crates/turq-crypto` web WASM, and `turq-server`, run full pre-matrix verification once (`@turq/wallet-core` lint & typecheck, `@turq/wallet-ui` lint & typecheck, and `apps/extension` `pnpm lint`, `pnpm compile`, `pnpm test`, `pnpm build:all`, and `pnpm test:e2e`), package all 5 browser ZIPs (`chrome`, `brave`, `edge`, `opera`, `firefox`) plus the Firefox `sources` ZIP in parallel, verify all 6 archives and `SHA256SUMS.txt`, and upload the `release-bundle` artifact while skipping SLSA attestation and GitHub Release creation.
+- **Tagged release (`push` of `vX.Y.Z`):** Pushing a semver tag matching `apps/extension/package.json` `"version"` runs the same build, pre-matrix verification, parallel packaging, and checksum verification stages, then runs `publish-release` to sign SLSA build provenance attestations (`actions/attest-build-provenance`) and idempotently create or update (`gh release upload --clobber`) the GitHub Release.
 
 Verify published release artifacts locally with:
 
