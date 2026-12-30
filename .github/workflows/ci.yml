@@ -142,8 +142,8 @@ jobs:
             echo "ci_config=${ci_config}"
           } | tee -a "${GITHUB_OUTPUT}"
 
-  rust-soroban-wasm:
-    name: Rust, Soroban & Browser WASM
+  rust-build-artifacts:
+    name: Build Rust, Soroban & WASM Artifacts
     needs: changes
     if: >-
       needs.changes.outputs.rust == 'true' ||
@@ -162,10 +162,11 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown,wasm32v1-none
-          components: rustfmt,clippy
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-build-artifacts
 
       - name: Ensure native TLS system headers
         run: |
@@ -193,16 +194,6 @@ jobs:
       - name: Verify stellar-cli
         run: stellar --version
 
-      - name: Setup Chrome and Chromedriver
-        id: setup-chrome
-        uses: browser-actions/setup-chrome@v2
-        with:
-          chrome-version: stable
-          install-chromedriver: true
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
       - name: Build Soroban contracts and verify 128 KB limit
         run: |
           stellar contract build
@@ -219,6 +210,66 @@ jobs:
             fi
           done
 
+      - name: Build turq-crypto web WASM package
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
+
+      - name: Build turq-server binary for E2E verification
+        run: cargo build -p turq-server --locked
+
+      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: turq-build-artifacts
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            packages/wallet-core/wasm/
+            target/debug/turq-server
+
+  rust-lint-and-test:
+    name: Rust Lint, Unit & Browser WASM Tests
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32v1-none
+          components: rustfmt,clippy
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-lint-and-test
+
+      - name: Ensure native TLS system headers
+        run: |
+          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Setup Chrome and Chromedriver
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-chromedriver: true
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Build Soroban contract WASMs for workspace tests
+        run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked
+
       - name: Clippy (workspace native targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -227,12 +278,6 @@ jobs:
 
       - name: Run workspace unit, KAT, Soroban, and property tests
         run: cargo test --workspace --locked
-
-      - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
-
-      - name: Build turq-server binary for E2E verification
-        run: cargo build -p turq-server --locked
 
       - name: Run turq-crypto tests in headless Chrome
         run: |
@@ -250,20 +295,44 @@ jobs:
           WASM_BINDGEN_TEST_WEBDRIVER_JSON="$WEBDRIVER_JSON" \
             wasm-pack test --headless --chrome --chromedriver "$CHROMEDRIVER_PATH" crates/turq-crypto
 
-      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
-        uses: actions/upload-artifact@v4
+  shared-packages:
+    name: Verify Shared TS Packages
+    needs: changes
+    if: >-
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
-          name: turq-build-artifacts
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
+          version: 12.29.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify packages/wallet-core and packages/wallet-ui
+        run: |
+          pnpm --filter @turq/wallet-core lint
+          pnpm --filter @turq/wallet-core typecheck
+          pnpm --filter @turq/wallet-ui lint
+          pnpm --filter @turq/wallet-ui typecheck
 
   web-wallet:
     name: Web Wallet & Full-Stack E2E
-    needs: [changes, rust-soroban-wasm]
+    needs: [changes, rust-build-artifacts]
     if: >-
       needs.changes.outputs.rust == 'true' ||
       needs.changes.outputs.wallet_core == 'true' ||
@@ -351,7 +420,7 @@ jobs:
 
   extension-e2e:
     name: Browser Extension & MV3 E2E
-    needs: [changes, rust-soroban-wasm]
+    needs: [changes, rust-build-artifacts]
     if: >-
       needs.changes.outputs.rust == 'true' ||
       needs.changes.outputs.wallet_core == 'true' ||
@@ -387,13 +456,6 @@ jobs:
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Verify packages/wallet-core and packages/wallet-ui
-        run: |
-          pnpm --filter @turq/wallet-core lint
-          pnpm --filter @turq/wallet-core typecheck
-          pnpm --filter @turq/wallet-ui lint
-          pnpm --filter @turq/wallet-ui typecheck
 
       - name: Setup Chrome
         id: setup-chrome
@@ -489,7 +551,9 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - changes
-      - rust-soroban-wasm
+      - rust-build-artifacts
+      - rust-lint-and-test
+      - shared-packages
       - web-wallet
       - extension-e2e
       - pulse
@@ -499,7 +563,9 @@ jobs:
       - name: Verify upstream CI job results
         env:
           RESULT_CHANGES: ${{ needs.changes.result }}
-          RESULT_RUST: ${{ needs.rust-soroban-wasm.result }}
+          RESULT_RUST_BUILD: ${{ needs.rust-build-artifacts.result }}
+          RESULT_RUST_LINT_TEST: ${{ needs.rust-lint-and-test.result }}
+          RESULT_SHARED_PACKAGES: ${{ needs.shared-packages.result }}
           RESULT_WEB: ${{ needs.web-wallet.result }}
           RESULT_EXTENSION: ${{ needs.extension-e2e.result }}
           RESULT_PULSE: ${{ needs.pulse.result }}
@@ -523,7 +589,9 @@ jobs:
           }
 
           check_result "changes" "${RESULT_CHANGES}"
-          check_result "rust-soroban-wasm" "${RESULT_RUST}"
+          check_result "rust-build-artifacts" "${RESULT_RUST_BUILD}"
+          check_result "rust-lint-and-test" "${RESULT_RUST_LINT_TEST}"
+          check_result "shared-packages" "${RESULT_SHARED_PACKAGES}"
           check_result "web-wallet" "${RESULT_WEB}"
           check_result "extension-e2e" "${RESULT_EXTENSION}"
           check_result "pulse" "${RESULT_PULSE}"
