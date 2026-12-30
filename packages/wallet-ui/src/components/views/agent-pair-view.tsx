@@ -265,7 +265,7 @@ export function AgentPairView() {
             cancelLabel="Cancel"
             onCancel={() => void handleReject()}
             confirmLabel={busy ? "Signing…" : "Allow & Sign In"}
-            onConfirm={() => void handleApprove()}
+            confirmForm="agent-pair-form"
             cancelDisabled={busy}
             confirmDisabled={busy}
             cancelTestId="pair-reject-btn"
@@ -379,7 +379,15 @@ export function AgentPairView() {
           </div>
 
           {isPending && (
-            <div className="space-y-3 border-t border-hairline pt-3">
+            <form
+              id="agent-pair-form"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleApprove();
+              }}
+              className="space-y-3 border-t border-hairline pt-3"
+            >
               <div>
                 <label
                   htmlFor="pair-label-input"
@@ -389,9 +397,13 @@ export function AgentPairView() {
                 </label>
                 <input
                   id="pair-label-input"
+                  name="label"
                   type="text"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                 />
               </div>
@@ -407,8 +419,12 @@ export function AgentPairView() {
                     <input
                       {...fieldProps}
                       ref={perTxRef}
+                      name="perTxXlm"
                       type="text"
                       inputMode="decimal"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
                       value={perTxXlm}
                       onChange={(e) => {
                         setPerTxXlm(e.target.value);
@@ -430,8 +446,12 @@ export function AgentPairView() {
                     <input
                       {...fieldProps}
                       ref={dailyRef}
+                      name="dailyXlm"
                       type="text"
                       inputMode="decimal"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="done"
                       value={dailyXlm}
                       onChange={(e) => {
                         setDailyXlm(e.target.value);
@@ -498,7 +518,7 @@ export function AgentPairView() {
                   </label>
                 ))}
               </FieldsetGroup>
-            </div>
+            </form>
           )}
         </div>
       </details>

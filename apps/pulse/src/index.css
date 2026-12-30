@@ -131,3 +131,17 @@
   border: 1px solid var(--hairline);
   background-color: var(--card);
 }
+
+input:user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: var(--danger);
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(1rem, 1em);
+  }
+}
