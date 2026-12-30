@@ -344,9 +344,11 @@ function parseCiWorkflow(ciContent) {
   for (let i = 0; i < changesJob.lines.length; i += 1) {
     if (/^ {4}outputs:\s*$/.test(changesJob.lines[i])) {
       for (let j = i + 1; j < changesJob.lines.length; j += 1) {
-        const outMatch = changesJob.lines[j].match(/^ {6}([a-zA-Z0-9_]+):\s*/);
+        const outMatch = changesJob.lines[j].match(/^ {6}([a-zA-Z0-9_]+):\s*(.*)$/);
         if (!outMatch) break;
-        declaredOutputs.push(outMatch[1]);
+        if (/steps\.filter\.outputs\./.test(outMatch[2])) {
+          declaredOutputs.push(outMatch[1]);
+        }
       }
       break;
     }
