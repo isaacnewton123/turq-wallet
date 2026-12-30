@@ -1,0 +1,584 @@
+#!/usr/bin/env node
+/**
+ * CI path-filter dependency parity check for Turq Wallet monorepo.
+ *
+ * Uses only Node.js built-in modules so it can run inside the lightweight
+ * `changes` job without `pnpm install` overhead.
+ *
+ * Verifies that `.github/workflows/ci.yml`:
+ * 1. Keeps `changes` job outputs, initializations, fallback assignments, and
+ *    `GITHUB_OUTPUT` emissions consistent, and routes this script to `ci_config`.
+ * 2. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
+ *    for all direct and transitive `workspace:*` dependencies declared in
+ *    `apps/* /package.json` and `packages/* /package.json`.
+ * 3. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
+ *    for all relative cross-workspace imports found in `apps/* /scripts/**`.
+ *
+ * Usage:
+ *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>]
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+const WORKSPACE_TO_CI_JOB = {
+  "packages/wallet-core": "shared-packages",
+  "packages/wallet-ui": "shared-packages",
+  "apps/web": "web-wallet",
+  "apps/extension": "extension-e2e",
+  "apps/pulse": "pulse",
+};
+
+const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const PARITY_SCRIPT_REL = "scripts/verify-ci-path-filters.mjs";
+const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
+
+function toPosix(filePath) {
+  return filePath.split(path.sep).join("/");
+}
+
+function parseArgs(argv) {
+  let ciFile = path.join(REPO_ROOT, CI_WORKFLOW_REL);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--ci-file") {
+      if (i + 1 >= argv.length) {
+        throw new Error("Missing value for --ci-file");
+      }
+      ciFile = path.resolve(process.cwd(), argv[i + 1]);
+      i += 1;
+    } else if (arg === "--help" || arg === "-h") {
+      console.log("Usage: node scripts/verify-ci-path-filters.mjs [--ci-file <path>]");
+      process.exit(0);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return { ciFile };
+}
+
+function globToRegExp(pattern) {
+  let regex = "^";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "*") {
+      regex += ".*";
+    } else if (ch === "?") {
+      regex += ".";
+    } else if ("\\^$+?.()|[]{}".includes(ch)) {
+      regex += `\\${ch}`;
+    } else {
+      regex += ch;
+    }
+  }
+  regex += "$";
+  return new RegExp(regex);
+}
+
+function discoverWorkspaces() {
+  const workspaces = new Map();
+  const nameToPath = new Map();
+
+  for (const parent of ["packages", "apps"]) {
+    const parentAbs = path.join(REPO_ROOT, parent);
+    if (!fs.existsSync(parentAbs)) continue;
+    for (const entry of fs.readdirSync(parentAbs, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkgJsonPath = path.join(parentAbs, entry.name, "package.json");
+      if (!fs.existsSync(pkgJsonPath)) continue;
+      const relDir = `${parent}/${entry.name}`;
+      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+      const directWorkspaceDeps = new Set();
+      for (const field of [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+      ]) {
+        const deps = pkg[field];
+        if (!deps || typeof deps !== "object") continue;
+        for (const [depName, spec] of Object.entries(deps)) {
+          if (typeof spec === "string" && spec.startsWith("workspace:")) {
+            directWorkspaceDeps.add(depName);
+          }
+        }
+      }
+      workspaces.set(relDir, {
+        dir: relDir,
+        name: pkg.name,
+        directWorkspaceDepNames: [...directWorkspaceDeps].sort(),
+        workspaceDeps: [],
+      });
+      if (pkg.name) {
+        nameToPath.set(pkg.name, relDir);
+      }
+    }
+  }
+
+  for (const ws of workspaces.values()) {
+    const resolved = new Set();
+    const queue = [...ws.directWorkspaceDepNames];
+    while (queue.length > 0) {
+      const depName = queue.shift();
+      const depDir = nameToPath.get(depName);
+      if (!depDir || resolved.has(depDir) || depDir === ws.dir) continue;
+      resolved.add(depDir);
+      const depWs = workspaces.get(depDir);
+      if (depWs) {
+        for (const transitive of depWs.directWorkspaceDepNames) {
+          queue.push(transitive);
+        }
+      }
+    }
+    ws.workspaceDeps = [...resolved].sort();
+  }
+
+  return workspaces;
+}
+
+function walkFiles(dirPath) {
+  const results = [];
+  if (!fs.existsSync(dirPath)) return results;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkFiles(full));
+    } else if (entry.isFile()) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function stripJsComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+}
+
+function extractRelativeImportSpecifiers(source) {
+  const cleaned = stripJsComments(source);
+  const specifiers = new Set();
+  const patterns = [
+    /(?:^|[\s;{}])(?:import|export)\s+[\s\S]*?\bfrom\s*["'](\.[^"']+)["']/gm,
+    /(?:^|[\s;{}])import\s*["'](\.[^"']+)["']/gm,
+    /\bimport\s*\(\s*["'](\.[^"']+)["']\s*\)/gm,
+    /\brequire\s*\(\s*["'](\.[^"']+)["']\s*\)/gm,
+  ];
+  for (const re of patterns) {
+    for (const match of cleaned.matchAll(re)) {
+      specifiers.add(match[1]);
+    }
+  }
+  return [...specifiers];
+}
+
+function resolveImportTarget(fromFileAbs, specifier) {
+  const base = path.resolve(path.dirname(fromFileAbs), specifier);
+  if (fs.existsSync(base) && fs.statSync(base).isFile()) {
+    return base;
+  }
+  for (const ext of SCRIPT_EXTENSIONS) {
+    if (fs.existsSync(`${base}${ext}`)) {
+      return `${base}${ext}`;
+    }
+  }
+  return base;
+}
+
+function findOwnerWorkspace(relPath, workspaces) {
+  for (const wsDir of workspaces.keys()) {
+    if (relPath === wsDir || relPath.startsWith(`${wsDir}/`)) {
+      return wsDir;
+    }
+  }
+  return null;
+}
+
+function discoverCrossWorkspaceScriptImports(workspaces) {
+  const edges = [];
+  for (const wsDir of workspaces.keys()) {
+    if (!wsDir.startsWith("apps/")) continue;
+    const scriptsDir = path.join(REPO_ROOT, wsDir, "scripts");
+    if (!fs.existsSync(scriptsDir)) continue;
+    for (const fileAbs of walkFiles(scriptsDir)) {
+      if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
+      const source = fs.readFileSync(fileAbs, "utf8");
+      for (const specifier of extractRelativeImportSpecifiers(source)) {
+        const targetAbs = resolveImportTarget(fileAbs, specifier);
+        const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
+        const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
+        if (targetWorkspace && targetWorkspace !== wsDir) {
+          edges.push({
+            consumerWorkspace: wsDir,
+            importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+            targetRel,
+            targetWorkspace,
+          });
+          const ext = path.extname(targetRel);
+          if (ext && ext !== ".ts") {
+            const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
+            if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
+              edges.push({
+                consumerWorkspace: wsDir,
+                importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+                targetRel: dtsRel,
+                targetWorkspace,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+  return edges;
+}
+
+function parseCiWorkflow(ciContent) {
+  const lines = ciContent.split(/\r?\n/);
+  const jobsStart = lines.findIndex((line) => /^jobs:\s*$/.test(line));
+  if (jobsStart === -1) {
+    throw new Error("Could not find top-level 'jobs:' section in CI workflow");
+  }
+
+  const jobBlocks = new Map();
+  let currentJob = null;
+  let currentLines = [];
+
+  for (let i = jobsStart + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\S/.test(line) && !line.startsWith("#")) {
+      break;
+    }
+    const jobMatch = line.match(/^ {2}([a-zA-Z0-9_-]+):\s*$/);
+    if (jobMatch) {
+      if (currentJob) {
+        jobBlocks.set(currentJob, currentLines);
+      }
+      currentJob = jobMatch[1];
+      currentLines = [];
+    } else if (currentJob) {
+      currentLines.push(line);
+    }
+  }
+  if (currentJob) {
+    jobBlocks.set(currentJob, currentLines);
+  }
+
+  const jobs = new Map();
+  for (const [jobName, block] of jobBlocks.entries()) {
+    const needs = [];
+    let ifExpr = "";
+
+    for (let i = 0; i < block.length; i += 1) {
+      const line = block[i];
+      const inlineNeeds = line.match(/^ {4}needs:\s*(.+)$/);
+      if (inlineNeeds) {
+        const raw = inlineNeeds[1].trim();
+        if (raw.startsWith("[") && raw.endsWith("]")) {
+          for (const item of raw.slice(1, -1).split(",")) {
+            const trimmed = item.trim();
+            if (trimmed) needs.push(trimmed);
+          }
+        } else if (raw) {
+          needs.push(raw);
+        }
+        continue;
+      }
+      if (/^ {4}needs:\s*$/.test(line)) {
+        for (let j = i + 1; j < block.length; j += 1) {
+          const itemMatch = block[j].match(/^ {6}-\s*([a-zA-Z0-9_-]+)\s*$/);
+          if (!itemMatch) break;
+          needs.push(itemMatch[1]);
+          i = j;
+        }
+        continue;
+      }
+
+      const ifMatch = line.match(/^ {4}if:\s*(.*)$/);
+      if (ifMatch) {
+        const rest = ifMatch[1].trim();
+        if (rest === ">-" || rest === ">" || rest === "|" || rest === "|-") {
+          const parts = [];
+          for (let j = i + 1; j < block.length; j += 1) {
+            if (/^ {6}/.test(block[j])) {
+              parts.push(block[j].trim());
+              i = j;
+            } else if (block[j].trim() === "") {
+              i = j;
+            } else {
+              break;
+            }
+          }
+          ifExpr = parts.join(" ");
+        } else {
+          ifExpr = rest;
+        }
+      }
+    }
+
+    const changeFlags = new Set();
+    for (const m of ifExpr.matchAll(
+      /needs\.changes\.outputs\.([a-zA-Z0-9_]+)\s*==\s*['"]true['"]/g,
+    )) {
+      changeFlags.add(m[1]);
+    }
+
+    jobs.set(jobName, {
+      name: jobName,
+      needs,
+      ifExpr,
+      changeFlags,
+      lines: block,
+    });
+  }
+
+  const changesJob = jobs.get("changes");
+  if (!changesJob) {
+    throw new Error("Could not find 'changes' job in CI workflow");
+  }
+
+  const declaredOutputs = [];
+  for (let i = 0; i < changesJob.lines.length; i += 1) {
+    if (/^ {4}outputs:\s*$/.test(changesJob.lines[i])) {
+      for (let j = i + 1; j < changesJob.lines.length; j += 1) {
+        const outMatch = changesJob.lines[j].match(/^ {6}([a-zA-Z0-9_]+):\s*/);
+        if (!outMatch) break;
+        declaredOutputs.push(outMatch[1]);
+      }
+      break;
+    }
+  }
+
+  const changesText = changesJob.lines.join("\n");
+
+  const initFlags = new Set();
+  for (const m of changesText.matchAll(/^\s+([a-zA-Z0-9_]+)=false\s*$/gm)) {
+    if (m[1] !== "fallback") initFlags.add(m[1]);
+  }
+
+  const fallbackMatch = changesText.match(
+    /if \[ "\$\{fallback\}" = "true" \]; then([\s\S]*?)^\s+else\s*$/m,
+  );
+  const fallbackFlags = new Set();
+  if (fallbackMatch) {
+    for (const m of fallbackMatch[1].matchAll(/^\s+([a-zA-Z0-9_]+)=true\s*$/gm)) {
+      fallbackFlags.add(m[1]);
+    }
+  }
+
+  const emittedOutputs = new Set();
+  for (const m of changesText.matchAll(/echo "([a-zA-Z0-9_]+)=\$\{\1\}"/g)) {
+    emittedOutputs.add(m[1]);
+  }
+
+  const caseMatch = changesText.match(/case "\$\{path\}" in([\s\S]*?)^\s+esac\s*$/m);
+  if (!caseMatch) {
+    throw new Error('Could not parse `case "${path}" in ... esac` block in changes job');
+  }
+
+  const caseRules = [];
+  const caseLines = caseMatch[1].split(/\r?\n/);
+  let currentPatterns = null;
+  let currentFlags = [];
+
+  for (const rawLine of caseLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (trimmed === ";;") {
+      if (currentPatterns) {
+        caseRules.push({
+          patterns: currentPatterns,
+          regexes: currentPatterns.map(globToRegExp),
+          flags: currentFlags,
+        });
+      }
+      currentPatterns = null;
+      currentFlags = [];
+      continue;
+    }
+    if (!currentPatterns && trimmed.endsWith(")")) {
+      currentPatterns = trimmed
+        .slice(0, -1)
+        .split("|")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      continue;
+    }
+    if (currentPatterns) {
+      const assign = trimmed.match(/^([a-zA-Z0-9_]+)=true$/);
+      if (assign) {
+        currentFlags.push(assign[1]);
+      }
+    }
+  }
+
+  return {
+    jobs,
+    changes: {
+      declaredOutputs,
+      initFlags,
+      fallbackFlags,
+      emittedOutputs,
+      caseRules,
+    },
+  };
+}
+
+function classifyPath(relPath, caseRules) {
+  for (const rule of caseRules) {
+    if (rule.regexes.some((re) => re.test(relPath))) {
+      return [...rule.flags];
+    }
+  }
+  return [];
+}
+
+function verify() {
+  const { ciFile } = parseArgs(process.argv.slice(2));
+  const ciContent = fs.readFileSync(ciFile, "utf8");
+  const workflow = parseCiWorkflow(ciContent);
+  const workspaces = discoverWorkspaces();
+  const scriptImports = discoverCrossWorkspaceScriptImports(workspaces);
+  const errors = [];
+
+  // 1. Verify internal consistency of `changes` job outputs and fallback branch.
+  for (const output of workflow.changes.declaredOutputs) {
+    if (!workflow.changes.initFlags.has(output)) {
+      errors.push(
+        `[changes] Output '${output}' is declared in changes.outputs but not initialized with '${output}=false'.`,
+      );
+    }
+    if (!workflow.changes.fallbackFlags.has(output)) {
+      errors.push(
+        `[changes] Output '${output}' is missing '${output}=true' in the fallback=true fail-open branch.`,
+      );
+    }
+    if (!workflow.changes.emittedOutputs.has(output)) {
+      errors.push(
+        `[changes] Output '${output}' is not emitted to GITHUB_OUTPUT via 'echo "${output}=\${${output}}"'.`,
+      );
+    }
+  }
+
+  // 2. Verify CI workflow and parity script itself trigger `ci_config`.
+  for (const requiredCiPath of [CI_WORKFLOW_REL, PARITY_SCRIPT_REL]) {
+    const flags = classifyPath(requiredCiPath, workflow.changes.caseRules);
+    if (!flags.includes("ci_config")) {
+      errors.push(
+        `[changes] Path '${requiredCiPath}' must match 'ci_config=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
+      );
+    }
+  }
+
+  // 3. Verify every conditional job triggers on `ci_config` and has consistent upstream `needs`.
+  for (const job of workflow.jobs.values()) {
+    if (job.name === "changes" || !job.needs.includes("changes") || job.changeFlags.size === 0) {
+      continue;
+    }
+    if (!job.changeFlags.has("ci_config")) {
+      errors.push(
+        `[${job.name}] Conditional job is missing "needs.changes.outputs.ci_config == 'true'" in its 'if' condition.`,
+      );
+    }
+    for (const upstreamName of job.needs) {
+      if (upstreamName === "changes") continue;
+      const upstream = workflow.jobs.get(upstreamName);
+      if (!upstream || upstream.changeFlags.size === 0) continue;
+      for (const flag of job.changeFlags) {
+        if (!upstream.changeFlags.has(flag)) {
+          errors.push(
+            `[${upstreamName}] Upstream dependency of '${job.name}' is missing "needs.changes.outputs.${flag} == 'true'" in its 'if' condition; otherwise '${job.name}' will be skipped when only '${flag}' is true.`,
+          );
+        }
+      }
+    }
+  }
+
+  // 4. Verify every workspace is mapped to a CI job and self-triggers.
+  for (const ws of workspaces.values()) {
+    const ciJobName = WORKSPACE_TO_CI_JOB[ws.dir];
+    if (!ciJobName) {
+      errors.push(
+        `[workspace] Workspace '${ws.dir}' (${ws.name}) is not mapped to a CI job in scripts/verify-ci-path-filters.mjs.`,
+      );
+      continue;
+    }
+    const ciJob = workflow.jobs.get(ciJobName);
+    if (!ciJob) {
+      errors.push(`[workspace] Mapped CI job '${ciJobName}' for '${ws.dir}' does not exist in CI.`);
+      continue;
+    }
+    const selfFlags = classifyPath(`${ws.dir}/package.json`, workflow.changes.caseRules);
+    if (selfFlags.length === 0) {
+      errors.push(
+        `[changes] Workspace '${ws.dir}' does not match any path filter in the 'changes' job.`,
+      );
+    } else if (!selfFlags.some((flag) => ciJob.changeFlags.has(flag))) {
+      errors.push(
+        `[${ciJobName}] Job does not trigger on edits to '${ws.dir}/**'. Add "needs.changes.outputs.${selfFlags[0]} == 'true'" to '${ciJobName}' in .github/workflows/ci.yml.`,
+      );
+    }
+  }
+
+  // 5. Verify workspace:* dependency parity (direct and transitive).
+  for (const ws of workspaces.values()) {
+    const consumerJobName = WORKSPACE_TO_CI_JOB[ws.dir];
+    const consumerJob = consumerJobName ? workflow.jobs.get(consumerJobName) : null;
+    if (!consumerJob) continue;
+
+    for (const depDir of ws.workspaceDeps) {
+      const depFlags = classifyPath(`${depDir}/src/index.ts`, workflow.changes.caseRules);
+      if (depFlags.length === 0) {
+        errors.push(
+          `[changes] Dependency workspace '${depDir}' (required by '${ws.dir}') does not match any path filter in the 'changes' job.`,
+        );
+        continue;
+      }
+      const matchedFlags = depFlags.filter((flag) => consumerJob.changeFlags.has(flag));
+      if (matchedFlags.length === 0) {
+        errors.push(
+          `[${consumerJobName}] Missing CI trigger for workspace dependency '${ws.dir}' -> '${depDir}'. Add "needs.changes.outputs.${depFlags[0]} == 'true'" to job '${consumerJobName}' in .github/workflows/ci.yml.`,
+        );
+      }
+    }
+  }
+
+  // 6. Verify cross-workspace script import parity in apps/*/scripts/**.
+  for (const edge of scriptImports) {
+    const consumerJobName = WORKSPACE_TO_CI_JOB[edge.consumerWorkspace];
+    const consumerJob = consumerJobName ? workflow.jobs.get(consumerJobName) : null;
+    if (!consumerJob) continue;
+
+    const targetFlags = classifyPath(edge.targetRel, workflow.changes.caseRules);
+    if (targetFlags.length === 0) {
+      errors.push(
+        `[changes] Cross-app script target '${edge.targetRel}' (imported by '${edge.importerRel}') does not match any path filter in the 'changes' job.`,
+      );
+      continue;
+    }
+
+    const matchedFlags = targetFlags.filter((flag) => consumerJob.changeFlags.has(flag));
+    if (matchedFlags.length === 0) {
+      errors.push(
+        `[${consumerJobName}] Missing CI trigger for cross-app script import '${edge.importerRel}' -> '${edge.targetRel}'. Map '${edge.targetRel}' to a dedicated output flag (or add ${targetFlags.map((f) => `"needs.changes.outputs.${f} == 'true'"`).join(" / ")}) in job '${consumerJobName}' in .github/workflows/ci.yml.`,
+      );
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error("CI path filter parity check FAILED:");
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+
+  console.log(
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${workflow.changes.declaredOutputs.length} change outputs verified).`,
+  );
+}
+
+verify();
