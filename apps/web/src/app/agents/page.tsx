@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AgentsView } from "@turq/wallet-ui";
+import { AgentsView } from "@turq/wallet-ui/views/agents-view";
 
 export const metadata: Metadata = {
   title: "AI Assistants",

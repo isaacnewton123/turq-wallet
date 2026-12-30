@@ -1,16 +1,16 @@
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useWallet } from "@turq/wallet-ui/context/wallet-context";
+import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import {
-  FullReviewScaffold,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
-  TechDetails,
-  useWallet,
-} from "@turq/wallet-ui";
+} from "@turq/wallet-ui/review-card";
+import { TechDetails } from "@turq/wallet-ui/tech-details";
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
@@ -29,8 +29,8 @@ import {
   inspectSorobanTransactionEnvelopeXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
-  STELLAR_TESTNET_PASSPHRASE,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 function getCopyForRequest(req: PendingDappApproval) {

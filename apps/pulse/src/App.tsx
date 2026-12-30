@@ -33,15 +33,7 @@ import {
   parseUnits7ToStroops,
   truncateAddress,
 } from "./lib/format";
-import {
-  buildSimulatedCallXdr,
-  buildVaultArgs,
-  fetchAllBalances,
-  fetchPulseHealth,
-  submitSponsoredTx,
-  type PulseBalances,
-  type PulseHealthInfo,
-} from "./lib/pulse-chain";
+import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -60,6 +52,8 @@ interface SessionReceipt {
   txHash: string;
   explorerUrl: string;
 }
+
+const loadPulseChain = () => import("./lib/pulse-chain");
 
 const ZERO_BALANCES: PulseBalances = {
   walletXlmStroops: 0n,
@@ -121,6 +115,7 @@ export default function App() {
 
   const loadHealth = useCallback(async () => {
     try {
+      const { fetchPulseHealth } = await loadPulseChain();
       const info = await fetchPulseHealth();
       setHealth(info);
       setHealthError(null);
@@ -133,7 +128,8 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    void fetchPulseHealth()
+    void loadPulseChain()
+      .then(({ fetchPulseHealth }) => fetchPulseHealth())
       .then((info) => {
         if (!active) return;
         setHealth(info);
@@ -203,6 +199,7 @@ export default function App() {
       if (!targetAddr || !activeHealth) return;
       setRefreshing(true);
       try {
+        const { fetchAllBalances } = await loadPulseChain();
         const nextBalances = await fetchAllBalances({
           userCAddress: targetAddr,
           pulseContractId: activeHealth.pulseContractId,
@@ -222,11 +219,14 @@ export default function App() {
     const cAddress = account?.cAddress;
     if (!cAddress || !health) return;
     let active = true;
-    void fetchAllBalances({
-      userCAddress: cAddress,
-      pulseContractId: health.pulseContractId,
-      relayerAddress: health.relayerAddress,
-    })
+    void loadPulseChain()
+      .then(({ fetchAllBalances }) =>
+        fetchAllBalances({
+          userCAddress: cAddress,
+          pulseContractId: health.pulseContractId,
+          relayerAddress: health.relayerAddress,
+        }),
+      )
       .then((nextBalances) => {
         if (active) setBalances(nextBalances);
       })
@@ -347,6 +347,7 @@ export default function App() {
       const summary = `${verb} ${formatBalanceDisplay(stroops)} ${activeAsset.symbol} ${prep} TurqPulse vault`;
 
       setTxStep("Preparing transaction on Stellar Testnet…");
+      const { buildSimulatedCallXdr, buildVaultArgs, submitSponsoredTx } = await loadPulseChain();
       const unsignedXdr = await buildSimulatedCallXdr({
         relayerAddress: info.relayerAddress,
         pulseContractId: info.pulseContractId,

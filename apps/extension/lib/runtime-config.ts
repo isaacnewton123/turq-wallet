@@ -2,7 +2,7 @@ import {
   DEFAULT_PROD_API_URL,
   DEFAULT_TESTNET_RPC_URL,
   DEFAULT_WEB_APP_URL,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/stroops-format";
 import type { RuntimeEndpointConfig } from "@/lib/extension-types";
 
 export const ENDPOINTS_STORAGE_KEY = "turq_endpoints_v1";

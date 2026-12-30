@@ -3,7 +3,7 @@ import {
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
-} from "@turq/wallet-ui";
+} from "@turq/wallet-ui/context/platform-adapter";
 import { useMemo } from "react";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
@@ -22,7 +22,6 @@ import {
   subscribeSessionEvents,
   syncBackgroundBadgeCount,
 } from "@/lib/extension-bridge";
-import { generateQrSvg } from "@turq/wallet-core/qr";
 import {
   ACCOUNT_MENU_SR_LABEL,
   DEFAULT_LOCAL_API_URL,
@@ -50,7 +49,7 @@ import {
   stellarExpertTxUrl,
   stellarLabTxUrl,
   truncateStrKey,
-} from "@turq/wallet-core/stroops";
+} from "@turq/wallet-core/stroops-format";
 import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
 import type { ExtensionSurface } from "@/lib/extension-types";
 import {
@@ -100,7 +99,10 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = {
     getWebAppUrl,
   },
   qr: {
-    generateQrSvg,
+    generateQrSvg: async (text: string) => {
+      const { generateQrSvg } = await import("@turq/wallet-core/qr");
+      return generateQrSvg(text);
+    },
   },
   agentPrompt: {
     buildOneLineAgentPrompt,

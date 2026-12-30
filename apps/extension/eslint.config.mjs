@@ -24,6 +24,33 @@ export default defineConfig([
     },
   },
   {
+    files: [
+      "components/**/*.{ts,tsx}",
+      "context/**/*.{ts,tsx}",
+      "entrypoints/**/*.{ts,tsx}",
+      "lib/**/*.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@turq/wallet-core",
+              message:
+                "Import from a granular @turq/wallet-core/* subpath (e.g. @turq/wallet-core/stroops-format, @turq/wallet-core/api-client, @turq/wallet-core/types) to avoid pulling heavy SDK dependencies into startup bundles.",
+            },
+            {
+              name: "@turq/wallet-ui",
+              message:
+                "Import from a granular @turq/wallet-ui/* subpath (e.g. @turq/wallet-ui/wallet-shell, @turq/wallet-ui/views/portfolio-view) to preserve route and modal code-splitting.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["scripts/**/*.{js,mjs}", "*.config.{js,mjs}"],
     languageOptions: {
       globals: {

@@ -1,7 +1,7 @@
 "use client";
 
 import type { xdr } from "@stellar/stellar-sdk";
-import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
+import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import React, { createContext, useContext, useMemo } from "react";
 import type {
   AccountInfoResponse,

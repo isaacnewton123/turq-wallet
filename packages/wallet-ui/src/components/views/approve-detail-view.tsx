@@ -1,6 +1,6 @@
 "use client";
 
-import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
+import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { usePlatformAdapter } from "../../context/platform-adapter";

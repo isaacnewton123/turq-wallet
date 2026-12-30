@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { SendSignView } from "@turq/wallet-ui";
+import { SendSignView } from "@turq/wallet-ui/views/send-sign-view";
 
 export const metadata: Metadata = {
   title: "Send",

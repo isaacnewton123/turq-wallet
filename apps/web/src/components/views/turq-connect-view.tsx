@@ -4,17 +4,17 @@ import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useWallet } from "@turq/wallet-ui/context/wallet-context";
+import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import {
-  FullReviewScaffold,
   ReviewErrorBox,
   ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
   ReviewWarningBox,
-  TechDetails,
-  useWallet,
-} from "@turq/wallet-ui";
+} from "@turq/wallet-ui/review-card";
+import { TechDetails } from "@turq/wallet-ui/tech-details";
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
@@ -29,8 +29,8 @@ import {
   inspectSorobanTransactionEnvelopeXdr,
   resolveExpirationLedger,
   signAndEnforceEnvelope,
-  STELLAR_TESTNET_PASSPHRASE,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -41,7 +41,7 @@ import {
   validateIncomingPostMessageRequest,
   type BoundPostMessageRequest,
   type TurqConnectRequestPayload,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/turq-connect";
 
 function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {
   const appLabel = req?.appName?.trim() || requestingOrigin;

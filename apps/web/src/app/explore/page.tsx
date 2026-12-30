@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ExploreView } from "@turq/wallet-ui";
+import { ExploreView } from "@turq/wallet-ui/views/explore-view";
 
 export const metadata: Metadata = {
   title: "Explore",

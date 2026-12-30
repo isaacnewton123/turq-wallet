@@ -7,7 +7,7 @@ import {
   USDC_SAC_TESTNET,
   stellarExpertContractUrl,
   stellarExpertTxUrl,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/stroops-format";
 
 export {
   NATIVE_XLM_SAC_TESTNET,
