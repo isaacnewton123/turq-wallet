@@ -1,36 +1,44 @@
 @import "./a11y.css";
 
 :root {
-  --surface: #f5f7fa;
-  --surface-card: #ffffff;
-  --surface-well: #edf1f6;
-  --surface-container: #e6ecf3;
-  --surface-high: #dce4ee;
-  --surface-highest: #ced8e5;
-  --surface-lowest: #ffffff;
-  --surface-tab-active: #ffffff;
-  --select-bg: #edf1f6;
-  --on-surface: #0f1720;
-  --on-surface-variant: #526273;
-  --outline: #8394a6;
-  --outline-variant: rgba(15, 23, 32, 0.1);
-  --input-border: #6b7c8e;
-  --primary: #0369a1;
-  --on-primary: #ffffff;
-  --primary-container: #0369a1;
-  --on-primary-container: #f0f9ff;
-  --secondary-container: #e0f2fe;
-  --on-secondary-container: #0369a1;
-  --accent: #0ea5e9;
-  --success: #047857;
-  --warning: #92400e;
-  --error: #be123c;
-  --on-error: #ffffff;
-  --error-container: #ffe4e6;
-  --on-error-container: #9f1239;
+  color-scheme: light dark;
+  --surface: light-dark(#f5f7fa, #0b0f14);
+  --surface-card: light-dark(#ffffff, #11161d);
+  --surface-well: light-dark(#edf1f6, #171e27);
+  --surface-container: light-dark(#e6ecf3, #1a222d);
+  --surface-high: light-dark(#dce4ee, #212b38);
+  --surface-highest: light-dark(#ced8e5, #2a3646);
+  --surface-lowest: light-dark(#ffffff, #070a0e);
+  --surface-tab-active: light-dark(#ffffff, #232e3d);
+  --select-bg: light-dark(#edf1f6, #171e27);
+  --on-surface: light-dark(#0f1720, #f1f5f9);
+  --on-surface-variant: light-dark(#526273, #94a3b8);
+  --outline: light-dark(#8394a6, #64748b);
+  --outline-variant: light-dark(rgba(15, 23, 32, 0.1), rgba(255, 255, 255, 0.1));
+  --input-border: light-dark(#6b7c8e, #64748b);
+  --primary: light-dark(#0369a1, #38bdf8);
+  --on-primary: light-dark(#ffffff, #061826);
+  --primary-container: light-dark(#0369a1, #0284c7);
+  --on-primary-container: light-dark(#f0f9ff, #e0f2fe);
+  --secondary-container: light-dark(#e0f2fe, rgba(56, 189, 248, 0.14));
+  --on-secondary-container: light-dark(#0369a1, #7dd3fc);
+  --accent: light-dark(#0ea5e9, #38bdf8);
+  --success: light-dark(#047857, #34d399);
+  --warning: light-dark(#92400e, #fbbf24);
+  --error: light-dark(#be123c, #fb7185);
+  --on-error: light-dark(#ffffff, #4c0519);
+  --error-container: light-dark(#ffe4e6, rgba(244, 63, 94, 0.14));
+  --on-error-container: light-dark(#9f1239, #fda4af);
   --turq-scroll-pad-baseline: 1rem;
   --turq-scroll-pad-top: 5rem;
   --turq-scroll-pad-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
 }
 
@@ -53,37 +61,6 @@ html[data-turq-surface="sidepanel"] {
 html[data-turq-surface="popup"] {
   --turq-scroll-pad-top: var(--turq-scroll-pad-baseline);
   --turq-scroll-pad-bottom: var(--turq-scroll-pad-baseline);
-}
-
-html.dark {
-  --surface: #0b0f14;
-  --surface-card: #11161d;
-  --surface-well: #171e27;
-  --surface-container: #1a222d;
-  --surface-high: #212b38;
-  --surface-highest: #2a3646;
-  --surface-lowest: #070a0e;
-  --surface-tab-active: #232e3d;
-  --select-bg: #171e27;
-  --on-surface: #f1f5f9;
-  --on-surface-variant: #94a3b8;
-  --outline: #64748b;
-  --outline-variant: rgba(255, 255, 255, 0.1);
-  --input-border: #64748b;
-  --primary: #38bdf8;
-  --on-primary: #061826;
-  --primary-container: #0284c7;
-  --on-primary-container: #e0f2fe;
-  --secondary-container: rgba(56, 189, 248, 0.14);
-  --on-secondary-container: #7dd3fc;
-  --accent: #38bdf8;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --error: #fb7185;
-  --on-error: #4c0519;
-  --error-container: rgba(244, 63, 94, 0.14);
-  --on-error-container: #fda4af;
-  color-scheme: dark;
 }
 
 @theme inline {
