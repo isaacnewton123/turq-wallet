@@ -7,7 +7,10 @@ use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -29,7 +32,7 @@ use stellar_xdr::{
     SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256, WriteXdr,
 };
 use tempfile::TempDir;
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Barrier, Mutex, Notify};
 use turq_crypto::{
     derive_smart_account_address, sign_admin_proof, TurqKeypair, ML_DSA_65_PK_LEN,
     ML_DSA_65_SIG_LEN,
@@ -87,8 +90,13 @@ pub struct MockLedgerState {
     pub horizon_txs: HashMap<String, Vec<Value>>,
     pub get_tx_delay: Option<Duration>,
     pub get_tx_started: Option<Arc<Notify>>,
+    pub get_tx_gate: Option<Arc<Notify>>,
     pub simulate_tx_delay: Option<Duration>,
     pub simulate_tx_started: Option<Arc<Notify>>,
+    pub simulate_tx_gate: Option<Arc<Notify>>,
+    pub simulate_tx_barrier: Option<Arc<Barrier>>,
+    pub in_flight: Arc<AtomicUsize>,
+    pub max_in_flight: Arc<AtomicUsize>,
     pub horizon_account_delay: Option<Duration>,
     pub horizon_account_calls: usize,
     pub fail_next_simulate_rpc: bool,
@@ -130,8 +138,13 @@ impl Default for MockLedgerState {
             horizon_txs: HashMap::new(),
             get_tx_delay: None,
             get_tx_started: None,
+            get_tx_gate: None,
             simulate_tx_delay: None,
             simulate_tx_started: None,
+            simulate_tx_gate: None,
+            simulate_tx_barrier: None,
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            max_in_flight: Arc::new(AtomicUsize::new(0)),
             horizon_account_delay: None,
             horizon_account_calls: 0,
             fail_next_simulate_rpc: false,
@@ -143,6 +156,30 @@ impl Default for MockLedgerState {
             ledger_entries_gate: None,
             custom_recorded_auth: HashMap::new(),
         }
+    }
+}
+
+struct InFlightGuard {
+    in_flight: Arc<AtomicUsize>,
+}
+
+impl InFlightGuard {
+    fn enter(in_flight: Arc<AtomicUsize>, max_in_flight: &Arc<AtomicUsize>) -> Self {
+        let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        max_in_flight.fetch_max(current, Ordering::SeqCst);
+        Self { in_flight }
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl MockLedgerState {
+    fn enter_in_flight(&self) -> InFlightGuard {
+        InFlightGuard::enter(self.in_flight.clone(), &self.max_in_flight)
     }
 }
 
@@ -223,6 +260,14 @@ impl MockStellarControl {
         let mut guard = self.ledger.lock().await;
         guard.get_tx_delay = delay;
         guard.get_tx_started = notify;
+        guard.get_tx_gate = None;
+    }
+
+    pub async fn set_get_tx_gate(&self, started: Option<Arc<Notify>>, gate: Option<Arc<Notify>>) {
+        let mut guard = self.ledger.lock().await;
+        guard.get_tx_delay = None;
+        guard.get_tx_started = started;
+        guard.get_tx_gate = gate;
     }
 
     pub async fn set_simulate_tx_delay(
@@ -233,6 +278,43 @@ impl MockStellarControl {
         let mut guard = self.ledger.lock().await;
         guard.simulate_tx_delay = delay;
         guard.simulate_tx_started = notify;
+        guard.simulate_tx_gate = None;
+        guard.simulate_tx_barrier = None;
+    }
+
+    pub async fn set_simulate_tx_gate(
+        &self,
+        started: Option<Arc<Notify>>,
+        gate: Option<Arc<Notify>>,
+    ) {
+        let mut guard = self.ledger.lock().await;
+        guard.simulate_tx_delay = None;
+        guard.simulate_tx_started = started;
+        guard.simulate_tx_gate = gate;
+        guard.simulate_tx_barrier = None;
+    }
+
+    pub async fn set_simulate_tx_barrier(&self, barrier: Option<Arc<Barrier>>) {
+        let mut guard = self.ledger.lock().await;
+        guard.simulate_tx_barrier = barrier;
+    }
+
+    pub async fn reset_in_flight_metrics(&self) {
+        let guard = self.ledger.lock().await;
+        guard.in_flight.store(0, Ordering::SeqCst);
+        guard.max_in_flight.store(0, Ordering::SeqCst);
+    }
+
+    pub async fn in_flight(&self) -> usize {
+        self.ledger.lock().await.in_flight.load(Ordering::SeqCst)
+    }
+
+    pub async fn max_in_flight(&self) -> usize {
+        self.ledger
+            .lock()
+            .await
+            .max_in_flight
+            .load(Ordering::SeqCst)
     }
 
     pub async fn set_fail_next_simulate_rpc(&self, fail: bool) {
@@ -496,10 +578,11 @@ async fn mock_horizon_account(
     AxumState(ledger): AxumState<Arc<Mutex<MockLedgerState>>>,
     AxumPath(g_address): AxumPath<String>,
 ) -> impl IntoResponse {
-    let delay = {
+    let (delay, _guard) = {
         let mut state = ledger.lock().await;
         state.horizon_account_calls += 1;
-        state.horizon_account_delay
+        let guard = state.enter_in_flight();
+        (state.horizon_account_delay, guard)
     };
     if let Some(d) = delay {
         tokio::time::sleep(d).await;
@@ -572,8 +655,9 @@ async fn handle_get_ledger_entries(
         .get("keys")
         .and_then(Value::as_array)
         .ok_or((-32602, "missing keys".to_owned()))?;
-    let (delay, started, gate, response) = {
+    let (delay, started, gate, response, _guard) = {
         let mut state = ledger.lock().await;
+        let guard = state.enter_in_flight();
         state.ledger_entries_calls += 1;
         state.get_ledger_entries_calls += 1;
         let delay = state.ledger_entries_delay;
@@ -678,7 +762,7 @@ async fn handle_get_ledger_entries(
                 "latestLedger": state.ledger_seq
             }))
         };
-        (delay, started, gate, response)
+        (delay, started, gate, response, guard)
     };
 
     if let Some(notify) = started {
@@ -698,20 +782,30 @@ async fn handle_simulate_tx(
     ledger: &Arc<Mutex<MockLedgerState>>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
-    let (delay, notify, fail_rpc) = {
+    let (delay, notify, gate, barrier, fail_rpc, _guard) = {
         let mut state = ledger.lock().await;
+        let guard = state.enter_in_flight();
         let fail = std::mem::take(&mut state.fail_next_simulate_rpc);
         (
             state.simulate_tx_delay,
             state.simulate_tx_started.clone(),
+            state.simulate_tx_gate.clone(),
+            state.simulate_tx_barrier.clone(),
             fail,
+            guard,
         )
     };
     if let Some(n) = notify {
-        n.notify_waiters();
+        n.notify_one();
     }
     if let Some(d) = delay {
         tokio::time::sleep(d).await;
+    }
+    if let Some(b) = barrier {
+        b.wait().await;
+    }
+    if let Some(g) = gate {
+        g.notified().await;
     }
     if fail_rpc {
         return Err((-32000, "transient mock RPC simulation outage".to_owned()));
@@ -922,15 +1016,24 @@ async fn handle_get_tx(
     ledger: &Arc<Mutex<MockLedgerState>>,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
-    let (delay, notify) = {
+    let (delay, notify, gate, _guard) = {
         let state = ledger.lock().await;
-        (state.get_tx_delay, state.get_tx_started.clone())
+        let guard = state.enter_in_flight();
+        (
+            state.get_tx_delay,
+            state.get_tx_started.clone(),
+            state.get_tx_gate.clone(),
+            guard,
+        )
     };
     if let Some(n) = notify {
-        n.notify_waiters();
+        n.notify_one();
     }
     if let Some(d) = delay {
         tokio::time::sleep(d).await;
+    }
+    if let Some(g) = gate {
+        g.notified().await;
     }
 
     let hash = params
