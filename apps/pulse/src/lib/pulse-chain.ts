@@ -8,6 +8,12 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import {
+  HEALTH_CHECK_TIMEOUT_MS,
+  RPC_SIMULATION_TIMEOUT_MS,
+  TX_BROADCAST_TIMEOUT_MS,
+  fetchWithTimeout,
+} from "@turq/wallet-core/fetch-with-timeout";
 import { createRpcServer } from "@turq/wallet-core/stellar-xdr";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
@@ -46,7 +52,10 @@ function createPulseRpcServer(): rpc.Server {
 }
 
 export async function fetchPulseHealth(): Promise<PulseHealthInfo> {
-  const res = await fetch(`${getTurqApiUrl()}/api/v1/health`, { cache: "no-store" });
+  const res = await fetchWithTimeout(`${getTurqApiUrl()}/api/v1/health`, {
+    cache: "no-store",
+    timeoutMs: HEALTH_CHECK_TIMEOUT_MS,
+  });
   if (!res.ok) {
     throw new Error(`Could not reach Turq relayer (${res.status}).`);
   }
@@ -161,7 +170,7 @@ export async function buildSimulatedCallXdr(params: {
     .setTimeout(180)
     .build();
 
-  const resp = await fetch(getStellarRpcUrl(), {
+  const resp = await fetchWithTimeout(getStellarRpcUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -173,6 +182,7 @@ export async function buildSimulatedCallXdr(params: {
         authMode: "record",
       },
     }),
+    timeoutMs: RPC_SIMULATION_TIMEOUT_MS,
   });
   if (!resp.ok) {
     throw new Error(`Soroban RPC simulateTransaction failed (HTTP ${resp.status}).`);
@@ -249,10 +259,11 @@ export function buildVaultArgs(params: {
 }
 
 export async function submitSponsoredTx(signedXdr: string): Promise<SponsorResult> {
-  const res = await fetch(`${getTurqApiUrl()}/api/v1/tx/sponsor`, {
+  const res = await fetchWithTimeout(`${getTurqApiUrl()}/api/v1/tx/sponsor`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ signed_tx_xdr: signedXdr }),
+    timeoutMs: TX_BROADCAST_TIMEOUT_MS,
   });
   const rawText = await res.text();
   let body: {

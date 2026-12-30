@@ -50,17 +50,17 @@ export const viewport: Viewport = {
     { media: "(prefers-color-scheme: light)", color: "#F5F7FA" },
     { media: "(prefers-color-scheme: dark)", color: "#0B0F14" },
   ],
-  colorScheme: "dark light",
+  colorScheme: "light dark",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{if(localStorage.getItem('turq_theme')==='light'){document.documentElement.classList.remove('dark');}else{document.documentElement.classList.add('dark');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('turq_theme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(!m){m=document.createElement('meta');m.name='color-scheme';document.head.appendChild(m);}m.content=s;}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
       suppressHydrationWarning
-      className={`dark ${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
@@ -72,7 +72,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <main
               id="main-workspace"
               tabIndex={-1}
-              className="flex min-h-screen items-center justify-center bg-surface text-sm text-muted"
+              className="flex min-h-dvh items-center justify-center bg-surface text-sm text-muted"
             >
               Loading Turq Wallet…
             </main>

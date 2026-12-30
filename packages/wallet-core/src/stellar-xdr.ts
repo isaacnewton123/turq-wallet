@@ -12,6 +12,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import { RPC_SIMULATION_TIMEOUT_MS, fetchWithTimeout } from "./fetch-with-timeout";
 import {
   DEFAULT_TESTNET_RPC_URL,
   STELLAR_TESTNET_PASSPHRASE,
@@ -286,12 +287,13 @@ export async function simulateRawRpc(
   rpcUrl: string,
   txXdrB64: string,
   authMode?: "record" | "enforce",
+  options?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<NonNullable<RawJsonRpcSimResponse["result"]>> {
   const params: Record<string, unknown> = { transaction: txXdrB64 };
   if (authMode) {
     params.authMode = authMode;
   }
-  const resp = await fetch(rpcUrl, {
+  const resp = await fetchWithTimeout(rpcUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -300,6 +302,8 @@ export async function simulateRawRpc(
       method: "simulateTransaction",
       params,
     }),
+    timeoutMs: options?.timeoutMs ?? RPC_SIMULATION_TIMEOUT_MS,
+    signal: options?.signal,
   });
   if (!resp.ok) {
     throw new Error(`Soroban RPC simulateTransaction failed (HTTP ${resp.status})`);

@@ -1,36 +1,44 @@
 @import "./a11y.css";
 
 :root {
-  --surface: #f5f7fa;
-  --surface-card: #ffffff;
-  --surface-well: #edf1f6;
-  --surface-container: #e6ecf3;
-  --surface-high: #dce4ee;
-  --surface-highest: #ced8e5;
-  --surface-lowest: #ffffff;
-  --surface-tab-active: #ffffff;
-  --select-bg: #edf1f6;
-  --on-surface: #0f1720;
-  --on-surface-variant: #526273;
-  --outline: #8394a6;
-  --outline-variant: rgba(15, 23, 32, 0.1);
-  --input-border: #6b7c8e;
-  --primary: #0369a1;
-  --on-primary: #ffffff;
-  --primary-container: #0369a1;
-  --on-primary-container: #f0f9ff;
-  --secondary-container: #e0f2fe;
-  --on-secondary-container: #0369a1;
-  --accent: #0ea5e9;
-  --success: #047857;
-  --warning: #92400e;
-  --error: #be123c;
-  --on-error: #ffffff;
-  --error-container: #ffe4e6;
-  --on-error-container: #9f1239;
+  color-scheme: light dark;
+  --surface: light-dark(#f5f7fa, #0b0f14);
+  --surface-card: light-dark(#ffffff, #11161d);
+  --surface-well: light-dark(#edf1f6, #171e27);
+  --surface-container: light-dark(#e6ecf3, #1a222d);
+  --surface-high: light-dark(#dce4ee, #212b38);
+  --surface-highest: light-dark(#ced8e5, #2a3646);
+  --surface-lowest: light-dark(#ffffff, #070a0e);
+  --surface-tab-active: light-dark(#ffffff, #232e3d);
+  --select-bg: light-dark(#edf1f6, #171e27);
+  --on-surface: light-dark(#0f1720, #f1f5f9);
+  --on-surface-variant: light-dark(#526273, #94a3b8);
+  --outline: light-dark(#8394a6, #64748b);
+  --outline-variant: light-dark(rgba(15, 23, 32, 0.1), rgba(255, 255, 255, 0.1));
+  --input-border: light-dark(#6b7c8e, #64748b);
+  --primary: light-dark(#0369a1, #38bdf8);
+  --on-primary: light-dark(#ffffff, #061826);
+  --primary-container: light-dark(#0369a1, #0284c7);
+  --on-primary-container: light-dark(#f0f9ff, #e0f2fe);
+  --secondary-container: light-dark(#e0f2fe, rgba(56, 189, 248, 0.14));
+  --on-secondary-container: light-dark(#0369a1, #7dd3fc);
+  --accent: light-dark(#0ea5e9, #38bdf8);
+  --success: light-dark(#047857, #34d399);
+  --warning: light-dark(#92400e, #fbbf24);
+  --error: light-dark(#be123c, #fb7185);
+  --on-error: light-dark(#ffffff, #4c0519);
+  --error-container: light-dark(#ffe4e6, rgba(244, 63, 94, 0.14));
+  --on-error-container: light-dark(#9f1239, #fda4af);
   --turq-scroll-pad-baseline: 1rem;
   --turq-scroll-pad-top: 5rem;
   --turq-scroll-pad-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
 }
 
@@ -53,37 +61,6 @@ html[data-turq-surface="sidepanel"] {
 html[data-turq-surface="popup"] {
   --turq-scroll-pad-top: var(--turq-scroll-pad-baseline);
   --turq-scroll-pad-bottom: var(--turq-scroll-pad-baseline);
-}
-
-html.dark {
-  --surface: #0b0f14;
-  --surface-card: #11161d;
-  --surface-well: #171e27;
-  --surface-container: #1a222d;
-  --surface-high: #212b38;
-  --surface-highest: #2a3646;
-  --surface-lowest: #070a0e;
-  --surface-tab-active: #232e3d;
-  --select-bg: #171e27;
-  --on-surface: #f1f5f9;
-  --on-surface-variant: #94a3b8;
-  --outline: #64748b;
-  --outline-variant: rgba(255, 255, 255, 0.1);
-  --input-border: #64748b;
-  --primary: #38bdf8;
-  --on-primary: #061826;
-  --primary-container: #0284c7;
-  --on-primary-container: #e0f2fe;
-  --secondary-container: rgba(56, 189, 248, 0.14);
-  --on-secondary-container: #7dd3fc;
-  --accent: #38bdf8;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --error: #fb7185;
-  --on-error: #4c0519;
-  --error-container: rgba(244, 63, 94, 0.14);
-  --on-error-container: #fda4af;
-  color-scheme: dark;
 }
 
 @theme inline {
@@ -130,7 +107,7 @@ html,
 body {
   background-color: var(--surface);
   color: var(--on-surface);
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
 }
 
@@ -138,6 +115,13 @@ body {
   background-color: var(--surface-card);
   border: 1px solid var(--outline-variant);
   border-radius: 1.5rem;
+}
+
+@media (forced-colors: active) {
+  .surface-sheet {
+    background-color: Canvas;
+    border: 1px solid ButtonBorder;
+  }
 }
 
 .font-mono,
@@ -180,6 +164,46 @@ a,
   textarea:disabled {
     cursor: not-allowed;
   }
+
+  dialog.turq-dialog {
+    color: var(--on-surface);
+    max-width: none;
+    max-height: none;
+  }
+
+  dialog.turq-dialog:modal {
+    margin: auto;
+    overscroll-behavior: contain;
+  }
+
+  dialog.turq-dialog[popover] {
+    inset: auto;
+    margin: 0;
+    width: auto;
+    height: auto;
+  }
+
+  .turq-toast-viewport[popover] {
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    width: auto;
+    height: auto;
+    overflow: visible;
+  }
+}
+
+dialog.turq-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.turq-toast-viewport[popover]:popover-open {
+  display: flex;
 }
 
 :focus-visible {
@@ -187,8 +211,8 @@ a,
   outline-offset: 2px;
 }
 
-[role="dialog"][tabindex="-1"]:focus,
-[role="dialog"][tabindex="-1"]:focus-visible {
+dialog[tabindex="-1"]:focus,
+dialog[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
@@ -220,20 +244,19 @@ h3 {
 }
 
 .turq-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--outline-variant) transparent;
+  --scrollbar-thumb: var(--input-border);
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-gutter: stable;
   scroll-padding-top: var(--turq-scroll-pad-top);
   scroll-padding-bottom: var(--turq-scroll-pad-bottom);
 }
 
-.turq-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.turq-scroll::-webkit-scrollbar-thumb {
-  background-color: var(--outline-variant);
-  border-radius: 9999px;
+@media (prefers-contrast: more) {
+  .turq-scroll {
+    --scrollbar-thumb: var(--on-surface);
+    --scrollbar-track: var(--surface);
+  }
 }
 
 @keyframes turq-toast-in {
@@ -247,17 +270,8 @@ h3 {
   }
 }
 
-.turq-toast-enter {
-  animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@media (prefers-reduced-motion: no-preference) {
+  .turq-toast-enter {
+    animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }

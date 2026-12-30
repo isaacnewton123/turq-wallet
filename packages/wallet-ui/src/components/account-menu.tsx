@@ -28,7 +28,7 @@ export function AccountMenu() {
   const { surface, isCompact, identity } = useWalletAuth();
   const { accountInfo } = useWalletData();
   const { openReceiveModal, openFreezeModal, startTour, lock, announceNotice } = useWalletActions();
-  const { theme, toggleTheme } = useTurqTheme();
+  const { theme, preference, toggleTheme } = useTurqTheme();
   const { stroops } = services;
 
   const { open, close, containerRef, triggerRef, triggerProps, popoverProps } =
@@ -92,7 +92,7 @@ export function AccountMenu() {
         </span>
         <span className="sr-only">{` ${stroops.ACCOUNT_MENU_SR_LABEL}`}</span>
         <ChevronDown
-          className={`shrink-0 text-muted transition-transform duration-150 ${
+          className={`shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 ${
             isCompact ? "h-3 w-3" : "h-3.5 w-3.5"
           } ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
@@ -219,7 +219,7 @@ export function AccountMenu() {
               <span>Appearance</span>
             </span>
             <span className="rounded-full bg-well px-2 py-0.5 text-[11px] text-muted">
-              {isDark ? "Dark" : "Light"}
+              {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
             </span>
           </button>
 

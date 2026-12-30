@@ -39,6 +39,7 @@ import {
   truncateAddress,
 } from "./lib/format";
 import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
+import { usePulseTheme } from "./lib/theme";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -66,16 +67,8 @@ const ZERO_BALANCES: PulseBalances = {
   vaultUsdcStroops: 0n,
 };
 
-function readInitialTheme(): "dark" | "light" {
-  try {
-    return localStorage.getItem("turq_pulse_theme") === "light" ? "light" : "dark";
-  } catch {
-    return "dark";
-  }
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<"dark" | "light">(readInitialTheme);
+  const { theme, toggleTheme } = usePulseTheme();
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -107,15 +100,6 @@ export default function App() {
   const amountInputRef = useRef<HTMLInputElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    try {
-      localStorage.setItem("turq_pulse_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -396,7 +380,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface text-ink">
+    <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
@@ -424,7 +408,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={toggleTheme}
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
@@ -572,7 +556,7 @@ export default function App() {
             role="status"
             className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
           >
-            <RefreshCw className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
             <span>{txStep}</span>
           </div>
         )}
@@ -607,7 +591,7 @@ export default function App() {
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${refreshing ? "motion-safe:animate-spin" : ""}`}
                 aria-hidden="true"
               />
               Refresh

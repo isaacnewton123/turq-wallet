@@ -2,9 +2,10 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::{sync::Arc, time::Duration};
 
 use serde_json::{json, Value};
+use tokio::sync::Barrier;
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_server::tx_builder::{classic_asset_from_parts, derive_sac_address};
 use turq_types::{
@@ -383,22 +384,17 @@ async fn propose_transfer_overlaps_regulated_check_and_simulation_preserving_fla
         .await
         .expect("auth");
 
-    // 150 ms per RPC simulateTransaction + 150 ms per Horizon account lookup:
-    // Serial baseline is admin(150) + horizon(150) + transfer(150) = ~450 ms.
-    // Concurrent execution overlaps transfer(150) with admin(150)+horizon(150) -> ~300 ms.
+    // Synchronize the compliance admin lookup and transfer simulation with a 2-party barrier
+    // so sequential execution would deterministically time out instead of relying on wall-clock timing.
+    harness.stellar.reset_in_flight_metrics().await;
     harness
         .stellar
-        .set_simulate_tx_delay(Some(Duration::from_millis(150)), None)
-        .await;
-    harness
-        .stellar
-        .set_horizon_account_delay(Some(Duration::from_millis(150)))
+        .set_simulate_tx_barrier(Some(Arc::new(Barrier::new(2))))
         .await;
 
-    let start = Instant::now();
-    let proposal = harness
-        .state
-        .propose_transfer_action(
+    let proposal = tokio::time::timeout(
+        Duration::from_secs(5),
+        harness.state.propose_transfer_action(
             &auth_tok,
             &turq_types::ProposeTransferInput {
                 recipient: recipient_g.clone(),
@@ -406,18 +402,21 @@ async fn propose_transfer_overlaps_regulated_check_and_simulation_preserving_fla
                 amount_stroops: StroopAmount(10_000_000),
                 memo: None,
             },
-        )
-        .await
-        .expect("propose non-native transfer");
-    let elapsed = start.elapsed();
+        ),
+    )
+    .await
+    .expect("compliance lookup and transfer simulation must run concurrently")
+    .expect("propose non-native transfer");
+    harness.stellar.set_simulate_tx_barrier(None).await;
 
     assert!(
         proposal.risk_flags.contains(&RiskFlag::RegulatedAssetFlag),
         "regulated flag must be preserved when checks run concurrently"
     );
     assert!(
-        elapsed < Duration::from_millis(390),
-        "expected concurrent compliance + simulation under 390ms (serial floor ~450ms), got {elapsed:?}"
+        harness.stellar.max_in_flight().await >= 2,
+        "expected compliance lookup and transfer simulation to overlap in flight, observed max_in_flight={}",
+        harness.stellar.max_in_flight().await
     );
 
     // Native XLM transfers must skip is_sac_regulated_asset completely (no extra RPC or Horizon calls).
@@ -566,8 +565,11 @@ async fn propose_transfer_returns_simulation_failed_when_non_native_sim_fails_co
 mod batch_and_parallel_tests {
     use std::{
         collections::{HashMap, HashSet},
-        sync::Arc,
-        time::{Duration, Instant},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        },
+        time::Duration,
     };
 
     use axum::{
@@ -583,7 +585,7 @@ mod batch_and_parallel_tests {
         ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
         LedgerEntryData, LedgerKey, Limits, ReadXdr, ScVal, WriteXdr,
     };
-    use tokio::sync::Mutex;
+    use tokio::sync::{Barrier, Mutex};
     use turq_server::{
         auditor::ClassicAuditor,
         stellar_rpc::{StellarRpcClient, MAX_LEDGER_ENTRIES_BATCH},
@@ -605,6 +607,44 @@ mod batch_and_parallel_tests {
         account_requests: Vec<String>,
         tx_requests: Vec<String>,
         rpc_ledger_entry_batch_sizes: Vec<usize>,
+        in_flight: Arc<AtomicUsize>,
+        max_in_flight: Arc<AtomicUsize>,
+        stage2_holder: Option<String>,
+        stage2_barrier: Option<Arc<Barrier>>,
+        stage2_barrier_remaining: usize,
+    }
+
+    struct InFlightGuard {
+        in_flight: Arc<AtomicUsize>,
+    }
+
+    impl InFlightGuard {
+        fn enter(in_flight: Arc<AtomicUsize>, max_in_flight: &Arc<AtomicUsize>) -> Self {
+            let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            max_in_flight.fetch_max(current, Ordering::SeqCst);
+            Self { in_flight }
+        }
+    }
+
+    impl Drop for InFlightGuard {
+        fn drop(&mut self) {
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    impl InstrumentedMockState {
+        fn enter_in_flight(&self) -> InFlightGuard {
+            InFlightGuard::enter(self.in_flight.clone(), &self.max_in_flight)
+        }
+
+        fn take_stage2_barrier(&mut self) -> Option<Arc<Barrier>> {
+            if self.stage2_barrier_remaining > 0 {
+                self.stage2_barrier_remaining -= 1;
+                self.stage2_barrier.clone()
+            } else {
+                None
+            }
+        }
     }
 
     #[derive(Deserialize)]
@@ -644,11 +684,20 @@ mod batch_and_parallel_tests {
         AxumState(state): AxumState<Arc<Mutex<InstrumentedMockState>>>,
         AxumPath(g_address): AxumPath<String>,
     ) -> impl IntoResponse {
-        let delay = {
+        let (delay, barrier, _in_flight_guard) = {
             let mut guard = state.lock().await;
+            let in_flight_guard = guard.enter_in_flight();
             guard.account_requests.push(g_address.clone());
-            guard.per_request_delay
+            let barrier = if guard.stage2_holder.as_deref() != Some(g_address.as_str()) {
+                guard.take_stage2_barrier()
+            } else {
+                None
+            };
+            (guard.per_request_delay, barrier, in_flight_guard)
         };
+        if let Some(b) = barrier {
+            b.wait().await;
+        }
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
@@ -674,10 +723,11 @@ mod batch_and_parallel_tests {
         AxumState(state): AxumState<Arc<Mutex<InstrumentedMockState>>>,
         AxumPath(g_address): AxumPath<String>,
     ) -> impl IntoResponse {
-        let delay = {
+        let (delay, _in_flight_guard) = {
             let mut guard = state.lock().await;
+            let in_flight_guard = guard.enter_in_flight();
             guard.tx_requests.push(g_address.clone());
-            guard.per_request_delay
+            (guard.per_request_delay, in_flight_guard)
         };
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
@@ -698,10 +748,15 @@ mod batch_and_parallel_tests {
         AxumState(state): AxumState<Arc<Mutex<InstrumentedMockState>>>,
         Json(req): Json<RpcReq>,
     ) -> impl IntoResponse {
-        let delay = {
-            let guard = state.lock().await;
-            guard.per_request_delay
+        let (delay, barrier, _in_flight_guard) = {
+            let mut guard = state.lock().await;
+            let in_flight_guard = guard.enter_in_flight();
+            let barrier = guard.take_stage2_barrier();
+            (guard.per_request_delay, barrier, in_flight_guard)
         };
+        if let Some(b) = barrier {
+            b.wait().await;
+        }
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
@@ -916,8 +971,13 @@ mod batch_and_parallel_tests {
     #[tokio::test]
     async fn auditor_parallel_stages_meet_latency_budget_with_artificial_delay() {
         let holder = dummy_g_address(51);
+        // 1 batched getLedgerEntries RPC + 8 concurrent issuer fetches (MAX_CONCURRENT_ISSUER_FETCHES = 8)
+        // must all overlap in flight during stage 2.
+        let expected_stage2_concurrency = 9;
         let state = Arc::new(Mutex::new(InstrumentedMockState {
-            per_request_delay: Duration::from_millis(50),
+            stage2_holder: Some(holder.clone()),
+            stage2_barrier: Some(Arc::new(Barrier::new(expected_stage2_concurrency))),
+            stage2_barrier_remaining: expected_stage2_concurrency,
             ..InstrumentedMockState::default()
         }));
         {
@@ -926,17 +986,22 @@ mod batch_and_parallel_tests {
         }
         let (_url, auditor) = spawn_instrumented_mock(state.clone()).await;
 
-        let start = Instant::now();
-        let report = auditor.audit(&holder).await.expect("audit");
-        let elapsed = start.elapsed();
+        let report = tokio::time::timeout(Duration::from_secs(5), auditor.audit(&holder))
+            .await
+            .expect("auditor stage-2 batched RPC and issuer fetches must execute concurrently")
+            .expect("audit");
 
         assert_eq!(report.assets.len(), 20);
-        // 20 trustlines + 10 uncached issuers at 50 ms per request:
-        // Serial baseline is (2 + 20 + 10) * 50 ms = ~1,600 ms.
-        // Two parallel stages (50 ms + ~100 ms for 10 issuers at concurrency 8) stay well under 250 ms.
+        let guard = state.lock().await;
+        assert_eq!(
+            guard.rpc_ledger_entry_batch_sizes,
+            vec![20],
+            "expected all 20 trustline SAC checks to be batched in 1 getLedgerEntries call"
+        );
+        let peak_in_flight = guard.max_in_flight.load(Ordering::SeqCst);
         assert!(
-            elapsed < Duration::from_millis(250),
-            "expected parallel audit under 250ms, got {elapsed:?}"
+            peak_in_flight >= expected_stage2_concurrency,
+            "expected at least {expected_stage2_concurrency} concurrent stage-2 requests (1 batched RPC + 8 issuer fetches), observed max_in_flight={peak_in_flight}"
         );
     }
 

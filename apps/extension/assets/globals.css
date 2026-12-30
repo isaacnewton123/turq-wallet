@@ -55,22 +55,22 @@ html[data-turq-surface="popup"] body {
 html[data-turq-surface="sidepanel"],
 html[data-turq-surface="sidepanel"] body {
   width: 100%;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
 html[data-turq-surface="confirm"],
 html[data-turq-surface="confirm"] body {
   width: 100%;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
 html[data-turq-surface="tab"],
 html[data-turq-surface="tab"] body {
   width: 100%;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
 h1,

@@ -60,7 +60,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
       onClose={onClose}
       labelledBy="token-detail-title"
       testId="token-detail-sheet"
-      className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 space-y-4 overflow-y-auto p-5 sm:space-y-5 sm:p-7"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-md min-w-0 space-y-4 overflow-y-auto p-5 sm:w-[calc(100vw-2rem)] sm:space-y-5 sm:p-7"
     >
       <div className="flex items-start justify-between gap-3 sm:gap-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -193,6 +193,9 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               )}
               {copiedContract ? "Copied" : "Copy"}
             </button>
+            <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+              {copiedContract ? "Token contract address copied." : ""}
+            </span>
             <a
               href={stroops.stellarExpertContractUrl(token.sac_address)}
               target="_blank"

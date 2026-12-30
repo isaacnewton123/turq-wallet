@@ -770,11 +770,12 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
     )
     .unwrap();
 
-    // Inject a 2-second delay into mock RPC getTransaction finality polling.
+    // Hold mock RPC getTransaction finality polling at a deterministic release gate.
     let poll_started = Arc::new(Notify::new());
+    let poll_gate = Arc::new(Notify::new());
     harness
         .stellar
-        .set_get_tx_delay(Some(Duration::from_secs(2)), Some(poll_started.clone()))
+        .set_get_tx_gate(Some(poll_started.clone()), Some(poll_gate.clone()))
         .await;
 
     let http_a = harness.http.clone();
@@ -794,8 +795,10 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
             .as_u16()
     });
 
-    // Wait deterministically until submission A is inside the 2s getTransaction finality poll.
-    poll_started.notified().await;
+    // Wait deterministically until submission A is gated inside getTransaction finality polling.
+    tokio::time::timeout(Duration::from_secs(5), poll_started.notified())
+        .await
+        .expect("timed out waiting for submit A to enter getTransaction poll");
 
     // Verify A is durably in SUBMITTING state and counted in rolling 24h budget.
     let mid_a = harness
@@ -815,68 +818,74 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
     // A (50M SUBMITTING) + B (10M PENDING) + D (10M PENDING) = 70M.
     assert_eq!(used_while_submitting.as_i128(), 70_000_000);
 
-    // Duplicate concurrent submit of A must fail fast with 409.
-    let dup_start = Instant::now();
-    let dup_status = harness
-        .http
-        .post(format!(
-            "{}/api/v1/approvals/{}/submit",
-            harness.base_url, prop_a.approval_id
-        ))
-        .json(&json!({ "signed_tx_xdr": signed_a_dup }))
-        .send()
-        .await
-        .unwrap()
-        .status()
-        .as_u16();
+    // Duplicate concurrent submit of A must fail fast with 409 while A is still gated.
+    let dup_status = tokio::time::timeout(
+        Duration::from_secs(5),
+        harness
+            .http
+            .post(format!(
+                "{}/api/v1/approvals/{}/submit",
+                harness.base_url, prop_a.approval_id
+            ))
+            .json(&json!({ "signed_tx_xdr": signed_a_dup }))
+            .send(),
+    )
+    .await
+    .expect("duplicate submit timed out while getTransaction was gated")
+    .unwrap()
+    .status()
+    .as_u16();
     assert_eq!(dup_status, 409);
     assert!(
-        dup_start.elapsed() < Duration::from_millis(100),
-        "duplicate submit stalled for {:?}",
-        dup_start.elapsed()
+        !submit_a_handle.is_finished(),
+        "background submit A must still be gated in getTransaction during duplicate submit"
     );
 
-    // 1. reject_approval_handler on B must finish in < 100ms while A is polling.
+    // 1. reject_approval_handler on B must complete while A is still gated in getTransaction.
     let reject_body = serde_json::to_vec(&json!({ "reason": "not needed" })).unwrap();
     let reject_path = format!("/api/v1/approvals/{}/reject", prop_b.approval_id);
     let reject_headers = sign_admin_headers(&kp, &c_address, "POST", &reject_path, &reject_body);
-    let reject_start = Instant::now();
-    let reject_resp = apply_headers(
-        harness
-            .http
-            .post(format!("{}{}", harness.base_url, reject_path))
-            .header("content-type", "application/json")
-            .body(reject_body),
-        reject_headers,
+    let reject_resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        apply_headers(
+            harness
+                .http
+                .post(format!("{}{}", harness.base_url, reject_path))
+                .header("content-type", "application/json")
+                .body(reject_body),
+            reject_headers,
+        )
+        .send(),
     )
-    .send()
     .await
+    .expect("reject_approval_handler timed out while getTransaction was gated")
     .unwrap();
-    let reject_elapsed = reject_start.elapsed();
     assert_eq!(reject_resp.status(), 200);
     assert!(
-        reject_elapsed < Duration::from_millis(100),
-        "reject_approval_handler took {reject_elapsed:?} during 2s RPC poll (expected < 100ms)"
+        !submit_a_handle.is_finished(),
+        "background submit A must still be gated in getTransaction after reject_approval_handler"
     );
 
-    // 2. revoke_token on tok2 must finish in < 100ms while A is polling.
+    // 2. revoke_token on tok2 must complete while A is still gated in getTransaction.
     let revoke_path = format!("/api/v1/tokens/{tok2_id}");
     let revoke_headers = sign_admin_headers(&kp, &c_address, "DELETE", &revoke_path, b"");
-    let revoke_start = Instant::now();
-    let revoke_resp = apply_headers(
-        harness
-            .http
-            .delete(format!("{}{}", harness.base_url, revoke_path)),
-        revoke_headers,
+    let revoke_resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        apply_headers(
+            harness
+                .http
+                .delete(format!("{}{}", harness.base_url, revoke_path)),
+            revoke_headers,
+        )
+        .send(),
     )
-    .send()
     .await
+    .expect("revoke_token timed out while getTransaction was gated")
     .unwrap();
-    let revoke_elapsed = revoke_start.elapsed();
     assert_eq!(revoke_resp.status(), 200);
     assert!(
-        revoke_elapsed < Duration::from_millis(100),
-        "revoke_token took {revoke_elapsed:?} during 2s RPC poll (expected < 100ms)"
+        !submit_a_handle.is_finished(),
+        "background submit A must still be gated in getTransaction after revoke_token"
     );
     let rec_c = harness
         .state
@@ -887,27 +896,29 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
         .unwrap();
     assert_eq!(rec_c.status, ApprovalStatus::CancelledByFreeze);
 
-    // 3. set_wallet_frozen must finish in < 100ms while A is polling, cancelling D but NOT A.
+    // 3. set_wallet_frozen must complete while A is still gated, cancelling D but NOT A.
     let freeze_body = serde_json::to_vec(&json!({ "is_frozen": true })).unwrap();
     let freeze_path = format!("/api/v1/wallets/{c_address}/freeze");
     let freeze_headers = sign_admin_headers(&kp, &c_address, "POST", &freeze_path, &freeze_body);
-    let freeze_start = Instant::now();
-    let freeze_resp = apply_headers(
-        harness
-            .http
-            .post(format!("{}{}", harness.base_url, freeze_path))
-            .header("content-type", "application/json")
-            .body(freeze_body),
-        freeze_headers,
+    let freeze_resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        apply_headers(
+            harness
+                .http
+                .post(format!("{}{}", harness.base_url, freeze_path))
+                .header("content-type", "application/json")
+                .body(freeze_body),
+            freeze_headers,
+        )
+        .send(),
     )
-    .send()
     .await
+    .expect("set_wallet_frozen timed out while getTransaction was gated")
     .unwrap();
-    let freeze_elapsed = freeze_start.elapsed();
     assert_eq!(freeze_resp.status(), 200);
     assert!(
-        freeze_elapsed < Duration::from_millis(100),
-        "set_wallet_frozen took {freeze_elapsed:?} during 2s RPC poll (expected < 100ms)"
+        !submit_a_handle.is_finished(),
+        "background submit A must still be gated in getTransaction after set_wallet_frozen"
     );
     let freeze_json: Value = freeze_resp.json().await.unwrap();
     assert_eq!(
@@ -925,8 +936,13 @@ async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
         .unwrap();
     assert_eq!(rec_d.status, ApprovalStatus::CancelledByFreeze);
 
-    // A finishes its 2s poll and settles cleanly as APPROVED_SETTLED.
-    let sub_a_status = submit_a_handle.await.unwrap();
+    // Release the getTransaction gate and confirm A settles cleanly as APPROVED_SETTLED.
+    harness.stellar.set_get_tx_gate(None, None).await;
+    poll_gate.notify_one();
+    let sub_a_status = tokio::time::timeout(Duration::from_secs(5), submit_a_handle)
+        .await
+        .expect("timed out waiting for submit A to settle after releasing gate")
+        .unwrap();
     assert_eq!(sub_a_status, 200);
     let final_a = harness
         .state
@@ -1013,9 +1029,10 @@ async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_fin
     .await;
 
     let sim_started = Arc::new(Notify::new());
+    let sim_gate = Arc::new(Notify::new());
     harness
         .stellar
-        .set_simulate_tx_delay(Some(Duration::from_millis(600)), Some(sim_started.clone()))
+        .set_simulate_tx_gate(Some(sim_started.clone()), Some(sim_gate.clone()))
         .await;
 
     let state_clone = harness.state.clone();
@@ -1034,23 +1051,27 @@ async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_fin
             .await
     });
 
-    sim_started.notified().await;
-
-    let revoke_start = Instant::now();
-    harness
-        .state
-        .db
-        .revoke_token(&c_address, &tok1_id)
+    tokio::time::timeout(Duration::from_secs(5), sim_started.notified())
         .await
-        .unwrap();
-    let revoke_elapsed = revoke_start.elapsed();
+        .expect("timed out waiting for transfer simulation to enter gate");
+
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        harness.state.db.revoke_token(&c_address, &tok1_id),
+    )
+    .await
+    .expect("revoke_token timed out while transfer simulation was gated")
+    .unwrap();
     assert!(
-        revoke_elapsed < Duration::from_millis(100),
-        "revoke_token stalled during transfer simulation ({revoke_elapsed:?})"
+        !propose_handle.is_finished(),
+        "background transfer simulation must still be gated after revoke_token completes"
     );
 
-    let err = propose_handle
+    harness.stellar.set_simulate_tx_gate(None, None).await;
+    sim_gate.notify_one();
+    let err = tokio::time::timeout(Duration::from_secs(5), propose_handle)
         .await
+        .expect("timed out waiting for transfer proposal after releasing gate")
         .unwrap()
         .expect_err("in-flight transfer proposal must fail final policy check after revocation");
     assert_eq!(err.0, McpErrorCode::TokenRevoked);
@@ -1073,9 +1094,10 @@ async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_fin
     .await;
 
     let sim2_started = Arc::new(Notify::new());
+    let sim2_gate = Arc::new(Notify::new());
     harness
         .stellar
-        .set_simulate_tx_delay(Some(Duration::from_millis(600)), Some(sim2_started.clone()))
+        .set_simulate_tx_gate(Some(sim2_started.clone()), Some(sim2_gate.clone()))
         .await;
 
     let state_clone2 = harness.state.clone();
@@ -1108,23 +1130,27 @@ async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_fin
             .await
     });
 
-    sim2_started.notified().await;
-
-    let revoke2_start = Instant::now();
-    harness
-        .state
-        .db
-        .revoke_token(&c_address, &tok2_id)
+    tokio::time::timeout(Duration::from_secs(5), sim2_started.notified())
         .await
-        .unwrap();
-    let revoke2_elapsed = revoke2_start.elapsed();
+        .expect("timed out waiting for contract call simulation to enter gate");
+
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        harness.state.db.revoke_token(&c_address, &tok2_id),
+    )
+    .await
+    .expect("revoke_token timed out while contract call simulation was gated")
+    .unwrap();
     assert!(
-        revoke2_elapsed < Duration::from_millis(100),
-        "revoke_token stalled during contract call simulation ({revoke2_elapsed:?})"
+        !call_handle.is_finished(),
+        "background contract call simulation must still be gated after revoke_token completes"
     );
 
-    let err2 = call_handle
+    harness.stellar.set_simulate_tx_gate(None, None).await;
+    sim2_gate.notify_one();
+    let err2 = tokio::time::timeout(Duration::from_secs(5), call_handle)
         .await
+        .expect("timed out waiting for contract call proposal after releasing gate")
         .unwrap()
         .expect_err("in-flight contract call proposal must fail final policy check");
     assert_eq!(err2.0, McpErrorCode::TokenRevoked);
