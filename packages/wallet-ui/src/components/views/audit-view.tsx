@@ -310,6 +310,7 @@ export function AuditView() {
                     translate="no"
                   >
                     <span>{services.stroops.truncateStrKey(report.g_address, 6, 6)}</span>
+                    <span className="sr-only"> on StellarExpert</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>

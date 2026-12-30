@@ -37,4 +37,34 @@ describe("TurqPulse accessibility semantics", () => {
     expect(appSource).toContain('className="sr-only"');
     expect(appSource).toContain("Connected wallet address copied");
   });
+
+  it("renders Confirmed transactions as a semantic list with distinct, WCAG 2.5.3-compliant StellarExpert links", () => {
+    const receiptsSectionMatch = appSource.match(
+      /Confirmed transactions<\/h2>([\s\S]*?)<\/section>/,
+    );
+    expect(receiptsSectionMatch).not.toBeNull();
+    const receiptsSection = receiptsSectionMatch?.[1] ?? "";
+
+    // Semantic ul/li container with list-none m-0 p-0 reset
+    expect(receiptsSection).toMatch(
+      /<ul\s+className="[^"]*\blist-none\b[^"]*\bm-0\b[^"]*\bp-0\b[^"]*"/,
+    );
+    expect(receiptsSection).toContain("<li");
+    expect(receiptsSection).toContain("</li>");
+    expect(receiptsSection).toContain("</ul>");
+
+    // Link keeps visible "View on StellarExpert" text first and appends sr-only row label context
+    const anchorMatch = receiptsSection.match(/<a\b([\s\S]*?)>([\s\S]*?)<\/a>/);
+    expect(anchorMatch).not.toBeNull();
+    const anchorAttrs = anchorMatch?.[1] ?? "";
+    const anchorBody = anchorMatch?.[2] ?? "";
+
+    expect(anchorAttrs).not.toContain("aria-label=");
+    expect(anchorAttrs).toContain('rel="noopener noreferrer"');
+    expect(anchorBody).toContain("View on StellarExpert");
+    expect(anchorBody).toContain('<span className="sr-only"> for {item.label}</span>');
+    expect(anchorBody.indexOf("View on StellarExpert")).toBeLessThan(
+      anchorBody.indexOf('<span className="sr-only"> for {item.label}</span>'),
+    );
+  });
 });
