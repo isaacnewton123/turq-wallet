@@ -28,7 +28,7 @@ export function AccountMenu() {
   const { surface, isCompact, identity } = useWalletAuth();
   const { accountInfo } = useWalletData();
   const { openReceiveModal, openFreezeModal, startTour, lock, announceNotice } = useWalletActions();
-  const { theme, toggleTheme } = useTurqTheme();
+  const { theme, preference, toggleTheme } = useTurqTheme();
   const { stroops } = services;
 
   const { open, close, containerRef, triggerRef, triggerProps, popoverProps } =
@@ -219,7 +219,7 @@ export function AccountMenu() {
               <span>Appearance</span>
             </span>
             <span className="rounded-full bg-well px-2 py-0.5 text-[11px] text-muted">
-              {isDark ? "Dark" : "Light"}
+              {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
             </span>
           </button>
 

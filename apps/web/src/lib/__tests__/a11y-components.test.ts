@@ -102,27 +102,44 @@ describe("web accessibility semantics", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes stable label and aria-pressed state on ThemeToggle in dark and light modes", () => {
-    const darkHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(darkHtml).toContain('aria-label="Dark mode"');
-    expect(darkHtml).toContain('aria-pressed="true"');
-    expect(darkHtml).toContain('title="Switch to light mode"');
+  it("exposes stable label and aria-pressed state on ThemeToggle across system, dark, and light color-scheme states", () => {
+    const stubColorScheme = (metaContent: string, prefersDark: boolean) => {
+      vi.stubGlobal("window", {
+        matchMedia: () => ({
+          matches: prefersDark,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }),
+      });
+      vi.stubGlobal("document", {
+        querySelector: (selector: string) =>
+          selector === 'meta[name="color-scheme"]'
+            ? { getAttribute: (name: string) => (name === "content" ? metaContent : null) }
+            : null,
+      });
+    };
 
-    const classes = new Set<string>();
-    vi.stubGlobal("document", {
-      documentElement: {
-        classList: {
-          contains: (cls: string) => classes.has(cls),
-          add: (cls: string) => classes.add(cls),
-          remove: (cls: string) => classes.delete(cls),
-        },
-      },
-    });
+    stubColorScheme("light dark", true);
+    const systemDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
+    expect(systemDarkHtml).toContain('aria-label="Dark mode"');
+    expect(systemDarkHtml).toContain('aria-pressed="true"');
+    expect(systemDarkHtml).toContain('title="Switch to light mode"');
 
-    const lightHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(lightHtml).toContain('aria-label="Dark mode"');
-    expect(lightHtml).toContain('aria-pressed="false"');
-    expect(lightHtml).toContain('title="Switch to dark mode"');
+    stubColorScheme("light dark", false);
+    const systemLightHtml = renderWithWallet(React.createElement(ThemeToggle));
+    expect(systemLightHtml).toContain('aria-label="Dark mode"');
+    expect(systemLightHtml).toContain('aria-pressed="false"');
+    expect(systemLightHtml).toContain('title="Switch to dark mode"');
+
+    stubColorScheme("dark", false);
+    const pinnedDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
+    expect(pinnedDarkHtml).toContain('aria-pressed="true"');
+    expect(pinnedDarkHtml).toContain('title="Switch to light mode"');
+
+    stubColorScheme("light", true);
+    const pinnedLightHtml = renderWithWallet(React.createElement(ThemeToggle));
+    expect(pinnedLightHtml).toContain('aria-pressed="false"');
+    expect(pinnedLightHtml).toContain('title="Switch to dark mode"');
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {
@@ -131,7 +148,7 @@ describe("web accessibility semantics", () => {
     expect(html).not.toContain('data-testid="receive-qr-svg"');
   });
 
-  it("uses sequential h1/h2 headings and exposes aria-expanded/aria-controls on public-key disclosure in SettingsView", () => {
+  it("uses sequential h1/h2 headings, 3-state appearance selector, and public-key disclosure in SettingsView", () => {
     const html = renderWithWallet(React.createElement(SettingsView));
 
     const headingLevels = [...html.matchAll(/<(h[1-6])\b/g)].map((m) => m[1]);
@@ -139,6 +156,11 @@ describe("web accessibility semantics", () => {
     expect(headingLevels.slice(1).every((tag) => tag === "h2")).toBe(true);
     expect(html).toMatch(/<h2[^>]*>Emergency pause<\/h2>/);
     expect(html).not.toContain("<h3");
+
+    expect(html).toContain("System (Currently light)");
+    expect(html).toContain('data-testid="theme-option-system"');
+    expect(html).toContain('data-testid="theme-option-light"');
+    expect(html).toContain('data-testid="theme-option-dark"');
 
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-controls="full-public-key-hex"');

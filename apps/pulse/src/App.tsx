@@ -39,6 +39,7 @@ import {
   truncateAddress,
 } from "./lib/format";
 import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
+import { usePulseTheme } from "./lib/theme";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -66,16 +67,8 @@ const ZERO_BALANCES: PulseBalances = {
   vaultUsdcStroops: 0n,
 };
 
-function readInitialTheme(): "dark" | "light" {
-  try {
-    return localStorage.getItem("turq_pulse_theme") === "light" ? "light" : "dark";
-  } catch {
-    return "dark";
-  }
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<"dark" | "light">(readInitialTheme);
+  const { theme, toggleTheme } = usePulseTheme();
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -107,15 +100,6 @@ export default function App() {
   const amountInputRef = useRef<HTMLInputElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    try {
-      localStorage.setItem("turq_pulse_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -424,7 +408,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={toggleTheme}
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
