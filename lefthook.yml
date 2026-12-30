@@ -6,21 +6,23 @@ pre-commit:
       run: cargo fmt --all -- --check
     wallet-core-lint:
       root: "packages/wallet-core/"
-      glob: "*.ts"
-      run: pnpm exec eslint --max-warnings=0 {staged_files}
+      glob: "*.{ts,tsx,js,mjs}"
+      exclude:
+        - "packages/wallet-core/wasm/**"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     wallet-ui-lint:
       root: "packages/wallet-ui/"
-      glob: "*.{ts,tsx}"
-      run: pnpm exec eslint --max-warnings=0 {staged_files}
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     web-lint:
       root: "apps/web/"
-      glob: "*.{ts,tsx}"
-      run: pnpm exec eslint --max-warnings=0 {staged_files}
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     extension-lint:
       root: "apps/extension/"
-      glob: "*.{ts,tsx}"
-      run: pnpm exec eslint --max-warnings=0 {staged_files}
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     pulse-lint:
       root: "apps/pulse/"
-      glob: "*.{ts,tsx}"
-      run: pnpm exec eslint --max-warnings=0 {staged_files}
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}

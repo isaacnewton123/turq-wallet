@@ -10,16 +10,15 @@ Required tools:
 - Stellar CLI `30.0.0+`
 - `wasm-pack` `0.13+`
 - Node.js `22+` and `pnpm`
-- [`lefthook`](https://github.com/evilmartians/lefthook) for local pre-commit checks
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
-lefthook install
+pnpm install
 stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `lefthook install` enables the `pre-commit` hook defined in `lefthook.yml`, which automatically runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`/`.tsx` files in `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`.
+Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files in `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`.
 
 ## Workspace Structure
 

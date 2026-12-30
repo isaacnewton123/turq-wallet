@@ -140,10 +140,10 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Pre-Commit Verification Gate
 
-Install the repository's automated pre-commit hooks once per clone so staged Rust formatting and staged TypeScript/TSX ESLint checks run automatically before every commit:
+Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`:
 
 ```bash
-lefthook install
+pnpm install
 ```
 
 Contributors MUST run and pass all checks below with zero warnings or failures before creating any commit:
