@@ -765,8 +765,8 @@ export function AgentsView() {
                             clearError("pairingInput");
                           }}
                           placeholder="Paste pairing link or pair_… ID"
-                          className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted/60 ${
-                            errors.pairingInput ? "border-danger" : "border-hairline"
+                          className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                            errors.pairingInput ? "border-danger" : "border-input-border"
                           }`}
                         />
                         <button
