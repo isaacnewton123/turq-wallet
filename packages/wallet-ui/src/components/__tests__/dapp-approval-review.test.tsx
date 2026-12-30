@@ -65,6 +65,7 @@ describe("createDefaultPlatformServices", () => {
     expect(services.stroops.isValidGAddress(USDC_ISSUER_TESTNET)).toBe(true);
     expect(services.stroops.isValidRecipientAddress("invalid")).toBe(false);
     expect(typeof services.loadStellarXdr).toBe("function");
+    expect(typeof services.qr.generateQrMatrix).toBe("function");
     expect(typeof services.qr.generateQrSvg).toBe("function");
     expect(typeof services.toastQueue.enqueueToast).toBe("function");
     expect(typeof services.walletRefresh.createWalletDataRefresher).toBe("function");

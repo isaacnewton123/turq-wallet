@@ -1,11 +1,35 @@
 "use client";
 
+import type { QrMatrix } from "@turq/wallet-core/qr";
 import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+
+function buildQrPathData(matrix: QrMatrix): string {
+  const { margin, rows } = matrix;
+  const commands: string[] = [];
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex];
+    if (!row) continue;
+    let col = 0;
+    while (col < row.length) {
+      if (!row[col]) {
+        col += 1;
+        continue;
+      }
+      const start = col;
+      while (col < row.length && row[col]) {
+        col += 1;
+      }
+      const runLength = col - start;
+      commands.push(`M${start + margin} ${rowIndex + margin}h${runLength}v1h-${runLength}z`);
+    }
+  }
+  return commands.join("");
+}
 
 export function ReceiveModal() {
   const { identity } = useWalletAuth();
@@ -34,18 +58,21 @@ function ReceiveModalDialog({
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
   const { services } = usePlatformServices();
-  const [qrSvg, setQrSvg] = useState<string>("");
+  const [qrMatrix, setQrMatrix] = useState<QrMatrix | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void services.qr.generateQrSvg(cAddress).then((svg) => {
-      if (active) setQrSvg(svg);
+    void services.qr.generateQrMatrix(cAddress).then((matrix) => {
+      if (active) setQrMatrix(matrix);
     });
     return () => {
       active = false;
     };
   }, [cAddress, services.qr]);
+
+  const qrPathData = useMemo(() => (qrMatrix ? buildQrPathData(qrMatrix) : ""), [qrMatrix]);
+  const qrViewBoxSize = qrMatrix ? qrMatrix.size + qrMatrix.margin * 2 : 0;
 
   const handleCopy = async () => {
     try {
@@ -89,14 +116,23 @@ function ReceiveModalDialog({
 
       <div className="mt-5 flex flex-col items-center space-y-4 sm:mt-6 sm:space-y-5">
         <div className="flex h-44 w-44 items-center justify-center rounded-3xl border border-hairline bg-white p-3 sm:h-52 sm:w-52 sm:p-3.5">
-          {qrSvg ? (
+          {qrMatrix ? (
             <div
               data-testid="receive-qr-svg"
               role="img"
               aria-label="QR code for your Stellar receive address"
               className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
-              dangerouslySetInnerHTML={{ __html: qrSvg }}
-            />
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox={`0 0 ${qrViewBoxSize} ${qrViewBoxSize}`}
+                shapeRendering="crispEdges"
+                aria-hidden="true"
+              >
+                <rect width={qrViewBoxSize} height={qrViewBoxSize} fill="#FFFFFF" />
+                <path fill="#070B0E" d={qrPathData} />
+              </svg>
+            </div>
           ) : (
             <span className="text-xs text-muted">Generating QR…</span>
           )}

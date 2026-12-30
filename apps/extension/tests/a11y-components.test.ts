@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateQrSvg } from "@turq/wallet-core/qr";
+import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
 import * as stroops from "@turq/wallet-core/stroops";
 import {
   PlatformAdapterProvider,
@@ -53,7 +53,7 @@ const mockAdapter = {
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
   },
   services: {
-    qr: { generateQrSvg },
+    qr: { generateQrMatrix, generateQrSvg },
     stroops,
     runtime: {
       getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
