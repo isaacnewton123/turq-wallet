@@ -834,16 +834,10 @@ impl TurqDb {
         c_address: &str,
         new_ml_dsa_pk_hex: &str,
     ) -> Result<WalletRecord, AppError> {
-        let raw = hex::decode(new_ml_dsa_pk_hex.trim())
-            .map_err(|_| AppError::invalid_input("new_ml_dsa_pk_hex must be valid hex"))?;
-        let pk_arr: [u8; ML_DSA_65_PK_LEN] = raw.try_into().map_err(|_| {
-            AppError::invalid_input("new_ml_dsa_pk_hex must decode to exactly 1,952 bytes")
-        })?;
-        if pk_arr.iter().all(|&b| b == 0) {
-            return Err(AppError::invalid_input(
-                "ML-DSA-65 public key must not be all zeros",
-            ));
-        }
+        let pk_arr = crate::auth::decode_user_ml_dsa_pk_hex_for_field(
+            new_ml_dsa_pk_hex,
+            "new_ml_dsa_pk_hex",
+        )?;
 
         let normalized = hex::encode(pk_arr);
         let result = sqlx::query("UPDATE wallets SET ml_dsa_pk_hex = ? WHERE c_address = ?")
@@ -2595,15 +2589,24 @@ mod tests {
         let zero_hex = hex::encode([0u8; ML_DSA_65_PK_LEN]);
         assert!(matches!(
             db.update_wallet_pk(c_address, &zero_hex).await,
-            Err(AppError::BadRequest { .. })
+            Err(AppError::BadRequest {
+                code: "INVALID_INPUT",
+                message,
+            }) if message == "ML-DSA-65 public key must not be all zeros"
         ));
         assert!(matches!(
             db.update_wallet_pk(c_address, "aabbcc").await,
-            Err(AppError::BadRequest { .. })
+            Err(AppError::BadRequest {
+                code: "INVALID_INPUT",
+                message,
+            }) if message == "new_ml_dsa_pk_hex must decode to exactly 1,952 bytes"
         ));
         assert!(matches!(
             db.update_wallet_pk(c_address, "not-valid-hex!").await,
-            Err(AppError::BadRequest { .. })
+            Err(AppError::BadRequest {
+                code: "INVALID_INPUT",
+                message,
+            }) if message == "new_ml_dsa_pk_hex must be valid hex"
         ));
         assert!(matches!(
             db.update_wallet_pk(
