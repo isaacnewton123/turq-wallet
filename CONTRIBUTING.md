@@ -43,16 +43,28 @@ pnpm format:check # auto-format with: pnpm format
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
+wasm-pack test --headless --chrome crates/turq-crypto
 ```
 
 For shared packages, web, extension, and pulse changes:
 
 ```bash
 pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
-pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck
+pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck && pnpm --filter @turq/wallet-ui test
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
 cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+# Post-build startup bundle guardrails (run per target after building a single app, or `pnpm verify:bundles` for all three):
+node scripts/verify-bundle-guardrails.mjs --target web
+node scripts/verify-bundle-guardrails.mjs --target extension
+node scripts/verify-bundle-guardrails.mjs --target pulse
+pnpm verify:bundles # defaults to --target all; requires fresh builds for web, extension, and pulse
+```
+
+For Mintlify documentation (`mintlify/`) changes:
+
+```bash
+cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
 ```
 
 ## Security Rules

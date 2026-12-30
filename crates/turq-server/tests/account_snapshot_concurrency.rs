@@ -19,7 +19,7 @@ use stellar_xdr::{
     ScMapEntry, ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
 use tempfile::TempDir;
-use tokio::sync::RwLock;
+use tokio::sync::{Barrier, RwLock};
 use turq_server::{build_router, config::ServerConfig, tx_builder::i128_to_scval, AppState};
 use turq_types::{NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET};
 
@@ -34,6 +34,7 @@ struct MockRpcBehavior {
     usdc_balance: i128,
     base_delay: Duration,
     xlm_extra_delay: Duration,
+    simulate_barrier: Option<Arc<Barrier>>,
     fail_is_frozen: bool,
     fail_get_max_per_tx: bool,
     fail_xlm_balance: bool,
@@ -52,6 +53,7 @@ impl Default for MockRpcBehavior {
             usdc_balance: 250_000_000,
             base_delay: Duration::from_millis(0),
             xlm_extra_delay: Duration::from_millis(0),
+            simulate_barrier: None,
             fail_is_frozen: false,
             fail_get_max_per_tx: false,
             fail_xlm_balance: false,
@@ -210,6 +212,9 @@ async fn delayed_mock_rpc_handler(
             }))
         }
         "simulateTransaction" => {
+            if let Some(barrier) = &cfg.simulate_barrier {
+                barrier.wait().await;
+            }
             let tx_b64 = req
                 .params
                 .get("transaction")
@@ -475,7 +480,6 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
 
 #[tokio::test]
 async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
-    let rtt = Duration::from_millis(50);
     let harness = spawn_snapshot_harness(MockRpcBehavior {
         deployed: true,
         populate_instance_storage: false,
@@ -483,7 +487,7 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
         chain_max_per_tx: Some(750_000_000),
         xlm_balance: 2_500_000_000,
         usdc_balance: 400_000_000,
-        base_delay: rtt,
+        simulate_barrier: Some(Arc::new(Barrier::new(4))),
         ..MockRpcBehavior::default()
     })
     .await;
@@ -498,17 +502,19 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
         .expect("upsert wallet");
 
     harness.rpc_state.reset_metrics();
-    let started = Instant::now();
-    let resp: Value = harness
-        .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
-        .send()
-        .await
-        .expect("GET account")
-        .json()
-        .await
-        .expect("json");
-    let elapsed = started.elapsed();
+    let resp: Value = tokio::time::timeout(
+        Duration::from_secs(5),
+        harness
+            .http
+            .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+            .send(),
+    )
+    .await
+    .expect("all 4 phase-2 simulations must run concurrently and release the 4-party barrier")
+    .expect("GET account")
+    .json()
+    .await
+    .expect("json");
 
     // 5 total RPCs: 1 deployment check + 4 concurrent simulations (is_frozen, get_max_per_tx, XLM, USDC).
     assert_eq!(harness.rpc_state.total_calls.load(Ordering::SeqCst), 5);
@@ -516,14 +522,6 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
         harness.rpc_state.max_in_flight.load(Ordering::SeqCst) >= 4,
         "expected all 4 phase-2 simulations to overlap in flight, observed max_in_flight={}",
         harness.rpc_state.max_in_flight.load(Ordering::SeqCst)
-    );
-
-    // 2 network phases (~2x RTT) must complete well below 4x RTT (sequential would be >= 5x RTT).
-    assert!(
-        elapsed < rtt * 4,
-        "expected parallelized snapshot (< {:?}), but took {:?}",
-        rtt * 4,
-        elapsed
     );
 
     assert_eq!(resp["c_address"], c_address);
