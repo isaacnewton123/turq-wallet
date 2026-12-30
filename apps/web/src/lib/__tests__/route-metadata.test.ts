@@ -46,13 +46,17 @@ function extractTitleTemplate(layoutSource: string): {
     /export\s+const\s+metadata\s*:\s*Metadata\s*=\s*\{[\s\S]*?title\s*:\s*\{([\s\S]*?)\}/,
   );
   if (!titleBlockMatch) {
-    throw new Error("Root layout.tsx must define metadata.title as an object with default and template");
+    throw new Error(
+      "Root layout.tsx must define metadata.title as an object with default and template",
+    );
   }
   const block = titleBlockMatch[1];
   const defaultMatch = block.match(/default\s*:\s*"([^"]+)"/);
   const templateMatch = block.match(/template\s*:\s*"([^"]+)"/);
   if (!defaultMatch || !templateMatch) {
-    throw new Error("Root layout.tsx metadata.title must include both default and template strings");
+    throw new Error(
+      "Root layout.tsx metadata.title must include both default and template strings",
+    );
   }
   return {
     defaultTitle: defaultMatch[1],

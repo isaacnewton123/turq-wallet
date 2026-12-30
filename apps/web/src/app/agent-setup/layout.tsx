@@ -4,10 +4,6 @@ export const metadata: Metadata = {
   title: "Agent Setup",
 };
 
-export default function AgentSetupLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function AgentSetupLayout({ children }: { children: React.ReactNode }) {
   return children;
 }

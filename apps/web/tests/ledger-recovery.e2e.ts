@@ -35,6 +35,8 @@ describe("stale ledger recovery", { tags: ["recovery"] }, () => {
     await screen.getByRole("button", "Get Testnet XLM").tap();
 
     await expect(screen.getByTestId("portfolio-deploy-banner")).toBeHidden();
-    await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText("100.00");
+    await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText(
+      "100.00",
+    );
   });
 });

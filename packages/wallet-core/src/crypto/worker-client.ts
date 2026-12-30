@@ -162,11 +162,7 @@ export class CryptoWorkerClient {
     return this.call({ type: "SIGN_OFFCHAIN_MESSAGE", domain, message, timestamp });
   }
 
-  signAdminProof(
-    method: string,
-    pathAndQuery: string,
-    rawBody = "",
-  ): Promise<AdminProofResult> {
+  signAdminProof(method: string, pathAndQuery: string, rawBody = ""): Promise<AdminProofResult> {
     return this.call({ type: "SIGN_ADMIN_PROOF", method, pathAndQuery, rawBody });
   }
 }

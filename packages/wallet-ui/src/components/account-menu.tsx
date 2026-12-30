@@ -67,9 +67,7 @@ export function AccountMenu() {
         {...triggerProps}
         data-testid="account-menu-trigger"
         className={`inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
-          isCompact
-            ? "h-8 gap-1.5 pl-1 pr-2"
-            : "h-10 max-w-[calc(100vw-8.5rem)] gap-2 pl-1.5 pr-3"
+          isCompact ? "h-8 gap-1.5 pl-1 pr-2" : "h-10 max-w-[calc(100vw-8.5rem)] gap-2 pl-1.5 pr-3"
         }`}
       >
         <span
@@ -131,11 +129,7 @@ export function AccountMenu() {
 
             <div className="mt-2 flex items-center justify-between gap-2">
               <span className="font-mono text-xs text-muted" translate="no">
-                {stroops.truncateStrKey(
-                  identity.c_address,
-                  isCompact ? 5 : 6,
-                  isCompact ? 4 : 6,
-                )}
+                {stroops.truncateStrKey(identity.c_address, isCompact ? 5 : 6, isCompact ? 4 : 6)}
               </span>
               <div className="flex items-center gap-1.5">
                 <a

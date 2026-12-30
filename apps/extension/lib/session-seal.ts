@@ -94,13 +94,9 @@ export async function sealSessionPassphrase(
   const aad = buildSessionAad(seedMeta?.publicKeyHex, expiresAt, safeMinutes);
 
   try {
-    const cryptoKey = await crypto.subtle.importKey(
-      "raw",
-      keyBytes,
-      { name: "AES-GCM" },
-      false,
-      ["encrypt"],
-    );
+    const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, [
+      "encrypt",
+    ]);
     const cipherBuf = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv: ivBytes, additionalData: aad },
       cryptoKey,
@@ -138,13 +134,9 @@ export async function unsealSessionPassphrase(
     keyBytes = base64ToBytes(envelope.keyB64);
     const ivBytes = base64ToBytes(envelope.ivB64);
     const ciphertext = base64ToBytes(envelope.ciphertextB64);
-    const cryptoKey = await crypto.subtle.importKey(
-      "raw",
-      keyBytes,
-      { name: "AES-GCM" },
-      false,
-      ["decrypt"],
-    );
+    const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, [
+      "decrypt",
+    ]);
     const algorithm: AesGcmParams =
       envelope.version === 2
         ? {

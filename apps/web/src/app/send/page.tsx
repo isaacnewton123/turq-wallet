@@ -8,11 +8,7 @@ export const metadata: Metadata = {
 
 export default function SendPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">Loading Send…</div>
-      }
-    >
+    <Suspense fallback={<div className="surface-sheet p-6 text-sm text-muted">Loading Send…</div>}>
       <SendSignView />
     </Suspense>
   );

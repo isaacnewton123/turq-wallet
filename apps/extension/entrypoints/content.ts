@@ -17,7 +17,11 @@ export default defineContentScript({
         method?: string;
         params?: Record<string, unknown>;
       };
-      if (data.channel !== "turq:inpage->content" || typeof data.id !== "string" || typeof data.method !== "string") {
+      if (
+        data.channel !== "turq:inpage->content" ||
+        typeof data.id !== "string" ||
+        typeof data.method !== "string"
+      ) {
         return;
       }
 
@@ -29,18 +33,20 @@ export default defineContentScript({
           method: data.method,
           params: data.params ?? {},
         })
-        .then((resp: { ok?: boolean; result?: unknown; error?: { code: number; message: string } }) => {
-          window.postMessage(
-            {
-              channel: "turq:content->inpage",
-              id: data.id,
-              ok: Boolean(resp?.ok),
-              result: resp?.result,
-              error: resp?.error,
-            },
-            targetOrigin,
-          );
-        })
+        .then(
+          (resp: { ok?: boolean; result?: unknown; error?: { code: number; message: string } }) => {
+            window.postMessage(
+              {
+                channel: "turq:content->inpage",
+                id: data.id,
+                ok: Boolean(resp?.ok),
+                result: resp?.result,
+                error: resp?.error,
+              },
+              targetOrigin,
+            );
+          },
+        )
         .catch((err: unknown) => {
           window.postMessage(
             {

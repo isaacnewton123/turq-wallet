@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildAgentSetupMarkdown,
-  buildOneLineAgentPrompt,
-} from "@/lib/agent-setup-prompt";
+import { buildAgentSetupMarkdown, buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 
 describe("agent-setup-prompt", () => {
   it("builds a Cloudflare-style one-line agent prompt with normalized origin", () => {

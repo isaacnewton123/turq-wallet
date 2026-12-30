@@ -10,7 +10,12 @@ import {
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
 import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
-import type { ConnectedSiteRecord, DappApprovalParams, DappRpcMethod, PendingDappApproval } from "@/lib/extension-types";
+import type {
+  ConnectedSiteRecord,
+  DappApprovalParams,
+  DappRpcMethod,
+  PendingDappApproval,
+} from "@/lib/extension-types";
 
 const SESSION_ENVELOPE_KEY = "turq_session_envelope_v1";
 const PENDING_DAPP_STORAGE_KEY = "turq_pending_dapp_v1";
@@ -26,7 +31,11 @@ const SITE_NOT_CONNECTED_ERROR = {
 
 interface WaitingDappResolver {
   record: PendingDappApproval;
-  resolve: (resp: { ok: boolean; result?: unknown; error?: { code: number; message: string } }) => void;
+  resolve: (resp: {
+    ok: boolean;
+    result?: unknown;
+    error?: { code: number; message: string };
+  }) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -193,7 +202,11 @@ async function readConnectedSites(): Promise<ConnectedSiteRecord[]> {
   return Array.isArray(raw) ? (raw as ConnectedSiteRecord[]) : [];
 }
 
-async function saveConnectedSite(origin: string, cAddress: string, appName?: string): Promise<void> {
+async function saveConnectedSite(
+  origin: string,
+  cAddress: string,
+  appName?: string,
+): Promise<void> {
   const sites = await readConnectedSites();
   const next: ConnectedSiteRecord[] = [
     {
@@ -677,8 +690,7 @@ export default defineBackground(() => {
           if (area) {
             const stored = await area.get(PENDING_DAPP_STORAGE_KEY);
             const map = stored[PENDING_DAPP_STORAGE_KEY] as
-              | Record<string, PendingDappApproval>
-              | undefined;
+              Record<string, PendingDappApproval> | undefined;
             const found = map?.[reqId];
             if (found && Date.now() < found.expiresAt) {
               return { ok: true, request: found };

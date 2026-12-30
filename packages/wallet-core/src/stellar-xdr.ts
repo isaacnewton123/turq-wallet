@@ -119,7 +119,9 @@ export function encodeTypedScVal(argType: string, rawValue: unknown): xdr.ScVal 
       if (typeof rawValue === "boolean") {
         return xdr.ScVal.scvBool(rawValue);
       }
-      const s = String(rawValue ?? "").trim().toLowerCase();
+      const s = String(rawValue ?? "")
+        .trim()
+        .toLowerCase();
       if (s === "true" || s === "1") return xdr.ScVal.scvBool(true);
       if (s === "false" || s === "0") return xdr.ScVal.scvBool(false);
       throw new Error(`Invalid bool value: ${s}`);
@@ -331,7 +333,9 @@ export function applySimulationToEnvelope(
       : invokeOp.auth;
 
   const nextExt = sim.transactionData
-    ? xdr.TransactionExt.sorobanData(xdr.SorobanTransactionData.fromXDR(sim.transactionData, "base64"))
+    ? xdr.TransactionExt.sorobanData(
+        xdr.SorobanTransactionData.fromXDR(sim.transactionData, "base64"),
+      )
     : env.v1.tx.ext;
 
   let nextFee = env.v1.tx.fee;
@@ -480,9 +484,7 @@ export interface InspectedSorobanTx {
 }
 
 /** Extracts target contract ID, method name, and argument count from a base64 Soroban TransactionEnvelope. */
-export function inspectSorobanTransactionXdr(
-  unsignedXdrB64: string,
-): InspectedSorobanTx {
+export function inspectSorobanTransactionXdr(unsignedXdrB64: string): InspectedSorobanTx {
   try {
     const env = xdr.TransactionEnvelope.fromXDR(unsignedXdrB64, "base64");
     if (env.type !== "envelopeTypeTx") {
@@ -604,13 +606,10 @@ export interface InspectedSorobanTxAuth {
 }
 
 export type InspectSorobanTxAuthResult =
-  | { ok: true; data: InspectedSorobanTxAuth }
-  | { ok: false; error: string };
+  { ok: true; data: InspectedSorobanTxAuth } | { ok: false; error: string };
 
 export interface InspectedSorobanAuthPreimage {
-  preimageType:
-    | "envelopeTypeSorobanAuthorization"
-    | "envelopeTypeSorobanAuthorizationWithAddress";
+  preimageType: "envelopeTypeSorobanAuthorization" | "envelopeTypeSorobanAuthorizationWithAddress";
   payloadHex: string;
   networkIdHex: string;
   networkName: string;
@@ -626,8 +625,7 @@ export interface InspectedSorobanAuthPreimage {
 }
 
 export type InspectSorobanAuthPreimageResult =
-  | { ok: true; data: InspectedSorobanAuthPreimage }
-  | { ok: false; error: string };
+  { ok: true; data: InspectedSorobanAuthPreimage } | { ok: false; error: string };
 
 export interface DecodedSorobanTxAuthEntry {
   credentialsType: string;
@@ -655,8 +653,7 @@ export interface InspectedSorobanTransaction {
 }
 
 export type InspectSorobanTransactionResult =
-  | { ok: true; data: InspectedSorobanTransaction }
-  | { ok: false; error: string };
+  { ok: true; data: InspectedSorobanTransaction } | { ok: false; error: string };
 
 const MAX_SCVAL_DEPTH = 6;
 const MAX_COLLECTION_ITEMS = 32;
@@ -719,11 +716,7 @@ function truncateText(text: string, state: { truncated: boolean }): string {
   return `${text.slice(0, MAX_DISPLAY_LENGTH)}… (${text.length} chars)`;
 }
 
-function formatScValBounded(
-  val: xdr.ScVal,
-  depth: number,
-  state: { truncated: boolean },
-): string {
+function formatScValBounded(val: xdr.ScVal, depth: number, state: { truncated: boolean }): string {
   if (depth > MAX_SCVAL_DEPTH) {
     state.truncated = true;
     return `<${val.type}: max depth reached>`;
@@ -807,9 +800,7 @@ function decodeCreateContractDetails(
   let deployerAddress: string | undefined;
   if (contractIdPreimage.type === "contractIdPreimageFromAddress") {
     try {
-      deployerAddress = Address.fromScAddress(
-        contractIdPreimage.fromAddress.address,
-      ).toString();
+      deployerAddress = Address.fromScAddress(contractIdPreimage.fromAddress.address).toString();
     } catch {
       deployerAddress = undefined;
     }
@@ -983,7 +974,11 @@ export function evaluateSorobanAuthRisks(params: {
   }
 
   const normalizedWallet = params.walletCAddress?.trim() || null;
-  if (normalizedWallet && params.authorizingAddress && params.authorizingAddress !== normalizedWallet) {
+  if (
+    normalizedWallet &&
+    params.authorizingAddress &&
+    params.authorizingAddress !== normalizedWallet
+  ) {
     pushWarning({
       code: "AUTHORIZING_ADDRESS_MISMATCH",
       severity: "warning",
@@ -1047,7 +1042,8 @@ export function evaluateSorobanAuthRisks(params: {
   }
 
   return {
-    isHighRisk: hasSelfCallDanger || hasNetworkWarning || warnings.some((w) => w.severity === "danger"),
+    isHighRisk:
+      hasSelfCallDanger || hasNetworkWarning || warnings.some((w) => w.severity === "danger"),
     hasSelfCallDanger,
     hasNetworkWarning,
     warnings,
@@ -1109,13 +1105,13 @@ export function inspectSorobanAuthPreimageXdr(
       };
     }
 
-    const expectedPassphrase =
-      options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+    const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
     const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
     const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
     const networkIdHex = bytesToHex(networkIdBytes);
     const networkName = resolveNetworkName(networkIdHex);
-    const networkMatchesExpected = networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
+    const networkMatchesExpected =
+      networkIdHex.toLowerCase() === expectedNetworkIdHex.toLowerCase();
 
     const treeState = { truncated: false, count: 0 };
     const rootInvocation = decodeInvocationTree(invocation, 0, treeState);
@@ -1238,8 +1234,7 @@ export function inspectSorobanTransactionAuthXdr(
       argCount = invoke.args.length;
     }
 
-    const expectedPassphrase =
-      options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+    const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
     const actualPassphrase = options?.networkPassphrase ?? expectedPassphrase;
     const expectedNetworkIdHex = computeNetworkIdHex(expectedPassphrase);
     const expectedNetworkName = resolveNetworkName(expectedNetworkIdHex);
@@ -1266,20 +1261,15 @@ export function inspectSorobanTransactionAuthXdr(
 
     const entries: DecodedSorobanAuthReviewEntry[] = ihf.auth.map((entry, index) => {
       const creds = getAddressCreds(entry.credentials);
-      const authorizingAddress = creds
-        ? Address.fromScAddress(creds.address).toString()
-        : null;
-      const usesDelegates =
-        entry.credentials.type === "sorobanCredentialsAddressWithDelegates";
-      const matchesPrimary = Boolean(
-        normalizedWallet && authorizingAddress === normalizedWallet,
-      );
+      const authorizingAddress = creds ? Address.fromScAddress(creds.address).toString() : null;
+      const usesDelegates = entry.credentials.type === "sorobanCredentialsAddressWithDelegates";
+      const matchesPrimary = Boolean(normalizedWallet && authorizingAddress === normalizedWallet);
       const matchesDelegate = Boolean(
         normalizedWallet &&
-          entry.credentials.type === "sorobanCredentialsAddressWithDelegates" &&
-          entry.credentials.addressWithDelegates.delegates.some((d) =>
-            delegateReferencesWallet(d, normalizedWallet, 0),
-          ),
+        entry.credentials.type === "sorobanCredentialsAddressWithDelegates" &&
+        entry.credentials.addressWithDelegates.delegates.some((d) =>
+          delegateReferencesWallet(d, normalizedWallet, 0),
+        ),
       );
       const matchesWallet = matchesPrimary || matchesDelegate;
       if (matchesWallet) {
@@ -1595,8 +1585,7 @@ export function inspectSorobanTransactionEnvelopeXdr(
       }
     }
 
-    const expectedPassphrase =
-      options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
+    const expectedPassphrase = options?.expectedNetworkPassphrase ?? STELLAR_TESTNET_PASSPHRASE;
     const effectivePassphrase =
       options?.networkPassphrase !== undefined && options.networkPassphrase !== null
         ? options.networkPassphrase

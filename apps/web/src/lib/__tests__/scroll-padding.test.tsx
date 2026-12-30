@@ -58,7 +58,10 @@ function createMockFooter(initialHeight: number) {
       height = next;
     },
   };
-  return { footer: footer as unknown as HTMLElement & { setHeight: (next: number) => void }, rootStyle };
+  return {
+    footer: footer as unknown as HTMLElement & { setHeight: (next: number) => void },
+    rootStyle,
+  };
 }
 
 function createTestAdapter(surface: "web" | "popup" = "web"): PlatformAdapter {

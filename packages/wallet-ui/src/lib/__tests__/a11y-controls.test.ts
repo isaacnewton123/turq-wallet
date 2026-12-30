@@ -11,13 +11,7 @@ import {
   useRovingTablist,
 } from "../a11y-controls";
 
-function TestTablist({
-  items,
-  value,
-}: {
-  items: readonly string[];
-  value: string;
-}) {
+function TestTablist({ items, value }: { items: readonly string[]; value: string }) {
   const tabs = useRovingTablist({
     items,
     value,
@@ -116,13 +110,7 @@ describe("a11y-controls", () => {
       ).toBe("new");
 
       expect(
-        handleRovingTabKeyDown(
-          { key: "Home", preventDefault },
-          items,
-          "new",
-          onSelect,
-          focusItem,
-        ),
+        handleRovingTabKeyDown({ key: "Home", preventDefault }, items, "new", onSelect, focusItem),
       ).toBe("requests");
     });
 

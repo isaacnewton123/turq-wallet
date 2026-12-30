@@ -15,8 +15,7 @@ export function resolveRovingIndex(
   key: string,
 ): number | null {
   if (itemCount <= 0) return null;
-  const safeIndex =
-    currentIndex >= 0 && currentIndex < itemCount ? currentIndex : 0;
+  const safeIndex = currentIndex >= 0 && currentIndex < itemCount ? currentIndex : 0;
 
   switch (key) {
     case "ArrowRight":
@@ -111,15 +110,9 @@ export function useRovingTablist<T extends string>({
     tabRefs.current[item]?.focus();
   }, []);
 
-  const getTabId = useCallback(
-    (item: T) => buildTabId(baseId, item),
-    [baseId],
-  );
+  const getTabId = useCallback((item: T) => buildTabId(baseId, item), [baseId]);
 
-  const getPanelId = useCallback(
-    (item: T) => buildTabPanelId(baseId, item),
-    [baseId],
-  );
+  const getPanelId = useCallback((item: T) => buildTabPanelId(baseId, item), [baseId]);
 
   const getTabProps = useCallback(
     (item: T): RovingTabProps => {

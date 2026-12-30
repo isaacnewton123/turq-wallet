@@ -5,10 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@turq/wallet-ui/context/wallet-context";
-import {
-  DappApprovalReview,
-  executeDappApproval,
-} from "@turq/wallet-ui/dapp-approval-review";
+import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { TechDetails } from "@turq/wallet-ui/tech-details";
@@ -116,7 +113,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   const resolveReplyTarget = () =>
     resolvePopupReplyTarget({
-      opener: typeof window !== "undefined" ? ((window.opener as WindowProxy | null) ?? null) : null,
+      opener:
+        typeof window !== "undefined" ? ((window.opener as WindowProxy | null) ?? null) : null,
       lockedRequest: lockedPostMsgRef.current ?? postMsgReq,
       urlPayload: urlParsed.payload,
     });

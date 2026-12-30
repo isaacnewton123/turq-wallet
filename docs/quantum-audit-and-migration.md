@@ -41,25 +41,25 @@ Given any valid StrKey `G...` address:
 
 ### Key Exposure Classifications
 
-| Tier | Condition | Severity | Meaning |
-| :--- | :--- | :--- | :--- |
-| **`EXPOSED_ACTIVE_ED25519`** | Master weight > 0 and outbound signed txs observed on Horizon, or active Ed25519 secondary signers exist | **Critical** | Both the raw Ed25519 public key and historical EC/Ed25519 signatures are permanently public on-ledger; vulnerable to future Shor's-algorithm key recovery. |
-| **`EXPOSED_MULTISIG_ED25519`** | Multiple Ed25519 signers with `threshold > master_weight` | **High** | Multiple Ed25519 keys are exposed in ledger state; any subset meeting the threshold compromises the account under quantum attack. |
-| **`DORMANT_STRKEY_PUBLIC`** | Funded `G...` account with zero outbound txs, master weight > 0 | **MODERATE** | Even without outbound signatures, Stellar `G...` addresses encode the raw 32-byte Ed25519 public key directly (unlike hash-based P2PKH). |
-| **`LOCKED_ISSUER_OR_CONTRACT_MANAGED`** | `master_weight == 0` and no Ed25519 signer combinations can meet `low`/`med`/`high` thresholds | **Info / Locked** | Account keys are disabled (e.g., locked asset issuer). Not spendable via Ed25519. |
-| **`UNFUNDED`** | Account does not exist on ledger | **Low** | No balances at risk; avoid funding for long-term quantum-safe custody. Use a Turq `C...` Smart Account instead. |
+| Tier                                    | Condition                                                                                                | Severity          | Meaning                                                                                                                                                    |
+| :-------------------------------------- | :------------------------------------------------------------------------------------------------------- | :---------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`EXPOSED_ACTIVE_ED25519`**            | Master weight > 0 and outbound signed txs observed on Horizon, or active Ed25519 secondary signers exist | **Critical**      | Both the raw Ed25519 public key and historical EC/Ed25519 signatures are permanently public on-ledger; vulnerable to future Shor's-algorithm key recovery. |
+| **`EXPOSED_MULTISIG_ED25519`**          | Multiple Ed25519 signers with `threshold > master_weight`                                                | **High**          | Multiple Ed25519 keys are exposed in ledger state; any subset meeting the threshold compromises the account under quantum attack.                          |
+| **`DORMANT_STRKEY_PUBLIC`**             | Funded `G...` account with zero outbound txs, master weight > 0                                          | **MODERATE**      | Even without outbound signatures, Stellar `G...` addresses encode the raw 32-byte Ed25519 public key directly (unlike hash-based P2PKH).                   |
+| **`LOCKED_ISSUER_OR_CONTRACT_MANAGED`** | `master_weight == 0` and no Ed25519 signer combinations can meet `low`/`med`/`high` thresholds           | **Info / Locked** | Account keys are disabled (e.g., locked asset issuer). Not spendable via Ed25519.                                                                          |
+| **`UNFUNDED`**                          | Account does not exist on ledger                                                                         | **Low**           | No balances at risk; avoid funding for long-term quantum-safe custody. Use a Turq `C...` Smart Account instead.                                            |
 
 ### Asset & Migration Readiness Flags
 
-| Flag | Cause | Migration Impact |
-| :--- | :--- | :--- |
-| `CLAWBACK_ENABLED` | Issuer holds `AUTH_CLAWBACK_ENABLED` | Issuer can claw back funds even after transfer to a `C...` contract account. Surfaced explicitly to the user. |
-| `AUTH_REQUIRED` | Issuer holds `AUTH_REQUIRED` | Regulated asset; destination `C...` contract balance may require issuer/SEP-0008 authorization before receiving tokens. |
-| `AUTH_REVOCABLE` | Issuer holds `AUTH_REVOCABLE` | Issuer can freeze balances (`set_authorized(false)`). |
-| `TRUSTLINE_FROZEN` | Holder's trustline has `is_authorized == false` | Asset cannot be transferred until the issuer re-authorizes the trustline. |
-| `LIABILITIES_LOCKED` | `selling_liabilities > 0` | Open SDEX sell offers lock part of the balance. Cancel offers before migrating full balance. |
-| `SAC_NOT_DEPLOYED` | `sac_deployed == false` on Soroban RPC `getLedgerEntries` | The asset's Stellar Asset Contract is not yet deployed on-ledger; deploy the SAC before executing a SAC transfer. |
-| `XLM_BASE_RESERVE_FLOOR` | `(2 + subentry_count + num_sponsoring - num_sponsored) * 0.5 XLM` | Minimum XLM required to keep the `G...` account open unless merging (`AccountMerge`) after clearing subentries. |
+| Flag                     | Cause                                                             | Migration Impact                                                                                                        |
+| :----------------------- | :---------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| `CLAWBACK_ENABLED`       | Issuer holds `AUTH_CLAWBACK_ENABLED`                              | Issuer can claw back funds even after transfer to a `C...` contract account. Surfaced explicitly to the user.           |
+| `AUTH_REQUIRED`          | Issuer holds `AUTH_REQUIRED`                                      | Regulated asset; destination `C...` contract balance may require issuer/SEP-0008 authorization before receiving tokens. |
+| `AUTH_REVOCABLE`         | Issuer holds `AUTH_REVOCABLE`                                     | Issuer can freeze balances (`set_authorized(false)`).                                                                   |
+| `TRUSTLINE_FROZEN`       | Holder's trustline has `is_authorized == false`                   | Asset cannot be transferred until the issuer re-authorizes the trustline.                                               |
+| `LIABILITIES_LOCKED`     | `selling_liabilities > 0`                                         | Open SDEX sell offers lock part of the balance. Cancel offers before migrating full balance.                            |
+| `SAC_NOT_DEPLOYED`       | `sac_deployed == false` on Soroban RPC `getLedgerEntries`         | The asset's Stellar Asset Contract is not yet deployed on-ledger; deploy the SAC before executing a SAC transfer.       |
+| `XLM_BASE_RESERVE_FLOOR` | `(2 + subentry_count + num_sponsoring - num_sponsored) * 0.5 XLM` | Minimum XLM required to keep the `G...` account open unless merging (`AccountMerge`) after clearing subentries.         |
 
 ---
 

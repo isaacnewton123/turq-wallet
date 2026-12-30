@@ -15,9 +15,7 @@ export default function SignPage() {
           tabIndex={-1}
           className="flex min-h-screen items-center justify-center bg-surface p-4 text-ink"
         >
-          <div className="surface-sheet p-6 text-sm text-muted">
-            Loading sign request…
-          </div>
+          <div className="surface-sheet p-6 text-sm text-muted">Loading sign request…</div>
         </main>
       }
     >

@@ -6,12 +6,7 @@ import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
-import {
-  FormField,
-  focusFirstInvalidField,
-  useFormErrors,
-  type FieldErrors,
-} from "../form-field";
+import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
 import { StatusMessage } from "../status-message";
 
 const AMOUNT_PRESETS = [
@@ -23,14 +18,7 @@ const AMOUNT_PRESETS = [
 
 export function SendSignView() {
   const { navigation, services } = usePlatformAdapter();
-  const {
-    isCompact,
-    identity,
-    accountInfo,
-    approvals,
-    activity,
-    requestTxApproval,
-  } = useWallet();
+  const { isCompact, identity, accountInfo, approvals, activity, requestTxApproval } = useWallet();
 
   const initialAsset = navigation.searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
@@ -87,9 +75,7 @@ export function SendSignView() {
   const selectedMeta =
     activeChoice === "custom" && !selectedSac
       ? { symbol: "Token", name: "Custom Stellar token" }
-      : services.stroops.friendlyAssetMeta(
-          selectedSac || services.stroops.NATIVE_XLM_SAC_TESTNET,
-        );
+      : services.stroops.friendlyAssetMeta(selectedSac || services.stroops.NATIVE_XLM_SAC_TESTNET);
 
   const trimmedSearch = tokenSearch.trim();
   const q = trimmedSearch.toLowerCase();
@@ -417,11 +403,7 @@ export function SendSignView() {
               </FormField>
             )}
 
-            <FormField
-              id="transfer-recipient"
-              label="Recipient address"
-              error={errors.recipient}
-            >
+            <FormField id="transfer-recipient" label="Recipient address" error={errors.recipient}>
               {(fieldProps) => (
                 <input
                   {...fieldProps}

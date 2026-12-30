@@ -21,7 +21,7 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       subscribe: (onStoreChange: () => void) => () => void,
       getSnapshot: () => T,
       getServerSnapshot?: () => T,

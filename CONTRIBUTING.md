@@ -18,7 +18,7 @@ stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files in `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`.
+Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mjs`, `.js`, `.json`, `.css`, `.yml`, `.yaml`, `.md`, `.mdx`), and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files in `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`.
 
 ## Workspace Structure
 
@@ -39,6 +39,7 @@ Run the checks for every package you touch:
 
 ```bash
 cargo fmt --all -- --check
+pnpm format:check # auto-format with: pnpm format
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace

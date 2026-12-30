@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const globalsCssPath = resolve(currentDir, "../../app/globals.css");
-const sharedBaseCssPath = resolve(currentDir, "../../../../../packages/wallet-ui/src/styles/base.css");
+const sharedBaseCssPath = resolve(
+  currentDir,
+  "../../../../../packages/wallet-ui/src/styles/base.css",
+);
 
 function extractBlock(css: string, selector: string): Record<string, string> {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -129,7 +132,10 @@ describe("apps/web CSS theme token WCAG 2.2 AA contrast", () => {
     }
 
     const reviewFiles = [
-      resolve(currentDir, "../../../../../packages/wallet-ui/src/components/soroban-auth-review.tsx"),
+      resolve(
+        currentDir,
+        "../../../../../packages/wallet-ui/src/components/soroban-auth-review.tsx",
+      ),
     ];
     for (const filePath of reviewFiles) {
       const source = readFileSync(filePath, "utf8");

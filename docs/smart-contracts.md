@@ -32,12 +32,12 @@ pub enum DataKey {
 
 ### Public Entrypoints
 
-| Function | Signature | Auth | Behavior |
-| :--- | :--- | :--- | :--- |
-| `__constructor` | `(env: Env, account_wasm_hash: BytesN<32>)` | Deploy-time atomic | Stores `AccountWasmHash` in `instance()` storage. |
-| `deploy_account` | `(env: Env, public_key: BytesN<1952>) -> Result<Address, FactoryError>` | Permissionless (idempotent) | Computes `salt = env.crypto().sha256(&(b"turq:account:v1" \|\| public_key))`. If an instance already exists at `deployed_address()`, returns it without error; otherwise deploys `TurqAccount` via `env.deployer().with_current_contract(salt).deploy_contract(ContractExecutable::Wasm(wasm_hash), (public_key,))`, and emits `AccountDeployed`. |
-| `get_account_address` | `(env: Env, public_key: BytesN<1952>) -> Address` | Read-only | Returns the deterministic `C...` address via `env.deployer().with_current_contract(salt).deployed_address()` prior to deployment. |
-| `get_account_wasm_hash` | `(env: Env) -> Result<BytesN<32>, FactoryError>` | Read-only | Returns the stored `AccountWasmHash` used to deploy new `TurqAccount` instances (or `FactoryError::NotInitialized` if unset). |
+| Function                | Signature                                                               | Auth                        | Behavior                                                                                                                                                                                                                                                                                                                                          |
+| :---------------------- | :---------------------------------------------------------------------- | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `__constructor`         | `(env: Env, account_wasm_hash: BytesN<32>)`                             | Deploy-time atomic          | Stores `AccountWasmHash` in `instance()` storage.                                                                                                                                                                                                                                                                                                 |
+| `deploy_account`        | `(env: Env, public_key: BytesN<1952>) -> Result<Address, FactoryError>` | Permissionless (idempotent) | Computes `salt = env.crypto().sha256(&(b"turq:account:v1" \|\| public_key))`. If an instance already exists at `deployed_address()`, returns it without error; otherwise deploys `TurqAccount` via `env.deployer().with_current_contract(salt).deploy_contract(ContractExecutable::Wasm(wasm_hash), (public_key,))`, and emits `AccountDeployed`. |
+| `get_account_address`   | `(env: Env, public_key: BytesN<1952>) -> Address`                       | Read-only                   | Returns the deterministic `C...` address via `env.deployer().with_current_contract(salt).deployed_address()` prior to deployment.                                                                                                                                                                                                                 |
+| `get_account_wasm_hash` | `(env: Env) -> Result<BytesN<32>, FactoryError>`                        | Read-only                   | Returns the stored `AccountWasmHash` used to deploy new `TurqAccount` instances (or `FactoryError::NotInitialized` if unset).                                                                                                                                                                                                                     |
 
 ### Events
 
@@ -67,15 +67,15 @@ Storing `OwnerPk`, `Frozen`, and `MaxPerTx` in `instance()` storage (~2 KB total
 
 Error discriminants are part of the public ABI and must never be renumbered across upgrades:
 
-| Code | Variant | Condition |
-| :--- | :--- | :--- |
-| `1` | `AccountFrozen` | Account is frozen and `auth_contexts` attempts any call other than `self.set_frozen(false)` or `self.rotate_signer(...)`. |
-| `2` | `InvalidAmount` | A SEP-41 spending context carries a negative `i128` amount (or `set_max_per_tx` receives a negative cap). |
-| `3` | `ExceedsMaxPerTx` | Cumulative SEP-41 spending (`transfer`, `transfer_from`, `transfer_muxed`, `approve`, `burn`, `burn_from`) exceeds the configured on-chain `MaxPerTx` guard. |
-| `4` | `InvalidContextShape` | Missing or invalid argument structure in `auth_contexts` during policy check. |
-| `5` | `InvalidPublicKey` | Attempted `rotate_signer` with empty or zeroed key bytes. |
+| Code | Variant               | Condition                                                                                                                                                    |
+| :--- | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1`  | `AccountFrozen`       | Account is frozen and `auth_contexts` attempts any call other than `self.set_frozen(false)` or `self.rotate_signer(...)`.                                    |
+| `2`  | `InvalidAmount`       | A SEP-41 spending context carries a negative `i128` amount (or `set_max_per_tx` receives a negative cap).                                                    |
+| `3`  | `ExceedsMaxPerTx`     | Cumulative SEP-41 spending (`transfer`, `transfer_from`, `transfer_muxed`, `approve`, `burn`, `burn_from`) exceeds the configured on-chain `MaxPerTx` guard. |
+| `4`  | `InvalidContextShape` | Missing or invalid argument structure in `auth_contexts` during policy check.                                                                                |
+| `5`  | `InvalidPublicKey`    | Attempted `rotate_signer` with empty or zeroed key bytes.                                                                                                    |
 
-*(Note: When `env.crypto().ml_dsa_65_verify(...)` (the `soroban-sdk` 30 wrapper around the `CAP-0087` `verify_sig_ml_dsa_65` host function) rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)*
+_(Note: When `env.crypto().ml_dsa_65_verify(...)` (the `soroban-sdk` 30 wrapper around the `CAP-0087` `verify_sig_ml_dsa_65` host function) rejects an invalid signature or mismatched FIPS 204 context, the Soroban host traps directly with `Error(Crypto, InvalidInput)`.)_
 
 ### 3.3 `__check_auth` Verification & Policy Enforcement
 
@@ -127,14 +127,14 @@ A critical Protocol 30 implementation detail is the distinction between **Record
 
 ### Expected Resource Profile (ML-DSA-65 `TurqAccount` vs. Classic Ed25519 Smart Account)
 
-| Metric | Ed25519 Custom Account | Turq `ML-DSA-65` Account | Protocol 30 Mainnet/Testnet Limit |
-| :--- | :--- | :--- | :--- |
-| `__check_auth` CPU Instructions | ~0.84 M | **~2.74 M – 3.10 M** | `400 M` per tx |
-| Stored Public Key (`OwnerPk`) | 32 bytes | **1,952 bytes** | `64 KB` per ledger entry |
-| Auth Entry Signature Payload | 64 bytes | **3,309 bytes** | `~129 KB` tx size |
-| Tx Size Overhead (Single Signer) | ~0.3 KB | **~5.3 KB** | `~129 KB` tx size |
+| Metric                           | Ed25519 Custom Account | Turq `ML-DSA-65` Account | Protocol 30 Mainnet/Testnet Limit |
+| :------------------------------- | :--------------------- | :----------------------- | :-------------------------------- |
+| `__check_auth` CPU Instructions  | ~0.84 M                | **~2.74 M – 3.10 M**     | `400 M` per tx                    |
+| Stored Public Key (`OwnerPk`)    | 32 bytes               | **1,952 bytes**          | `64 KB` per ledger entry          |
+| Auth Entry Signature Payload     | 64 bytes               | **3,309 bytes**          | `~129 KB` tx size                 |
+| Tx Size Overhead (Single Signer) | ~0.3 KB                | **~5.3 KB**              | `~129 KB` tx size                 |
 
-*Note: Exact ledger stroop fees and CPU instructions are measured dynamically via Enforcing Mode simulation prior to every Testnet submission.*
+_Note: Exact ledger stroop fees and CPU instructions are measured dynamically via Enforcing Mode simulation prior to every Testnet submission._
 
 ---
 

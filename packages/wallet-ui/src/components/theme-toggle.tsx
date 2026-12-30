@@ -104,11 +104,7 @@ export function useTurqTheme(): {
   toggleTheme: () => void;
   setTheme: (next: TurqTheme) => void;
 } {
-  const theme = useSyncExternalStore(
-    subscribeTheme,
-    getThemeSnapshot,
-    getServerThemeSnapshot,
-  );
+  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
 
   const setTheme = (next: TurqTheme) => {
     applyThemeClass(next);

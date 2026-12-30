@@ -3,12 +3,9 @@ import type { ApprovalStatus, BalanceEntry, RiskFlag } from "./types";
 export const STROOPS_PER_UNIT = 10_000_000n;
 export const MAX_I128 = (1n << 127n) - 1n;
 
-export const NATIVE_XLM_SAC_TESTNET =
-  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-export const USDC_SAC_TESTNET =
-  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-export const USDC_ISSUER_TESTNET =
-  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+export const NATIVE_XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+export const USDC_SAC_TESTNET = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+export const USDC_ISSUER_TESTNET = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 export const DEFAULT_TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
 export const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:4000";
@@ -117,12 +114,14 @@ export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: 
     case "NEW_RECIPIENT":
       return {
         title: "First-time recipient",
-        description: "You have not sent tokens to this address before. Double-check who you are paying.",
+        description:
+          "You have not sent tokens to this address before. Double-check who you are paying.",
       };
     case "UNVERIFIED_CONTRACT":
       return {
         title: "Unverified app contract",
-        description: "This app is outside Turq's verified directory. Confirm you trust it before signing.",
+        description:
+          "This app is outside Turq's verified directory. Confirm you trust it before signing.",
       };
     case "LARGE_AMOUNT":
       return {

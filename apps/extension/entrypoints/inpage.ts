@@ -50,7 +50,9 @@ export default defineUnlistedScript(() => {
       if (data.ok) {
         entry.resolve(data.result);
       } else {
-        const err = new Error(data.error?.message ?? "Request declined in Turq Wallet.") as Error & {
+        const err = new Error(
+          data.error?.message ?? "Request declined in Turq Wallet.",
+        ) as Error & {
           code?: number;
         };
         if (typeof data.error?.code === "number") {

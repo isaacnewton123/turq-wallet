@@ -38,10 +38,7 @@ export function CompactIconButton({
  * Compact icon or action anchor link that guarantees at least a 24x24 CSS px hit area
  * (WCAG 2.2 SC 2.5.8 Target Size (Minimum), Technique C42).
  */
-export function CompactActionLink({
-  className,
-  ...props
-}: ComponentProps<"a">) {
+export function CompactActionLink({ className, ...props }: ComponentProps<"a">) {
   return (
     <a
       className={joinClasses(
@@ -57,16 +54,8 @@ export function CompactActionLink({
  * Compact text anchor link that guarantees at least a 24x24 CSS px hit area
  * without forcing circular icon styling (WCAG 2.2 SC 2.5.8, Technique C42).
  */
-export function CompactTextLink({
-  className,
-  ...props
-}: ComponentProps<"a">) {
-  return (
-    <a
-      className={compactTextLinkClassName(className)}
-      {...props}
-    />
-  );
+export function CompactTextLink({ className, ...props }: ComponentProps<"a">) {
+  return <a className={compactTextLinkClassName(className)} {...props} />;
 }
 
 /**
@@ -90,8 +79,7 @@ export function CompactTextButton({
   );
 }
 
-export interface CompactCheckboxProps
-  extends Omit<ComponentProps<"input">, "type" | "children"> {
+export interface CompactCheckboxProps extends Omit<ComponentProps<"input">, "type" | "children"> {
   children?: ReactNode;
   labelClassName?: string;
   inputClassName?: string;
@@ -120,10 +108,7 @@ export function CompactCheckbox({
       <input
         id={id}
         type="checkbox"
-        className={joinClasses(
-          "h-4 w-4 shrink-0 accent-[var(--primary)]",
-          inputClassName,
-        )}
+        className={joinClasses("h-4 w-4 shrink-0 accent-[var(--primary)]", inputClassName)}
         {...props}
       />
       <span>{children}</span>

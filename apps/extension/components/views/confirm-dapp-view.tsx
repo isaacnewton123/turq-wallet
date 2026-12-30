@@ -10,10 +10,7 @@ import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import {
-  getPendingDappRequest,
-  resolvePendingDappRequest,
-} from "@/lib/extension-bridge";
+import { getPendingDappRequest, resolvePendingDappRequest } from "@/lib/extension-bridge";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
@@ -31,7 +28,7 @@ export function ConfirmDappView({
 
   const reqId =
     typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("reqId") ?? ""
+      ? (new URLSearchParams(window.location.search).get("reqId") ?? "")
       : "";
 
   useEffect(() => {

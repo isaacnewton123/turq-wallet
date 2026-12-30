@@ -165,10 +165,7 @@ describe("inspectSorobanAuthPreimageXdr", () => {
     const b64 = buildSampleAuthPreimage({
       contractId: NATIVE_XLM_SAC_TESTNET,
       functionName: "deposit",
-      args: [
-        encodeTypedScVal("address", WALLET_C),
-        encodeTypedScVal("i128", "10000000"),
-      ],
+      args: [encodeTypedScVal("address", WALLET_C), encodeTypedScVal("i128", "10000000")],
       subInvocations: [subInv],
       nonce: 123456n,
       expirationLedger: 7_123_456,
@@ -285,9 +282,9 @@ describe("inspectSorobanAuthPreimageXdr", () => {
     expect(wrappedRes.ok).toBe(true);
     if (wrappedRes.ok) {
       expect(wrappedRes.data.risks.hasSelfCallDanger).toBe(true);
-      expect(
-        wrappedRes.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER"),
-      ).toBe(true);
+      expect(wrappedRes.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER")).toBe(
+        true,
+      );
     }
   });
 
@@ -574,9 +571,7 @@ describe("inspectSorobanTransactionEnvelopeXdr", () => {
     expect(res.data.matchingWalletAuthEntryCount).toBe(1);
     expect(res.data.risks.hasSelfCallDanger).toBe(true);
     expect(res.data.risks.isHighRisk).toBe(true);
-    expect(
-      res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER"),
-    ).toBe(true);
+    expect(res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER")).toBe(true);
   });
 
   it("flags networkPassphrase mismatches (Mainnet and unknown passphrase)", () => {
@@ -596,9 +591,7 @@ describe("inspectSorobanTransactionEnvelopeXdr", () => {
       expect(mainnetRes.data.networkName).toBe("Stellar Mainnet (Public)");
       expect(mainnetRes.data.risks.hasNetworkWarning).toBe(true);
       expect(mainnetRes.data.risks.isHighRisk).toBe(true);
-      expect(
-        mainnetRes.data.risks.warnings.some((w) => w.code === "NETWORK_MISMATCH"),
-      ).toBe(true);
+      expect(mainnetRes.data.risks.warnings.some((w) => w.code === "NETWORK_MISMATCH")).toBe(true);
     }
 
     const customRes = inspectSorobanTransactionEnvelopeXdr(txXdr, {
@@ -611,9 +604,7 @@ describe("inspectSorobanTransactionEnvelopeXdr", () => {
       expect(customRes.data.networkName).toBe("Unknown network");
       expect(customRes.data.risks.hasNetworkWarning).toBe(true);
       expect(customRes.data.risks.isHighRisk).toBe(true);
-      expect(
-        customRes.data.risks.warnings.some((w) => w.code === "UNKNOWN_NETWORK"),
-      ).toBe(true);
+      expect(customRes.data.risks.warnings.some((w) => w.code === "UNKNOWN_NETWORK")).toBe(true);
     }
   });
 

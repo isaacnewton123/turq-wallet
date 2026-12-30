@@ -21,7 +21,7 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       subscribe: (onStoreChange: () => void) => () => void,
       getSnapshot: () => T,
       getServerSnapshot?: () => T,
@@ -104,7 +104,7 @@ describe("extension accessibility semantics", () => {
     vi.unstubAllGlobals();
   });
 
-  it("marks generated QR SVG with aria-hidden=\"true\"", async () => {
+  it('marks generated QR SVG with aria-hidden="true"', async () => {
     const svg = await generateQrSvg(TEST_C_ADDRESS);
     expect(svg).toMatch(/<svg\b[^>]*aria-hidden="true"/);
     expect(svg).toContain("</svg>");

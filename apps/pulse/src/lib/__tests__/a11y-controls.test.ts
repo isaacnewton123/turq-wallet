@@ -1,7 +1,4 @@
-import {
-  getToggleButtonProps,
-  getToggleGroupProps,
-} from "@turq/wallet-ui/primitives";
+import { getToggleButtonProps, getToggleGroupProps } from "@turq/wallet-ui/primitives";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -10,16 +7,8 @@ function TestPulseToggleGroup({ active }: { active: "xlm" | "usdc" }) {
   return createElement(
     "div",
     getToggleGroupProps("Select vault asset"),
-    createElement(
-      "button",
-      { type: "button", ...getToggleButtonProps(active === "xlm") },
-      "XLM",
-    ),
-    createElement(
-      "button",
-      { type: "button", ...getToggleButtonProps(active === "usdc") },
-      "USDC",
-    ),
+    createElement("button", { type: "button", ...getToggleButtonProps(active === "xlm") }, "XLM"),
+    createElement("button", { type: "button", ...getToggleButtonProps(active === "usdc") }, "USDC"),
   );
 }
 

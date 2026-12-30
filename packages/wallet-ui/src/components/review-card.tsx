@@ -73,7 +73,9 @@ export function ReviewCard({
 
       <div className="mt-4 min-w-0 space-y-3.5 sm:mt-5 sm:space-y-4">{children}</div>
 
-      {footer && <footer className="mt-5 border-t border-hairline pt-4 sm:mt-6 sm:pt-5">{footer}</footer>}
+      {footer && (
+        <footer className="mt-5 border-t border-hairline pt-4 sm:mt-6 sm:pt-5">{footer}</footer>
+      )}
     </article>
   );
 }
@@ -299,7 +301,10 @@ export function ReviewInlineGateCard({
       <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle}>
         <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="review-unlock-passphrase" className="block text-xs font-medium text-ink">
+            <label
+              htmlFor="review-unlock-passphrase"
+              className="block text-xs font-medium text-ink"
+            >
               Password
             </label>
             <input

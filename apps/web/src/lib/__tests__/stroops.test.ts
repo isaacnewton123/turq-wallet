@@ -66,7 +66,9 @@ describe("integer stroop math and StrKey helpers", () => {
       symbol: "USDC",
       name: "USD Coin",
     });
-    expect(friendlyAssetMeta("CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM", "AQUA (SAC)")).toEqual({
+    expect(
+      friendlyAssetMeta("CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM", "AQUA (SAC)"),
+    ).toEqual({
       symbol: "AQUA",
       name: "AQUA",
     });

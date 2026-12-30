@@ -29,7 +29,10 @@ import {
   type WalletActionsContextValue,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import { createSseRefreshScheduler, createWalletDataRefresher } from "@turq/wallet-core/wallet-refresh";
+import {
+  createSseRefreshScheduler,
+  createWalletDataRefresher,
+} from "@turq/wallet-core/wallet-refresh";
 
 let mockPathname = "/";
 let mockSearchParams = new URLSearchParams();
@@ -480,7 +483,10 @@ function createHarnessAdapter() {
       }),
     } as unknown as PlatformAdapter["services"]["api"],
     formatActionableError: (err: unknown) => String(err),
-    isApiError: ((err: unknown) => Boolean(err && typeof err === "object" && "status" in err)) as PlatformAdapter["services"]["isApiError"],
+    isApiError: ((err: unknown) =>
+      Boolean(
+        err && typeof err === "object" && "status" in err,
+      )) as PlatformAdapter["services"]["isApiError"],
     cryptoWorker: {
       onAutoLock: vi.fn(() => () => {}),
       getStatus: vi.fn(async () => snapshot),
@@ -513,10 +519,10 @@ function createHarnessAdapter() {
       stellarExpertContractUrl: (a: string) => a,
     } as unknown as PlatformAdapter["services"]["stroops"],
     toastQueue: {
-      enqueueToast: (queue: ToastMessage[], next: Omit<ToastMessage, "durationMs"> & { durationMs?: number }) => [
-        ...queue,
-        { ...next, durationMs: next.durationMs ?? 4000 },
-      ],
+      enqueueToast: (
+        queue: ToastMessage[],
+        next: Omit<ToastMessage, "durationMs"> & { durationMs?: number },
+      ) => [...queue, { ...next, durationMs: next.durationMs ?? 4000 }],
       removeToast: (queue: ToastMessage[], id: string) => queue.filter((t) => t.id !== id),
     },
     walletRefresh: {

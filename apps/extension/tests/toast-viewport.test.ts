@@ -10,7 +10,9 @@ import {
 } from "@turq/wallet-ui";
 import type { ToastMessage } from "@turq/wallet-core";
 
-function makeToast(overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">): ToastMessage {
+function makeToast(
+  overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">,
+): ToastMessage {
   return {
     durationMs: 4000,
     createdAt: 1000,
@@ -65,16 +67,16 @@ describe("Extension ToastViewport", () => {
     const assertive: LiveRegionNode = { textContent: "" };
     const announcer = createToastLiveAnnouncer();
 
-    announcer.sync(
-      [makeToast({ id: "c1", kind: "success", text: "Wallet address copied." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "c1", kind: "success", text: "Wallet address copied." })], {
+      polite,
+      assertive,
+    });
     expect(polite.textContent).toBe("Wallet address copied.");
 
-    announcer.sync(
-      [makeToast({ id: "c2", kind: "success", text: "Wallet address copied." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "c2", kind: "success", text: "Wallet address copied." })], {
+      polite,
+      assertive,
+    });
     expect(polite.textContent).toBe("");
 
     vi.advanceTimersByTime(REPEAT_ANNOUNCE_DELAY_MS);

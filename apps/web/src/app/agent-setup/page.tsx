@@ -40,9 +40,7 @@ export default function AgentSetupOverviewPage() {
     >
       <div className="space-y-4">
         <div className="space-y-2 rounded-2xl border border-hairline bg-well p-4">
-          <p className="text-xs font-medium text-muted">
-            One-line setup prompt
-          </p>
+          <p className="text-xs font-medium text-muted">One-line setup prompt</p>
           <p
             data-testid="agent-setup-overview-prompt"
             className="font-mono text-xs leading-relaxed text-primary wrap-anywhere"
@@ -79,19 +77,22 @@ export default function AgentSetupOverviewPage() {
             <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span>
               <strong className="text-ink">1. Paste into your assistant:</strong> your AI fetches{" "}
-              <code className="font-mono text-ink">/agent-setup/prompt.md</code> and starts a pairing session.
+              <code className="font-mono text-ink">/agent-setup/prompt.md</code> and starts a
+              pairing session.
             </span>
           </li>
           <li className="flex items-start gap-2.5">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span>
-              <strong className="text-ink">2. Sign in with Turq:</strong> open the approval link, verify the pairing code, and set spending caps in your browser.
+              <strong className="text-ink">2. Sign in with Turq:</strong> open the approval link,
+              verify the pairing code, and set spending caps in your browser.
             </span>
           </li>
           <li className="flex items-start gap-2.5">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
             <span>
-              <strong className="text-ink">3. Zero manual tokens:</strong> your assistant receives a scoped key once and configures MCP automatically.
+              <strong className="text-ink">3. Zero manual tokens:</strong> your assistant receives a
+              scoped key once and configures MCP automatically.
             </span>
           </li>
         </ol>
@@ -99,7 +100,9 @@ export default function AgentSetupOverviewPage() {
         <div className="pt-1">
           <Link
             href="/agents"
-            className={compactTextLinkClassName("gap-1.5 text-xs font-semibold text-primary hover:underline")}
+            className={compactTextLinkClassName(
+              "gap-1.5 text-xs font-semibold text-primary hover:underline",
+            )}
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back to AI Assistants

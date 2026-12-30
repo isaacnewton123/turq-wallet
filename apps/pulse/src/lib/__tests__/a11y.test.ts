@@ -71,7 +71,9 @@ describe("TurqPulse accessibility semantics", () => {
     expect(visibleLabel.length).toBeGreaterThan(0);
     expect(accessibleName).toBe(`${visibleLabel} View TurqPulse contract on StellarExpert`);
     expect(accessibleName.startsWith(visibleLabel)).toBe(true);
-    expect(contractLinkInner).toContain('<span class="sr-only"> View TurqPulse contract on StellarExpert</span>');
+    expect(contractLinkInner).toContain(
+      '<span class="sr-only"> View TurqPulse contract on StellarExpert</span>',
+    );
 
     // Theme toggle button icon is hidden from assistive technology
     const themeBtnMatch = html.match(
@@ -98,14 +100,16 @@ describe("TurqPulse accessibility semantics", () => {
 
     const buttonMarkup = appSource.slice(buttonStart, buttonEnd + "</button>".length);
     const openingTagEnd = buttonMarkup.indexOf('className="');
-    const classAttrEnd = buttonMarkup.indexOf('>', openingTagEnd);
+    const classAttrEnd = buttonMarkup.indexOf(">", openingTagEnd);
     const buttonAttrs = buttonMarkup.slice(0, classAttrEnd);
     const buttonBody = buttonMarkup.slice(classAttrEnd + 1);
 
     // No overriding aria-label; visible truncated address precedes leading-space sr-only copy context
     expect(buttonAttrs).not.toContain("aria-label=");
     expect(buttonBody).toContain("<span>{truncateAddress(account.cAddress, 4, 4)}</span>");
-    expect(buttonBody).toContain('<span className="sr-only">{" Copy connected wallet address"}</span>');
+    expect(buttonBody).toContain(
+      '<span className="sr-only">{" Copy connected wallet address"}</span>',
+    );
     expect(buttonBody.indexOf("truncateAddress(account.cAddress, 4, 4)")).toBeLessThan(
       buttonBody.indexOf('className="sr-only"'),
     );

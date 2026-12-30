@@ -30,12 +30,7 @@ export default defineConfig({
         url: "http://localhost:3100",
         command: {
           executable: "node",
-          args: [
-            "node_modules/next/dist/bin/next",
-            useProdBuild ? "start" : "dev",
-            "-p",
-            "3100",
-          ],
+          args: ["node_modules/next/dist/bin/next", useProdBuild ? "start" : "dev", "-p", "3100"],
           startupTimeout: 120_000,
           log: ".e2e/logs/next.log",
           reuseExisting: !useProdBuild,

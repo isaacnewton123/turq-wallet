@@ -11,11 +11,7 @@ export const metadata: Metadata = {
 export default function HomePage() {
   return (
     <Suspense
-      fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">
-          Loading wallet…
-        </div>
-      }
+      fallback={<div className="surface-sheet p-6 text-sm text-muted">Loading wallet…</div>}
     >
       <PortfolioView />
     </Suspense>

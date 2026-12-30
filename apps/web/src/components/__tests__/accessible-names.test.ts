@@ -143,7 +143,8 @@ function inspectButton(markup: string): {
   const innerHtml = buttonMatch[2] ?? "";
   const ariaLabelMatch = attrs.match(/\baria-label="([^"]*)"/);
   const titleMatch = attrs.match(/\btitle="([^"]*)"/);
-  const ariaLabel = ariaLabelMatch?.[1] !== undefined ? decodeHtmlEntities(ariaLabelMatch[1]) : null;
+  const ariaLabel =
+    ariaLabelMatch?.[1] !== undefined ? decodeHtmlEntities(ariaLabelMatch[1]) : null;
   const title = titleMatch?.[1] !== undefined ? decodeHtmlEntities(titleMatch[1]) : null;
   const visibleLabel = extractText(innerHtml, { includeSrOnly: false });
   const accessibleName = ariaLabel ?? extractText(innerHtml, { includeSrOnly: true });
@@ -172,9 +173,7 @@ describe("WCAG 2.5.3 Label in Name for web AddressPill and AccountMenu", () => {
   });
 
   it("uses default Address prefix when labelPrefix is omitted on AddressPill", () => {
-    const markup = renderWithWallet(
-      createElement(AddressPill, { address: TEST_C_ADDRESS }),
-    );
+    const markup = renderWithWallet(createElement(AddressPill, { address: TEST_C_ADDRESS }));
 
     const expectedVisible = stroops.truncateStrKey(TEST_C_ADDRESS);
     const button = inspectButton(markup);
@@ -429,7 +428,10 @@ describe("WCAG 2.5.3 Label in Name for web AddressPill and AccountMenu", () => {
     const container = doc.createElement("div");
     doc.body.appendChild(container);
 
-    function findElement(root: FakeNode, predicate: (el: FakeElement) => boolean): FakeElement | null {
+    function findElement(
+      root: FakeNode,
+      predicate: (el: FakeElement) => boolean,
+    ): FakeElement | null {
       if (root instanceof FakeElement && predicate(root)) return root;
       for (const child of root.childNodes) {
         const found = findElement(child, predicate);
@@ -745,13 +747,14 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for web 
 
   it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
     const source = readFileSync(
-      path.resolve(process.cwd(), "../../packages/wallet-ui/src/components/views/portfolio-view.tsx"),
+      path.resolve(
+        process.cwd(),
+        "../../packages/wallet-ui/src/components/views/portfolio-view.tsx",
+      ),
       "utf8",
     );
 
-    const listBlockMatch = source.match(
-      /<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/,
-    );
+    const listBlockMatch = source.match(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/);
     expect(listBlockMatch).not.toBeNull();
     const ulClasses = listBlockMatch?.[1] ?? "";
     const ulBody = listBlockMatch?.[2] ?? "";
@@ -787,7 +790,9 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for web 
     const anchor = anchorMatch?.[0] ?? "";
     expect(anchor).not.toContain("aria-label=");
     expect(anchor).toContain('rel="noopener noreferrer"');
-    expect(anchor).toContain("<span>{services.stroops.truncateStrKey(report.g_address, 6, 6)}</span>");
+    expect(anchor).toContain(
+      "<span>{services.stroops.truncateStrKey(report.g_address, 6, 6)}</span>",
+    );
     expect(anchor).toContain('<span className="sr-only"> on StellarExpert</span>');
     expect(anchor.indexOf("truncateStrKey(report.g_address, 6, 6)")).toBeLessThan(
       anchor.indexOf('<span className="sr-only"> on StellarExpert</span>'),

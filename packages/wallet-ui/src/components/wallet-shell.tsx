@@ -89,21 +89,11 @@ function FullActionHidingContainer({
   );
 }
 
-function ShellMain({
-  className,
-  children,
-}: {
-  className: string;
-  children: ReactNode;
-}) {
+function ShellMain({ className, children }: { className: string; children: ReactNode }) {
   const { modalTarget, freezeModalOpen } = useWalletUi();
   const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
   return (
-    <main
-      id={showingFullAction ? undefined : "main-workspace"}
-      tabIndex={-1}
-      className={className}
-    >
+    <main id={showingFullAction ? undefined : "main-workspace"} tabIndex={-1} className={className}>
       {children}
     </main>
   );
@@ -334,8 +324,7 @@ export function WalletShell({
         >
           <div className="mx-auto grid h-14 max-w-md grid-cols-5 items-center px-1.5 sm:h-16 sm:px-2">
             {NAV_ITEMS.map((item) => {
-              const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <Link

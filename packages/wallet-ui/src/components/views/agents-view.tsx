@@ -226,9 +226,7 @@ export function AgentsView() {
     e.preventDefault();
     if (createBusy) return;
 
-    const nextErrors: FieldErrors<
-      "perTx" | "daily" | "scopes" | "recipients" | "contracts"
-    > = {};
+    const nextErrors: FieldErrors<"perTx" | "daily" | "scopes" | "recipients" | "contracts"> = {};
 
     let perTxStroops: bigint | null = null;
     try {
@@ -371,7 +369,9 @@ export function AgentsView() {
   const cliCommand = `claude mcp add --transport http turq-wallet ${mcpHttpUrl} --header "Authorization: Bearer ${activeBearer}"`;
 
   return (
-    <div className={`mx-auto w-full min-w-0 max-w-[680px] ${isCompact ? "space-y-4" : "space-y-5"}`}>
+    <div
+      className={`mx-auto w-full min-w-0 max-w-[680px] ${isCompact ? "space-y-4" : "space-y-5"}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-ink sm:text-[28px]">AI Assistants</h1>
@@ -384,9 +384,7 @@ export function AgentsView() {
           type="button"
           onClick={openFreezeModal}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 sm:px-4 ${
-            isFrozen
-              ? "bg-primary text-on-primary"
-              : "bg-danger-container text-on-danger-container"
+            isFrozen ? "bg-primary text-on-primary" : "bg-danger-container text-on-danger-container"
           }`}
         >
           <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -446,35 +444,167 @@ export function AgentsView() {
       </div>
 
       <div className="min-w-0">
-      {/* Tab 1: Requests (Pending + Past) */}
-      <div {...sectionTabs.getTabPanelProps("requests")} hidden={activeTab !== "requests"}>
-      {activeTab === "requests" && (
-        <div className="min-w-0 space-y-4 sm:space-y-6">
-          <section
-            data-testid="agent-pending-queue"
-            className={`surface-sheet min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-ink sm:text-lg">
-                  Waiting for your approval
-                </h2>
-              </div>
-              <span
-                data-testid="pending-approvals-count"
-                className="rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
+        {/* Tab 1: Requests (Pending + Past) */}
+        <div {...sectionTabs.getTabPanelProps("requests")} hidden={activeTab !== "requests"}>
+          {activeTab === "requests" && (
+            <div className="min-w-0 space-y-4 sm:space-y-6">
+              <section
+                data-testid="agent-pending-queue"
+                className={`surface-sheet min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
               >
-                {pendingApprovals.length} waiting
-              </span>
-            </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <h2 className="text-base font-semibold text-ink sm:text-lg">
+                      Waiting for your approval
+                    </h2>
+                  </div>
+                  <span
+                    data-testid="pending-approvals-count"
+                    className="rounded-full bg-well px-3 py-1 text-xs font-semibold tabular-nums text-ink"
+                  >
+                    {pendingApprovals.length} waiting
+                  </span>
+                </div>
 
-            {pendingApprovals.length === 0 ? (
-              <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
-                <p className="text-xs leading-relaxed text-muted">
-                  No pending requests right now. When a connected AI assistant proposes a transfer or app call, it appears here for your approval.
-                </p>
-                {tokens.length === 0 && (
+                {pendingApprovals.length === 0 ? (
+                  <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
+                    <p className="text-xs leading-relaxed text-muted">
+                      No pending requests right now. When a connected AI assistant proposes a
+                      transfer or app call, it appears here for your approval.
+                    </p>
+                    {tokens.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => switchTab("new")}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                        Connect an assistant
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3" data-testid="pending-approvals-list">
+                    {pendingApprovals.map((item) => {
+                      const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+                      return (
+                        <div
+                          key={item.approval_id}
+                          data-testid={`pending-approval-${item.approval_id}`}
+                          className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-caution/40 bg-well p-4"
+                        >
+                          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-ink wrap-anywhere">
+                                {item.summary}
+                              </p>
+                              <p className="mt-1 text-xs tabular-nums text-muted">
+                                Amount: {services.stroops.formatFriendlyAmount(item.amount_stroops)}{" "}
+                                {assetMeta.symbol}
+                              </p>
+                            </div>
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                              <Link
+                                href={navigation.approvalHref(item.approval_id)}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                Review &amp; Approve
+                              </Link>
+                            </div>
+                          </div>
+
+                          {item.risk_flags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <AlertTriangle
+                                className="h-3.5 w-3.5 text-caution"
+                                aria-hidden="true"
+                              />
+                              {item.risk_flags.map((flag) => (
+                                <span
+                                  key={flag}
+                                  className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
+                                >
+                                  {services.stroops.friendlyRiskMeta(flag).title}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {historyApprovals.length > 0 && (
+                <section
+                  className={`surface-sheet min-w-0 space-y-3 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
+                >
+                  <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
+                  <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
+                    {historyApprovals.map((item) => (
+                      <li
+                        key={item.approval_id}
+                        data-testid={`history-approval-${item.approval_id}`}
+                        className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
+                          {item.summary}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2.5">
+                          <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                            {services.stroops.friendlyApprovalStatus(item.status)}
+                          </span>
+                          {item.tx_hash && (
+                            <a
+                              href={services.stroops.stellarLabTxUrl(item.tx_hash)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                            >
+                              Receipt
+                              <span className="sr-only"> for {item.summary}</span>
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Tab 2: Connected Assistants */}
+        <div {...sectionTabs.getTabPanelProps("connected")} hidden={activeTab !== "connected"}>
+          {activeTab === "connected" && (
+            <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-ink sm:text-lg">
+                  Connected assistants
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadTokens()}
+                  disabled={tokensLoading}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  Refresh
+                </button>
+              </div>
+
+              {tokens.length === 0 ? (
+                <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
+                  <p className="text-xs text-muted">No AI assistants connected yet.</p>
                   <button
                     type="button"
                     onClick={() => switchTab("new")}
@@ -483,599 +613,477 @@ export function AgentsView() {
                     <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                     Connect an assistant
                   </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3" data-testid="pending-approvals-list">
-                {pendingApprovals.map((item) => {
-                  const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
-                  return (
-                    <div
-                      key={item.approval_id}
-                      data-testid={`pending-approval-${item.approval_id}`}
-                      className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-caution/40 bg-well p-4"
-                    >
-                      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-ink wrap-anywhere">
-                            {item.summary}
-                          </p>
-                          <p className="mt-1 text-xs tabular-nums text-muted">
-                            Amount: {services.stroops.formatFriendlyAmount(item.amount_stroops)}{" "}
-                            {assetMeta.symbol}
-                          </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
+                  {tokens.map((tok) => {
+                    const dailyMax = BigInt(tok.daily_limit_stroops || "0");
+                    const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
+                    const pct =
+                      dailyMax > 0n
+                        ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
+                        : 0;
+                    return (
+                      <div
+                        key={tok.token_id}
+                        data-testid={`token-row-${tok.token_id}`}
+                        className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            {!tok.revoked_at && (
+                              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                            )}
+                            <span className="text-sm font-semibold text-ink">{tok.label}</span>
+                            <span
+                              className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
+                                tok.revoked_at ? "text-danger" : "text-success"
+                              }`}
+                            >
+                              {tok.revoked_at ? "Disconnected" : "Connected"}
+                            </span>
+                          </div>
+
+                          {!tok.revoked_at && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRevokeToken(tok)}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Disconnect
+                            </button>
+                          )}
                         </div>
 
-                        <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          <Link
-                            href={navigation.approvalHref(item.approval_id)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                            Review &amp; Approve
-                          </Link>
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap justify-between gap-2 text-muted">
+                            <span>
+                              Daily budget used:{" "}
+                              <span className="tabular-nums">
+                                {services.stroops.formatFriendlyAmount(
+                                  tok.daily_spent_or_pending_stroops,
+                                )}{" "}
+                                / {services.stroops.formatFriendlyAmount(tok.daily_limit_stroops)}{" "}
+                                XLM
+                              </span>
+                            </span>
+                            <span className="tabular-nums">
+                              Max per request:{" "}
+                              {services.stroops.formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-well">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </div>
                       </div>
-
-                      {item.risk_flags.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <AlertTriangle className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
-                          {item.risk_flags.map((flag) => (
-                            <span
-                              key={flag}
-                              className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
-                            >
-                              {services.stroops.friendlyRiskMeta(flag).title}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {historyApprovals.length > 0 && (
-            <section
-              className={`surface-sheet min-w-0 space-y-3 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
-            >
-              <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
-              <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
-                {historyApprovals.map((item) => (
-                  <li
-                    key={item.approval_id}
-                    data-testid={`history-approval-${item.approval_id}`}
-                    className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
-                      {item.summary}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                        {services.stroops.friendlyApprovalStatus(item.status)}
-                      </span>
-                      {item.tx_hash && (
-                        <a
-                          href={services.stroops.stellarLabTxUrl(item.tx_hash)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                        >
-                          Receipt
-                          <span className="sr-only"> for {item.summary}</span>
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
         </div>
-      )}
-      </div>
 
-      {/* Tab 2: Connected Assistants */}
-      <div {...sectionTabs.getTabPanelProps("connected")} hidden={activeTab !== "connected"}>
-      {activeTab === "connected" && (
-        <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink sm:text-lg">Connected assistants</h2>
-            <button
-              type="button"
-              onClick={() => void loadTokens()}
-              disabled={tokensLoading}
-              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+        {/* Tab 3: Connect New Assistant */}
+        <div {...sectionTabs.getTabPanelProps("new")} hidden={activeTab !== "new"}>
+          {activeTab === "new" && (
+            <section
+              className={`surface-sheet min-w-0 space-y-5 ${isCompact ? "p-4" : "space-y-6 p-6 sm:p-7"}`}
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
-          </div>
-
-          {tokens.length === 0 ? (
-            <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
-              <p className="text-xs text-muted">No AI assistants connected yet.</p>
-              <button
-                type="button"
-                onClick={() => switchTab("new")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-              >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                Connect an assistant
-              </button>
-            </div>
-          ) : (
-            <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
-              {tokens.map((tok) => {
-                const dailyMax = BigInt(tok.daily_limit_stroops || "0");
-                const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
-                const pct =
-                  dailyMax > 0n
-                    ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
-                    : 0;
-                return (
-                  <div
-                    key={tok.token_id}
-                    data-testid={`token-row-${tok.token_id}`}
-                    className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        {!tok.revoked_at && (
-                          <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-                        )}
-                        <span className="text-sm font-semibold text-ink">{tok.label}</span>
-                        <span
-                          className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
-                            tok.revoked_at ? "text-danger" : "text-success"
-                          }`}
-                        >
-                          {tok.revoked_at ? "Disconnected" : "Connected"}
-                        </span>
-                      </div>
-
-                      {!tok.revoked_at && (
-                        <button
-                          type="button"
-                          onClick={() => void handleRevokeToken(tok)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Disconnect
-                        </button>
-                      )}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+                      <Bot className="h-4 w-4" aria-hidden="true" />
                     </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap justify-between gap-2 text-muted">
-                        <span>
-                          Daily budget used:{" "}
-                          <span className="tabular-nums">
-                            {services.stroops.formatFriendlyAmount(
-                              tok.daily_spent_or_pending_stroops,
-                            )}{" "}
-                            / {services.stroops.formatFriendlyAmount(tok.daily_limit_stroops)} XLM
-                          </span>
-                        </span>
-                        <span className="tabular-nums">
-                          Max per request:{" "}
-                          {services.stroops.formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-well">
-                        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                      </div>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-semibold text-ink sm:text-lg">
+                        One-line AI setup
+                      </h2>
+                      <p className="text-xs text-muted">
+                        Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex &amp;
+                        OpenCode.
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-      </div>
 
-      {/* Tab 3: Connect New Assistant */}
-      <div {...sectionTabs.getTabPanelProps("new")} hidden={activeTab !== "new"}>
-      {activeTab === "new" && (
-        <section
-          className={`surface-sheet min-w-0 space-y-5 ${isCompact ? "p-4" : "space-y-6 p-6 sm:p-7"}`}
-        >
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
-                  <Bot className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-base font-semibold text-ink sm:text-lg">One-line AI setup</h2>
-                  <p className="text-xs text-muted">
-                    Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex &amp; OpenCode.
-                  </p>
-                </div>
-              </div>
-
-              {!extension && (
-                <a
-                  href="/agent-setup/prompt.md"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                >
-                  <span>View instructions</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              )}
-            </div>
-
-            <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 sm:p-5">
-              <p className="text-xs text-muted">
-                Paste this prompt into your AI assistant. It configures Turq MCP automatically and gives you a browser approval link, with no JSON or key copy-pasting.
-              </p>
-
-              <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-                <code
-                  data-testid="agent-setup-prompt"
-                  className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary wrap-anywhere"
-                  translate="no"
-                >
-                  {oneLinePrompt}
-                </code>
-                <button
-                  type="button"
-                  data-testid="copy-agent-setup-prompt-btn"
-                  onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                >
-                  {copiedKey === "one_line_prompt" ? (
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  {!extension && (
+                    <a
+                      href="/agent-setup/prompt.md"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    >
+                      <span>View instructions</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
                   )}
-                  {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
-                </button>
-              </div>
-
-              {extension && (
-                <form
-                  onSubmit={handleOpenPairing}
-                  noValidate
-                  className="border-t border-hairline pt-3.5"
-                >
-                  <FormField
-                    id="pairing-link-input"
-                    label="Pairing link or session ID"
-                    srOnlyLabel
-                    error={errors.pairingInput}
-                  >
-                    {(fieldProps) => (
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          {...fieldProps}
-                          ref={pairingInputRef}
-                          type="text"
-                          value={pairingInput}
-                          onChange={(e) => {
-                            setPairingInput(e.target.value);
-                            clearError("pairingInput");
-                          }}
-                          placeholder="Paste pairing link or pair_… ID"
-                          className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
-                            errors.pairingInput ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                        <button
-                          type="submit"
-                          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high"
-                        >
-                          <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                          Review pairing
-                        </button>
-                      </div>
-                    )}
-                  </FormField>
-                </form>
-              )}
-            </div>
-          </div>
-
-          <TechDetails
-            label="Manual setup (API key & JSON config)"
-            testId="manual-agent-setup-details"
-          >
-            <div className="space-y-5">
-              <form onSubmit={(e) => void handleCreateToken(e)} noValidate className="space-y-4">
-                <div
-                  className={`grid grid-cols-1 gap-4 ${
-                    isCompact ? "" : "sm:grid-cols-2 lg:grid-cols-4"
-                  }`}
-                >
-                  <div className={isCompact ? "" : "lg:col-span-2"}>
-                    <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
-                      Assistant name
-                    </label>
-                    <input
-                      id="agent-label"
-                      type="text"
-                      value={label}
-                      onChange={(e) => setLabel(e.target.value)}
-                      required
-                      className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-4 py-2.5 text-xs text-ink"
-                    />
-                  </div>
-
-                  <FormField
-                    id="agent-pertx"
-                    label="Max per request (XLM)"
-                    error={errors.perTx}
-                  >
-                    {(fieldProps) => (
-                      <input
-                        {...fieldProps}
-                        ref={perTxRef}
-                        type="text"
-                        inputMode="decimal"
-                        value={perTxXlm}
-                        onChange={(e) => {
-                          setPerTxXlm(e.target.value);
-                          clearError("perTx");
-                        }}
-                        className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
-                          errors.perTx ? "border-danger" : "border-input-border"
-                        }`}
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    id="agent-daily"
-                    label="Daily budget (XLM)"
-                    error={errors.daily}
-                  >
-                    {(fieldProps) => (
-                      <input
-                        {...fieldProps}
-                        ref={dailyRef}
-                        type="text"
-                        inputMode="decimal"
-                        value={dailyXlm}
-                        onChange={(e) => {
-                          setDailyXlm(e.target.value);
-                          clearError("daily");
-                        }}
-                        className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
-                          errors.daily ? "border-danger" : "border-input-border"
-                        }`}
-                      />
-                    )}
-                  </FormField>
                 </div>
 
-                <FieldsetGroup
-                  legend="What this assistant can do"
-                  error={errors.scopes}
-                >
-                  {ALL_SCOPES.map((item, idx) => (
-                    <label
-                      key={item.scope}
-                      htmlFor={`scope-${item.scope}`}
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1.5 text-xs text-ink sm:px-3.5"
+                <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 sm:p-5">
+                  <p className="text-xs text-muted">
+                    Paste this prompt into your AI assistant. It configures Turq MCP automatically
+                    and gives you a browser approval link, with no JSON or key copy-pasting.
+                  </p>
+
+                  <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                    <code
+                      data-testid="agent-setup-prompt"
+                      className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary wrap-anywhere"
+                      translate="no"
                     >
-                      <input
-                        ref={idx === 0 ? firstScopeRef : undefined}
-                        id={`scope-${item.scope}`}
-                        type="checkbox"
-                        checked={scopes.includes(item.scope)}
-                        onChange={() => toggleScope(item.scope)}
-                        className="h-3.5 w-3.5 accent-[var(--primary)]"
-                      />
-                      {item.label}
-                    </label>
-                  ))}
-                </FieldsetGroup>
-
-                {/* Dropdown-free Pill Selector for Access Expiration */}
-                <fieldset className="min-w-0 border-0 p-0">
-                  <legend className="mb-2 block text-xs font-medium text-ink">
-                    Access expires after
-                  </legend>
-                  <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-card p-1.5">
-                    {EXPIRATION_OPTIONS.map((opt) => {
-                      const active = ttlSeconds === opt.seconds;
-                      return (
-                        <label
-                          key={opt.seconds}
-                          className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
-                            active
-                              ? "bg-tab-active text-ink"
-                              : "text-muted hover:text-ink"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name={expirationGroupName}
-                            value={opt.seconds}
-                            checked={active}
-                            onChange={() => setTtlSeconds(opt.seconds)}
-                            className="sr-only"
-                          />
-                          <span>{opt.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <TechDetails
-                  label="Optional recipient &amp; app restrictions"
-                  detailsRef={restrictionsDetailsRef}
-                >
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <FormField
-                      id="agent-recipients"
-                      label="Only allow sending to (G… / C…)"
-                      error={errors.recipients}
-                    >
-                      {(fieldProps) => (
-                        <input
-                          {...fieldProps}
-                          ref={recipientsRef}
-                          type="text"
-                          value={allowedRecipientsText}
-                          onChange={(e) => {
-                            setAllowedRecipientsText(e.target.value);
-                            clearError("recipients");
-                          }}
-                          placeholder="Optional"
-                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
-                            errors.recipients ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField
-                      id="agent-contracts"
-                      label="Only allow apps (C…)"
-                      error={errors.contracts}
-                    >
-                      {(fieldProps) => (
-                        <input
-                          {...fieldProps}
-                          ref={contractsRef}
-                          type="text"
-                          value={allowedContractsText}
-                          onChange={(e) => {
-                            setAllowedContractsText(e.target.value);
-                            clearError("contracts");
-                          }}
-                          placeholder="Optional"
-                          className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
-                            errors.contracts ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </TechDetails>
-
-                <button
-                  type="submit"
-                  disabled={createBusy}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-                >
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  {createBusy ? "Generating connection key…" : "Create connection key"}
-                </button>
-              </form>
-
-              {issuedToken && (
-                <div
-                  data-testid="issued-token-panel"
-                  className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-4 sm:p-5"
-                >
-                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-primary">
-                        Connection key created (copy it now)
-                      </p>
-                      <p className="text-[11px] text-muted">
-                        For your safety, Turq only shows this secret key once. You can disconnect it anytime under Connected.
-                      </p>
-                    </div>
+                      {oneLinePrompt}
+                    </code>
                     <button
                       type="button"
-                      onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                      data-testid="copy-agent-setup-prompt-btn"
+                      onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                     >
-                      {copiedKey === "raw_token" ? (
+                      {copiedKey === "one_line_prompt" ? (
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
+                      {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
                     </button>
                   </div>
 
-                  <code
-                    data-testid="issued-raw-token"
-                    className="block break-all rounded-xl border border-hairline bg-well p-3.5 font-mono text-xs text-primary"
-                    translate="no"
-                  >
-                    {issuedToken.raw_token}
-                  </code>
-
-                  <div className="min-w-0 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div
-                        {...getToggleGroupProps("Configuration snippet format")}
-                        className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
+                  {extension && (
+                    <form
+                      onSubmit={handleOpenPairing}
+                      noValidate
+                      className="border-t border-hairline pt-3.5"
+                    >
+                      <FormField
+                        id="pairing-link-input"
+                        label="Pairing link or session ID"
+                        srOnlyLabel
+                        error={errors.pairingInput}
                       >
-                        {(
-                          [
-                            ["http", "Claude / Cursor JSON"],
-                            ["stdio", "Local Stdio Config"],
-                            ["cli", "Claude Code CLI"],
-                          ] as const
-                        ).map(([id, text]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            {...getToggleButtonProps(snippetTab === id)}
-                            onClick={() => setSnippetTab(id)}
-                            className={`rounded-full px-3 py-1 font-semibold ${
-                              snippetTab === id
-                                ? "bg-tab-active text-ink"
-                                : "text-muted hover:text-ink"
-                            }`}
-                          >
-                            {text}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleCopy(
-                            snippetTab === "http"
-                              ? httpConfigJson
-                              : snippetTab === "stdio"
-                                ? stdioConfigJson
-                                : cliCommand,
-                            "snippet",
-                          )
-                        }
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
-                      >
-                        {copiedKey === "snippet" ? (
-                          <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3 w-3" aria-hidden="true" />
+                        {(fieldProps) => (
+                          <div className="flex flex-col gap-2 sm:flex-row">
+                            <input
+                              {...fieldProps}
+                              ref={pairingInputRef}
+                              type="text"
+                              value={pairingInput}
+                              onChange={(e) => {
+                                setPairingInput(e.target.value);
+                                clearError("pairingInput");
+                              }}
+                              placeholder="Paste pairing link or pair_… ID"
+                              className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                                errors.pairingInput ? "border-danger" : "border-input-border"
+                              }`}
+                            />
+                            <button
+                              type="submit"
+                              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high"
+                            >
+                              <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                              Review pairing
+                            </button>
+                          </div>
                         )}
-                        Copy snippet
-                      </button>
-                    </div>
-                    <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink">
-                      {snippetTab === "http"
-                        ? httpConfigJson
-                        : snippetTab === "stdio"
-                          ? stdioConfigJson
-                          : cliCommand}
-                    </pre>
-                  </div>
+                      </FormField>
+                    </form>
+                  )}
                 </div>
-              )}
-            </div>
-          </TechDetails>
-        </section>
-      )}
-      </div>
+              </div>
+
+              <TechDetails
+                label="Manual setup (API key & JSON config)"
+                testId="manual-agent-setup-details"
+              >
+                <div className="space-y-5">
+                  <form
+                    onSubmit={(e) => void handleCreateToken(e)}
+                    noValidate
+                    className="space-y-4"
+                  >
+                    <div
+                      className={`grid grid-cols-1 gap-4 ${
+                        isCompact ? "" : "sm:grid-cols-2 lg:grid-cols-4"
+                      }`}
+                    >
+                      <div className={isCompact ? "" : "lg:col-span-2"}>
+                        <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
+                          Assistant name
+                        </label>
+                        <input
+                          id="agent-label"
+                          type="text"
+                          value={label}
+                          onChange={(e) => setLabel(e.target.value)}
+                          required
+                          className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-4 py-2.5 text-xs text-ink"
+                        />
+                      </div>
+
+                      <FormField
+                        id="agent-pertx"
+                        label="Max per request (XLM)"
+                        error={errors.perTx}
+                      >
+                        {(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            ref={perTxRef}
+                            type="text"
+                            inputMode="decimal"
+                            value={perTxXlm}
+                            onChange={(e) => {
+                              setPerTxXlm(e.target.value);
+                              clearError("perTx");
+                            }}
+                            className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
+                              errors.perTx ? "border-danger" : "border-input-border"
+                            }`}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField id="agent-daily" label="Daily budget (XLM)" error={errors.daily}>
+                        {(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            ref={dailyRef}
+                            type="text"
+                            inputMode="decimal"
+                            value={dailyXlm}
+                            onChange={(e) => {
+                              setDailyXlm(e.target.value);
+                              clearError("daily");
+                            }}
+                            className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
+                              errors.daily ? "border-danger" : "border-input-border"
+                            }`}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+
+                    <FieldsetGroup legend="What this assistant can do" error={errors.scopes}>
+                      {ALL_SCOPES.map((item, idx) => (
+                        <label
+                          key={item.scope}
+                          htmlFor={`scope-${item.scope}`}
+                          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1.5 text-xs text-ink sm:px-3.5"
+                        >
+                          <input
+                            ref={idx === 0 ? firstScopeRef : undefined}
+                            id={`scope-${item.scope}`}
+                            type="checkbox"
+                            checked={scopes.includes(item.scope)}
+                            onChange={() => toggleScope(item.scope)}
+                            className="h-3.5 w-3.5 accent-[var(--primary)]"
+                          />
+                          {item.label}
+                        </label>
+                      ))}
+                    </FieldsetGroup>
+
+                    {/* Dropdown-free Pill Selector for Access Expiration */}
+                    <fieldset className="min-w-0 border-0 p-0">
+                      <legend className="mb-2 block text-xs font-medium text-ink">
+                        Access expires after
+                      </legend>
+                      <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-card p-1.5">
+                        {EXPIRATION_OPTIONS.map((opt) => {
+                          const active = ttlSeconds === opt.seconds;
+                          return (
+                            <label
+                              key={opt.seconds}
+                              className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
+                                active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={expirationGroupName}
+                                value={opt.seconds}
+                                checked={active}
+                                onChange={() => setTtlSeconds(opt.seconds)}
+                                className="sr-only"
+                              />
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+
+                    <TechDetails
+                      label="Optional recipient &amp; app restrictions"
+                      detailsRef={restrictionsDetailsRef}
+                    >
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <FormField
+                          id="agent-recipients"
+                          label="Only allow sending to (G… / C…)"
+                          error={errors.recipients}
+                        >
+                          {(fieldProps) => (
+                            <input
+                              {...fieldProps}
+                              ref={recipientsRef}
+                              type="text"
+                              value={allowedRecipientsText}
+                              onChange={(e) => {
+                                setAllowedRecipientsText(e.target.value);
+                                clearError("recipients");
+                              }}
+                              placeholder="Optional"
+                              className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                                errors.recipients ? "border-danger" : "border-input-border"
+                              }`}
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField
+                          id="agent-contracts"
+                          label="Only allow apps (C…)"
+                          error={errors.contracts}
+                        >
+                          {(fieldProps) => (
+                            <input
+                              {...fieldProps}
+                              ref={contractsRef}
+                              type="text"
+                              value={allowedContractsText}
+                              onChange={(e) => {
+                                setAllowedContractsText(e.target.value);
+                                clearError("contracts");
+                              }}
+                              placeholder="Optional"
+                              className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                                errors.contracts ? "border-danger" : "border-input-border"
+                              }`}
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    </TechDetails>
+
+                    <button
+                      type="submit"
+                      disabled={createBusy}
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                    >
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      {createBusy ? "Generating connection key…" : "Create connection key"}
+                    </button>
+                  </form>
+
+                  {issuedToken && (
+                    <div
+                      data-testid="issued-token-panel"
+                      className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-4 sm:p-5"
+                    >
+                      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-primary">
+                            Connection key created (copy it now)
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            For your safety, Turq only shows this secret key once. You can
+                            disconnect it anytime under Connected.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                        >
+                          {copiedKey === "raw_token" ? (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
+                        </button>
+                      </div>
+
+                      <code
+                        data-testid="issued-raw-token"
+                        className="block break-all rounded-xl border border-hairline bg-well p-3.5 font-mono text-xs text-primary"
+                        translate="no"
+                      >
+                        {issuedToken.raw_token}
+                      </code>
+
+                      <div className="min-w-0 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div
+                            {...getToggleGroupProps("Configuration snippet format")}
+                            className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
+                          >
+                            {(
+                              [
+                                ["http", "Claude / Cursor JSON"],
+                                ["stdio", "Local Stdio Config"],
+                                ["cli", "Claude Code CLI"],
+                              ] as const
+                            ).map(([id, text]) => (
+                              <button
+                                key={id}
+                                type="button"
+                                {...getToggleButtonProps(snippetTab === id)}
+                                onClick={() => setSnippetTab(id)}
+                                className={`rounded-full px-3 py-1 font-semibold ${
+                                  snippetTab === id
+                                    ? "bg-tab-active text-ink"
+                                    : "text-muted hover:text-ink"
+                                }`}
+                              >
+                                {text}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopy(
+                                snippetTab === "http"
+                                  ? httpConfigJson
+                                  : snippetTab === "stdio"
+                                    ? stdioConfigJson
+                                    : cliCommand,
+                                "snippet",
+                              )
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
+                          >
+                            {copiedKey === "snippet" ? (
+                              <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            Copy snippet
+                          </button>
+                        </div>
+                        <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink">
+                          {snippetTab === "http"
+                            ? httpConfigJson
+                            : snippetTab === "stdio"
+                              ? stdioConfigJson
+                              : cliCommand}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </TechDetails>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

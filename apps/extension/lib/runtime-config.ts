@@ -117,14 +117,10 @@ export function subscribeEndpointsChanged(
   if (typeof browser === "undefined" || !browser.storage?.onChanged) {
     return () => {};
   }
-  const onChange = (
-    changes: Record<string, { newValue?: unknown }>,
-    areaName: string,
-  ) => {
+  const onChange = (changes: Record<string, { newValue?: unknown }>, areaName: string) => {
     if (areaName !== "local") return;
     const delta = changes[ENDPOINTS_STORAGE_KEY]?.newValue as
-      | Partial<RuntimeEndpointConfig>
-      | undefined;
+      Partial<RuntimeEndpointConfig> | undefined;
     if (delta && typeof delta === "object") {
       listener(setCachedEndpoints(delta));
     }

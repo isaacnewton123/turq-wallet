@@ -9,11 +9,7 @@ export const metadata: Metadata = {
 export default function SettingsPage() {
   return (
     <Suspense
-      fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">
-          Loading settings…
-        </div>
-      }
+      fallback={<div className="surface-sheet p-6 text-sm text-muted">Loading settings…</div>}
     >
       <SettingsView />
     </Suspense>

@@ -2,10 +2,10 @@
 
 ## Supported Versions
 
-| Version | Supported |
-| :--- | :--- |
-| `0.1.x` | Yes |
-| `< 0.1.0` | No |
+| Version   | Supported |
+| :-------- | :-------- |
+| `0.1.x`   | Yes       |
+| `< 0.1.0` | No        |
 
 ## Reporting a Vulnerability
 

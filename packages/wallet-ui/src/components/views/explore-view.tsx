@@ -57,7 +57,9 @@ export function ExploreView() {
   if (!identity) return null;
 
   return (
-    <div className={`mx-auto w-full min-w-0 max-w-[640px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}>
+    <div
+      className={`mx-auto w-full min-w-0 max-w-[640px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}
+    >
       <div className="space-y-0.5 sm:space-y-1">
         <h1
           className={

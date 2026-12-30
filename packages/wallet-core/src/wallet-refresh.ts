@@ -93,7 +93,8 @@ export function createSseRefreshScheduler(
   options: SseRefreshSchedulerOptions,
 ): SseRefreshScheduler {
   const debounceMs = options.debounceMs ?? SSE_REFRESH_DEBOUNCE_MS;
-  const doc = options.doc !== undefined ? options.doc : typeof document !== "undefined" ? document : null;
+  const doc =
+    options.doc !== undefined ? options.doc : typeof document !== "undefined" ? document : null;
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingWhileHidden = false;

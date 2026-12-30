@@ -21,15 +21,15 @@ NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 
 ## Scripts
 
-| Command | Description |
-| :--- | :--- |
-| `pnpm dev` | Start dev server on `http://localhost:3000` |
-| `pnpm build` | Build production Next.js bundle |
-| `pnpm lint` | Run ESLint |
-| `pnpm typecheck` | Run `next typegen` and `tsc --noEmit` |
-| `pnpm test:unit` | Run Vitest unit & WASM tests |
-| `pnpm test:e2e` | Run `e2e` suite against port `3100` (starts mock Stellar Testnet + `turq-server` binary via `e2e.config.ts`) |
-| `pnpm mock:stellar` | Start standalone offline mock Stellar Testnet RPC/Horizon/Friendbot server |
+| Command             | Description                                                                                                  |
+| :------------------ | :----------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Start dev server on `http://localhost:3000`                                                                  |
+| `pnpm build`        | Build production Next.js bundle                                                                              |
+| `pnpm lint`         | Run ESLint                                                                                                   |
+| `pnpm typecheck`    | Run `next typegen` and `tsc --noEmit`                                                                        |
+| `pnpm test:unit`    | Run Vitest unit & WASM tests                                                                                 |
+| `pnpm test:e2e`     | Run `e2e` suite against port `3100` (starts mock Stellar Testnet + `turq-server` binary via `e2e.config.ts`) |
+| `pnpm mock:stellar` | Start standalone offline mock Stellar Testnet RPC/Horizon/Friendbot server                                   |
 
 For production-mode E2E (matching CI, zero external keys required):
 

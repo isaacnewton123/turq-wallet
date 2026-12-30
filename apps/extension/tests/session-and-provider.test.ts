@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  mirrorPublicIdentity,
-  PUBLIC_IDENTITY_STORAGE_KEY,
-} from "@/lib/crypto/identity-mirror";
+import { mirrorPublicIdentity, PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
 import { CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
 import {
   isAllowedDappOrigin,
@@ -64,7 +61,10 @@ describe("extension session seal and origin checks", () => {
       await unsealSessionPassphrase({ ...envelope, publicKeyHex: "cd".repeat(1952) }, now + 30_000),
     ).toBeNull();
     expect(
-      await unsealSessionPassphrase({ ...envelope, expiresAt: envelope.expiresAt + 60_000 }, now + 30_000),
+      await unsealSessionPassphrase(
+        { ...envelope, expiresAt: envelope.expiresAt + 60_000 },
+        now + 30_000,
+      ),
     ).toBeNull();
   });
 
@@ -780,4 +780,3 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });
 });
-

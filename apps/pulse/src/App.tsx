@@ -621,7 +621,8 @@ export default function App() {
             {(["xlm", "usdc"] as const).map((key) => {
               const cfg = VAULT_ASSETS[key];
               const vaultBal = key === "xlm" ? balances.vaultXlmStroops : balances.vaultUsdcStroops;
-              const walletBal = key === "xlm" ? balances.walletXlmStroops : balances.walletUsdcStroops;
+              const walletBal =
+                key === "xlm" ? balances.walletXlmStroops : balances.walletUsdcStroops;
               const selected = vaultAsset === key;
               return (
                 <button
@@ -648,7 +649,8 @@ export default function App() {
                       {account ? formatBalanceDisplay(vaultBal) : "—"}
                     </p>
                     <p className="mt-0.5 text-[11px] text-muted">
-                      Saved · Wallet: {account ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}` : "—"}
+                      Saved · Wallet:{" "}
+                      {account ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}` : "—"}
                     </p>
                   </div>
                 </button>
@@ -680,7 +682,9 @@ export default function App() {
                 data-testid="pulse-action-withdraw"
                 onClick={() => setVaultAction("withdraw")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
-                  vaultAction === "withdraw" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                  vaultAction === "withdraw"
+                    ? "bg-tab-active text-ink"
+                    : "text-muted hover:text-ink"
                 }`}
               >
                 Withdraw
@@ -690,7 +694,9 @@ export default function App() {
             <span className="font-mono text-xs text-muted">
               Available:{" "}
               <span className="text-ink">
-                {account ? `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}` : "Connect wallet"}
+                {account
+                  ? `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`
+                  : "Connect wallet"}
               </span>
             </span>
           </div>

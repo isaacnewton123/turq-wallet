@@ -6,26 +6,26 @@
 
 ## 1. Visual Identity
 
-Turq (*Turing + Quantum*) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app supports both a deep-slate **dark theme** (default) and a porcelain **light theme**.
+Turq (_Turing + Quantum_) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app supports both a deep-slate **dark theme** (default) and a porcelain **light theme**.
 
 ### Color Palette Tokens (`packages/wallet-ui/src/styles/base.css`)
 
 Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/base.css` and are imported by both `apps/web/src/app/globals.css` and `apps/extension/assets/globals.css` (`@import "@turq/wallet-ui/styles/base.css";`).
 
-| CSS Token | Dark Mode | Light Mode | Usage |
-| :--- | :--- | :--- | :--- |
-| `--surface` | `#0b0f14` | `#f5f7fa` | Root viewport canvas |
-| `--surface-card` | `#11161d` | `#ffffff` | Primary cards, sheets, dialogs |
-| `--surface-well` | `#171e27` | `#edf1f6` | Recessed inputs, pills, nested rows |
-| `--outline-variant` | `rgba(255, 255, 255, 0.1)` | `rgba(15, 23, 32, 0.1)` | `1px` structural borders and dividers |
-| `--input-border` | `#64748b` | `#6b7c8e` | Form input and control borders |
-| `--primary` | `#38bdf8` | `#0369a1` | Primary buttons, active highlights, links |
-| `--accent` | `#38bdf8` | `#0ea5e9` | Secondary accent highlights |
-| `--success` | `#34d399` | `#047857` | Live Testnet dot, active assistant indicator, and success states |
-| `--on-surface` | `#f1f5f9` | `#0f1720` | Primary headings, balances, body copy |
-| `--on-surface-variant` | `#94a3b8` | `#526273` | Secondary labels and metadata |
-| `--warning` | `#fbbf24` | `#92400e` | Risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `AUTH_CLAWBACK_ENABLED`) |
-| `--error` | `#fb7185` | `#be123c` | `EXPOSED_ACTIVE_ED25519`, paused wallet, emergency pause, validation errors |
+| CSS Token              | Dark Mode                  | Light Mode              | Usage                                                                        |
+| :--------------------- | :------------------------- | :---------------------- | :--------------------------------------------------------------------------- |
+| `--surface`            | `#0b0f14`                  | `#f5f7fa`               | Root viewport canvas                                                         |
+| `--surface-card`       | `#11161d`                  | `#ffffff`               | Primary cards, sheets, dialogs                                               |
+| `--surface-well`       | `#171e27`                  | `#edf1f6`               | Recessed inputs, pills, nested rows                                          |
+| `--outline-variant`    | `rgba(255, 255, 255, 0.1)` | `rgba(15, 23, 32, 0.1)` | `1px` structural borders and dividers                                        |
+| `--input-border`       | `#64748b`                  | `#6b7c8e`               | Form input and control borders                                               |
+| `--primary`            | `#38bdf8`                  | `#0369a1`               | Primary buttons, active highlights, links                                    |
+| `--accent`             | `#38bdf8`                  | `#0ea5e9`               | Secondary accent highlights                                                  |
+| `--success`            | `#34d399`                  | `#047857`               | Live Testnet dot, active assistant indicator, and success states             |
+| `--on-surface`         | `#f1f5f9`                  | `#0f1720`               | Primary headings, balances, body copy                                        |
+| `--on-surface-variant` | `#94a3b8`                  | `#526273`               | Secondary labels and metadata                                                |
+| `--warning`            | `#fbbf24`                  | `#92400e`               | Risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `AUTH_CLAWBACK_ENABLED`) |
+| `--error`              | `#fb7185`                  | `#be123c`               | `EXPOSED_ACTIVE_ED25519`, paused wallet, emergency pause, validation errors  |
 
 > **Tailwind Utility Aliases:** `@theme inline` in `packages/wallet-ui/src/styles/base.css` maps these tokens to Tailwind v4 color aliases — including `--color-card` (`bg-card`), `--color-hairline` (`border-hairline`), `--color-input-border` (`border-input-border`), `--color-ink` (`text-ink`), `--color-muted` (`text-muted`), `--color-caution` (`text-caution`), and `--color-danger` (`text-danger`) — so components use semantic utility classes backed by the same variables.
 

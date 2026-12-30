@@ -115,7 +115,8 @@ export interface WalletActionsContextValue {
 }
 
 export interface WalletContextValue
-  extends WalletAuthContextValue,
+  extends
+    WalletAuthContextValue,
     WalletDataContextValue,
     WalletUiContextValue,
     WalletActionsContextValue {}
@@ -414,7 +415,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         endpointsRef.current = loaded;
         setEndpoints(loaded);
       }
-      const [, snapRes] = await Promise.all([refreshHealth().catch(() => undefined), statusPromise]);
+      const [, snapRes] = await Promise.all([
+        refreshHealth().catch(() => undefined),
+        statusPromise,
+      ]);
       if (!active) return;
       if (snapRes.status === "fulfilled") {
         identityRef.current = snapRes.value.identity;
@@ -752,8 +756,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const currentAccountInfo = accountInfoRef.current;
     const factoryMismatch = Boolean(
       currentIdentity.factory_contract_id &&
-        currentFactoryId &&
-        currentIdentity.factory_contract_id !== currentFactoryId,
+      currentFactoryId &&
+      currentIdentity.factory_contract_id !== currentFactoryId,
     );
     const undeployedOrUnregistered =
       factoryMismatch ||
@@ -791,14 +795,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         },
       },
     );
-  }, [
-    announceNotice,
-    deployCurrentAccount,
-    isApiError,
-    refreshWalletData,
-    stroops,
-    turqApi,
-  ]);
+  }, [announceNotice, deployCurrentAccount, isApiError, refreshWalletData, stroops, turqApi]);
 
   const requestTxApproval = useCallback((input: UserApprovalInput) => {
     return new Promise<SponsorTxResponse | null>((resolve) => {

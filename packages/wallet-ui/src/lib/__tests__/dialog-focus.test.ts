@@ -140,7 +140,10 @@ class MockDocument {
   }
 
   querySelector(selector: string): MockElement | null {
-    const find = (node: MockElement, predicate: (el: MockElement) => boolean): MockElement | null => {
+    const find = (
+      node: MockElement,
+      predicate: (el: MockElement) => boolean,
+    ): MockElement | null => {
       for (const child of node.children) {
         if (predicate(child)) return child;
         const nested = find(child, predicate);
@@ -163,7 +166,10 @@ class MockDocument {
   }
 }
 
-function makeKeyEvent(key: string, options: { shiftKey?: boolean; defaultPrevented?: boolean } = {}) {
+function makeKeyEvent(
+  key: string,
+  options: { shiftKey?: boolean; defaultPrevented?: boolean } = {},
+) {
   const preventDefault = vi.fn();
   const stopPropagation = vi.fn();
   return {
@@ -371,19 +377,13 @@ describe("dialog focus utilities", () => {
     main.appendChild(trigger);
     doc.body.appendChild(main);
 
-    const restored1 = restoreFocus(
-      trigger as unknown as Element,
-      doc as unknown as Document,
-    );
+    const restored1 = restoreFocus(trigger as unknown as Element, doc as unknown as Document);
     expect(restored1).toBe(trigger);
     expect(doc.activeElement).toBe(trigger);
 
     // Trigger removed from DOM -> fallback to main h1
     trigger.remove();
-    const restored2 = restoreFocus(
-      trigger as unknown as Element,
-      doc as unknown as Document,
-    );
+    const restored2 = restoreFocus(trigger as unknown as Element, doc as unknown as Document);
     expect(restored2).toBe(heading);
     expect(heading.getAttribute("tabindex")).toBe("-1");
     expect(doc.activeElement).toBe(heading);
