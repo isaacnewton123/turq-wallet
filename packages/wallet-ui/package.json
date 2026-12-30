@@ -8,6 +8,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
     "./context/wallet-context": "./src/context/wallet-context.tsx",
@@ -40,6 +41,7 @@
     "./views/portfolio-view": "./src/components/views/portfolio-view.tsx",
     "./views/send-sign-view": "./src/components/views/send-sign-view.tsx",
     "./views/settings-view": "./src/components/views/settings-view.tsx",
+    "./styles/a11y.css": "./src/styles/a11y.css",
     "./styles/base.css": "./src/styles/base.css"
   },
   "scripts": {

@@ -1,7 +1,7 @@
+import { StatusBanner } from "@turq/wallet-ui/primitives";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { StatusBanner } from "../../components/status-banner";
 
 describe("Pulse StatusBanner", () => {
   it("renders alert role and assertive live region for tone='alert'", () => {

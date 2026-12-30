@@ -1,0 +1,45 @@
+@utility touch-target-24 {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--primary-container, var(--on-secondary-container));
+  color: var(--on-primary-container, var(--on-primary));
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+html.dark .skip-link,
+.dark .skip-link {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  padding: 0.5rem 1rem;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}

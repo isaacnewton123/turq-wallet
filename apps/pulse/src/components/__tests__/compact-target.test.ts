@@ -1,12 +1,12 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
 import {
   COMPACT_TEXT_LINK_CLASS,
   CompactTextButton,
   CompactTextLink,
   compactTextLinkClassName,
-} from "../compact-target";
+} from "@turq/wallet-ui/primitives";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
 
 describe("pulse 24px hit-target compact primitives", () => {
   it("renders CompactTextButton with touch-target-24", () => {

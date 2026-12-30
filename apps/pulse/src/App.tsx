@@ -10,11 +10,16 @@ import {
   Sun,
   Wallet,
 } from "lucide-react";
+import {
+  CompactTextButton,
+  CompactTextLink,
+  SkipLink,
+  StatusBanner,
+  getToggleButtonProps,
+  getToggleGroupProps,
+  useDisclosurePopover,
+} from "@turq/wallet-ui/primitives";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CompactTextButton, CompactTextLink } from "./components/compact-target";
-import { SkipLink } from "./components/skip-link";
-import { StatusBanner } from "./components/status-banner";
-import { getToggleButtonProps, getToggleGroupProps } from "./lib/a11y-controls";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -41,7 +46,6 @@ import {
   waitForExtensionProvider,
   type WalletConnectionMode,
 } from "./lib/turq-wallet-client";
-import { useDisclosurePopover } from "./lib/use-disclosure-popover";
 import type { TurqAccount } from "./vite-env";
 
 type VaultAction = "deposit" | "withdraw";
@@ -393,7 +397,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-surface text-ink">
-      <SkipLink />
+      <SkipLink label="Skip to main content" />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">

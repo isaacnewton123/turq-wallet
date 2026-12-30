@@ -132,6 +132,21 @@ export { SendSignView } from "./components/views/send-sign-view";
 export { SettingsView } from "./components/views/settings-view";
 
 export {
+  buildTabId,
+  buildTabPanelId,
+  getToggleButtonProps,
+  getToggleGroupProps,
+  handleRovingTabKeyDown,
+  resolveRovingIndex,
+  useRovingTablist,
+  type RovingKey,
+  type RovingKeyEventLike,
+  type RovingTabPanelProps,
+  type RovingTabProps,
+  type UseRovingTablistOptions,
+} from "./lib/a11y-controls";
+
+export {
   bindDisclosurePopoverEvents,
   getDisclosurePopoverProps,
   getDisclosureTriggerProps,

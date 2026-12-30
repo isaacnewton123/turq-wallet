@@ -270,6 +270,9 @@ importers:
       '@turq/wallet-core':
         specifier: workspace:*
         version: link:../../packages/wallet-core
+      '@turq/wallet-ui':
+        specifier: workspace:*
+        version: link:../../packages/wallet-ui
       lucide-react:
         specifier: ^1.93.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
