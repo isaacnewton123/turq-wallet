@@ -131,3 +131,10 @@
   border: 1px solid var(--hairline);
   background-color: var(--card);
 }
+
+@media (forced-colors: active) {
+  .pulse-sheet {
+    background-color: Canvas;
+    border: 1px solid ButtonBorder;
+  }
+}

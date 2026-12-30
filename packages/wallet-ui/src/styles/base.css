@@ -140,6 +140,13 @@ body {
   border-radius: 1.5rem;
 }
 
+@media (forced-colors: active) {
+  .surface-sheet {
+    background-color: Canvas;
+    border: 1px solid ButtonBorder;
+  }
+}
+
 .font-mono,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
@@ -233,17 +240,8 @@ h3 {
   }
 }
 
-.turq-toast-enter {
-  animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@media (prefers-reduced-motion: no-preference) {
+  .turq-toast-enter {
+    animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
