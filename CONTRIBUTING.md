@@ -6,13 +6,13 @@ Thank you for helping improve Turq Wallet. Follow these steps to set up your env
 
 Required tools:
 
-- Rust `1.91+` with targets `wasm32v1-none` and `wasm32-unknown-unknown`
+- Rust via `rustup` (toolchain, `wasm32v1-none`/`wasm32-unknown-unknown` targets, and `rustfmt`/`clippy` components are pinned in `rust-toolchain.toml`; minimum workspace MSRV is `1.91`)
 - Stellar CLI `30.0.0+`
 - `wasm-pack` `0.13+`
 - Node.js `22+` and `pnpm`
 
 ```bash
-rustup target add wasm32v1-none wasm32-unknown-unknown
+rustup show active-toolchain # installs the pinned toolchain, targets, and components from rust-toolchain.toml
 pnpm install
 stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
