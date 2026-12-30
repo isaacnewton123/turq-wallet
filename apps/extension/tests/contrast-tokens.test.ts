@@ -136,4 +136,29 @@ describe("apps/extension CSS theme token WCAG 2.2 AA contrast", () => {
       });
     });
   }
+
+  it("does not apply low-contrast alpha or hairline overrides in agents-view inputs or soroban-auth-review labels", () => {
+    const agentsViewPath = resolve(
+      currentDir,
+      "../../../packages/wallet-ui/src/components/views/agents-view.tsx",
+    );
+    const agentsViewSource = readFileSync(agentsViewPath, "utf8");
+    const inputTags = agentsViewSource.match(/<input\b[\s\S]*?\/>/g) ?? [];
+    expect(inputTags.length).toBeGreaterThan(0);
+    for (const tag of inputTags) {
+      expect(tag).not.toMatch(/placeholder:text-muted\//);
+      expect(tag).not.toMatch(/\bborder-hairline\b/);
+    }
+
+    const reviewFiles = [
+      resolve(currentDir, "../components/soroban-auth-review.tsx"),
+      resolve(currentDir, "../../web/src/components/soroban-auth-review.tsx"),
+    ];
+    for (const filePath of reviewFiles) {
+      const source = readFileSync(filePath, "utf8");
+      expect(source, `${filePath} must not use alpha-dimmed text-muted/`).not.toMatch(
+        /\btext-muted\//,
+      );
+    }
+  });
 });

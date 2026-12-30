@@ -84,7 +84,7 @@ function SubInvocationTree({
               <ol className="mt-1.5 space-y-0.5 font-mono text-[10px] text-muted">
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="break-words [overflow-wrap:anywhere]">
-                    <span className="text-muted/75">#{argIdx + 1}:</span>{" "}
+                    <span className="text-muted">#{argIdx + 1}:</span>{" "}
                     <span className="text-ink">{arg}</span>
                   </li>
                 ))}
