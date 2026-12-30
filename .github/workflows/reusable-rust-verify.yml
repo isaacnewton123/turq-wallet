@@ -1,0 +1,79 @@
+name: Reusable Rust Verification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  STELLAR_CLI_VERSION: "30.1.0"
+
+jobs:
+  rust-lint-and-test:
+    name: Rust Lint, Unit & Browser WASM Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32v1-none
+          components: rustfmt,clippy
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: rust-lint-and-test
+
+      - name: Ensure native TLS system headers
+        run: |
+          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: wasm-pack
+
+      - name: Setup Chrome and Chromedriver
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+        with:
+          chrome-version: stable
+          install-chromedriver: true
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Build Soroban contract WASMs for workspace tests
+        run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked
+
+      - name: Clippy (workspace native targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Clippy (turq-crypto browser WASM target)
+        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
+
+      - name: Run workspace unit, KAT, Soroban, and property tests
+        run: cargo test --workspace --locked
+
+      - name: Run turq-crypto tests in headless Chrome
+        run: |
+          CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
+          CHROMEDRIVER_PATH="${{ steps.setup-chrome.outputs.chromedriver-path }}"
+          "$CHROME_PATH" --version
+          "$CHROMEDRIVER_PATH" --version
+          WEBDRIVER_JSON="$RUNNER_TEMP/webdriver.json"
+          jq -n --arg bin "$CHROME_PATH" '{
+            "goog:chromeOptions": {
+              "binary": $bin,
+              "args": ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
+            }
+          }' > "$WEBDRIVER_JSON"
+          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$WEBDRIVER_JSON" \
+            wasm-pack test --headless --chrome --chromedriver "$CHROMEDRIVER_PATH" crates/turq-crypto

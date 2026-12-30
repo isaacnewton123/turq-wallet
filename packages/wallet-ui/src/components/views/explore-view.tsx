@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Search, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { DappEntry } from "../../types";
@@ -17,6 +17,9 @@ export function ExploreView() {
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchErrorId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -75,54 +78,83 @@ export function ExploreView() {
 
       <search aria-label="Search and open dApp site" className="surface-sheet block p-3 sm:p-3.5">
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             const raw = searchQuery.trim();
-            if (!raw) return;
+            if (!raw) {
+              setSearchError("Enter an app name or website URL to open.");
+              searchInputRef.current?.focus();
+              return;
+            }
             try {
               const candidate = /^https?:\/\//i.test(raw)
                 ? raw
                 : `https://${raw.replace(/\s+/g, "")}`;
               const parsed = new URL(candidate);
               if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-                announceNotice("error", "Only http:// or https:// app URLs can be opened.");
+                const msg = "Only http:// or https:// app URLs can be opened.";
+                setSearchError(msg);
+                announceNotice("error", msg);
+                searchInputRef.current?.focus();
                 return;
               }
+              setSearchError(null);
               window.open(parsed.toString(), "_blank", "noopener,noreferrer");
             } catch {
-              announceNotice(
-                "error",
-                "Enter a valid domain or URL (for example, pulse.turqwallet.xyz).",
-              );
+              const msg = "Enter a valid domain or URL (for example, pulse.turqwallet.xyz).";
+              setSearchError(msg);
+              announceNotice("error", msg);
+              searchInputRef.current?.focus();
             }
           }}
-          className={`flex gap-2 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:items-center"}`}
         >
-          <div className="relative flex min-w-0 w-full items-center sm:flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted"
-              aria-hidden="true"
-            />
-            <label htmlFor="dapp-search-input" className="sr-only">
-              Search apps or enter site URL
-            </label>
-            <input
-              id="dapp-search-input"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search apps or paste a URL"
-              className="w-full rounded-full border border-input-border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted sm:py-2.5 sm:pr-4 sm:text-sm"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={!searchQuery.trim()}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-40 sm:h-10 sm:px-5"
+          <div
+            className={`flex gap-2 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:items-center"}`}
           >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            Open
-          </button>
+            <div className="relative flex min-w-0 w-full items-center sm:flex-1">
+              <Search
+                className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted"
+                aria-hidden="true"
+              />
+              <label htmlFor="dapp-search-input" className="sr-only">
+                Search apps or enter site URL
+              </label>
+              <input
+                ref={searchInputRef}
+                id="dapp-search-input"
+                name="query"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (searchError) setSearchError(null);
+                }}
+                placeholder="Search apps or paste a URL"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="search"
+                required
+                aria-invalid={Boolean(searchError)}
+                aria-describedby={searchError ? searchErrorId : undefined}
+                className={`w-full rounded-full border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted sm:py-2.5 sm:pr-4 sm:text-sm ${
+                  searchError ? "border-danger" : "border-input-border"
+                }`}
+              />
+            </div>
+            <button
+              type="submit"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-10 sm:px-5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Open
+            </button>
+          </div>
+          {searchError && (
+            <p id={searchErrorId} role="alert" className="mt-2 px-1 text-xs text-danger">
+              {searchError}
+            </p>
+          )}
         </form>
       </search>
 

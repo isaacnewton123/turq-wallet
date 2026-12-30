@@ -5,6 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { usePlatformAdapter, usePlatformServices } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
+import { PasswordInput } from "./password-input";
 
 interface ReviewCardProps {
   title: string;
@@ -179,6 +180,7 @@ export function ReviewTwoButtonFooter({
   onCancel,
   confirmLabel,
   onConfirm,
+  confirmForm,
   cancelDisabled = false,
   confirmDisabled = false,
   confirmDanger = false,
@@ -188,7 +190,8 @@ export function ReviewTwoButtonFooter({
   cancelLabel: string;
   onCancel: () => void;
   confirmLabel: string;
-  onConfirm: () => void;
+  onConfirm?: () => void;
+  confirmForm?: string;
   cancelDisabled?: boolean;
   confirmDisabled?: boolean;
   confirmDanger?: boolean;
@@ -207,9 +210,10 @@ export function ReviewTwoButtonFooter({
         {cancelLabel}
       </button>
       <button
-        type="button"
+        type={confirmForm ? "submit" : "button"}
+        form={confirmForm}
         data-testid={confirmTestId}
-        onClick={onConfirm}
+        onClick={confirmForm ? undefined : onConfirm}
         disabled={confirmDisabled}
         className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 sm:h-11 ${
           confirmDanger
@@ -307,10 +311,10 @@ export function ReviewInlineGateCard({
             >
               Password
             </label>
-            <input
+            <PasswordInput
               ref={passphraseRef}
               id="review-unlock-passphrase"
-              type="password"
+              name="password"
               value={passphrase}
               onChange={(e) => {
                 setPassphrase(e.target.value);
@@ -318,6 +322,7 @@ export function ReviewInlineGateCard({
               }}
               required
               autoComplete="current-password"
+              enterKeyHint="go"
               autoFocus
               aria-invalid={Boolean(error)}
               aria-describedby={error ? errorId : undefined}

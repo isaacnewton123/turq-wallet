@@ -222,6 +222,20 @@ select option {
   color: var(--on-surface);
 }
 
+input:user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: var(--error);
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(1rem, 1em);
+  }
+}
+
 .turq-progress {
   appearance: none;
   -webkit-appearance: none;

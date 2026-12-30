@@ -15,10 +15,10 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../context/wallet-context";
-import { useDisclosurePopover } from "../lib/use-disclosure-popover";
+import { bindPopoverFallbackPositioning, hideNativePopover } from "../lib/popover-position";
 import { useTurqTheme } from "./theme-toggle";
 
 export function AccountMenu() {
@@ -31,9 +31,30 @@ export function AccountMenu() {
   const { theme, preference, toggleTheme } = useTurqTheme();
   const { stroops } = services;
 
-  const { open, close, containerRef, triggerRef, triggerProps, popoverProps } =
-    useDisclosurePopover();
+  const popoverBaseId = useId();
+  const triggerId = `${popoverBaseId}-trigger`;
+  const popoverId = `${popoverBaseId}-popover`;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const hasIdentity = Boolean(identity);
+
+  useEffect(() => {
+    if (!hasIdentity) return;
+    const popover = popoverRef.current;
+    const trigger = triggerRef.current;
+    if (!popover || !trigger) return;
+    return bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      onOpenChange: setOpen,
+    });
+  }, [hasIdentity]);
+
+  const close = useCallback((options?: { restoreFocus?: boolean }) => {
+    hideNativePopover(popoverRef.current, options?.restoreFocus ? triggerRef.current : null);
+  }, []);
 
   if (!identity) return null;
 
@@ -61,12 +82,16 @@ export function AccountMenu() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div>
       <button
         ref={triggerRef}
-        {...triggerProps}
+        id={triggerId}
+        type="button"
+        popoverTarget={popoverId}
+        aria-controls={popoverId}
+        aria-expanded={open}
         data-testid="account-menu-trigger"
-        className={`inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
+        className={`turq-account-menu-trigger inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
           isCompact ? "h-8 gap-1.5 pl-1 pr-2" : "h-10 max-w-[calc(100vw-8.5rem)] gap-2 pl-1.5 pr-3"
         }`}
       >
@@ -99,181 +124,183 @@ export function AccountMenu() {
         />
       </button>
 
-      {open && (
-        <div
-          {...popoverProps}
-          data-testid="account-menu-dropdown"
-          className={`surface-sheet absolute right-0 z-50 p-2 ${
-            isCompact
-              ? "top-10 w-64 max-w-[calc(100vw-1.5rem)] shadow-none"
-              : "top-12 w-72 max-w-[calc(100vw-2rem)]"
-          }`}
-        >
-          <div className="mb-1 rounded-2xl bg-well p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-ink">Main Wallet</span>
+      <div
+        ref={popoverRef}
+        id={popoverId}
+        popover="auto"
+        role="region"
+        aria-labelledby={triggerId}
+        data-testid="account-menu-dropdown"
+        className={`turq-disclosure-popover turq-account-menu-popover surface-sheet p-2 text-ink ${
+          isCompact
+            ? "w-64 max-w-[calc(100vw-1.5rem)] shadow-none"
+            : "w-72 max-w-[calc(100vw-2rem)]"
+        }`}
+      >
+        <div className="mb-1 rounded-2xl bg-well p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">Main Wallet</span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                isFrozen
+                  ? "bg-danger-container text-on-danger-container"
+                  : "bg-secondary-container text-on-secondary-container"
+              }`}
+            >
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  isFrozen
-                    ? "bg-danger-container text-on-danger-container"
-                    : "bg-secondary-container text-on-secondary-container"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${isFrozen ? "bg-danger" : "bg-success"}`}
-                />
-                {isFrozen ? "Paused" : "Testnet"}
-              </span>
-            </div>
-
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="font-mono text-xs text-muted" translate="no">
-                {stroops.truncateStrKey(identity.c_address, isCompact ? 5 : 6, isCompact ? 4 : 6)}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <a
-                  href={stroops.stellarExpertContractUrl(identity.c_address)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => close({ restoreFocus: true })}
-                  className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
-                >
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  <span>Explorer</span>
-                  <span className="sr-only">{" for smart account on StellarExpert"}</span>
-                </a>
-                <button
-                  type="button"
-                  data-testid="account-menu-copy"
-                  onClick={() => void handleCopyAddress()}
-                  className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                >
-                  {copied ? (
-                    <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
-                  )}
-                  <span>{copied ? "Copied" : "Copy"}</span>
-                  <span className="sr-only">{` wallet address ${identity.c_address}`}</span>
-                </button>
-              </div>
-            </div>
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${isFrozen ? "bg-danger" : "bg-success"}`}
+              />
+              {isFrozen ? "Paused" : "Testnet"}
+            </span>
           </div>
 
-          <button
-            type="button"
-            data-testid="menu-receive-qr"
-            onClick={() => {
-              close({ restoreFocus: true });
-              openReceiveModal();
-            }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-          >
-            <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>Receive QR code</span>
-          </button>
-
-          {extension?.openFullTab && surface !== "tab" && (
-            <button
-              type="button"
-              data-testid="menu-open-full-tab"
-              onClick={() => {
-                close({ restoreFocus: true });
-                void extension.openFullTab?.(fullPath);
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-            >
-              <Maximize2 className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>Open full view</span>
-            </button>
-          )}
-
-          {extension?.connectedSites && (
-            <button
-              type="button"
-              data-testid="menu-connected-sites"
-              onClick={() => {
-                close({ restoreFocus: true });
-                push("/settings?section=sites");
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-            >
-              <Globe className="h-4 w-4 text-muted" aria-hidden="true" />
-              <span>Connected websites</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-testid="menu-theme-toggle"
-            onClick={toggleTheme}
-            className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-          >
-            <span className="inline-flex items-center gap-2.5">
-              {isDark ? (
-                <Sun className="h-4 w-4 text-primary" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
-              )}
-              <span>Appearance</span>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="font-mono text-xs text-muted" translate="no">
+              {stroops.truncateStrKey(identity.c_address, isCompact ? 5 : 6, isCompact ? 4 : 6)}
             </span>
-            <span className="rounded-full bg-well px-2 py-0.5 text-[11px] text-muted">
-              {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="menu-wallet-tour"
-            onClick={handleOpenTour}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-          >
-            <HelpCircle className="h-4 w-4 text-muted" aria-hidden="true" />
-            <span>Wallet tour</span>
-          </button>
-
-          <Link
-            href="/settings"
-            data-testid="menu-settings-link"
-            onClick={() => close({ restoreFocus: true })}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-          >
-            <Settings className="h-4 w-4 text-muted" aria-hidden="true" />
-            <span>Settings</span>
-          </Link>
-
-          <div className="my-1 border-t border-hairline" />
-
-          <button
-            type="button"
-            data-testid="menu-emergency-pause"
-            onClick={() => {
-              close({ restoreFocus: true });
-              openFreezeModal();
-            }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 hover:bg-well ${
-              isFrozen ? "text-primary" : "text-danger"
-            }`}
-          >
-            <AlertOctagon className="h-4 w-4" aria-hidden="true" />
-            <span>{isFrozen ? "Unpause wallet" : "Emergency pause"}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="menu-lock-wallet"
-            onClick={() => {
-              close({ restoreFocus: true });
-              void lock();
-            }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-muted transition-colors duration-150 hover:bg-well hover:text-ink"
-          >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            <span>Lock wallet</span>
-          </button>
+            <div className="flex items-center gap-1.5">
+              <a
+                href={stroops.stellarExpertContractUrl(identity.c_address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => close({ restoreFocus: true })}
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                <span>Explorer</span>
+                <span className="sr-only">{" for smart account on StellarExpert"}</span>
+              </a>
+              <button
+                type="button"
+                data-testid="account-menu-copy"
+                onClick={() => void handleCopyAddress()}
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+              >
+                {copied ? (
+                  <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
+                )}
+                <span>{copied ? "Copied" : "Copy"}</span>
+                <span className="sr-only">{` wallet address ${identity.c_address}`}</span>
+              </button>
+            </div>
+          </div>
         </div>
-      )}
+
+        <button
+          type="button"
+          data-testid="menu-receive-qr"
+          onClick={() => {
+            close({ restoreFocus: true });
+            openReceiveModal();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+        >
+          <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span>Receive QR code</span>
+        </button>
+
+        {extension?.openFullTab && surface !== "tab" && (
+          <button
+            type="button"
+            data-testid="menu-open-full-tab"
+            onClick={() => {
+              close({ restoreFocus: true });
+              void extension.openFullTab?.(fullPath);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+          >
+            <Maximize2 className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span>Open full view</span>
+          </button>
+        )}
+
+        {extension?.connectedSites && (
+          <button
+            type="button"
+            data-testid="menu-connected-sites"
+            onClick={() => {
+              close({ restoreFocus: true });
+              push("/settings?section=sites");
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+          >
+            <Globe className="h-4 w-4 text-muted" aria-hidden="true" />
+            <span>Connected websites</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="menu-theme-toggle"
+          onClick={toggleTheme}
+          className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+        >
+          <span className="inline-flex items-center gap-2.5">
+            {isDark ? (
+              <Sun className="h-4 w-4 text-primary" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
+            )}
+            <span>Appearance</span>
+          </span>
+          <span className="rounded-full bg-well px-2 py-0.5 text-[11px] text-muted">
+            {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="menu-wallet-tour"
+          onClick={handleOpenTour}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+        >
+          <HelpCircle className="h-4 w-4 text-muted" aria-hidden="true" />
+          <span>Wallet tour</span>
+        </button>
+
+        <Link
+          href="/settings"
+          data-testid="menu-settings-link"
+          onClick={() => close({ restoreFocus: true })}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+        >
+          <Settings className="h-4 w-4 text-muted" aria-hidden="true" />
+          <span>Settings</span>
+        </Link>
+
+        <div className="my-1 border-t border-hairline" />
+
+        <button
+          type="button"
+          data-testid="menu-emergency-pause"
+          onClick={() => {
+            close({ restoreFocus: true });
+            openFreezeModal();
+          }}
+          className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 hover:bg-well ${
+            isFrozen ? "text-primary" : "text-danger"
+          }`}
+        >
+          <AlertOctagon className="h-4 w-4" aria-hidden="true" />
+          <span>{isFrozen ? "Unpause wallet" : "Emergency pause"}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="menu-lock-wallet"
+          onClick={() => {
+            close({ restoreFocus: true });
+            void lock();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-muted transition-colors duration-150 hover:bg-well hover:text-ink"
+        >
+          <Lock className="h-4 w-4" aria-hidden="true" />
+          <span>Lock wallet</span>
+        </button>
+      </div>
     </div>
   );
 }

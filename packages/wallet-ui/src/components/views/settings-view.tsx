@@ -20,6 +20,7 @@ import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
 import { CompactCheckbox } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { PasswordInput } from "../password-input";
 import { TechDetails } from "../tech-details";
 import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
 
@@ -454,7 +455,14 @@ export function SettingsView() {
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-2.5">
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSetMaxPerTx(false);
+          }}
+          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-2.5"
+        >
           <FormField
             id="max-pertx-input"
             label="Spending limit in XLM"
@@ -466,8 +474,10 @@ export function SettingsView() {
               <input
                 {...props}
                 ref={maxPerTxRef}
+                name="maxPerTx"
                 type="text"
                 inputMode="decimal"
+                enterKeyHint="done"
                 value={maxPerTxInput}
                 onChange={(e) => {
                   setMaxPerTxInput(e.target.value);
@@ -480,8 +490,7 @@ export function SettingsView() {
             )}
           </FormField>
           <button
-            type="button"
-            onClick={() => void handleSetMaxPerTx(false)}
+            type="submit"
             className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:px-5"
           >
             Set limit
@@ -493,7 +502,7 @@ export function SettingsView() {
           >
             Remove limit
           </button>
-        </div>
+        </form>
       </section>
 
       {/* Recovery Phrase Backup */}
@@ -527,14 +536,17 @@ export function SettingsView() {
             <label htmlFor="reveal-passphrase" className="sr-only">
               Enter your password to reveal recovery phrase
             </label>
-            <input
+            <PasswordInput
               id="reveal-passphrase"
-              type="password"
+              name="current-password"
+              autoComplete="current-password"
+              enterKeyHint="done"
               value={revealPassphrase}
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words"
               required
-              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-2.5"
+              wrapperClassName="min-w-0 w-full sm:flex-1"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-2.5"
             />
             <button
               type="submit"
@@ -592,9 +604,13 @@ export function SettingsView() {
                   </label>
                   <input
                     id="settings-api-url"
+                    name="apiUrl"
                     type="url"
                     value={apiUrlInput}
                     onChange={(e) => setApiUrlInput(e.target.value)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
                     required
                     className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
@@ -608,9 +624,13 @@ export function SettingsView() {
                   </label>
                   <input
                     id="settings-rpc-url"
+                    name="rpcUrl"
                     type="url"
                     value={rpcUrlInput}
                     onChange={(e) => setRpcUrlInput(e.target.value)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="done"
                     required
                     className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
@@ -705,6 +725,7 @@ export function SettingsView() {
                 <input
                   {...props}
                   ref={rotatePkHexRef}
+                  name="rotatePkHex"
                   type="text"
                   value={rotatePkHex}
                   onChange={(e) => {
@@ -712,6 +733,9 @@ export function SettingsView() {
                     clearError("rotatePkHex");
                   }}
                   placeholder="3,904 hex chars (1,952 bytes)"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="done"
                   className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted sm:px-3.5 ${
                     errors.rotatePkHex ? "border-danger" : "border-input-border"
                   }`}
