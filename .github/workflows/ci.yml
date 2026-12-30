@@ -59,6 +59,7 @@ jobs:
       wallet_ui: ${{ steps.filter.outputs.wallet_ui }}
       workspace_js: ${{ steps.filter.outputs.workspace_js }}
       web: ${{ steps.filter.outputs.web }}
+      shared_e2e_mock: ${{ steps.filter.outputs.shared_e2e_mock }}
       extension: ${{ steps.filter.outputs.extension }}
       pulse: ${{ steps.filter.outputs.pulse }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -69,6 +70,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Verify CI path filter parity
+        run: node scripts/verify-ci-path-filters.mjs
 
       - name: Classify changed file paths
         id: filter
@@ -84,6 +88,7 @@ jobs:
           wallet_ui=false
           workspace_js=false
           web=false
+          shared_e2e_mock=false
           extension=false
           pulse=false
           docs=false
@@ -126,6 +131,7 @@ jobs:
             wallet_ui=true
             workspace_js=true
             web=true
+            shared_e2e_mock=true
             extension=true
             pulse=true
             docs=true
@@ -135,7 +141,7 @@ jobs:
             while IFS= read -r -d '' path; do
               echo "Changed: ${path}"
               case "${path}" in
-                contracts/*|crates/*|Cargo.toml|Cargo.lock)
+                contracts/*|crates/*|Cargo.toml|Cargo.lock|rust-toolchain.toml)
                   rust=true
                   ;;
                 packages/wallet-core/*)
@@ -146,6 +152,10 @@ jobs:
                   ;;
                 package.json|pnpm-lock.yaml|pnpm-workspace.yaml|scripts/verify-bundle-guardrails.mjs)
                   workspace_js=true
+                  ;;
+                apps/web/scripts/mock-stellar-testnet.mjs|apps/web/scripts/mock-stellar-testnet.d.ts)
+                  shared_e2e_mock=true
+                  web=true
                   ;;
                 apps/web/*)
                   web=true
@@ -159,7 +169,7 @@ jobs:
                 mintlify/*)
                   docs=true
                   ;;
-                .github/workflows/ci.yml|.github/workflows/reusable-*.yml)
+                .github/workflows/ci.yml|.github/workflows/reusable-*.yml|scripts/verify-ci-path-filters.mjs)
                   ci_config=true
                   workflow_files=true
                   ;;
@@ -176,6 +186,7 @@ jobs:
             echo "wallet_ui=${wallet_ui}"
             echo "workspace_js=${workspace_js}"
             echo "web=${web}"
+            echo "shared_e2e_mock=${shared_e2e_mock}"
             echo "extension=${extension}"
             echo "pulse=${pulse}"
             echo "docs=${docs}"
@@ -237,6 +248,7 @@ jobs:
       needs.changes.outputs.wallet_ui == 'true' ||
       needs.changes.outputs.workspace_js == 'true' ||
       needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.shared_e2e_mock == 'true' ||
       needs.changes.outputs.extension == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
@@ -245,9 +257,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Read Rust toolchain version
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+          if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
+            exit 1
+          fi
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           targets: wasm32-unknown-unknown,wasm32v1-none
 
       - name: Restore Rust cache
@@ -349,6 +373,7 @@ jobs:
       needs.changes.outputs.wallet_ui == 'true' ||
       needs.changes.outputs.workspace_js == 'true' ||
       needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.shared_e2e_mock == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -487,6 +512,7 @@ jobs:
       needs.changes.outputs.wallet_core == 'true' ||
       needs.changes.outputs.wallet_ui == 'true' ||
       needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.shared_e2e_mock == 'true' ||
       needs.changes.outputs.extension == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     uses: ./.github/workflows/reusable-extension-verify.yml
@@ -496,6 +522,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.wallet_ui == 'true' ||
       needs.changes.outputs.workspace_js == 'true' ||
       needs.changes.outputs.pulse == 'true' ||
       needs.changes.outputs.ci_config == 'true'

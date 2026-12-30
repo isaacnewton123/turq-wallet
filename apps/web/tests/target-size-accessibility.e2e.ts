@@ -257,18 +257,18 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
     await screen.getByRole("heading", "Settings & Security").waitFor();
 
     await screen.getByText("Advanced cryptography & key settings").tap();
-    await screen.getByRole("button", "View full 1,952-byte public key hex").waitFor();
+    await screen.getByText("View full 1,952-byte public key hex").waitFor();
 
     for (const viewport of VIEWPORTS) {
       await browser.setViewport({ width: viewport.width, height: viewport.height });
 
       const settingsControls = await browser.evaluate(() => {
-        const pkBtn = document.querySelector<HTMLElement>(
-          'button[aria-controls="full-public-key-hex"]',
+        const pkSummary = document.querySelector<HTMLElement>(
+          "details:has(> #full-public-key-hex) > summary",
         );
         const ackInput = document.querySelector<HTMLInputElement>("#rotate-ack");
         const ackLabel = ackInput?.closest("label") ?? null;
-        const pkRect = pkBtn?.getBoundingClientRect();
+        const pkRect = pkSummary?.getBoundingClientRect();
         const ackLabelRect = ackLabel?.getBoundingClientRect();
         return {
           pkWidth: pkRect?.width ?? 0,

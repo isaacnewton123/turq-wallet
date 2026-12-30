@@ -76,7 +76,7 @@ export function ExploreView() {
         <p className="text-xs text-muted sm:text-sm">Launch Stellar apps directly in a new tab.</p>
       </div>
 
-      <section aria-label="Search and open dApp site" className="surface-sheet p-3 sm:p-3.5">
+      <search aria-label="Search and open dApp site" className="surface-sheet block p-3 sm:p-3.5">
         <form
           noValidate
           onSubmit={(e) => {
@@ -156,7 +156,7 @@ export function ExploreView() {
             </p>
           )}
         </form>
-      </section>
+      </search>
 
       <section
         data-testid="turq-pulse-featured-card"
