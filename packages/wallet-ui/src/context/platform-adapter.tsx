@@ -43,7 +43,7 @@ export interface PlatformImageProps {
   alt: string;
   width: number;
   height: number;
-  priority?: boolean;
+  preload?: boolean;
   className?: string;
   "data-testid"?: string;
 }

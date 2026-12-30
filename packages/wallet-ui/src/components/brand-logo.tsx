@@ -33,7 +33,7 @@ export function BrandLogo({
         alt="Turq Wallet logo"
         width={size}
         height={size}
-        priority
+        preload
         className="shrink-0 rounded-lg object-contain"
       />
       {showWordmark && (

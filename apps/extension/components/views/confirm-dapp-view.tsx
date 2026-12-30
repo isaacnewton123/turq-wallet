@@ -395,14 +395,14 @@ export function ConfirmDappView({
               <UnverifiedAppSummaryNote summary={request.params.summary} />
             )
           : request.params.summary && (
-              <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
+              <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere">
                 {request.params.summary}
               </p>
             )}
         {request.params.message && (
           <div className="min-w-0 py-2.5">
             <span className="text-muted">Message</span>
-            <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+            <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
               {request.params.message}
             </pre>
           </div>

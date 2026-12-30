@@ -324,7 +324,7 @@ export function ApproveDetailView() {
       </div>
 
       <ReviewSummaryWell>
-        <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere] sm:py-3 sm:text-sm">
+        <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
           {item.summary}
         </p>
         {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
