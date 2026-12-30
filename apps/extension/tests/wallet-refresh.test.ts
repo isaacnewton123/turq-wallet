@@ -210,12 +210,30 @@ describe("extension turqApi AbortSignal forwarding", () => {
     await turqApi.listApprovals(TEST_C_ADDRESS, signProof, "PENDING_APPROVAL", controller.signal);
     await turqApi.listAccountActivity(TEST_C_ADDRESS, 25, controller.signal);
 
-    expect(seenSignals).toEqual([controller.signal, controller.signal, controller.signal]);
+    const composedSignals = seenSignals.slice(0, 3);
+    expect(composedSignals).toHaveLength(3);
+    for (const signal of composedSignals) {
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal?.aborted).toBe(false);
+    }
 
     await turqApi.getAccount(TEST_C_ADDRESS);
     await turqApi.listApprovals(TEST_C_ADDRESS, signProof);
     await turqApi.listAccountActivity(TEST_C_ADDRESS);
-    expect(seenSignals.slice(3)).toEqual([undefined, undefined, undefined]);
+    const defaultSignals = seenSignals.slice(3);
+    expect(defaultSignals).toHaveLength(3);
+    for (const signal of defaultSignals) {
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal?.aborted).toBe(false);
+    }
+
+    controller.abort();
+    for (const signal of composedSignals) {
+      expect(signal?.aborted).toBe(true);
+    }
+    for (const signal of defaultSignals) {
+      expect(signal?.aborted).toBe(false);
+    }
   });
 });
 

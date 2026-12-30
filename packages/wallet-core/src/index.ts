@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./stroops";
 export * from "./stellar-xdr";
+export * from "./fetch-with-timeout";
 export * from "./api-client";
 export * from "./qr";
 export * from "./toast-queue";

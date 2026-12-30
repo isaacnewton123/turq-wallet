@@ -15,6 +15,18 @@ export interface StoredVaultRecord {
   createdAt: string;
 }
 
+export async function requestVaultPersistence(): Promise<boolean> {
+  try {
+    const storage = typeof navigator !== "undefined" ? navigator.storage : undefined;
+    if (!storage || typeof storage.persist !== "function") {
+      return false;
+    }
+    return await storage.persist();
+  } catch {
+    return false;
+  }
+}
+
 function openVaultDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -27,7 +39,20 @@ function openVaultDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_ACTIVITY, { keyPath: "id" });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onblocked = () => {
+      reject(
+        new Error(
+          "IndexedDB vault upgrade is blocked by another open tab. Close other Turq Wallet tabs and retry.",
+        ),
+      );
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error ?? new Error("Failed opening IndexedDB vault"));
   });
 }
@@ -49,6 +74,7 @@ export async function readStoredVault(): Promise<StoredVaultRecord | null> {
 export async function writeStoredVault(
   record: Omit<StoredVaultRecord, "id">,
 ): Promise<StoredVaultRecord> {
+  void requestVaultPersistence();
   const db = await openVaultDb();
   const full: StoredVaultRecord = { id: PRIMARY_KEY, ...record };
   try {
