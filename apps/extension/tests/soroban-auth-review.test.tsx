@@ -5,8 +5,9 @@ import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
+  SorobanTxAuthReview,
   UnverifiedAppSummaryNote,
-} from "@/components/soroban-auth-review";
+} from "@turq/wallet-ui";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -19,7 +20,6 @@ import {
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
 } from "@turq/wallet-core";
-import { SorobanTxAuthReview } from "@turq/wallet-ui";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";

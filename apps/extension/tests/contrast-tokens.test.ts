@@ -151,8 +151,7 @@ describe("apps/extension CSS theme token WCAG 2.2 AA contrast", () => {
     }
 
     const reviewFiles = [
-      resolve(currentDir, "../components/soroban-auth-review.tsx"),
-      resolve(currentDir, "../../web/src/components/soroban-auth-review.tsx"),
+      resolve(currentDir, "../../../packages/wallet-ui/src/components/soroban-auth-review.tsx"),
     ];
     for (const filePath of reviewFiles) {
       const source = readFileSync(filePath, "utf8");

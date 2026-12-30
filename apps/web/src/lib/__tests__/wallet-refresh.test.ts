@@ -12,7 +12,7 @@ import {
   createSseRefreshScheduler,
   createWalletDataRefresher,
   type VisibilityDocument,
-} from "@/lib/wallet-refresh";
+} from "@turq/wallet-core/wallet-refresh";
 
 const TEST_C_ADDRESS = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 

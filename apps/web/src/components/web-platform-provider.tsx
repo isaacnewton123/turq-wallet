@@ -2,6 +2,7 @@
 
 import {
   PlatformAdapterProvider,
+  createDefaultPlatformServices,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
@@ -13,34 +14,7 @@ import { useMemo } from "react";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
-import {
-  ACCOUNT_MENU_SR_LABEL,
-  NATIVE_XLM_SAC_TESTNET,
-  STELLAR_LAB_TESTNET_IMPORT_URL,
-  STELLAR_TESTNET_PASSPHRASE,
-  USDC_ISSUER_TESTNET,
-  formatAccountMenuLabel,
-  formatAddressPillActionText,
-  formatAddressPillLabel,
-  formatFriendlyAmount,
-  formatStroopsToUnits7,
-  friendlyApprovalStatus,
-  friendlyAssetMeta,
-  friendlyRiskMeta,
-  isValidCAddress,
-  isValidGAddress,
-  isValidRecipientAddress,
-  orderedWalletBalances,
-  parseUnits7ToStroops,
-  stellarExpertAccountUrl,
-  stellarExpertContractUrl,
-  stellarExpertTxUrl,
-  stellarLabTxUrl,
-  truncateStrKey,
-} from "@turq/wallet-core/stroops-format";
-import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
 import { getStellarRpcUrl, getTurqApiBaseUrl } from "@/lib/runtime-config";
-import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
 
 function WebLink({ href, ...rest }: PlatformLinkProps) {
   return <NextLink href={href} {...rest} />;
@@ -68,61 +42,21 @@ function WebImage({
   );
 }
 
-const WEB_SERVICES: PlatformAdapter["services"] = {
+const WEB_SERVICES: PlatformAdapter["services"] = createDefaultPlatformServices({
   api: turqApi,
   formatActionableError,
   isApiError: (err): err is ApiError => err instanceof ApiError,
   cryptoWorker,
-  loadStellarXdr: () => import("@turq/wallet-core/stellar-xdr"),
   runtime: {
     getStellarRpcUrl,
     getTurqApiBaseUrl,
     getWebAppUrl: () =>
       typeof window !== "undefined" ? window.location.origin : "https://app.turqwallet.xyz",
   },
-  qr: {
-    generateQrSvg: async (text: string) => {
-      const { generateQrSvg } = await import("@turq/wallet-core/qr");
-      return generateQrSvg(text);
-    },
-  },
   agentPrompt: {
     buildOneLineAgentPrompt,
   },
-  stroops: {
-    NATIVE_XLM_SAC_TESTNET,
-    USDC_ISSUER_TESTNET,
-    STELLAR_TESTNET_PASSPHRASE,
-    STELLAR_LAB_TESTNET_IMPORT_URL,
-    parseUnits7ToStroops,
-    formatStroopsToUnits7,
-    formatFriendlyAmount,
-    friendlyAssetMeta,
-    friendlyApprovalStatus,
-    friendlyRiskMeta,
-    orderedWalletBalances,
-    truncateStrKey,
-    ACCOUNT_MENU_SR_LABEL,
-    formatAddressPillLabel,
-    formatAddressPillActionText,
-    formatAccountMenuLabel,
-    isValidCAddress,
-    isValidGAddress,
-    isValidRecipientAddress,
-    stellarLabTxUrl,
-    stellarExpertTxUrl,
-    stellarExpertContractUrl,
-    stellarExpertAccountUrl,
-  },
-  toastQueue: {
-    enqueueToast,
-    removeToast,
-  },
-  walletRefresh: {
-    createWalletDataRefresher,
-    createSseRefreshScheduler,
-  },
-};
+});
 
 const WEB_ASSETS: PlatformAdapter["assets"] = {
   resolveAssetUrl: (path) => path,

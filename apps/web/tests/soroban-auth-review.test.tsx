@@ -5,8 +5,9 @@ import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
+  SorobanTxAuthReview,
   UnverifiedAppSummaryNote,
-} from "@/components/soroban-auth-review";
+} from "@turq/wallet-ui";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -18,7 +19,6 @@ import {
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
 } from "@turq/wallet-core";
-import { SorobanTxAuthReview } from "@turq/wallet-ui";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";

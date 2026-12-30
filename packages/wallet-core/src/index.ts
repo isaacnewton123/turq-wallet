@@ -5,6 +5,7 @@ export * from "./api-client";
 export * from "./qr";
 export * from "./toast-queue";
 export * from "./turq-connect";
+export * from "./wallet-refresh";
 export * from "./crypto/worker-protocol";
 export * from "./crypto/vault-db";
 export * from "./crypto/worker-client";
