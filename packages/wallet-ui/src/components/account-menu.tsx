@@ -143,17 +143,16 @@ export function AccountMenu() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => close({ restoreFocus: true })}
-                  aria-label="View smart account on StellarExpert"
                   className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
                 >
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   <span>Explorer</span>
+                  <span className="sr-only">{" for smart account on StellarExpert"}</span>
                 </a>
                 <button
                   type="button"
                   data-testid="account-menu-copy"
                   onClick={() => void handleCopyAddress()}
-                  aria-label={`Copy Wallet address ${identity.c_address}`}
                   className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                 >
                   {copied ? (
@@ -162,6 +161,7 @@ export function AccountMenu() {
                     <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
                   )}
                   <span>{copied ? "Copied" : "Copy"}</span>
+                  <span className="sr-only">{` wallet address ${identity.c_address}`}</span>
                 </button>
               </div>
             </div>
