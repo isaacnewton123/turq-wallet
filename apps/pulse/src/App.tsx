@@ -15,9 +15,11 @@ import {
   CompactTextLink,
   SkipLink,
   StatusBanner,
+  bindPopoverFallbackPositioning,
   getToggleButtonProps,
   getToggleGroupProps,
-  useDisclosurePopover,
+  hideNativePopover,
+  showNativePopover,
 } from "@turq/wallet-ui/primitives";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -39,6 +41,7 @@ import {
   truncateAddress,
 } from "./lib/format";
 import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
+import { usePulseTheme } from "./lib/theme";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -66,31 +69,44 @@ const ZERO_BALANCES: PulseBalances = {
   vaultUsdcStroops: 0n,
 };
 
-function readInitialTheme(): "dark" | "light" {
-  try {
-    return localStorage.getItem("turq_pulse_theme") === "light" ? "light" : "dark";
-  } catch {
-    return "dark";
-  }
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<"dark" | "light">(readInitialTheme);
+  const { theme, toggleTheme } = usePulseTheme();
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
   const [extensionReady, setExtensionReady] = useState<boolean>(isExtensionInstalled);
   const [account, setAccount] = useState<TurqAccount | null>(null);
   const [walletMode, setWalletMode] = useState<WalletConnectionMode | null>(null);
-  const {
-    open: connectMenuOpen,
-    openPopover: openConnectMenu,
-    close: closeConnectMenu,
-    containerRef: connectContainerRef,
-    triggerRef: connectTriggerRef,
-    triggerProps: connectTriggerProps,
-    popoverProps: connectPopoverProps,
-  } = useDisclosurePopover();
+  const connectMenuBaseId = useId();
+  const connectTriggerId = `${connectMenuBaseId}-trigger`;
+  const connectPopoverId = `${connectMenuBaseId}-popover`;
+  const connectTriggerRef = useRef<HTMLButtonElement>(null);
+  const connectPopoverRef = useRef<HTMLDivElement>(null);
+  const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const isDisconnected = !account;
+
+  useEffect(() => {
+    if (!isDisconnected) return;
+    const popover = connectPopoverRef.current;
+    const trigger = connectTriggerRef.current;
+    if (!popover || !trigger) return;
+    return bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      onOpenChange: setConnectMenuOpen,
+    });
+  }, [isDisconnected]);
+
+  const openConnectMenu = useCallback(() => {
+    showNativePopover(connectPopoverRef.current);
+  }, []);
+
+  const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
+    hideNativePopover(
+      connectPopoverRef.current,
+      options?.restoreFocus ? connectTriggerRef.current : null,
+    );
+  }, []);
   const [connectBusy, setConnectBusy] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -107,15 +123,6 @@ export default function App() {
   const amountInputRef = useRef<HTMLInputElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    try {
-      localStorage.setItem("turq_pulse_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -252,6 +259,7 @@ export default function App() {
       setAccount(connected);
       setWalletMode(mode);
       closeConnectMenu({ restoreFocus: true });
+      setConnectMenuOpen(false);
       if (!health) {
         await loadHealth();
       }
@@ -396,7 +404,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface text-ink">
+    <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
@@ -424,7 +432,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={toggleTheme}
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
@@ -482,61 +490,67 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div ref={connectContainerRef} className="relative">
+              <div>
                 <button
                   ref={connectTriggerRef}
-                  {...connectTriggerProps}
+                  id={connectTriggerId}
+                  type="button"
+                  popoverTarget={connectPopoverId}
+                  aria-controls={connectPopoverId}
+                  aria-expanded={connectMenuOpen}
                   data-testid="pulse-connect-btn"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+                  className="turq-pulse-connect-trigger inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
                 >
                   <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Connect Wallet</span>
                 </button>
 
-                {connectMenuOpen && (
-                  <div
-                    {...connectPopoverProps}
-                    data-testid="pulse-connect-dropdown"
-                    className="pulse-sheet absolute right-0 top-11 z-40 w-72 space-y-2 p-3"
+                <div
+                  ref={connectPopoverRef}
+                  id={connectPopoverId}
+                  popover="auto"
+                  role="region"
+                  aria-labelledby={connectTriggerId}
+                  data-testid="pulse-connect-dropdown"
+                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100vw-2rem)] space-y-2 p-3 text-ink"
+                >
+                  <button
+                    type="button"
+                    data-testid="pulse-connect-extension-btn"
+                    disabled={connectBusy || !extensionReady}
+                    onClick={() => void handleConnect("extension")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
-                    <button
-                      type="button"
-                      data-testid="pulse-connect-extension-btn"
-                      disabled={connectBusy || !extensionReady}
-                      onClick={() => void handleConnect("extension")}
-                      className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                    <span>Browser Extension</span>
+                    <span className="text-[11px] font-medium text-muted">
+                      {extensionReady ? "Detected" : "Not installed"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pulse-connect-web-btn"
+                    disabled={connectBusy}
+                    onClick={() => void handleConnect("web")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                  >
+                    <span>Turq Web Wallet</span>
+                    <span className="text-[11px] font-medium text-muted">
+                      {new URL(getWebWalletUrl()).host}
+                    </span>
+                  </button>
+                  {!extensionReady && (
+                    <a
+                      href={EXTENSION_DOWNLOAD_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => closeConnectMenu({ restoreFocus: true })}
+                      className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
                     >
-                      <span>Browser Extension</span>
-                      <span className="text-[11px] font-medium text-muted">
-                        {extensionReady ? "Detected" : "Not installed"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="pulse-connect-web-btn"
-                      disabled={connectBusy}
-                      onClick={() => void handleConnect("web")}
-                      className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                    >
-                      <span>Turq Web Wallet</span>
-                      <span className="text-[11px] font-medium text-muted">
-                        {new URL(getWebWalletUrl()).host}
-                      </span>
-                    </button>
-                    {!extensionReady && (
-                      <a
-                        href={EXTENSION_DOWNLOAD_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => closeConnectMenu({ restoreFocus: true })}
-                        className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
-                      >
-                        <span>Install Turq Wallet extension</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                )}
+                      <span>Install Turq Wallet extension</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -572,7 +586,7 @@ export default function App() {
             role="status"
             className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
           >
-            <RefreshCw className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
             <span>{txStep}</span>
           </div>
         )}
@@ -607,7 +621,7 @@ export default function App() {
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${refreshing ? "motion-safe:animate-spin" : ""}`}
                 aria-hidden="true"
               />
               Refresh
@@ -701,7 +715,7 @@ export default function App() {
             </span>
           </div>
 
-          <form onSubmit={(e) => void handleVaultSubmit(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleVaultSubmit(e)} className="space-y-4">
             <div>
               <label htmlFor="pulse-vault-amount" className="block text-xs font-medium text-ink">
                 Amount ({activeAsset.symbol})
@@ -709,8 +723,13 @@ export default function App() {
               <input
                 ref={amountInputRef}
                 id="pulse-vault-amount"
+                name="amount"
                 type="text"
                 inputMode="decimal"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="done"
+                required
                 value={amountInput}
                 onChange={(e) => {
                   setAmountInput(e.target.value);
@@ -753,7 +772,7 @@ export default function App() {
               <button
                 type="submit"
                 data-testid="pulse-submit-btn"
-                disabled={Boolean(txStep) || !amountInput.trim()}
+                disabled={Boolean(txStep)}
                 className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45"
               >
                 {vaultAction === "deposit"

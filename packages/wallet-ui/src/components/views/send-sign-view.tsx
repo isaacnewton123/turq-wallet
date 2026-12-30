@@ -227,12 +227,15 @@ export function SendSignView() {
             </label>
             <input
               id="send-token-search"
+              name="tokenSearch"
               data-testid="send-token-search"
               type="text"
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
+              autoCapitalize="none"
               spellCheck={false}
+              enterKeyHint="search"
               className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted sm:text-sm"
             />
             {tokenSearch && (
@@ -387,6 +390,7 @@ export function SendSignView() {
                   <input
                     {...fieldProps}
                     ref={customSacRef}
+                    name="customAssetSac"
                     type="text"
                     value={effectiveCustomSac}
                     onChange={(e) => {
@@ -394,7 +398,9 @@ export function SendSignView() {
                       clearError("customSac");
                     }}
                     placeholder="C…"
+                    autoCapitalize="none"
                     spellCheck={false}
+                    enterKeyHint="next"
                     className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
                       errors.customSac ? "border-danger" : "border-input-border"
                     }`}
@@ -408,6 +414,7 @@ export function SendSignView() {
                 <input
                   {...fieldProps}
                   ref={recipientRef}
+                  name="recipient"
                   type="text"
                   value={recipient}
                   onChange={(e) => {
@@ -415,7 +422,9 @@ export function SendSignView() {
                     clearError("recipient");
                   }}
                   placeholder="Paste G… or C… Stellar address"
+                  autoCapitalize="none"
                   spellCheck={false}
+                  enterKeyHint="next"
                   required
                   className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
                     errors.recipient ? "border-danger" : "border-input-border"
@@ -442,8 +451,10 @@ export function SendSignView() {
                   <input
                     {...fieldProps}
                     ref={amountRef}
+                    name="amount"
                     type="text"
                     inputMode="decimal"
+                    enterKeyHint="next"
                     value={amountInput}
                     onChange={(e) => {
                       setAmountInput(e.target.value);
@@ -480,7 +491,9 @@ export function SendSignView() {
               </label>
               <input
                 id="transfer-memo"
+                name="memo"
                 type="text"
+                enterKeyHint="done"
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?"

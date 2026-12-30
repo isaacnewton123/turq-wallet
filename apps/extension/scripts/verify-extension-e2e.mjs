@@ -449,33 +449,35 @@ async function main() {
         await p.getByRole("button", { name: "Receive" }).click();
         await p.getByRole("heading", { name: "Receive tokens" }).waitFor({ state: "visible" });
         const receiveState = await p.evaluate(() => {
-          const dialog = document.querySelector('[role="dialog"]');
+          const dialog = document.querySelector("dialog:modal");
           const root = document.getElementById("root");
           return {
-            ariaModal: dialog?.getAttribute("aria-modal"),
-            ariaLabelledBy: dialog?.getAttribute("aria-labelledby"),
-            activeIsDialog: document.activeElement === dialog,
-            rootInert: Boolean(root?.inert) && root?.getAttribute("aria-hidden") === "true",
+            tagName: dialog?.tagName ?? null,
+            isModal: Boolean(dialog?.matches(":modal")),
+            closedBy: dialog?.getAttribute("closedby") ?? null,
+            role: dialog?.getAttribute("role") ?? null,
+            ariaModal: dialog?.getAttribute("aria-modal") ?? null,
+            ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
+            activeLabel: document.activeElement?.getAttribute("aria-label") ?? "",
+            rootInert: Boolean(root?.inert) || root?.getAttribute("aria-hidden") === "true",
           };
         });
         assert.deepEqual(receiveState, {
-          ariaModal: "true",
+          tagName: "DIALOG",
+          isModal: true,
+          closedBy: "any",
+          role: null,
+          ariaModal: null,
           ariaLabelledBy: "receive-modal-title",
-          activeIsDialog: true,
-          rootInert: true,
+          activeLabel: "Close receive modal",
+          rootInert: false,
         });
         await p.keyboard.press("Tab");
         assert.equal(
-          await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
-          "Close receive modal",
+          await p.evaluate(() => document.activeElement?.textContent?.trim()),
+          "Copy address",
         );
         await p.keyboard.press("Shift+Tab");
-        assert.ok(
-          await p.evaluate(() =>
-            (document.activeElement?.textContent ?? "").includes("View on StellarExpert"),
-          ),
-        );
-        await p.keyboard.press("Tab");
         assert.equal(
           await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
           "Close receive modal",
@@ -485,32 +487,33 @@ async function main() {
         assert.equal(
           await p
             .evaluate(() => ({
-              rootInert: Boolean(document.getElementById("root")?.inert),
+              openModals: document.querySelectorAll("dialog:modal").length,
               activeText: document.activeElement?.textContent?.trim(),
             }))
-            .then((r) => `${r.rootInert}:${r.activeText}`),
-          "false:Receive",
+            .then((r) => `${r.openModals}:${r.activeText}`),
+          "0:Receive",
         );
 
-        // 2. TokenDetailSheet: initial focus, inert background, Shift+Tab wrap, Escape focus restoration
+        // 2. TokenDetailSheet: native modal dialog, keyboard navigation, Escape focus restoration
         const tokenCardId = `balance-card-${NATIVE_XLM_SAC_TESTNET}`;
         await p.getByTestId(tokenCardId).click();
         await p.getByTestId("token-detail-sheet").waitFor({ state: "visible" });
-        assert.equal(await p.evaluate(() => Boolean(document.getElementById("root")?.inert)), true);
-        await p.keyboard.press("Tab");
+        assert.equal(
+          await p.evaluate(() =>
+            Boolean(
+              document.querySelector('[data-testid="token-detail-sheet"]')?.matches(":modal"),
+            ),
+          ),
+          true,
+        );
         assert.equal(
           await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
           "Close token details",
         );
-        await p.keyboard.press("Shift+Tab");
+        await p.keyboard.press("Tab");
         assert.equal(
-          await p.evaluate(() => {
-            const dialog = document.querySelector('[data-testid="token-detail-sheet"]');
-            return (
-              Boolean(dialog?.contains(document.activeElement)) && document.activeElement !== dialog
-            );
-          }),
-          true,
+          await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "token-detail-send-btn",
         );
         await p.keyboard.press("Escape");
         await p.getByTestId("token-detail-sheet").waitFor({ state: "detached" });
@@ -519,7 +522,7 @@ async function main() {
           tokenCardId,
         );
 
-        // 3. WalletTour: non-modal (background not inert), refocuses on Next/Back, Escape restores focus
+        // 3. WalletTour: non-modal popover="manual" dialog, refocuses on Next/Back, Escape restores focus
         await p.getByTestId("account-menu-trigger").click();
         await p
           .getByTestId("account-menu-dropdown")
@@ -529,14 +532,22 @@ async function main() {
         const tourState = await p.evaluate(() => {
           const dialog = document.querySelector('[data-testid="wallet-tour-card"]');
           return {
-            ariaModal: dialog?.getAttribute("aria-modal"),
-            ariaLabelledBy: dialog?.getAttribute("aria-labelledby"),
+            tagName: dialog?.tagName ?? null,
+            popover: dialog?.getAttribute("popover") ?? null,
+            isPopoverOpen: Boolean(dialog?.matches(":popover-open")),
+            isModal: Boolean(dialog?.matches(":modal")),
+            ariaModal: dialog?.getAttribute("aria-modal") ?? null,
+            ariaLabelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
             activeIsDialog: document.activeElement === dialog,
             rootInert: Boolean(document.getElementById("root")?.inert),
           };
         });
         assert.deepEqual(tourState, {
-          ariaModal: "false",
+          tagName: "DIALOG",
+          popover: "manual",
+          isPopoverOpen: true,
+          isModal: false,
+          ariaModal: null,
           ariaLabelledBy: "wallet-tour-title",
           activeIsDialog: true,
           rootInert: false,

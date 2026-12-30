@@ -43,6 +43,7 @@ export default defineConfig({
         "wallet.html",
         "confirm.html",
         "inpage.js",
+        "theme-init.js",
         "wasm/turq_crypto_bg.wasm",
         "brand/dark-mode-logo.png",
         "brand/light-mode-logo.png",

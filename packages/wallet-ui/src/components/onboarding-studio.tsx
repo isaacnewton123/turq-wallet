@@ -8,6 +8,7 @@ import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
+import { PasswordInput } from "./password-input";
 import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -51,6 +52,7 @@ export function OnboardingStudio() {
     "password" | "confirm" | "backup" | "restore" | null
   >(null);
 
+  const passwordHintId = useId();
   const passwordErrorId = useId();
   const backupErrorId = useId();
   const importErrorId = useId();
@@ -294,7 +296,7 @@ export function OnboardingStudio() {
   return (
     <div
       className={`flex flex-col bg-surface text-ink ${
-        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-screen"
+        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-dvh"
       }`}
     >
       <header className="mx-auto flex h-14 w-full min-w-0 max-w-[1040px] shrink-0 items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
@@ -416,10 +418,13 @@ export function OnboardingStudio() {
                     >
                       Password
                     </label>
-                    <input
+                    <p id={passwordHintId} className="mt-1 text-xs text-muted">
+                      Use at least 8 characters.
+                    </p>
+                    <PasswordInput
                       ref={passwordRef}
                       id="onboard-password"
-                      type="password"
+                      name="new-password"
                       value={passphrase}
                       onChange={(e) => {
                         setPassphrase(e.target.value);
@@ -428,12 +433,17 @@ export function OnboardingStudio() {
                           setErrorTarget(null);
                         }
                       }}
-                      placeholder="At least 8 characters"
+                      placeholder="Enter a password"
                       autoComplete="new-password"
+                      minLength={8}
+                      enterKeyHint="next"
                       required
                       aria-invalid={Boolean(errorMsg && errorTarget !== "confirm")}
-                      aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                      aria-describedby={
+                        errorMsg ? `${passwordHintId} ${passwordErrorId}` : passwordHintId
+                      }
+                      wrapperClassName="mt-1.5"
+                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
                         errorMsg && errorTarget !== "confirm"
                           ? "border-danger"
                           : "border-input-border"
@@ -447,10 +457,10 @@ export function OnboardingStudio() {
                     >
                       Confirm password
                     </label>
-                    <input
+                    <PasswordInput
                       ref={confirmPasswordRef}
                       id="onboard-password-confirm"
-                      type="password"
+                      name="confirm-password"
                       value={confirmPassphrase}
                       onChange={(e) => {
                         setConfirmPassphrase(e.target.value);
@@ -461,10 +471,15 @@ export function OnboardingStudio() {
                       }}
                       placeholder="Re-enter your password"
                       autoComplete="new-password"
+                      minLength={8}
+                      enterKeyHint="done"
+                      showLabel="Show confirm password"
+                      hideLabel="Hide confirm password"
                       required
                       aria-invalid={Boolean(errorMsg && errorTarget === "confirm")}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
-                      className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                      wrapperClassName="mt-1.5"
+                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
                         errorMsg && errorTarget === "confirm"
                           ? "border-danger"
                           : "border-input-border"
@@ -499,7 +514,14 @@ export function OnboardingStudio() {
 
             {/* Create Path Step 3: Save 24-Word Phrase */}
             {flow === "create" && effectiveStep === 3 && (
-              <div className="space-y-4 sm:space-y-5">
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleFinalDeploy();
+                }}
+                className="space-y-4 sm:space-y-5"
+              >
                 <CompactTextButton
                   onClick={goBack}
                   disabled={busy}
@@ -571,8 +593,10 @@ export function OnboardingStudio() {
                   <input
                     ref={backupCheckboxRef}
                     id="confirm-mnemonic-backup"
+                    name="confirmMnemonicBackup"
                     type="checkbox"
                     checked={backedUp}
+                    required
                     aria-invalid={Boolean(errorMsg && errorTarget === "backup")}
                     aria-describedby={errorMsg ? backupErrorId : undefined}
                     onChange={(e) => {
@@ -598,15 +622,14 @@ export function OnboardingStudio() {
                 )}
 
                 <button
-                  type="button"
+                  type="submit"
                   data-testid="onboard-final-create-btn"
-                  onClick={() => void handleFinalDeploy()}
                   disabled={busy}
                   className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "Setting up your wallet…" : "Create wallet"}
                 </button>
-              </div>
+              </form>
             )}
 
             {/* Import Path Step 2: Paste 24 Words */}

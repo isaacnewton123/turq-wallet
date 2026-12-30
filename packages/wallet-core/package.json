@@ -10,6 +10,7 @@
     "./stroops": "./src/stroops.ts",
     "./stroops-format": "./src/stroops-format.ts",
     "./stellar-xdr": "./src/stellar-xdr.ts",
+    "./fetch-with-timeout": "./src/fetch-with-timeout.ts",
     "./api-client": "./src/api-client.ts",
     "./qr": "./src/qr.ts",
     "./toast-queue": "./src/toast-queue.ts",

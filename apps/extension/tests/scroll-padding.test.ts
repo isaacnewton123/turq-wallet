@@ -32,7 +32,7 @@ describe("apps/extension CSS scroll-padding & surface containment (WCAG 2.2 SC 2
     for (const surface of ["sidepanel", "confirm", "tab"] as const) {
       expect(globalsCss).toMatch(
         new RegExp(
-          `html\\[data-turq-surface="${surface}"\\],\\s*html\\[data-turq-surface="${surface}"\\]\\s+body\\s*\\{[^}]*min-height:\\s*100vh;[^}]*overflow-x:\\s*hidden;`,
+          `html\\[data-turq-surface="${surface}"\\],\\s*html\\[data-turq-surface="${surface}"\\]\\s+body\\s*\\{[^}]*min-height:\\s*100dvh;[^}]*overflow-x:\\s*clip;`,
           "s",
         ),
       );
