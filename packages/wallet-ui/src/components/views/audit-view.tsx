@@ -296,7 +296,7 @@ export function AuditView() {
                 className={`rounded-2xl border p-3.5 text-xs font-semibold sm:p-4 sm:text-sm ${tierSummary(report.exposure_tier).style}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex min-w-0 items-center gap-2 break-words [overflow-wrap:anywhere]">
+                  <span className="inline-flex min-w-0 items-center gap-2 wrap-anywhere">
                     <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{tierSummary(report.exposure_tier).title}</span>
                   </span>
@@ -313,7 +313,7 @@ export function AuditView() {
                 </div>
               </div>
 
-              <p className="text-xs leading-relaxed text-ink break-words [overflow-wrap:anywhere] sm:text-sm">
+              <p className="text-xs leading-relaxed text-ink wrap-anywhere sm:text-sm">
                 {report.recommended_action}
               </p>
 
@@ -428,7 +428,7 @@ export function AuditView() {
                       {asset.blocking_reasons.length > 0 && (
                         <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 break-words [overflow-wrap:anywhere]">
+                          <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
                             {asset.blocking_reasons.map((reason, idx) => (
                               <li key={idx}>{reason}</li>
                             ))}

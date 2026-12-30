@@ -122,6 +122,10 @@ describe("extension Soroban auth review components", () => {
     expect(html).toContain("10000000");
     expect(html).toContain("approve");
     expect(html).toContain("50000000");
+    expect(html).not.toContain("text-muted/75");
+    expect(html).toContain(
+      '<span class="text-muted">#1:</span> <span class="text-ink">50000000</span>',
+    );
     expect(html).toContain("6,999,000");
     expect(html).toContain("App-provided note (unverified)");
     expect(html).toContain("Claim 100 XLM reward");

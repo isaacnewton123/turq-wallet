@@ -3,29 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   COMPACT_TEXT_LINK_CLASS,
-  CompactActionLink,
-  CompactIconButton,
   CompactTextButton,
   CompactTextLink,
   compactTextLinkClassName,
 } from "../compact-target";
 
 describe("pulse 24px hit-target compact primitives", () => {
-  it("renders CompactIconButton, CompactActionLink, and CompactTextButton with touch-target-24", () => {
-    const iconHtml = renderToStaticMarkup(
-      createElement(CompactIconButton, { "aria-label": "Close" }, "x"),
-    );
-    expect(iconHtml).toContain('type="button"');
-    expect(iconHtml).toContain("touch-target-24");
-    expect(iconHtml).toContain("inline-flex");
-
-    const linkHtml = renderToStaticMarkup(
-      createElement(CompactActionLink, { href: "https://stellar.expert" }, "receipt"),
-    );
-    expect(linkHtml).toContain("<a ");
-    expect(linkHtml).toContain("touch-target-24");
-    expect(linkHtml).toContain("inline-flex");
-
+  it("renders CompactTextButton with touch-target-24", () => {
     const textHtml = renderToStaticMarkup(
       createElement(
         CompactTextButton,

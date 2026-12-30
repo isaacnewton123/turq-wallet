@@ -129,7 +129,7 @@ export function UnlockScreen() {
               <div
                 id={errorId}
                 role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container break-words [overflow-wrap:anywhere] sm:p-3.5"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere sm:p-3.5"
               >
                 {errorMsg}
               </div>

@@ -83,8 +83,8 @@ function SubInvocationTree({
             {inv.args.length > 0 && (
               <ol className="mt-1.5 space-y-0.5 font-mono text-[10px] text-muted">
                 {inv.args.map((arg, argIdx) => (
-                  <li key={argIdx} className="break-words [overflow-wrap:anywhere]">
-                    <span className="text-muted/75">#{argIdx + 1}:</span>{" "}
+                  <li key={argIdx} className="wrap-anywhere">
+                    <span className="text-muted">#{argIdx + 1}:</span>{" "}
                     <span className="text-ink">{arg}</span>
                   </li>
                 ))}
@@ -189,7 +189,7 @@ export function SorobanAuthReviewRows({
           </div>
           <ol className="mt-1.5 max-h-36 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
             {rootInvocation.args.map((arg, idx) => (
-              <li key={idx} className="break-words [overflow-wrap:anywhere]">
+              <li key={idx} className="wrap-anywhere">
                 <span className="text-muted">#{idx + 1}:</span> {arg}
               </li>
             ))}
@@ -324,7 +324,7 @@ export function SorobanTransactionReviewRows({
           </div>
           <ol className="mt-1.5 max-h-36 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
             {outerInvocation.args.map((arg, idx) => (
-              <li key={idx} className="break-words [overflow-wrap:anywhere]">
+              <li key={idx} className="wrap-anywhere">
                 <span className="text-muted">#{idx + 1}:</span> {arg}
               </li>
             ))}
@@ -408,7 +408,7 @@ export function UnverifiedAppSummaryNote({ summary }: { summary: string }) {
       <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
         App-provided note (unverified)
       </span>
-      <p className="mt-1.5 rounded-xl border border-dashed border-hairline bg-card/60 p-2.5 text-xs text-muted break-words [overflow-wrap:anywhere]">
+      <p className="mt-1.5 rounded-xl border border-dashed border-hairline bg-card/60 p-2.5 text-xs text-muted wrap-anywhere">
         {trimmed}
       </p>
     </div>

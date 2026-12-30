@@ -162,7 +162,7 @@ function ShellStatusBanners() {
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
             <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+            <span className="min-w-0 font-semibold wrap-anywhere">
               Wallet paused. Outgoing transfers and AI assistants are disabled.
             </span>
           </div>
@@ -183,7 +183,7 @@ function ShellStatusBanners() {
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 text-caution sm:gap-2.5">
             <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+            <span className="min-w-0 font-semibold wrap-anywhere">
               {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
               confirmation
             </span>

@@ -601,13 +601,13 @@ export function SettingsView() {
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
               <p className="font-semibold text-primary">Stage 1: Your Account Signature</p>
-              <p className="break-words [overflow-wrap:anywhere]">
+              <p className="wrap-anywhere">
                 Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
               </p>
             </div>
             <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
               <p className="font-semibold text-ink">Stage 2: Sponsored Fee Relayer</p>
-              <p className="break-words [overflow-wrap:anywhere]">
+              <p className="wrap-anywhere">
                 Outer Testnet fee sponsorship is paid by relayer{" "}
                 <code className="break-all font-mono" translate="no">
                   {relayerGAddress ?? "relayer"}

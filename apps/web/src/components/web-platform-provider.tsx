@@ -97,7 +97,7 @@ function WebImage({
   alt,
   width,
   height,
-  priority,
+  preload,
   className,
   "data-testid": testId,
 }: PlatformImageProps) {
@@ -107,7 +107,7 @@ function WebImage({
       alt={alt}
       width={width}
       height={height}
-      priority={priority}
+      preload={preload}
       className={className}
       data-testid={testId}
     />

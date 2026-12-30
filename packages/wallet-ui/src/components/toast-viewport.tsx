@@ -166,7 +166,7 @@ function ToastCard({
       </span>
 
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-xs font-medium leading-snug text-ink break-words [overflow-wrap:anywhere] sm:leading-relaxed">
+        <p className="text-xs font-medium leading-snug text-ink wrap-anywhere sm:leading-relaxed">
           {toast.text}
         </p>
 

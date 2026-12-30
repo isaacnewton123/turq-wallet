@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { turqApi, type AdminProofSigner } from "@/lib/api-client";
+import { turqApi } from "@/lib/api-client";
 import type {
   AccountInfoResponse,
+  AdminProofSigner,
   ApprovalRecord,
   ApprovalSseEvent,
   WalletActivityItem,
