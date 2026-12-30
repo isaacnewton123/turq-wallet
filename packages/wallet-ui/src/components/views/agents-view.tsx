@@ -673,12 +673,12 @@ export function AgentsView() {
                               {services.stroops.formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-well">
-                            <div
-                              className="h-full rounded-full bg-primary"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
+                          <progress
+                            value={pct}
+                            max={100}
+                            aria-label={`${tok.label} daily budget used`}
+                            className="turq-progress block h-1.5 w-full"
+                          />
                         </div>
                       </div>
                     );

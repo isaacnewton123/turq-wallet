@@ -273,14 +273,12 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     expect(headingInfo.some((h) => h.tag === "h2" && h.text === "Emergency pause")).toBe(true);
 
     await screen.getByText("Advanced cryptography & key settings").tap();
-    const pkToggle = screen.getByRole("button", "View full 1,952-byte public key hex");
-    await expect(pkToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(pkToggle).toHaveAttribute("aria-controls", "full-public-key-hex");
+    const pkDetails = browser.locator("details:has(> #full-public-key-hex)");
+    const pkToggle = screen.getByText("View full 1,952-byte public key hex");
+    await expect(pkDetails).not.toHaveAttribute("open", "");
+    await expect(browser.locator("#full-public-key-hex")).toBeHidden();
     await pkToggle.tap();
-    await expect(screen.getByRole("button", "Hide 1,952-byte public key hex")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    await expect(pkDetails).toHaveAttribute("open", "");
     await expect(browser.locator("#full-public-key-hex")).toBeVisible();
   });
 
