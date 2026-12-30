@@ -122,4 +122,13 @@ export {
   type UseDisclosurePopoverResult,
 } from "./lib/use-disclosure-popover";
 
+export {
+  DEFAULT_SCROLL_PAD_CLEARANCE_PX,
+  TURQ_SCROLL_PAD_BOTTOM_VAR,
+  syncStickyFooterScrollPadding,
+  useStickyFooterScrollPadding,
+  type SyncStickyFooterScrollPaddingOptions,
+  type UseStickyFooterScrollPaddingOptions,
+} from "./lib/use-scroll-padding";
+
 export type * from "./types";

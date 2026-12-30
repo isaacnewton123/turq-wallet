@@ -44,6 +44,7 @@
   --danger-container: #fee2e2;
   --on-danger-container: #991b1b;
   --tab-active: #ffffff;
+  --pulse-scroll-pad-top: 5rem;
 }
 
 .dark {
@@ -93,6 +94,10 @@
 }
 
 @layer base {
+  html {
+    scroll-padding-top: var(--pulse-scroll-pad-top);
+  }
+
   html,
   body {
     background-color: var(--surface);
