@@ -24,6 +24,7 @@
     "pulse:test": "pnpm --filter turq-pulse test",
     "pulse:build": "pnpm --filter turq-pulse build",
     "verify:bundles": "node scripts/verify-bundle-guardrails.mjs",
+    "verify:ci-filters": "node scripts/verify-ci-path-filters.mjs",
     "stitch:sync": "node scripts/stitch-loop-sync.mjs",
     "stitch:sync:dry-run": "node scripts/stitch-loop-sync.mjs --dry-run",
     "stitch:sync:append": "node scripts/stitch-loop-sync.mjs --mode append"
