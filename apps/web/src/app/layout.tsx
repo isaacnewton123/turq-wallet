@@ -72,7 +72,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <main
               id="main-workspace"
               tabIndex={-1}
-              className="flex min-h-screen items-center justify-center bg-surface text-sm text-muted"
+              className="flex min-h-dvh items-center justify-center bg-surface text-sm text-muted"
             >
               Loading Turq Wallet…
             </main>
