@@ -456,18 +456,7 @@ components:
           type: array
           items:
             type: object
-            required:
-              [
-                code,
-                issuer,
-                sac_address,
-                sac_deployed,
-                balance_stroops,
-                migratable_stroops,
-                flags,
-                trustline_authorized,
-                blocking_reasons,
-              ]
+            required: [code, issuer, sac_address, sac_deployed, balance_stroops, migratable_stroops, flags, trustline_authorized, blocking_reasons]
             properties:
               code:
                 type: string
@@ -508,18 +497,7 @@ components:
           type: array
           items:
             type: object
-            required:
-              [
-                id,
-                name,
-                category,
-                tagline,
-                network,
-                live_on_testnet,
-                verified,
-                explorer_url,
-                methods,
-              ]
+            required: [id, name, category, tagline, network, live_on_testnet, verified, explorer_url, methods]
             properties:
               id:
                 type: string
@@ -728,8 +706,7 @@ components:
           type: integer
     StartPairingResponse:
       type: object
-      required:
-        [pairing_id, user_code, poll_secret, verification_url, poll_interval_secs, expires_at]
+      required: [pairing_id, user_code, poll_secret, verification_url, poll_interval_secs, expires_at]
       properties:
         pairing_id:
           type: string

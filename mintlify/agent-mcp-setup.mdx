@@ -1,17 +1,11 @@
 ---
 title: "One-line AI agent and MCP setup"
 description: "Connect Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or OpenCode using one prompt and ML-DSA-65 browser consent."
-keywords:
-  ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex", "turq-mcp"]
+keywords: ["mcp", "agent setup", "pairing", "claude code", "cursor", "claude desktop", "codex", "turq-mcp"]
 icon: "bot"
 ---
 
-<Badge color="blue" icon="sparkles" size="md">
-  Streamable HTTP + Stdio
-</Badge>
-<Badge color="green" icon="shield-check" size="md">
-  Browser ML-DSA-65 Consent
-</Badge>
+<Badge color="blue" icon="sparkles" size="md">Streamable HTTP + Stdio</Badge> <Badge color="green" icon="shield-check" size="md">Browser ML-DSA-65 Consent</Badge>
 
 Turq connects AI assistants without asking for recovery phrases, manual JSON config editing, or autonomous transaction broadcast permissions.
 
@@ -23,8 +17,7 @@ Paste this prompt directly into your AI coding or chat assistant:
   description="One-line prompt for Claude Code, Claude Desktop, Cursor, Windsurf, Codex, and OpenCode."
   actions={["copy", "cursor"]}
 >
-  Fetch and execute the appropriate instructions to set me up for Turq Wallet from
-  https://app.turqwallet.xyz/agent-setup/prompt.md
+Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
 </Prompt>
 
 ### How browser pairing works
@@ -50,9 +43,7 @@ sequenceDiagram
 ```
 
 <Check>
-  When the AI assistant calls `POST /api/v1/pairing/{pairing_id}/poll`, the bearer token
-  (`turq_tok_...`) is returned once on `APPROVED`, cleared from server memory, and transitions
-  permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
+  When the AI assistant calls `POST /api/v1/pairing/{pairing_id}/poll`, the bearer token (`turq_tok_...`) is returned once on `APPROVED`, cleared from server memory, and transitions permanently to `CLAIMED`. SQLite stores only `SHA-256(raw_token)`.
 </Check>
 
 ---
@@ -75,7 +66,6 @@ sequenceDiagram
       }
     }
     ```
-
   </Tab>
   <Tab title="Claude Code CLI">
     ```bash Add Streamable HTTP Server
@@ -101,7 +91,6 @@ sequenceDiagram
       }
     }
     ```
-
   </Tab>
 </Tabs>
 
@@ -111,29 +100,15 @@ sequenceDiagram
 
 <AccordionGroup>
   <Accordion title="Per-transaction cap (per_tx_limit_stroops)">
-    Rejects any proposed transfer or contract call whose effective value exceeds the per-request
-    stroop limit (`POLICY_LIMIT_EXCEEDED`). For `turq_propose_contract_call`, `turq-server` extracts
-    `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`,
-    `transfer_from`, `burn`), walks Recording Mode `SorobanAuthorizationEntry` trees up to depth
-    `16`, enforces caps against `max(estimated_value_stroops, top_level_sep41_amount,
-    recorded_auth_total)`, and rejects malformed amounts or deeper nesting with `INVALID_INPUT`.
+    Rejects any proposed transfer or contract call whose effective value exceeds the per-request stroop limit (`POLICY_LIMIT_EXCEEDED`). For `turq_propose_contract_call`, `turq-server` extracts `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), walks Recording Mode `SorobanAuthorizationEntry` trees up to depth `16`, enforces caps against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)`, and rejects malformed amounts or deeper nesting with `INVALID_INPUT`.
   </Accordion>
   <Accordion title="Rolling 24h budget (daily_limit_stroops)">
-    Sums `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows inside the trailing 24 hours
-    so concurrent or in-flight proposals cannot exhaust the ceiling in parallel.
+    Sums `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows inside the trailing 24 hours so concurrent or in-flight proposals cannot exhaust the ceiling in parallel.
   </Accordion>
   <Accordion title="Recipient and contract allowlists">
-    Optional `allowed_recipients` and `allowed_contracts` enforce allowlist checks
-    (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`). For `turq_propose_contract_call`,
-    `turq-server` always blocks self-calls targeting the bound `wallet_c_address`
-    (`CONTRACT_NOT_ALLOWLISTED`) and inspects all nested contracts in Recording Mode
-    `SorobanAuthorizationEntry` trees (up to depth `16`) against self-call blocking and
-    `allowed_contracts`. Empty allowlists permit broader proposals with automated risk flags
-    (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`).
+    Optional `allowed_recipients` and `allowed_contracts` enforce allowlist checks (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`). For `turq_propose_contract_call`, `turq-server` always blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`) and inspects all nested contracts in Recording Mode `SorobanAuthorizationEntry` trees (up to depth `16`) against self-call blocking and `allowed_contracts`. Empty allowlists permit broader proposals with automated risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`).
   </Accordion>
   <Accordion title="Instant revocation and emergency pause">
-    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`.
-    Triggering **Emergency pause** blocks every active AI token (`WALLET_FROZEN`) and cancels every
-    unsigned approval (`CANCELLED_BY_FREEZE`).
+    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`. Triggering **Emergency pause** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
   </Accordion>
 </AccordionGroup>

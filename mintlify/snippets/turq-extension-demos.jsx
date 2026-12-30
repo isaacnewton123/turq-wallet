@@ -274,12 +274,7 @@ export const TurqConnectInline = () => {
                 >
                   {entry.label}
                 </span>
-                {entry.detail ? (
-                  <span>
-                    {" "}
-                    {" · "} {entry.detail}
-                  </span>
-                ) : null}
+                {entry.detail ? <span> {" · "} {entry.detail}</span> : null}
               </div>
             ))}
           </div>

@@ -9,6 +9,7 @@ pre-commit:
       exclude:
         - "packages/wallet-core/wasm/**"
         - "pnpm-lock.yaml"
+        - "mintlify/**"
         - "SUBMISSION.md"
         - "VIDEO_SCRIPT.md"
         - ".stitch/**"

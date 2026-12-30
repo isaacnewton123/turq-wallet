@@ -11,13 +11,13 @@ Legacy Stellar accounts (`G...`) encode a raw 32-byte Ed25519 public key in thei
 
 When you enter a `G...` address in **Safety Check & Upgrade** or call `turq_audit_classic_account` via MCP, `turq-server` classifies the account into one of five tiers:
 
-| Exposure tier                       | Criteria                                                              | Migration posture                                                |
-| :---------------------------------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------- |
-| `EXPOSED_ACTIVE_ED25519`            | Funded `G...` with live Ed25519 key / transactions                    | Migrate liquid XLM and SAC assets into your `C...` Smart Account |
-| `EXPOSED_MULTISIG_ED25519`          | Funded `G...` controlled by multiple Ed25519 signers                  | Coordinate threshold signers for partial or full asset migration |
-| `DORMANT_STRKEY_PUBLIC`             | Funded classic account with low activity (StrKey itself still public) | Eligible for clean migration                                     |
-| `LOCKED_ISSUER_OR_CONTRACT_MANAGED` | Master weight zeroed or issuer-locked topology                        | Review thresholds before attempting transfers                    |
-| `UNFUNDED`                          | Account absent from ledger                                            | Nothing on-ledger to migrate yet                                 |
+| Exposure tier | Criteria | Migration posture |
+| :--- | :--- | :--- |
+| `EXPOSED_ACTIVE_ED25519` | Funded `G...` with live Ed25519 key / transactions | Migrate liquid XLM and SAC assets into your `C...` Smart Account |
+| `EXPOSED_MULTISIG_ED25519` | Funded `G...` controlled by multiple Ed25519 signers | Coordinate threshold signers for partial or full asset migration |
+| `DORMANT_STRKEY_PUBLIC` | Funded classic account with low activity (StrKey itself still public) | Eligible for clean migration |
+| `LOCKED_ISSUER_OR_CONTRACT_MANAGED` | Master weight zeroed or issuer-locked topology | Review thresholds before attempting transfers |
+| `UNFUNDED` | Account absent from ledger | Nothing on-ledger to migrate yet |
 
 ## Regulated asset and reserve guardrails
 

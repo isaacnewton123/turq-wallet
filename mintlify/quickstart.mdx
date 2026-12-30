@@ -31,7 +31,6 @@ Get started in the browser on Stellar Testnet (Protocol 30) or run the full Rust
     >
     Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
     </Prompt>
-
   </Step>
 </Steps>
 
@@ -41,13 +40,13 @@ Get started in the browser on Stellar Testnet (Protocol 30) or run the full Rust
 
 ### Prerequisites
 
-| Tool             | Minimum version                           | Purpose                                                              |
-| :--------------- | :---------------------------------------- | :------------------------------------------------------------------- |
-| Rust and Cargo   | `1.91+`                                   | Contracts, crypto core, relayer/MCP server, and CLI client           |
-| Rust targets     | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM                |
-| Stellar CLI      | `30.0.0+`                                 | Building and deploying Protocol 30 (`CAP-0087`) contracts            |
-| `wasm-pack`      | `0.13+`                                   | Compiling `crates/turq-crypto` for the browser Web Worker            |
-| Node.js and pnpm | Node `22+`, pnpm `12+`                    | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
+| Tool | Minimum version | Purpose |
+| :--- | :--- | :--- |
+| Rust and Cargo | `1.91+` | Contracts, crypto core, relayer/MCP server, and CLI client |
+| Rust targets | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
+| Stellar CLI | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
+| `wasm-pack` | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
+| Node.js and pnpm | Node `22+`, pnpm `12+` | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
 
 ```bash Install Rust WASM Targets
 rustup target add wasm32v1-none wasm32-unknown-unknown
@@ -64,7 +63,6 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     # Build browser WASM package in packages/wallet-core/wasm
     wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
     ```
-
   </Tab>
   <Tab title="2. Start backend and MCP">
     ```bash Run turq-server
@@ -82,7 +80,6 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     pnpm --filter turq-wallet-web dev
     ```
     Open `http://localhost:3000`.
-
   </Tab>
   <Tab title="4. Connect an MCP client">
     Generate a scoped token (`turq_tok_...`) in the **Assistants** tab and connect any MCP client:
@@ -91,12 +88,9 @@ rustup target add wasm32v1-none wasm32-unknown-unknown
     claude mcp add --transport http turq-wallet http://127.0.0.1:4000/mcp \
       --header "Authorization: Bearer turq_tok_..."
     ```
-
   </Tab>
 </Tabs>
 
 <Check>
-  Both local runs (`http://localhost:3000`) and production (`https://app.turqwallet.xyz`) perform
-  zero server-side key custody. Secrets stay inside the browser Web Worker and encrypted IndexedDB
-  vault. For support, reach [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
+  Both local runs (`http://localhost:3000`) and production (`https://app.turqwallet.xyz`) perform zero server-side key custody. Secrets stay inside the browser Web Worker and encrypted IndexedDB vault. For support, reach [support@turqwallet.xyz](mailto:support@turqwallet.xyz).
 </Check>

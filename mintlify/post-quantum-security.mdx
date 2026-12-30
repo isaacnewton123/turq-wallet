@@ -9,11 +9,11 @@ Classical Stellar accounts rely on Ed25519, whose security depends on the Ellipt
 
 ## ML-DSA-65 parameter choice
 
-| Parameter set | Security category     | Public key  | Secret key (expanded) | Signature   | Status in Turq                                 |
-| :------------ | :-------------------- | :---------- | :-------------------- | :---------- | :--------------------------------------------- |
-| `ML-DSA-44`   | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes           | 2,420 bytes | Not used                                       |
-| `ML-DSA-65`   | Category 3 (~AES-192) | 1,952 bytes | 4,032 bytes           | 3,309 bytes | Default signer                                 |
-| `ML-DSA-87`   | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes           | 4,627 bytes | Future upgrade path via `TurqAccount::upgrade` |
+| Parameter set | Security category | Public key | Secret key (expanded) | Signature | Status in Turq |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used |
+| `ML-DSA-65` | Category 3 (~AES-192) | 1,952 bytes | 4,032 bytes | 3,309 bytes | Default signer |
+| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Future upgrade path via `TurqAccount::upgrade` |
 
 `ML-DSA-65` provides NIST Category 3 post-quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions on Stellar Protocol 30 (`tx_max_instructions = 400M`).
 
@@ -45,34 +45,24 @@ Every Turq Smart Account address derives deterministically from a 24-word Englis
 
 <Tabs>
   <Tab title="On-chain auth (turq:soroban-auth:v1)">
-    - Context string: `b"turq:soroban-auth:v1"` (20 bytes) - Signed payload: Soroban's host-computed
-    32-byte `HashIdPreimage` auth digest binding `network_id`, `nonce`,
-    `signature_expiration_ledger`, and the invocation tree. - Verifier:
-    `env.crypto().ml_dsa_65_verify(&owner_pk, &payload, &signature, &context)` inside
-    `TurqAccount::__check_auth`.
+    - Context string: `b"turq:soroban-auth:v1"` (20 bytes)
+    - Signed payload: Soroban's host-computed 32-byte `HashIdPreimage` auth digest binding `network_id`, `nonce`, `signature_expiration_ledger`, and the invocation tree.
+    - Verifier: `env.crypto().ml_dsa_65_verify(&owner_pk, &payload, &signature, &context)` inside `TurqAccount::__check_auth`.
   </Tab>
   <Tab title="Off-chain messages (turq:message:v1)">
-    - Context string: `b"turq:message:v1"` (15 bytes) - Preimage: `SHA-256(b"Turq Signed Message:\n"
-    || u16_be(domain.len) || domain || c_address || u64_be(timestamp) || u32_be(payload.len) ||
-    payload)` - Reserved domain guard: `sign_offchain_message` rejects `"turq-admin:v1"` and any
-    `"turq-admin:"` prefix (`CryptoError::InvalidProof`) so dApp or personal message signing cannot
-    produce admin-domain payloads.
+    - Context string: `b"turq:message:v1"` (15 bytes)
+    - Preimage: `SHA-256(b"Turq Signed Message:\n" || u16_be(domain.len) || domain || c_address || u64_be(timestamp) || u32_be(payload.len) || payload)`
+    - Reserved domain guard: `sign_offchain_message` rejects `"turq-admin:v1"` and any `"turq-admin:"` prefix (`CryptoError::InvalidProof`) so dApp or personal message signing cannot produce admin-domain payloads.
   </Tab>
   <Tab title="Admin proofs (turq:admin-proof:v1)">
-    - Context string: `b"turq:admin-proof:v1"` (19 bytes) - Domain and payload: Privileged API calls
-    (`domain = "turq-admin:v1"`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` inside the `Turq
-    Signed Message` digest. - Live verification and replay protection: `turq-server` validates
-    headers (`X-Turq-Address`, `X-Turq-Timestamp` within ±60s, `X-Turq-Nonce`, `X-Turq-Signature`),
-    resolves the live on-chain `OwnerPk` via `resolve_active_wallet_pk` (syncing rotated keys to
-    SQLite), verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then consumes
-    the single-use nonce in SQLite `admin_nonces`.
+    - Context string: `b"turq:admin-proof:v1"` (19 bytes)
+    - Domain and payload: Privileged API calls (`domain = "turq-admin:v1"`) bind `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` inside the `Turq Signed Message` digest.
+    - Live verification and replay protection: `turq-server` validates headers (`X-Turq-Address`, `X-Turq-Timestamp` within ±60s, `X-Turq-Nonce`, `X-Turq-Signature`), resolves the live on-chain `OwnerPk` via `resolve_active_wallet_pk` (syncing rotated keys to SQLite), verifies the ML-DSA-65 signature under `b"turq:admin-proof:v1"`, and only then consumes the single-use nonce in SQLite `admin_nonces`.
   </Tab>
 </Tabs>
 
 <Warning>
-  Turq never signs with an empty context string or shares a context across on-chain, off-chain, and
-  administrative domains. Off-chain message signatures cannot be replayed against
-  `TurqAccount::__check_auth` or privileged `turq-server` endpoints.
+  Turq never signs with an empty context string or shares a context across on-chain, off-chain, and administrative domains. Off-chain message signatures cannot be replayed against `TurqAccount::__check_auth` or privileged `turq-server` endpoints.
 </Warning>
 
 ## Encrypted IndexedDB vault and memory hygiene

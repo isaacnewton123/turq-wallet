@@ -9,6 +9,7 @@ build/
 .e2e/
 target/
 node_modules/
+mintlify/
 SUBMISSION.md
 VIDEO_SCRIPT.md
 .stitch/

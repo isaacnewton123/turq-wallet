@@ -19,14 +19,13 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Consolidated shared wallet packages, hardened cryptographic and relayer security, improved accessibility and performance, and expanded automated CI checks across the monorepo (PRs `#3`–`#45`):
 
-- **Shared Workspace Packages (`@turq/wallet-core` & `@turq/wallet-ui`):** Extracted shared wallet domain logic, formatting, and crypto bridges into `@turq/wallet-core` (`#28`) and shared React UI primitives with `PlatformAdapterProvider` into `@turq/wallet-ui` (`#44`), alongside React 19 context/form migrations (`#30`) and dead-code cleanup across web, extension, and TurqPulse (`#5`).
-- **Cryptographic & Server Security Hardening:** Separated the FIPS 204 admin proof context and blocked reserved admin domains (`#33`), required owner ML-DSA-65 authentication for footprint sponsorship (`#20`) and approval read endpoints (`#40`), synced on-chain `OwnerPk` verification after key rotation (`#36`), validated trusted proxy peers and forwarded IPs (`#41`), and added `/api/v1/tx/prepare` rate-limiting with bounded `ScVal` encoding (`#16`).
-- **SEP-41 Policy Checks & Approval Concurrency:** Enforced `MaxPerTx` across all SEP-41 token spending methods (`#15`), inspected full recorded authorization trees before policy evaluation (`#35`), introduced the `SUBMITTING` approval state with short `wallet_lock` critical sections (`#42`), and narrowed `Relayer::submit_mutex` to sequence assignment and `sendTransaction` (`#32`).
-- **Extension `4100` Gates & Auth Preimage Validation:** Gated extension signing RPCs on site connection with shared `4100` unauthorized errors (including `turq:sign_auth_entry`), capped pending approval popups (`#4`, `#45`), and decoded and validated Soroban authorization preimages before signing (`#22`).
-- **Performance & WASM Signer Caching:** Cached the unlocked WASM signer handle with its expanded ML-DSA-65 key (`#38`), gated pre-unlock routes with lazy-loaded modals and deferred Stellar SDK loading (`#25`), coalesced and debounced SSE refreshes (`#9`), removed duplicate TurqPulse connect balance fetches (`#3`), and parallelized/batched Soroban RPC, Horizon, SAC, rate-limiter, and token budget queries (`#12`, `#18`, `#26`, `#29`).
-- **WCAG 2.2 AA Accessibility Updates:** Darkened light-mode tokens with `--input-border` for WCAG 2.2 AA contrast (`#8`), added `AccessibleDialog` (`#43`), `FormField`/`FieldsetGroup` inline errors (`#37`), `useDisclosurePopover` (`#17`), roving tablists and native radio groups (`#14`), 24px minimum pointer hit targets (`#13`), standardized skip links and landmarks (`#10`), persistent toast live regions and `StatusBanner` (`#11`), route/document titles (`#7`), and accessible names for QR SVGs, icon buttons, `AddressPill`, and `AccountMenu` (`#6`, `#31`).
-- **CI Linting, Validation & Release Automation:** Added ESLint flat configs, strict CI linting, and Lefthook pre-commit checks (`#34`), parallel Mintlify validation (`#21`), PR concurrency cancellation and dependency caching (`#24`), extension WASM sync and Chromium MV3 E2E checks on PRs (`#39`), and a tag-triggered extension release workflow with SLSA build provenance (`#23`).
-
+  - **Shared Workspace Packages (`@turq/wallet-core` & `@turq/wallet-ui`):** Extracted shared wallet domain logic, formatting, and crypto bridges into `@turq/wallet-core` (`#28`) and shared React UI primitives with `PlatformAdapterProvider` into `@turq/wallet-ui` (`#44`), alongside React 19 context/form migrations (`#30`) and dead-code cleanup across web, extension, and TurqPulse (`#5`).
+  - **Cryptographic & Server Security Hardening:** Separated the FIPS 204 admin proof context and blocked reserved admin domains (`#33`), required owner ML-DSA-65 authentication for footprint sponsorship (`#20`) and approval read endpoints (`#40`), synced on-chain `OwnerPk` verification after key rotation (`#36`), validated trusted proxy peers and forwarded IPs (`#41`), and added `/api/v1/tx/prepare` rate-limiting with bounded `ScVal` encoding (`#16`).
+  - **SEP-41 Policy Checks & Approval Concurrency:** Enforced `MaxPerTx` across all SEP-41 token spending methods (`#15`), inspected full recorded authorization trees before policy evaluation (`#35`), introduced the `SUBMITTING` approval state with short `wallet_lock` critical sections (`#42`), and narrowed `Relayer::submit_mutex` to sequence assignment and `sendTransaction` (`#32`).
+  - **Extension `4100` Gates & Auth Preimage Validation:** Gated extension signing RPCs on site connection with shared `4100` unauthorized errors (including `turq:sign_auth_entry`), capped pending approval popups (`#4`, `#45`), and decoded and validated Soroban authorization preimages before signing (`#22`).
+  - **Performance & WASM Signer Caching:** Cached the unlocked WASM signer handle with its expanded ML-DSA-65 key (`#38`), gated pre-unlock routes with lazy-loaded modals and deferred Stellar SDK loading (`#25`), coalesced and debounced SSE refreshes (`#9`), removed duplicate TurqPulse connect balance fetches (`#3`), and parallelized/batched Soroban RPC, Horizon, SAC, rate-limiter, and token budget queries (`#12`, `#18`, `#26`, `#29`).
+  - **WCAG 2.2 AA Accessibility Updates:** Darkened light-mode tokens with `--input-border` for WCAG 2.2 AA contrast (`#8`), added `AccessibleDialog` (`#43`), `FormField`/`FieldsetGroup` inline errors (`#37`), `useDisclosurePopover` (`#17`), roving tablists and native radio groups (`#14`), 24px minimum pointer hit targets (`#13`), standardized skip links and landmarks (`#10`), persistent toast live regions and `StatusBanner` (`#11`), route/document titles (`#7`), and accessible names for QR SVGs, icon buttons, `AddressPill`, and `AccountMenu` (`#6`, `#31`).
+  - **CI Linting, Validation & Release Automation:** Added ESLint flat configs, strict CI linting, and Lefthook pre-commit checks (`#34`), parallel Mintlify validation (`#21`), PR concurrency cancellation and dependency caching (`#24`), extension WASM sync and Chromium MV3 E2E checks on PRs (`#39`), and a tag-triggered extension release workflow with SLSA build provenance (`#23`).
 </Update>
 
 <Update
@@ -41,11 +40,10 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Shipped Turq Wallet `v0.1.3` so the web wallet and browser extension always show the same Activity list for any Smart Account address:
 
-- **Unified Activity Endpoint (`GET /api/v1/accounts/{c_address}/activity`):** Merges full `C...` history from StellarExpert, recent Soroban RPC `getEvents` (transfers, TurqPulse deposits and withdrawals, factory deployments, and account policy updates), server `activity_log` entries, and AI approval records, deduplicated by transaction hash.
-- **Removed Local Browser Activity Storage:** Dropped `appendLocalActivity` and `readLocalActivity` from IndexedDB in both `apps/web` and `apps/extension`. Token detail sheets now filter structurally by `asset_sac`, and incoming third-party transfers appear automatically across devices.
-- **Direction-Aware Activity Rows:** Added inflow (`+`), outflow (`-`), and self-action icons, source labels (`On-chain`, `Faucet`, `AI Assistant`), timestamps, and StellarExpert receipt links.
-- **Extension `v0.1.3`:** Bumped extension manifest and provider version to `0.1.3` across Chrome, Brave, Edge, Opera, and Firefox.
-
+  - **Unified Activity Endpoint (`GET /api/v1/accounts/{c_address}/activity`):** Merges full `C...` history from StellarExpert, recent Soroban RPC `getEvents` (transfers, TurqPulse deposits and withdrawals, factory deployments, and account policy updates), server `activity_log` entries, and AI approval records, deduplicated by transaction hash.
+  - **Removed Local Browser Activity Storage:** Dropped `appendLocalActivity` and `readLocalActivity` from IndexedDB in both `apps/web` and `apps/extension`. Token detail sheets now filter structurally by `asset_sac`, and incoming third-party transfers appear automatically across devices.
+  - **Direction-Aware Activity Rows:** Added inflow (`+`), outflow (`-`), and self-action icons, source labels (`On-chain`, `Faucet`, `AI Assistant`), timestamps, and StellarExpert receipt links.
+  - **Extension `v0.1.3`:** Bumped extension manifest and provider version to `0.1.3` across Chrome, Brave, Edge, Opera, and Firefox.
 </Update>
 
 <Update
@@ -60,13 +58,12 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Shipped Turq Wallet `v0.1.2` with live Stellar Testnet fixes, a cleaner wallet interface, and inline extension controls in the docs:
 
-- **TurqPulse Broadcast Fix:** Aligned the sponsored transaction payload key (`signed_tx_xdr`) between `pulse.turqwallet.xyz` and `turq-server` (while accepting `signed_xdr` as an alias), surfaced raw HTTP error messages, and fixed popup reply handling for URL-encoded requests.
-- **Working StellarExpert Links:** Switched transaction and contract receipt links from the removed Stellar Lab `/transactions-dashboard` path to `stellar.expert/explorer/testnet`, and added direct Explorer links inside account menus and Receive views.
-- **Simplified TurqPulse:** Removed attestations from `pulse.turqwallet.xyz` so the app stays focused on XLM and USDC savings balances, deposits, and withdrawals.
-- **Cleaner Wallet UI:** Centered Home, Explore, Send, Assistants, Safety Check, and Settings screens with fewer duplicate cards and self-healing `TurqAccount` deployment retries on signing.
-- **Inline Extension Controls:** Embedded live `window.turq` connect, message signing, Soroban transaction signing, Testnet broadcast, and disconnect controls directly inside [dApp integration and TurqPulse](/dapp-integration).
-- **Extension `v0.1.2`:** Bumped extension manifest and provider version to `0.1.2` across Chrome, Brave, Edge, Opera, and Firefox.
-
+  - **TurqPulse Broadcast Fix:** Aligned the sponsored transaction payload key (`signed_tx_xdr`) between `pulse.turqwallet.xyz` and `turq-server` (while accepting `signed_xdr` as an alias), surfaced raw HTTP error messages, and fixed popup reply handling for URL-encoded requests.
+  - **Working StellarExpert Links:** Switched transaction and contract receipt links from the removed Stellar Lab `/transactions-dashboard` path to `stellar.expert/explorer/testnet`, and added direct Explorer links inside account menus and Receive views.
+  - **Simplified TurqPulse:** Removed attestations from `pulse.turqwallet.xyz` so the app stays focused on XLM and USDC savings balances, deposits, and withdrawals.
+  - **Cleaner Wallet UI:** Centered Home, Explore, Send, Assistants, Safety Check, and Settings screens with fewer duplicate cards and self-healing `TurqAccount` deployment retries on signing.
+  - **Inline Extension Controls:** Embedded live `window.turq` connect, message signing, Soroban transaction signing, Testnet broadcast, and disconnect controls directly inside [dApp integration and TurqPulse](/dapp-integration).
+  - **Extension `v0.1.2`:** Bumped extension manifest and provider version to `0.1.2` across Chrome, Brave, Edge, Opera, and Firefox.
 </Update>
 
 <Update
@@ -81,11 +78,10 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Shipped Turq Wallet `v0.1.1` with standalone dApp separation and full-view confirmation screens:
 
-- **Standalone TurqPulse (`https://pulse.turqwallet.xyz`):** Separated the Protocol 30 savings vault (XLM & USDC) and SHA-256 attestation registry into its own live application connecting through `window.turq` or Turq Web Wallet popups.
-- **Full-View Approval Screens:** Replaced overlay modals for transactions, message signatures, dApp connections, pause actions, and AI assistant approvals with dedicated full-screen views and sticky action bars across both web and browser extensions.
-- **Consumer-Focused Wallet UI:** Removed in-wallet preview cards, custom contract drawers, and sandbox message-signing widgets. Complete `window.turq`, Soroban invocation, and popup signing examples now live in [dApp integration and TurqPulse](/dapp-integration).
-- **Extension `v0.1.1`:** Bumped extension manifest and provider version to `0.1.1` across Chrome, Brave, Edge, Opera, and Firefox with decoded Soroban contract/method inspection on approval screens.
-
+  - **Standalone TurqPulse (`https://pulse.turqwallet.xyz`):** Separated the Protocol 30 savings vault (XLM & USDC) and SHA-256 attestation registry into its own live application connecting through `window.turq` or Turq Web Wallet popups.
+  - **Full-View Approval Screens:** Replaced overlay modals for transactions, message signatures, dApp connections, pause actions, and AI assistant approvals with dedicated full-screen views and sticky action bars across both web and browser extensions.
+  - **Consumer-Focused Wallet UI:** Removed in-wallet preview cards, custom contract drawers, and sandbox message-signing widgets. Complete `window.turq`, Soroban invocation, and popup signing examples now live in [dApp integration and TurqPulse](/dapp-integration).
+  - **Extension `v0.1.1`:** Bumped extension manifest and provider version to `0.1.1` across Chrome, Brave, Edge, Opera, and Firefox with decoded Soroban contract/method inspection on approval screens.
 </Update>
 
 <Update
@@ -100,10 +96,9 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Expanded Turq Wallet with native browser extension packages and unified production routing:
 
-- **Multi-Browser Extension (`apps/extension`):** Built and packaged MV3/MV2 archives for Chrome, Brave, Edge, Opera, and Firefox with popup (`380×600`), side panel/sidebar, full-tab mode, and dedicated `confirm.html` approval windows.
-- **`window.turq` dApp Provider:** Added origin-checked site connection, off-chain message signing (`turq:message:v1`), Soroban auth-entry signing, and transaction review directly in browser tabs.
-- **Unified Endpoints:** Connected `turqwallet.xyz`, `app.turqwallet.xyz`, `api.turqwallet.xyz`, and `docs.turqwallet.xyz` with extension CORS support and `support@turqwallet.xyz` contact links.
-
+  - **Multi-Browser Extension (`apps/extension`):** Built and packaged MV3/MV2 archives for Chrome, Brave, Edge, Opera, and Firefox with popup (`380×600`), side panel/sidebar, full-tab mode, and dedicated `confirm.html` approval windows.
+  - **`window.turq` dApp Provider:** Added origin-checked site connection, off-chain message signing (`turq:message:v1`), Soroban auth-entry signing, and transaction review directly in browser tabs.
+  - **Unified Endpoints:** Connected `turqwallet.xyz`, `app.turqwallet.xyz`, `api.turqwallet.xyz`, and `docs.turqwallet.xyz` with extension CORS support and `support@turqwallet.xyz` contact links.
 </Update>
 
 <Update
@@ -118,11 +113,10 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Deployed Turq Wallet live across dedicated production surfaces and Stellar Testnet Protocol 30:
 
-- **Live Protocol 30 Contracts:** Deployed `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`), `TurqAccount` WASM (`df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367`), and `TurqPulse` (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
-- **Verified ML-DSA-65 On-Chain Proofs:** Executed deterministic deployment, Native XLM SAC faucet funding, `2.5 XLM` transfer (`044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb`), and `TurqPulse::attest` (`d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c`). See [current Testnet contract proofs](/testnet-contracts) for the latest verified ledgers.
-- **One-Line AI Agent Setup:** Launched `/agent-setup/prompt.md` and browser pairing (`/pair/[id]`) with single-use bearer claim and replay-protected ML-DSA-65 admin signatures.
-- **Interactive Docs & API Reference:** Published native Mintlify documentation with OpenAPI 3.1 explorer and Contextual AI actions.
-
+  - **Live Protocol 30 Contracts:** Deployed `TurqFactory` (`CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`), `TurqAccount` WASM (`df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367`), and `TurqPulse` (`CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`).
+  - **Verified ML-DSA-65 On-Chain Proofs:** Executed deterministic deployment, Native XLM SAC faucet funding, `2.5 XLM` transfer (`044018fc8b2d54fa241e8833fac57b007752a8e589e836c4de387ea0685319cb`), and `TurqPulse::attest` (`d340cb917f8dd4d6b6b37390f6b14078502e02a824f04b0d03565c9be341837c`). See [current Testnet contract proofs](/testnet-contracts) for the latest verified ledgers.
+  - **One-Line AI Agent Setup:** Launched `/agent-setup/prompt.md` and browser pairing (`/pair/[id]`) with single-use bearer claim and replay-protected ML-DSA-65 admin signatures.
+  - **Interactive Docs & API Reference:** Published native Mintlify documentation with OpenAPI 3.1 explorer and Contextual AI actions.
 </Update>
 
 <Update
@@ -137,10 +131,9 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Completed the consumer-first redesign of `apps/web` backed by the isolated `turq-crypto` Web Worker:
 
-- Unified every transaction, dApp connect, message signature, and AI approval flow into centered **Wallet Review** and **Approve AI Request** cards.
-- Added searchable two-step token sending, clickable Token Detail drawers, step-by-step guided onboarding, and interactive wallet walkthrough tour.
-- Applied flat light-blue Dark/Light surface styling and self-healing Smart Account deploy/faucet recovery.
-
+  - Unified every transaction, dApp connect, message signature, and AI approval flow into centered **Wallet Review** and **Approve AI Request** cards.
+  - Added searchable two-step token sending, clickable Token Detail drawers, step-by-step guided onboarding, and interactive wallet walkthrough tour.
+  - Applied flat light-blue Dark/Light surface styling and self-healing Smart Account deploy/faucet recovery.
 </Update>
 
 <Update
@@ -155,8 +148,7 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 >
   Implemented `crates/turq-server` and the Streamable HTTP MCP gateway:
 
-- Built hardened Soroban fee sponsorship (`xdr_guard`) preventing relayer auth spoofing and capping resource/inclusion fees.
-- Implemented all 8 `TurqMcpServer` tools over Streamable HTTP (`/mcp`) and Stdio (`--mcp-stdio`) with `i128` stroop budgets and SSE approval streaming.
-- Added classic `G...` quantum exposure auditing for Ed25519 keys, thresholds, reserves, and issuer flags.
-
+  - Built hardened Soroban fee sponsorship (`xdr_guard`) preventing relayer auth spoofing and capping resource/inclusion fees.
+  - Implemented all 8 `TurqMcpServer` tools over Streamable HTTP (`/mcp`) and Stdio (`--mcp-stdio`) with `i128` stroop budgets and SSE approval streaming.
+  - Added classic `G...` quantum exposure auditing for Ed25519 keys, thresholds, reserves, and issuer flags.
 </Update>
