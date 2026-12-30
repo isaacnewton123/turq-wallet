@@ -17,6 +17,7 @@ import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
+import { CompactCheckbox, CompactTextButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { TechDetails } from "../tech-details";
 import { useTurqTheme } from "../theme-toggle";
@@ -633,15 +634,14 @@ export function SettingsView() {
                 {identity.public_key_sha256_hex}
               </code>
             </div>
-            <button
-              type="button"
+            <CompactTextButton
               aria-expanded={showFullPk}
               aria-controls="full-public-key-hex"
               onClick={() => setShowFullPk((v) => !v)}
               className="font-semibold text-primary hover:underline"
             >
               {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
-            </button>
+            </CompactTextButton>
             {showFullPk && (
               <pre
                 id="full-public-key-hex"
@@ -682,25 +682,20 @@ export function SettingsView() {
               )}
             </FormField>
             <div className="space-y-1">
-              <label
-                htmlFor="rotate-ack"
-                className="flex cursor-pointer items-center gap-2 text-[11px] text-muted"
+              <CompactCheckbox
+                ref={rotateAckRef}
+                id="rotate-ack"
+                checked={rotateAck}
+                aria-invalid={Boolean(errors.rotateAck)}
+                aria-describedby={errors.rotateAck ? "rotate-ack-error" : undefined}
+                onChange={(e) => {
+                  setRotateAck(e.target.checked);
+                  clearError("rotateAck");
+                }}
+                labelClassName="text-[11px] text-muted"
               >
-                <input
-                  ref={rotateAckRef}
-                  id="rotate-ack"
-                  type="checkbox"
-                  checked={rotateAck}
-                  aria-invalid={Boolean(errors.rotateAck)}
-                  aria-describedby={errors.rotateAck ? "rotate-ack-error" : undefined}
-                  onChange={(e) => {
-                    setRotateAck(e.target.checked);
-                    clearError("rotateAck");
-                  }}
-                  className="h-3.5 w-3.5 accent-[var(--primary)]"
-                />
                 I hold the recovery phrase for this replacement key.
-              </label>
+              </CompactCheckbox>
               {errors.rotateAck && (
                 <p id="rotate-ack-error" className="text-xs font-medium text-danger">
                   {errors.rotateAck}

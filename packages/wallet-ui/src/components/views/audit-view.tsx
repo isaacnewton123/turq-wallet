@@ -260,27 +260,25 @@ export function AuditView() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-muted">Quick check:</span>
           {relayerGAddress && (
-            <button
-              type="button"
+            <CompactTextButton
               onClick={() => {
                 setGAddressInput(relayerGAddress);
                 void runAudit(relayerGAddress);
               }}
-              className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+              className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-primary hover:bg-container-high"
             >
               Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
-            </button>
+            </CompactTextButton>
           )}
-          <button
-            type="button"
+          <CompactTextButton
             onClick={() => {
               setGAddressInput(services.stroops.USDC_ISSUER_TESTNET);
               void runAudit(services.stroops.USDC_ISSUER_TESTNET);
             }}
-            className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-ink transition-colors duration-150 hover:bg-container-high"
+            className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-ink hover:bg-container-high"
           >
             USDC Issuer ({services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
-          </button>
+          </CompactTextButton>
         </div>
       </section>
 

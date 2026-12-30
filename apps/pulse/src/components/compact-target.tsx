@@ -1,7 +1,14 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 
 function joinClasses(base: string, className?: string): string {
   return className ? `${base} ${className}` : base;
+}
+
+export const COMPACT_TEXT_LINK_CLASS =
+  "inline-flex items-center touch-target-24 transition-colors duration-150";
+
+export function compactTextLinkClassName(className?: string): string {
+  return joinClasses(COMPACT_TEXT_LINK_CLASS, className);
 }
 
 /**
@@ -12,7 +19,7 @@ export function CompactIconButton({
   className,
   type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ComponentProps<"button">) {
   return (
     <button
       type={type}
@@ -32,13 +39,29 @@ export function CompactIconButton({
 export function CompactActionLink({
   className,
   ...props
-}: AnchorHTMLAttributes<HTMLAnchorElement>) {
+}: ComponentProps<"a">) {
   return (
     <a
       className={joinClasses(
         "inline-flex shrink-0 items-center justify-center touch-target-24 rounded-full transition-colors duration-150",
         className,
       )}
+      {...props}
+    />
+  );
+}
+
+/**
+ * Compact text anchor link that guarantees at least a 24x24 CSS px hit area
+ * without forcing circular icon styling (WCAG 2.2 SC 2.5.8, Technique C42).
+ */
+export function CompactTextLink({
+  className,
+  ...props
+}: ComponentProps<"a">) {
+  return (
+    <a
+      className={compactTextLinkClassName(className)}
       {...props}
     />
   );
@@ -52,7 +75,7 @@ export function CompactTextButton({
   className,
   type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ComponentProps<"button">) {
   return (
     <button
       type={type}
