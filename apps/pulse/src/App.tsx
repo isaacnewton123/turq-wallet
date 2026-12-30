@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   CompactTextButton,
+  CompactTextLink,
   SkipLink,
   StatusBanner,
   getToggleButtonProps,
@@ -803,24 +804,37 @@ export default function App() {
               <span className="font-mono tabular-nums">Ledger #{health.latestLedger}</span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <a href={LANDING_URL} target="_blank" rel="noopener noreferrer" className="hover:text-ink">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <CompactTextLink
+              href={LANDING_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-ink"
+            >
               turqwallet.xyz
-            </a>
-            <a
+            </CompactTextLink>
+            <CompactTextLink
               href={getWebWalletUrl()}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-ink"
             >
               Web Wallet
-            </a>
-            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className="hover:text-ink">
+            </CompactTextLink>
+            <CompactTextLink
+              href={DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-ink"
+            >
               Docs
-            </a>
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary hover:underline">
+            </CompactTextLink>
+            <CompactTextLink
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="text-primary hover:underline"
+            >
               {SUPPORT_EMAIL}
-            </a>
+            </CompactTextLink>
           </div>
         </div>
       </footer>

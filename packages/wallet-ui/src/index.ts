@@ -56,9 +56,14 @@ export { AccountMenu } from "./components/account-menu";
 export { AddressPill } from "./components/address-pill";
 export { BrandLogo } from "./components/brand-logo";
 export {
+  COMPACT_TEXT_LINK_CLASS,
   CompactActionLink,
+  CompactCheckbox,
   CompactIconButton,
   CompactTextButton,
+  CompactTextLink,
+  compactTextLinkClassName,
+  type CompactCheckboxProps,
 } from "./components/compact-target";
 export {
   FieldsetGroup,

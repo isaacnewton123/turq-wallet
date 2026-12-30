@@ -1,9 +1,14 @@
 "use client";
 
 export {
+  COMPACT_TEXT_LINK_CLASS,
   CompactActionLink,
+  CompactCheckbox,
   CompactIconButton,
   CompactTextButton,
+  CompactTextLink,
+  compactTextLinkClassName,
+  type CompactCheckboxProps,
 } from "./components/compact-target";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
