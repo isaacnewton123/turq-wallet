@@ -141,7 +141,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Pre-Commit Verification Gate
 
-Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged `.ts`, `.tsx`, `.mjs`, `.js`, `.json`, `.css`, `.yml`, `.yaml`, `.md`, and `.mdx` files, and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`:
+Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged `.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, and `.mdx` files, and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, `apps/pulse`, and root scripts (`scripts/` and `eslint.config.mjs`):
 
 ```bash
 pnpm install
@@ -163,6 +163,7 @@ wasm-pack test --headless --chrome crates/turq-crypto
 # 4. Formatting and strict static analysis (zero warnings)
 cargo fmt --all -- --check
 pnpm format:check # auto-format with: pnpm format
+pnpm scripts:lint
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 
@@ -184,7 +185,7 @@ cd mintlify && mint validate && mint broken-links
 
 #### Path-Scoped CI Job Matrix
 
-`.github/workflows/ci.yml` always runs the lightweight `changes` job, the standalone `frontend-format` (`pnpm format:check`) job, and the final `ci-status` aggregator gate (`if: always()`), and scopes the heavy CI jobs to the monorepo areas touched by each pull request or `main` push:
+`.github/workflows/ci.yml` always runs the lightweight `changes` job, the standalone `frontend-format` (`pnpm format:check` and `pnpm scripts:lint`) job, and the final `ci-status` aggregator gate (`if: always()`), and scopes the heavy CI jobs to the monorepo areas touched by each pull request or `main` push:
 
 | Changed Paths (`changes` output)                                                                                     | CI Jobs Triggered                                                                                                            | Matching Local Verification Steps                                                                                                         |
 | :------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |

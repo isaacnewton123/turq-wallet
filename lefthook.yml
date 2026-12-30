@@ -5,7 +5,7 @@ pre-commit:
       glob: "*.rs"
       run: cargo fmt --all -- --check
     frontend-fmt:
-      glob: "*.{ts,tsx,mjs,js,json,css,yml,yaml,md,mdx}"
+      glob: "*.{ts,tsx,mts,mjs,js,json,css,html,yml,yaml,md,mdx}"
       exclude:
         - "packages/wallet-core/wasm/**"
         - "pnpm-lock.yaml"
@@ -26,7 +26,7 @@ pre-commit:
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     web-lint:
       root: "apps/web/"
-      glob: "*.{ts,tsx,js,mjs}"
+      glob: "*.{ts,tsx,mts,js,mjs}"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     extension-lint:
       root: "apps/extension/"
@@ -35,4 +35,10 @@ pre-commit:
     pulse-lint:
       root: "apps/pulse/"
       glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
+    scripts-lint:
+      glob:
+        - "scripts/*.{js,mjs}"
+        - "scripts/**/*.{js,mjs}"
+        - "eslint.config.mjs"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
