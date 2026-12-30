@@ -68,7 +68,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
 
   useEffect(() => {
+    const controller = new AbortController();
+    let rafId: number | null = null;
+
     const measure = () => {
+      rafId = null;
+      if (controller.signal.aborted) return;
       const candidates = document.querySelectorAll(step.selector);
       for (const el of candidates) {
         const r = el.getBoundingClientRect();
@@ -85,13 +90,27 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       setTargetRect(null);
     };
 
-    const raf = window.requestAnimationFrame(measure);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    scheduleMeasure();
+    window.addEventListener("resize", scheduleMeasure, {
+      passive: true,
+      signal: controller.signal,
+    });
+    window.addEventListener("scroll", scheduleMeasure, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
     return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
+      controller.abort();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     };
   }, [step.selector]);
 

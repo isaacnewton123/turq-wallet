@@ -5,6 +5,7 @@ import {
   buildSimulatedCallXdr,
   buildVaultArgs,
   fetchAllBalances,
+  fetchPulseHealth,
   submitSponsoredTx,
 } from "../pulse-chain";
 import {
@@ -57,7 +58,29 @@ describe("TurqPulse savings helpers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toEqual({ signed_tx_xdr: "AAAA_TEST_XDR" });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(result.explorerUrl).toBe(stellarExpertTxUrl(hash));
+  });
+
+  it("fetchPulseHealth attaches a bounded AbortSignal timeout", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          rpc_healthy: true,
+          protocol_version: 23,
+          latest_ledger: 6500123,
+          relayer_address: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+          pulse_contract_id: DEFAULT_PULSE_CONTRACT_ID,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const health = await fetchPulseHealth();
+    expect(health.rpcHealthy).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("opens web wallet popups with unique per-request window names containing rpcId", async () => {
@@ -209,6 +232,7 @@ describe("TurqPulse savings helpers", () => {
 
     const [, init] = fetchMock.mock.calls[0];
     expect(init?.method).toBe("POST");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     const reqBody = JSON.parse(String(init?.body)) as {
       method: string;
       params: { transaction: string; authMode: string };
