@@ -166,12 +166,17 @@ pnpm format:check # auto-format with: pnpm format
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 
-# 5. Frontend lint, typecheck, unit tests, build, packaging, and E2E
+# 5. Frontend lint, typecheck, unit tests, build, bundle guardrails, packaging, and E2E
 pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
-pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck
+pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck && pnpm --filter @turq/wallet-ui test
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm zip:all && pnpm test:e2e
 cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+# Post-build startup bundle guardrails (run per target after building a single app, or `pnpm verify:bundles` for all three):
+node scripts/verify-bundle-guardrails.mjs --target web
+node scripts/verify-bundle-guardrails.mjs --target extension
+node scripts/verify-bundle-guardrails.mjs --target pulse
+pnpm verify:bundles # defaults to --target all; requires fresh builds for web, extension, and pulse
 
 # 6. Mintlify documentation validation (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
 cd mintlify && mint validate && mint broken-links
@@ -188,12 +193,12 @@ cd mintlify && mint validate && mint broken-links
 | `packages/wallet-ui/**` (`wallet_ui`)                                                                                | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`                                            | `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse` checks in Step 5 (with fresh WASM/server artifacts from Steps 1 & 3) |
 | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `scripts/verify-bundle-guardrails.mjs` (`workspace_js`)     | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`                                            | All Step 5 frontend workspace checks                                                                                                      |
 | `apps/web/scripts/mock-stellar-testnet.mjs`, `apps/web/scripts/mock-stellar-testnet.d.ts` (`shared_e2e_mock`, `web`) | `rust-build-artifacts`, `web-wallet`, `extension-e2e`                                                                        | `apps/web` and `apps/extension` E2E checks in Step 5 (with fresh WASM/server artifacts from Steps 1 & 3)                                  |
-| `apps/web/**` (`web`)                                                                                                | `rust-build-artifacts`, `web-wallet`                                                                                         | `apps/web` lint, typecheck, unit, build, and E2E commands in Step 5                                                                       |
-| `apps/extension/**` (`extension`)                                                                                    | `rust-build-artifacts`, `extension-e2e`                                                                                      | `apps/extension` commands in Step 5                                                                                                       |
-| `apps/pulse/**` (`pulse`)                                                                                            | `pulse`                                                                                                                      | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build`                                                                 |
+| `apps/web/**` (`web`)                                                                                                | `rust-build-artifacts`, `web-wallet`                                                                                         | `apps/web` lint, typecheck, unit, build, bundle guardrails (`--target web`), and E2E commands in Step 5                                   |
+| `apps/extension/**` (`extension`)                                                                                    | `rust-build-artifacts`, `extension-e2e`                                                                                      | `apps/extension` commands in Step 5 (including `--target extension` bundle guardrails)                                                    |
+| `apps/pulse/**` (`pulse`)                                                                                            | `pulse`                                                                                                                      | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build` plus `node scripts/verify-bundle-guardrails.mjs --target pulse` |
 | `mintlify/**` (`docs`)                                                                                               | `docs`                                                                                                                       | Step 6 (`cd mintlify && mint validate && mint broken-links`)                                                                              |
 | `.github/workflows/ci.yml`, `scripts/verify-ci-path-filters.mjs` (`ci_config`) or missing `push` base history        | All 7 jobs (`rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) | Full Pre-Commit Verification Gate (Steps 1–6) and `pnpm verify:ci-filters`                                                                |
-| Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`) | `changes` and `ci-status` only (heavy jobs skipped)                                                                          | Verify Markdown/links as appropriate                                                                                                      |
+| Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`) | `frontend-format`, `changes`, and `ci-status` only (heavy jobs skipped)                                                      | `pnpm format:check` (plus verify Markdown/links as appropriate)                                                                           |
 
 The `changes` job also runs `node scripts/verify-ci-path-filters.mjs` (`pnpm verify:ci-filters`) on every pull request and `main` push to verify that `.github/workflows/ci.yml` covers every `workspace:*` dependency and cross-app script import.
 
