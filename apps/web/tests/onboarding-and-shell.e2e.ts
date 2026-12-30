@@ -50,17 +50,20 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await expect(tourCard).toContainText("Step 2 of 5");
   });
 
-  test("uses flat dark-mode surfaces and pointer cursors by default", async ({
+  test("uses flat system-default surfaces and pointer cursors by default", async ({
     app,
     browser,
     screen,
   }) => {
     await createWallet(app, screen);
 
-    await expect(browser).toHaveClass(browser.locator("html"), /\bdark\b/);
+    const osPrefersDark = await browser.evaluate(
+      () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+    await expect(browser.locator("html")).not.toHaveAttribute("class", /\bdark\b/);
     await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
       "src",
-      /dark-mode-logo\.png/,
+      osPrefersDark ? /dark-mode-logo\.png/ : /light-mode-logo\.png/,
     );
     await expect
       .poll(() =>
@@ -70,11 +73,11 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
           const sendLink = document.querySelector('a[data-tour="action-send"]');
           const faucetBtn = document.querySelector('button[data-tour="action-faucet"]');
           const tokenRow = document.querySelector('[data-testid^="balance-card-"]');
+          const meta = document.querySelector('meta[name="color-scheme"]');
           return {
-            primaryVar: getComputedStyle(document.documentElement)
-              .getPropertyValue("--primary")
-              .trim()
-              .toLowerCase(),
+            metaContent: meta?.getAttribute("content") ?? "",
+            colorScheme: getComputedStyle(document.documentElement).colorScheme,
+            bodyBg: getComputedStyle(document.body).backgroundColor,
             rootBgImage: rootDiv ? getComputedStyle(rootDiv).backgroundImage : "",
             headerBackdrop: header ? getComputedStyle(header).backdropFilter : "",
             sendCursor: sendLink ? getComputedStyle(sendLink).cursor : "",
@@ -84,7 +87,9 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
         }),
       )
       .toEqual({
-        primaryVar: "#38bdf8",
+        metaContent: "light dark",
+        colorScheme: "light dark",
+        bodyBg: osPrefersDark ? "rgb(11, 15, 20)" : "rgb(245, 247, 250)",
         rootBgImage: "none",
         headerBackdrop: "none",
         sendCursor: "pointer",
@@ -93,31 +98,109 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       });
   });
 
-  test("switches from dark mode to light mode via the account menu", async ({
+  test("toggles between system default and opposite override via account menu and supports 3-state settings selector", async ({
     app,
     browser,
     screen,
   }) => {
     await createWallet(app, screen);
-    await openAccountMenu(screen);
+    const osPrefersDark = await browser.evaluate(
+      () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+    const opposite = osPrefersDark ? "light" : "dark";
 
+    await openAccountMenu(screen);
     await screen.getByTestId("menu-theme-toggle").tap();
 
-    await expect(browser.locator("html")).not.toHaveAttribute("class", /\bdark\b/);
     await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
       "src",
-      /light-mode-logo\.png/,
+      opposite === "dark" ? /dark-mode-logo\.png/ : /light-mode-logo\.png/,
     );
     await expect
       .poll(() =>
-        browser.evaluate(() =>
-          getComputedStyle(document.documentElement)
-            .getPropertyValue("--primary")
-            .trim()
-            .toLowerCase(),
-        ),
+        browser.evaluate(() => ({
+          metaContent:
+            document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          stored: localStorage.getItem("turq_theme"),
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+        })),
       )
-      .toBe("#0369a1");
+      .toEqual({
+        metaContent: opposite,
+        colorScheme: opposite,
+        stored: opposite,
+        bodyBg: opposite === "dark" ? "rgb(11, 15, 20)" : "rgb(245, 247, 250)",
+      });
+
+    // Toggling again reverts to system default and clears localStorage
+    await screen.getByTestId("menu-theme-toggle").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => ({
+          metaContent:
+            document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          stored: localStorage.getItem("turq_theme"),
+        })),
+      )
+      .toEqual({
+        metaContent: "light dark",
+        colorScheme: "light dark",
+        stored: null,
+      });
+
+    // Settings 3-state selector switches explicitly between Dark, Light, and System
+    await screen.getByTestId("menu-settings-link").tap();
+    await screen.getByRole("heading", "Settings & Security").waitFor();
+
+    await screen.getByTestId("theme-option-dark").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => ({
+          metaContent:
+            document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+        })),
+      )
+      .toEqual({
+        metaContent: "dark",
+        colorScheme: "dark",
+        bodyBg: "rgb(11, 15, 20)",
+      });
+
+    await screen.getByTestId("theme-option-light").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => ({
+          metaContent:
+            document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+        })),
+      )
+      .toEqual({
+        metaContent: "light",
+        colorScheme: "light",
+        bodyBg: "rgb(245, 247, 250)",
+      });
+
+    await screen.getByTestId("theme-option-system").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => ({
+          metaContent:
+            document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          stored: localStorage.getItem("turq_theme"),
+        })),
+      )
+      .toEqual({
+        metaContent: "light dark",
+        colorScheme: "light dark",
+        stored: null,
+      });
   });
 
   test("displays the smart account QR code and address in the receive modal", async ({
@@ -153,13 +236,19 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await app.open("/");
     await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();
 
+    const osPrefersDark = await browser.evaluate(
+      () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+    const initialPressed = osPrefersDark ? "true" : "false";
+    const toggledPressed = osPrefersDark ? "false" : "true";
+
     const themeToggle = screen.getByRole("button", "Dark mode");
     await expect(themeToggle).toHaveAttribute("aria-label", "Dark mode");
-    await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(themeToggle).toHaveAttribute("aria-pressed", initialPressed);
     await themeToggle.tap();
-    await expect(themeToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(themeToggle).toHaveAttribute("aria-pressed", toggledPressed);
     await themeToggle.tap();
-    await expect(themeToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(themeToggle).toHaveAttribute("aria-pressed", initialPressed);
 
     await createWallet(app, screen, { fund: false });
 
@@ -265,5 +354,56 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     // Verify activity history is sourced from the blockchain/server and survives a full vault wipe.
     await screen.getByRole("tab", /^Activity/).tap();
     await expect(screen.getByTestId("activity-row").first()).toContainText(/Testnet faucet/i);
+  });
+
+  test("serves per-request nonce CSP, security headers, and popup-safe COOP across wallet routes", async ({
+    app,
+    browser,
+  }) => {
+    await app.open("/");
+    const origin = await browser.evaluate(() => window.location.origin);
+
+    const [firstRes, secondRes, connectRes, signRes] = await Promise.all([
+      fetch(`${origin}/`),
+      fetch(`${origin}/`),
+      fetch(`${origin}/connect`),
+      fetch(`${origin}/sign`),
+    ]);
+
+    const firstCsp = firstRes.headers.get("content-security-policy") ?? "";
+    const secondCsp = secondRes.headers.get("content-security-policy") ?? "";
+    const firstNonce = /'nonce-([^']+)'/.exec(firstCsp)?.[1];
+    const secondNonce = /'nonce-([^']+)'/.exec(secondCsp)?.[1];
+    const firstHtml = await firstRes.text();
+
+    expect(firstNonce).toBeTruthy();
+    expect(secondNonce).toBeTruthy();
+    expect(firstNonce).not.toBe(secondNonce);
+    expect(firstHtml).toContain(`nonce="${firstNonce}"`);
+
+    expect(firstCsp).toContain("'strict-dynamic'");
+    expect(firstCsp).toContain("'wasm-unsafe-eval'");
+    expect(firstCsp).toContain("object-src 'none'");
+    expect(firstCsp).toContain("base-uri 'none'");
+    expect(firstCsp).toContain("frame-ancestors 'none'");
+    expect(firstCsp).toContain("form-action 'self'");
+    expect(firstCsp).toContain("worker-src 'self'");
+
+    expect(firstRes.headers.get("content-security-policy-report-only")).toContain(
+      "require-trusted-types-for 'script'",
+    );
+    expect(firstRes.headers.get("reporting-endpoints")).toContain("csp-endpoint=");
+    expect(firstRes.headers.get("strict-transport-security")).toMatch(/^max-age=\d+/);
+    expect(firstRes.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(firstRes.headers.get("permissions-policy")).toBe(
+      "camera=(), geolocation=(), microphone=()",
+    );
+    expect(firstRes.headers.get("x-frame-options")).toBe("DENY");
+    expect(firstRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(firstRes.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(firstRes.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+
+    expect(connectRes.headers.get("cross-origin-opener-policy")).toBeNull();
+    expect(signRes.headers.get("cross-origin-opener-policy")).toBeNull();
   });
 });

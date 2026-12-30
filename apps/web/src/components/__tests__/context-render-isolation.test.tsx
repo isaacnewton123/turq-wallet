@@ -507,7 +507,10 @@ function createHarnessAdapter() {
       getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
       getWebAppUrl: () => "http://localhost:3000",
     },
-    qr: { generateQrSvg: vi.fn(async () => "<svg />") },
+    qr: {
+      generateQrMatrix: vi.fn(async () => ({ size: 1, margin: 2, rows: [[true]] })),
+      generateQrSvg: vi.fn(async () => "<svg />"),
+    },
     agentPrompt: { buildOneLineAgentPrompt: () => "prompt" },
     stroops: {
       STELLAR_TESTNET_PASSPHRASE: "Test SDF Network ; September 2015",

@@ -698,7 +698,10 @@ function createExtensionHarness(options?: {
         getTurqApiBaseUrl: () => storedEndpoints.apiUrl,
         getWebAppUrl: () => storedEndpoints.webAppUrl,
       },
-      qr: { generateQrSvg: vi.fn(async () => "<svg/>") },
+      qr: {
+        generateQrMatrix: vi.fn(async () => ({ size: 1, margin: 2, rows: [[true]] })),
+        generateQrSvg: vi.fn(async () => "<svg/>"),
+      },
       agentPrompt: { buildOneLineAgentPrompt: vi.fn(() => "") },
       stroops: {
         NATIVE_XLM_SAC_TESTNET: "CXLM",

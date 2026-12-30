@@ -354,7 +354,7 @@ export function AgentPairView() {
         <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container sm:px-4 sm:py-3 [&::-webkit-details-marker]:hidden">
           <span>View Details &amp; Limits</span>
           <ChevronDown
-            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
+            className="h-4 w-4 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>

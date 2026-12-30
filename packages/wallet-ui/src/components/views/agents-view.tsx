@@ -595,7 +595,7 @@ export function AgentsView() {
                   className="inline-flex items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
                 >
                   <RefreshCw
-                    className={`h-3.5 w-3.5 ${tokensLoading ? "animate-spin" : ""}`}
+                    className={`h-3.5 w-3.5 ${tokensLoading ? "motion-safe:animate-spin" : ""}`}
                     aria-hidden="true"
                   />
                   Refresh

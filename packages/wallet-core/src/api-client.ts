@@ -1,3 +1,10 @@
+import {
+  HEALTH_CHECK_TIMEOUT_MS,
+  TX_BROADCAST_TIMEOUT_MS,
+  fetchWithTimeout,
+  isAbortError,
+  isTimeoutError,
+} from "./fetch-with-timeout";
 import type {
   AccountInfoResponse,
   ApprovalItemResponse,
@@ -73,29 +80,36 @@ export function formatActionableError(err: unknown): string {
         return err.message;
     }
   }
+  if (isTimeoutError(err)) {
+    return "Request timed out. The server took too long to respond. Check your connection and retry.";
+  }
+  if (isAbortError(err)) {
+    return "Request was cancelled.";
+  }
   return err instanceof Error ? err.message : String(err);
 }
 
 export function createTurqApiClient(getBaseUrl: () => string) {
   async function apiRequest<T>(
     path: string,
-    init?: RequestInit & { adminProof?: AdminProofHeaders; baseUrl?: string },
+    init?: RequestInit & { adminProof?: AdminProofHeaders; baseUrl?: string; timeoutMs?: number },
   ): Promise<T> {
-    const base = (init?.baseUrl ?? getBaseUrl()).replace(/\/+$/, "");
+    const { adminProof, baseUrl, ...fetchInit } = init ?? {};
+    const base = (baseUrl ?? getBaseUrl()).replace(/\/+$/, "");
     const url = `${base}${path}`;
-    const headers = new Headers(init?.headers);
-    if (init?.body && !headers.has("content-type")) {
+    const headers = new Headers(fetchInit.headers);
+    if (fetchInit.body && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
-    if (init?.adminProof) {
-      headers.set("x-turq-address", init.adminProof.address);
-      headers.set("x-turq-timestamp", String(init.adminProof.timestamp));
-      headers.set("x-turq-nonce", init.adminProof.nonce);
-      headers.set("x-turq-signature", init.adminProof.signatureHex);
+    if (adminProof) {
+      headers.set("x-turq-address", adminProof.address);
+      headers.set("x-turq-timestamp", String(adminProof.timestamp));
+      headers.set("x-turq-nonce", adminProof.nonce);
+      headers.set("x-turq-signature", adminProof.signatureHex);
     }
 
-    const resp = await fetch(url, {
-      ...init,
+    const resp = await fetchWithTimeout(url, {
+      ...fetchInit,
       headers,
       cache: "no-store",
     });
@@ -120,19 +134,21 @@ export function createTurqApiClient(getBaseUrl: () => string) {
 
   return {
     getHealth(baseUrl?: string): Promise<HealthResponse> {
-      return apiRequest("/api/v1/health", { baseUrl });
+      return apiRequest("/api/v1/health", { baseUrl, timeoutMs: HEALTH_CHECK_TIMEOUT_MS });
     },
 
     deployAccount(mlDsaPublicKeyHex: string): Promise<DeployAccountResponse> {
       return apiRequest("/api/v1/accounts/deploy", {
         method: "POST",
         body: JSON.stringify({ ml_dsa_public_key_hex: mlDsaPublicKeyHex }),
+        timeoutMs: TX_BROADCAST_TIMEOUT_MS,
       });
     },
 
     fundAccount(cAddress: string): Promise<FundAccountResponse> {
       return apiRequest(`/api/v1/accounts/${encodeURIComponent(cAddress)}/fund`, {
         method: "POST",
+        timeoutMs: TX_BROADCAST_TIMEOUT_MS,
       });
     },
 
@@ -159,6 +175,7 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       return apiRequest("/api/v1/tx/sponsor", {
         method: "POST",
         body: JSON.stringify({ signed_tx_xdr: signedTxXdr }),
+        timeoutMs: TX_BROADCAST_TIMEOUT_MS,
       });
     },
 
@@ -238,6 +255,7 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       return apiRequest(`/api/v1/approvals/${encodeURIComponent(approvalId)}/submit`, {
         method: "POST",
         body: JSON.stringify({ signed_tx_xdr: signedTxXdr }),
+        timeoutMs: TX_BROADCAST_TIMEOUT_MS,
       });
     },
 

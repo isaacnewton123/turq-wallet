@@ -17,7 +17,7 @@ export default function PairAgentPage() {
         <main
           id="main-workspace"
           tabIndex={-1}
-          className="flex min-h-screen items-center justify-center bg-surface p-4 text-ink"
+          className="flex min-h-dvh items-center justify-center bg-surface p-4 text-ink"
         >
           <div className="mx-auto w-full max-w-[460px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
             Loading assistant connection request…

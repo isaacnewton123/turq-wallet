@@ -190,12 +190,45 @@ function ToastCard({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: 
   );
 }
 
+function isPopoverOpen(el: HTMLElement): boolean {
+  try {
+    return el.matches(":popover-open");
+  } catch {
+    return false;
+  }
+}
+
 export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewportProps) {
+  const viewportRef = useRef<HTMLElement>(null);
   const politeRef = useRef<HTMLDivElement>(null);
   const assertiveRef = useRef<HTMLDivElement>(null);
   const announcerRef = useRef<ReturnType<typeof createToastLiveAnnouncer> | null>(null);
+  const prevToastIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    const viewportEl = viewportRef.current;
+    const prevIds = prevToastIdsRef.current;
+    const hasNewToast = toasts.some((toast) => !prevIds.has(toast.id));
+    prevToastIdsRef.current = new Set(toasts.map((toast) => toast.id));
+
+    if (viewportEl && typeof viewportEl.showPopover === "function") {
+      if (toasts.length > 0) {
+        const alreadyOpen = isPopoverOpen(viewportEl);
+        if (!alreadyOpen) {
+          viewportEl.showPopover();
+        } else if (
+          hasNewToast &&
+          typeof viewportEl.hidePopover === "function" &&
+          !viewportEl.contains(viewportEl.ownerDocument.activeElement)
+        ) {
+          viewportEl.hidePopover();
+          viewportEl.showPopover();
+        }
+      } else if (typeof viewportEl.hidePopover === "function" && isPopoverOpen(viewportEl)) {
+        viewportEl.hidePopover();
+      }
+    }
+
     if (!announcerRef.current) {
       announcerRef.current = createToastLiveAnnouncer();
     }
@@ -206,20 +239,26 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
   }, [toasts]);
 
   useEffect(() => {
+    const viewportEl = viewportRef.current;
     return () => {
+      if (viewportEl && typeof viewportEl.hidePopover === "function" && isPopoverOpen(viewportEl)) {
+        viewportEl.hidePopover();
+      }
       announcerRef.current?.dispose();
     };
   }, []);
 
   return (
     <section
+      ref={viewportRef}
+      popover="manual"
       role="region"
       data-testid="toast-viewport"
       aria-label="Notifications"
       className={
         compact
-          ? "pointer-events-none fixed inset-x-3 top-14 z-[70] flex flex-col items-center gap-2"
-          : "pointer-events-none fixed inset-x-4 top-[4.5rem] z-[70] flex flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"
+          ? "turq-toast-viewport pointer-events-none fixed inset-x-3 top-14 flex-col items-center gap-2"
+          : "turq-toast-viewport pointer-events-none fixed inset-x-4 top-[4.5rem] flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"
       }
     >
       <div

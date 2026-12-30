@@ -118,9 +118,12 @@ export { StatusMessage, type StatusMessageProps } from "./components/status-mess
 export { TechDetails } from "./components/tech-details";
 export {
   ThemeToggle,
+  applyColorScheme,
+  getSystemTheme,
   initThemeFromStorage,
   useTurqTheme,
   type TurqTheme,
+  type TurqThemePreference,
 } from "./components/theme-toggle";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
