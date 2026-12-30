@@ -8,7 +8,7 @@ const useProdBuild = ci || process.env.E2E_USE_PROD_BUILD === "1";
 export default defineConfig({
   projectId: "turq-wallet-web",
   tests: "tests/**/*.e2e.ts",
-  workers: 1,
+  workers: 2,
   timeout: 90_000,
   assertionTimeout: 20_000,
   services: { turq: turqService },

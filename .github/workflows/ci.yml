@@ -373,22 +373,56 @@ jobs:
         working-directory: .
         run: pnpm install --frozen-lockfile
 
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: |
+          PW_VERSION="$(node -p "const { createRequire } = require('node:module'); const req = createRequire(require.resolve('@e2e-dev/web')); req('playwright-core/package.json').version")"
+          echo "version=${PW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved playwright-core version: ${PW_VERSION}"
+
       - name: Cache e2e Chromium browser
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
 
       - name: Install e2e Chromium browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm exec e2e-web install chromium --with-deps
 
-      - name: Install e2e Chromium system dependencies
+      - name: Ensure e2e Chromium system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: |
-          PLAYWRIGHT_CLI="$(node -p "const { createRequire } = require('node:module'); const path = require('node:path'); const req = createRequire(require.resolve('@e2e-dev/web')); path.join(path.dirname(req.resolve('playwright-core/package.json')), 'cli.js')")"
-          node "$PLAYWRIGHT_CLI" install-deps chromium
+          if ! dpkg -s \
+            libasound2t64 \
+            libatk-bridge2.0-0t64 \
+            libatk1.0-0t64 \
+            libatspi2.0-0t64 \
+            libcairo2 \
+            libcups2t64 \
+            libdbus-1-3 \
+            libdrm2 \
+            libgbm1 \
+            libglib2.0-0t64 \
+            libnspr4 \
+            libnss3 \
+            libpango-1.0-0 \
+            libx11-6 \
+            libxcb1 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxext6 \
+            libxfixes3 \
+            libxkbcommon0 \
+            libxrandr2 >/dev/null 2>&1; then
+            PLAYWRIGHT_CLI="$(node -p "const { createRequire } = require('node:module'); const path = require('node:path'); const req = createRequire(require.resolve('@e2e-dev/web')); path.join(path.dirname(req.resolve('playwright-core/package.json')), 'cli.js')")"
+            node "$PLAYWRIGHT_CLI" install-deps chromium
+          else
+            echo "Chromium system libraries already installed; skipping install-deps."
+          fi
 
       - name: Lint web wallet
         run: pnpm lint
@@ -399,11 +433,20 @@ jobs:
       - name: Run web unit & WASM tests
         run: pnpm test:unit
 
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/web/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/**', '!apps/web/.next/**', '!apps/web/.e2e/**', '!apps/web/node_modules/**', 'packages/wallet-core/**', '!packages/wallet-core/node_modules/**', 'packages/wallet-ui/**', '!packages/wallet-ui/node_modules/**') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-nextjs-
+
       - name: Build production Next.js app
         run: pnpm build
 
       - name: Run full-stack e2e suite
-        run: pnpm exec e2e run --reporter list,junit
+        run: pnpm test:e2e --reporter list,junit
 
       - name: Upload e2e report
         if: ${{ !cancelled() }}
@@ -411,9 +454,12 @@ jobs:
         with:
           name: e2e-web
           path: |
-            apps/web/.e2e/report.json
-            apps/web/.e2e/junit.xml
-            apps/web/.e2e/results
+            apps/web/.e2e/parallel/report.json
+            apps/web/.e2e/parallel/junit.xml
+            apps/web/.e2e/parallel/results
+            apps/web/.e2e/recovery/report.json
+            apps/web/.e2e/recovery/junit.xml
+            apps/web/.e2e/recovery/results
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
