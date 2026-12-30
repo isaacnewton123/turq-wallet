@@ -234,7 +234,9 @@ export function SettingsView() {
   };
 
   return (
-    <div className={`mx-auto w-full min-w-0 max-w-[580px] ${isCompact ? "space-y-4" : "space-y-5"}`}>
+    <div
+      className={`mx-auto w-full min-w-0 max-w-[580px] ${isCompact ? "space-y-4" : "space-y-5"}`}
+    >
       <div>
         <h1 className="text-xl font-semibold text-ink sm:text-[28px]">Settings &amp; Security</h1>
         <p className="mt-1 text-xs text-muted sm:text-sm">
@@ -292,9 +294,7 @@ export function SettingsView() {
                     <label
                       key={opt.minutes}
                       className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
-                        active
-                          ? "bg-tab-active text-ink"
-                          : "text-muted hover:text-ink"
+                        active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
                       }`}
                     >
                       <input
@@ -401,7 +401,9 @@ export function SettingsView() {
       )}
 
       {/* On-Chain Spending Limit */}
-      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}>
+      <section
+        className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-ink sm:text-base">
@@ -461,7 +463,9 @@ export function SettingsView() {
       </section>
 
       {/* Recovery Phrase Backup */}
-      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}>
+      <section
+        className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}
+      >
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-ink sm:text-base">View recovery phrase</h2>
@@ -512,9 +516,7 @@ export function SettingsView() {
       {/* Collapsible Advanced Cryptography & Key Rotation */}
       <TechDetails
         label={
-          endpointsApi
-            ? "Advanced network & key settings"
-            : "Advanced cryptography & key settings"
+          endpointsApi ? "Advanced network & key settings" : "Advanced cryptography & key settings"
         }
       >
         <div className="min-w-0 space-y-4 sm:space-y-5">
@@ -602,7 +604,9 @@ export function SettingsView() {
             <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
               <p className="font-semibold text-primary">Stage 1: Your Account Signature</p>
               <p className="wrap-anywhere">
-                Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and verified on-chain through Protocol 30 CAP-0087 (<code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
+                Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and
+                verified on-chain through Protocol 30 CAP-0087 (
+                <code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
               </p>
             </div>
             <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
@@ -640,7 +644,9 @@ export function SettingsView() {
               onClick={() => setShowFullPk((v) => !v)}
               className="font-semibold text-primary hover:underline"
             >
-              {showFullPk ? "Hide 1,952-byte public key hex" : "View full 1,952-byte public key hex"}
+              {showFullPk
+                ? "Hide 1,952-byte public key hex"
+                : "View full 1,952-byte public key hex"}
             </CompactTextButton>
             {showFullPk && (
               <pre
@@ -764,7 +770,8 @@ export function SettingsView() {
           <div>
             <h2 className="text-sm font-semibold text-danger">Remove wallet from this browser</h2>
             <p className="mt-0.5 text-xs text-muted">
-              Clears your encrypted wallet on this device. Make sure you saved your 24 recovery words first.
+              Clears your encrypted wallet on this device. Make sure you saved your 24 recovery
+              words first.
             </p>
           </div>
           {!confirmWipe ? (

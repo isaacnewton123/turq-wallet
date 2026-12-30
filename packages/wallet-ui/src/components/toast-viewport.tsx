@@ -29,11 +29,7 @@ export function createToastLiveAnnouncer(
     assertive: "",
   };
 
-  const announce = (
-    channel: "polite" | "assertive",
-    node: LiveRegionNode | null,
-    text: string,
-  ) => {
+  const announce = (channel: "polite" | "assertive", node: LiveRegionNode | null, text: string) => {
     if (!node) return;
     const existingTimer = pendingTimers[channel];
     if (existingTimer !== undefined) {
@@ -94,13 +90,7 @@ interface ToastViewportProps {
   compact?: boolean;
 }
 
-function ToastCard({
-  toast,
-  onDismiss,
-}: {
-  toast: ToastMessage;
-  onDismiss: (id: string) => void;
-}) {
+function ToastCard({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: string) => void }) {
   const adapter = useOptionalPlatformAdapter();
   const LinkComponent = adapter?.navigation.Link ?? "a";
   const [paused, setPaused] = useState(false);
@@ -142,11 +132,7 @@ function ToastCard({
         : "bg-well text-primary";
 
   const Icon =
-    toast.kind === "error"
-      ? AlertCircle
-      : toast.kind === "success"
-        ? CheckCircle2
-        : Info;
+    toast.kind === "error" ? AlertCircle : toast.kind === "success" ? CheckCircle2 : Info;
 
   return (
     <div

@@ -1,14 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export type RoutePath =
-  | "/"
-  | "/send"
-  | "/explore"
-  | "/agents"
-  | "/audit"
-  | "/settings"
-  | "/pair"
-  | "/approve";
+  "/" | "/send" | "/explore" | "/agents" | "/audit" | "/settings" | "/pair" | "/approve";
 
 export interface ParsedRoute {
   pathname: RoutePath;
@@ -115,7 +108,14 @@ export function ExtLink({ href, onClick, children, ...props }: ExtLinkProps) {
       href={`#${href.startsWith("/") ? href : `/${href}`}`}
       onClick={(e) => {
         onClick?.(e);
-        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        if (
+          e.defaultPrevented ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.altKey ||
+          e.button !== 0
+        ) {
           return;
         }
         e.preventDefault();

@@ -43,9 +43,7 @@ describe("turq-crypto browser WASM module", () => {
     expect(restored.c_address).toBe(created.c_address);
     expect(restored.public_key_hex).toBe(created.public_key_hex);
 
-    expect(wasm_export_mnemonic(created.vault_json, "strong-pass")).toBe(
-      created.mnemonic_phrase,
-    );
+    expect(wasm_export_mnemonic(created.vault_json, "strong-pass")).toBe(created.mnemonic_phrase);
 
     const payloadHex = "5a".repeat(32);
     const ts = 1_790_000_000n;
@@ -69,11 +67,7 @@ describe("turq-crypto browser WASM module", () => {
       const sorobanSig = signer.sign_soroban_auth(payloadHex);
       expect(sorobanSig).toHaveLength(3309 * 2);
 
-      const msgSig = signer.sign_offchain_message(
-        "turq.local",
-        ts,
-        "hello post-quantum stellar",
-      );
+      const msgSig = signer.sign_offchain_message("turq.local", ts, "hello post-quantum stellar");
       expect(msgSig).toHaveLength(3309 * 2);
       expect(
         wasm_verify_offchain_message(
@@ -113,9 +107,9 @@ describe("turq-crypto browser WASM module", () => {
           "POST\n/api/v1/tokens\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nnonce_12345678",
         ),
       ).toThrow(/reserved admin domain/i);
-      expect(() =>
-        signer.sign_offchain_message("  TURQ-ADMIN:v2  ", ts, "hello"),
-      ).toThrow(/reserved admin domain/i);
+      expect(() => signer.sign_offchain_message("  TURQ-ADMIN:v2  ", ts, "hello")).toThrow(
+        /reserved admin domain/i,
+      );
 
       // Admin proof signed under CONTEXT_ADMIN_PROOF must NOT verify under CONTEXT_OFFCHAIN_MSG.
       expect(

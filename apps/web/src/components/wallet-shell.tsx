@@ -28,10 +28,9 @@ const ReceiveModal = dynamic(
   () => import("@turq/wallet-ui/receive-modal").then((m) => m.ReceiveModal),
   { ssr: false },
 );
-const WalletTour = dynamic(
-  () => import("@turq/wallet-ui/wallet-tour").then((m) => m.WalletTour),
-  { ssr: false },
-);
+const WalletTour = dynamic(() => import("@turq/wallet-ui/wallet-tour").then((m) => m.WalletTour), {
+  ssr: false,
+});
 
 const WEB_LAZY_COMPONENTS: WalletShellLazyComponents = {
   FullPauseApprovalView,
@@ -79,10 +78,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/pair/");
 
   return (
-    <SharedWalletShell
-      isFullScreenRoute={isFullScreenReviewRoute}
-      components={WEB_LAZY_COMPONENTS}
-    >
+    <SharedWalletShell isFullScreenRoute={isFullScreenReviewRoute} components={WEB_LAZY_COMPONENTS}>
       {children}
     </SharedWalletShell>
   );

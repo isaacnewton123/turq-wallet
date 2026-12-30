@@ -25,7 +25,10 @@ import type {
   VaultStatusSnapshot,
   WalletActivityItem,
 } from "@turq/wallet-core";
-import { createSseRefreshScheduler, createWalletDataRefresher } from "@turq/wallet-core/wallet-refresh";
+import {
+  createSseRefreshScheduler,
+  createWalletDataRefresher,
+} from "@turq/wallet-core/wallet-refresh";
 
 const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const TEST_C_NEW = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -490,25 +493,27 @@ function createHarnessAdapter(options?: {
     },
   );
   const listAccountActivity = vi.fn(
-    async (cAddress: string, limit?: number, signal?: AbortSignal): Promise<WalletActivityItem[]> => {
+    async (
+      cAddress: string,
+      limit?: number,
+      signal?: AbortSignal,
+    ): Promise<WalletActivityItem[]> => {
       void cAddress;
       void limit;
       void signal;
       return [];
     },
   );
-  const deployAccount = vi.fn(
-    async (pkHex: string): Promise<DeployAccountResponse> => {
-      void pkHex;
-      return {
-        c_address: TEST_C_OLD,
-        factory_contract_id: TEST_FACTORY,
-        deployed: true,
-        already_deployed: false,
-        tx_hash: "tx_deploy",
-      };
-    },
-  );
+  const deployAccount = vi.fn(async (pkHex: string): Promise<DeployAccountResponse> => {
+    void pkHex;
+    return {
+      c_address: TEST_C_OLD,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: false,
+      tx_hash: "tx_deploy",
+    };
+  });
   const getApprovalItem = vi.fn(
     async (
       approvalId: string,
@@ -518,15 +523,13 @@ function createHarnessAdapter(options?: {
       return makeApprovalItem(approvalId, "PENDING_APPROVAL", "2026-01-01T00:00:00Z");
     },
   );
-  const submitApproval = vi.fn(
-    async (approvalId: string, signedTxXdr: string) => {
-      void signedTxXdr;
-      return {
-        approval: makeApproval(approvalId, "APPROVED_SETTLED", "2026-01-01T00:05:00Z"),
-        stellar_lab_url: "https://stellar.expert/explorer/testnet/tx/tx_hash_123",
-      };
-    },
-  );
+  const submitApproval = vi.fn(async (approvalId: string, signedTxXdr: string) => {
+    void signedTxXdr;
+    return {
+      approval: makeApproval(approvalId, "APPROVED_SETTLED", "2026-01-01T00:05:00Z"),
+      stellar_lab_url: "https://stellar.expert/explorer/testnet/tx/tx_hash_123",
+    };
+  });
   const rejectApproval = vi.fn(
     async (
       approvalId: string,
@@ -538,10 +541,7 @@ function createHarnessAdapter(options?: {
     },
   );
   const subscribeApprovalStream = vi.fn(
-    (
-      cAddress: string,
-      signAdmin: (m: string, p: string, b: string) => Promise<unknown>,
-    ) => {
+    (cAddress: string, signAdmin: (m: string, p: string, b: string) => Promise<unknown>) => {
       void signAdmin("GET", `/api/v1/approvals/${cAddress}/stream`, "");
       return () => {};
     },
@@ -1119,8 +1119,9 @@ describe("wallet UI fetch parallelization and deduplication (web)", () => {
       ]);
     });
 
-    const declineBtn = env!.container
-      .findAll((el) => el.tagName === "BUTTON" && el.textContent.trim() === "Decline")[0];
+    const declineBtn = env!.container.findAll(
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Decline",
+    )[0];
     expect(declineBtn).toBeDefined();
 
     await act(async () => {
@@ -1143,7 +1144,11 @@ describe("wallet UI fetch parallelization and deduplication (web)", () => {
 
   it("skips redundant getApprovalItem refetch after local handleApproveAndSign", async () => {
     const harness = createHarnessAdapter({ approvalId: "apr_approve_1" });
-    const initialApproval = makeApproval("apr_approve_1", "PENDING_APPROVAL", "2026-01-01T00:00:00Z");
+    const initialApproval = makeApproval(
+      "apr_approve_1",
+      "PENDING_APPROVAL",
+      "2026-01-01T00:00:00Z",
+    );
     const refreshWalletState = vi.fn(async () => {});
     const announceNotice = vi.fn();
 
@@ -1233,8 +1238,7 @@ describe("wallet UI fetch parallelization and deduplication (web)", () => {
 
     const endpointForm = env!.container.findAll(
       (el) =>
-        el.tagName === "FORM" &&
-        el.findAll((child) => child.id === "settings-api-url").length > 0,
+        el.tagName === "FORM" && el.findAll((child) => child.id === "settings-api-url").length > 0,
     )[0];
     expect(endpointForm).toBeDefined();
 

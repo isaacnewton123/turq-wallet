@@ -17,10 +17,10 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 
 ## 2. Transports & Authentication
 
-| Transport | Endpoint / Invocation | Authentication | Primary Use Case |
-| :--- | :--- | :--- | :--- |
-| **Streamable HTTP** | `POST/GET https://api.turqwallet.xyz/mcp` (local: `http://127.0.0.1:4000/mcp`) | `Authorization: Bearer turq_tok_<secret>` | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
-| **Stdio** | `turq-server --mcp-stdio` | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout. |
+| Transport           | Endpoint / Invocation                                                          | Authentication                               | Primary Use Case                                                               |
+| :------------------ | :----------------------------------------------------------------------------- | :------------------------------------------- | :----------------------------------------------------------------------------- |
+| **Streamable HTTP** | `POST/GET https://api.turqwallet.xyz/mcp` (local: `http://127.0.0.1:4000/mcp`) | `Authorization: Bearer turq_tok_<secret>`    | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
+| **Stdio**           | `turq-server --mcp-stdio`                                                      | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout.      |
 
 ### Scoped Agent Token Format & Storage
 
@@ -45,6 +45,7 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) serialized as decimal strings (e.g., `"25000000"` = `2.5 XLM`).
 
 ### 3.1 `turq_get_wallet_overview`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
 - **Scope:** `read:balances`
 - **Input:** `{}` (bound automatically to the token's `c_address`)
@@ -56,12 +57,18 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
     "deployed": true,
     "is_frozen": false,
     "balances": [
-      { "asset": "XLM", "sac_address": "CDLZ...", "amount_stroops": "1000000000", "display": "100.0000000" }
+      {
+        "asset": "XLM",
+        "sac_address": "CDLZ...",
+        "amount_stroops": "1000000000",
+        "display": "100.0000000"
+      }
     ]
   }
   ```
 
 ### 3.2 `turq_get_policy_status`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
 - **Scope:** `read:policy`
 - **Input:** `{}`
@@ -83,6 +90,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   ```
 
 ### 3.3 `turq_audit_classic_account`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
 - **Scope:** `read:audit`
 - **Input:**
@@ -94,6 +102,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 - **Output:** Full quantum exposure tier (`EXPOSED_ACTIVE_ED25519`, `EXPOSED_MULTISIG_ED25519`, `DORMANT_STRKEY_PUBLIC`, `LOCKED_ISSUER_OR_CONTRACT_MANAGED`, `UNFUNDED`), signer weights/thresholds, asset flags (`auth_required`, `auth_revocable`, `auth_clawback_enabled`), blocking liabilities, and migration guidance.
 
 ### 3.4 `turq_list_dapps`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
 - **Scope:** `read:dapps`
 - **Input:**
@@ -106,6 +115,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 - **Output:** `{ "dapps": [...] }`, wrapping an array of directory entries with `id`, `name`, `category`, `tagline`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, `explorer_url`, and optional `app_url` (for example `https://pulse.turqwallet.xyz`). `turq_list_dapps` exposes `deposit` and `withdraw` for TurqPulse; direct contract bytecode also retains `attest`.
 
 ### 3.5 `turq_propose_transfer`
+
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
 - **Scope:** `propose:transfer`
 - **Input:**
@@ -137,6 +147,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   (`approval_url` uses `TURQ_WALLET_WEB_URL`, defaulting to `http://localhost:3000` in local runs and `https://app.turqwallet.xyz` in production.)
 
 ### 3.6 `turq_propose_contract_call`
+
 - **Annotations:** `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`
 - **Scope:** `propose:contract_call`
 - **Input:**
@@ -162,12 +173,14 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 - **Output:** Same structured approval response (`approval_id`, `status`, `approval_url`, `risk_flags`, `expires_at`, `summary`).
 
 ### 3.7 `turq_get_approval_status`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`
 - **Scope:** `read:activity`
 - **Input:** `{ "approval_id": "apr_01J..." }`
 - **Output:** `{ "approval_id": "apr_01J...", "status": "APPROVED_SETTLED", "tx_hash": "...", "stellar_lab_url": "https://stellar.expert/explorer/testnet/tx/...", "error_message": null }` (the JSON field name `stellar_lab_url` is kept for compatibility and returns a StellarExpert Testnet URL.)
 
 ### 3.8 `turq_list_recent_activity`
+
 - **Annotations:** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`
 - **Scope:** `read:activity`
 - **Input:** `{ "limit": 20 }`
@@ -179,13 +192,13 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 
 ### Deterministic Risk Flags
 
-| Flag | Trigger Condition |
-| :--- | :--- |
-| `NEW_RECIPIENT` | Destination address has never received a settled transfer from this `c_address`. |
-| `UNVERIFIED_CONTRACT` | Target `contract_id` is not in Turq's curated directory (`turq_list_dapps`). |
-| `LARGE_AMOUNT` | `amount_stroops >= 50%` of `per_tx_limit_stroops`. |
-| `HIGH_DAILY_UTILIZATION` | Rolling 24h usage (including this proposal) exceeds `80%` of `daily_limit_stroops`. |
-| `REGULATED_ASSET_FLAG` | Target SAC wraps a classic asset whose issuer has `AUTH_REQUIRED`, `AUTH_REVOCABLE`, or `AUTH_CLAWBACK_ENABLED`. |
+| Flag                     | Trigger Condition                                                                                                |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `NEW_RECIPIENT`          | Destination address has never received a settled transfer from this `c_address`.                                 |
+| `UNVERIFIED_CONTRACT`    | Target `contract_id` is not in Turq's curated directory (`turq_list_dapps`).                                     |
+| `LARGE_AMOUNT`           | `amount_stroops >= 50%` of `per_tx_limit_stroops`.                                                               |
+| `HIGH_DAILY_UTILIZATION` | Rolling 24h usage (including this proposal) exceeds `80%` of `daily_limit_stroops`.                              |
+| `REGULATED_ASSET_FLAG`   | Target SAC wraps a classic asset whose issuer has `AUTH_REQUIRED`, `AUTH_REVOCABLE`, or `AUTH_CLAWBACK_ENABLED`. |
 
 ### Approval Queue State Machine
 
@@ -203,20 +216,20 @@ stateDiagram-v2
 
 ### Standard MCP Error Codes
 
-| Code | Meaning & Agent Recovery Action |
-| :--- | :--- |
-| `UNAUTHORIZED` | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration. |
-| `TOKEN_REVOKED` | User revoked this agent token. Stop immediately and inform the user. |
-| `TOKEN_EXPIRED` | Token TTL elapsed. Request a fresh token from Turq Wallet. |
-| `INSUFFICIENT_SCOPE` | Token lacks the required scope (e.g., `propose:contract_call`). |
-| `WALLET_FROZEN` | Emergency Pause is active. All proposals are blocked until the owner unpauses. |
-| `POLICY_LIMIT_EXCEEDED` | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs. |
-| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from configured `allowed_recipients` list. |
-| `CONTRACT_NOT_ALLOWLISTED` | Target contract missing from configured `allowed_contracts` list. |
-| `SIMULATION_FAILED` | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic). |
-| `ADMIN_PROOF_REPLAYED` | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window. |
-| `INVALID_INPUT` | Malformed address, argument type, or request parameter. |
-| `NOT_FOUND` | Unknown `approval_id` or unowned resource. |
+| Code                        | Meaning & Agent Recovery Action                                                                     |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------- |
+| `UNAUTHORIZED`              | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration.             |
+| `TOKEN_REVOKED`             | User revoked this agent token. Stop immediately and inform the user.                                |
+| `TOKEN_EXPIRED`             | Token TTL elapsed. Request a fresh token from Turq Wallet.                                          |
+| `INSUFFICIENT_SCOPE`        | Token lacks the required scope (e.g., `propose:contract_call`).                                     |
+| `WALLET_FROZEN`             | Emergency Pause is active. All proposals are blocked until the owner unpauses.                      |
+| `POLICY_LIMIT_EXCEEDED`     | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs. |
+| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from configured `allowed_recipients` list.                                        |
+| `CONTRACT_NOT_ALLOWLISTED`  | Target contract missing from configured `allowed_contracts` list.                                   |
+| `SIMULATION_FAILED`         | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic).                       |
+| `ADMIN_PROOF_REPLAYED`      | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window.          |
+| `INVALID_INPUT`             | Malformed address, argument type, or request parameter.                                             |
+| `NOT_FOUND`                 | Unknown `approval_id` or unowned resource.                                                          |
 
 ---
 

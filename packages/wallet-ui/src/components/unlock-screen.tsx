@@ -99,7 +99,11 @@ export function UnlockScreen() {
             </div>
           )}
 
-          <form noValidate onSubmit={(e) => void handleUnlock(e)} className="mt-4 space-y-3.5 sm:mt-5 sm:space-y-4">
+          <form
+            noValidate
+            onSubmit={(e) => void handleUnlock(e)}
+            className="mt-4 space-y-3.5 sm:mt-5 sm:space-y-4"
+          >
             <div>
               <label htmlFor="unlock-passphrase" className="block text-xs font-medium text-ink">
                 Password
@@ -156,7 +160,8 @@ export function UnlockScreen() {
             ) : (
               <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container sm:p-4">
                 <p className="leading-relaxed">
-                  This removes your wallet from this browser only. You can re-import anytime using your 24-word recovery phrase.
+                  This removes your wallet from this browser only. You can re-import anytime using
+                  your 24-word recovery phrase.
                 </p>
                 <div className="flex items-center gap-2">
                   <button

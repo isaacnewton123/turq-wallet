@@ -131,9 +131,7 @@ export function AuditView() {
     if (selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET) {
       return report.xlm_migratable_stroops;
     }
-    return (
-      report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0"
-    );
+    return report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0";
   }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
 
   const [stellarXdrMod, setStellarXdrMod] = useState<PlatformStellarXdr | null>(null);
@@ -204,7 +202,8 @@ export function AuditView() {
           Safety Check &amp; Upgrade
         </h1>
         <p className="mt-1 text-xs text-muted sm:text-sm">
-          Check any classic <code className="font-mono text-primary">G…</code> address and prepare a safe transfer into your Turq wallet.
+          Check any classic <code className="font-mono text-primary">G…</code> address and prepare a
+          safe transfer into your Turq wallet.
         </p>
       </div>
 
@@ -277,16 +276,14 @@ export function AuditView() {
             }}
             className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-ink hover:bg-container-high"
           >
-            USDC Issuer ({services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
+            USDC Issuer (
+            {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
           </CompactTextButton>
         </div>
       </section>
 
       {report && (
-        <div
-          className={isCompact ? "space-y-4" : "space-y-5"}
-          data-testid="audit-report-panel"
-        >
+        <div className={isCompact ? "space-y-4" : "space-y-5"} data-testid="audit-report-panel">
           <div className={`min-w-0 ${isCompact ? "space-y-4" : "space-y-5"}`}>
             <section
               className={`surface-sheet min-w-0 ${isCompact ? "space-y-4 p-4" : "space-y-5 p-6 sm:p-7"}`}
@@ -319,9 +316,7 @@ export function AuditView() {
               </p>
 
               <div
-                className={`grid grid-cols-1 gap-2.5 ${
-                  isCompact ? "" : "sm:grid-cols-3 sm:gap-3"
-                }`}
+                className={`grid grid-cols-1 gap-2.5 ${isCompact ? "" : "sm:grid-cols-3 sm:gap-3"}`}
               >
                 <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
                   <span className="text-muted">Total XLM on account</span>
@@ -404,7 +399,8 @@ export function AuditView() {
                           </span>
                         </div>
                         <span className="text-sm font-semibold tabular-nums text-ink">
-                          {services.stroops.formatFriendlyAmount(asset.balance_stroops)} {asset.code}
+                          {services.stroops.formatFriendlyAmount(asset.balance_stroops)}{" "}
+                          {asset.code}
                         </span>
                       </div>
 
@@ -428,7 +424,10 @@ export function AuditView() {
 
                       {asset.blocking_reasons.length > 0 && (
                         <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <AlertTriangle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
                           <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
                             {asset.blocking_reasons.map((reason, idx) => (
                               <li key={idx}>{reason}</li>
@@ -446,9 +445,7 @@ export function AuditView() {
           {/* Non-Custodial Guided Migration Steps */}
           <section
             data-testid="migration-wizard"
-            className={`surface-sheet h-fit min-w-0 space-y-4 ${
-              isCompact ? "p-4" : "p-6 sm:p-7"
-            }`}
+            className={`surface-sheet h-fit min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -463,7 +460,8 @@ export function AuditView() {
             </div>
 
             <p className="text-xs leading-relaxed text-muted">
-              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own terminal. No secret key ever enters this app.
+              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own
+              terminal. No secret key ever enters this app.
             </p>
 
             <div className="space-y-4">
@@ -486,11 +484,15 @@ export function AuditView() {
                       checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
                       onChange={() => {
                         setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-                        setMigrationUnitsInput(stroopsToEditableUnits(report.xlm_migratable_stroops));
+                        setMigrationUnitsInput(
+                          stroopsToEditableUnits(report.xlm_migratable_stroops),
+                        );
                       }}
                       className="sr-only"
                     />
-                    <span>XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})</span>
+                    <span>
+                      XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
+                    </span>
                   </label>
                   {report.assets.map((a) => {
                     const active = selectedAssetSac === a.sac_address;
@@ -529,7 +531,9 @@ export function AuditView() {
                     2. Amount to move to {services.stroops.truncateStrKey(identity.c_address, 5, 5)}
                   </label>
                   <CompactTextButton
-                    onClick={() => setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))}
+                    onClick={() =>
+                      setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
+                    }
                     className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
                   >
                     Max
@@ -631,7 +635,8 @@ export function AuditView() {
               </div>
             ) : (
               <p className="text-xs text-muted">
-                No funds above the minimum reserve are available to move. Choose an asset with balance above to generate your transfer.
+                No funds above the minimum reserve are available to move. Choose an asset with
+                balance above to generate your transfer.
               </p>
             )}
           </section>

@@ -44,7 +44,9 @@ describe("Turq Connect protocol & security validation", () => {
   });
 
   it("validates only http/https origins and rejects null or unsafe origins", () => {
-    expect(parseValidHttpOrigin("https://pulse.turqwallet.xyz")).toBe("https://pulse.turqwallet.xyz");
+    expect(parseValidHttpOrigin("https://pulse.turqwallet.xyz")).toBe(
+      "https://pulse.turqwallet.xyz",
+    );
     expect(parseValidHttpOrigin("http://localhost:3200/path")).toBe("http://localhost:3200");
     expect(parseValidHttpOrigin("null")).toBeNull();
     expect(parseValidHttpOrigin("")).toBeNull();

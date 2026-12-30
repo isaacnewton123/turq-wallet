@@ -148,7 +148,10 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         >
           {step.title}
         </h2>
-        <p id="wallet-tour-description" className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5">
+        <p
+          id="wallet-tour-description"
+          className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5"
+        >
           {step.description}
         </p>
 

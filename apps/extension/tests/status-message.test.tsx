@@ -272,7 +272,9 @@ function setupFakeDom() {
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
 function createMockPlatformAdapter(overrides?: {
-  listDapps?: () => Promise<Array<{ id: string; name: string; tagline: string; explorer_url: string; app_url?: string }>>;
+  listDapps?: () => Promise<
+    Array<{ id: string; name: string; tagline: string; explorer_url: string; app_url?: string }>
+  >;
   runRecordingSimulation?: () => Promise<{
     assembledXdrB64: string;
     latestLedger: number;
@@ -304,22 +306,17 @@ function createMockPlatformAdapter(overrides?: {
     },
     services: {
       stroops,
-      formatActionableError: (err: unknown) =>
-        err instanceof Error ? err.message : String(err),
+      formatActionableError: (err: unknown) => (err instanceof Error ? err.message : String(err)),
       runtime: {
         getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
         getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
         getWebAppUrl: () => "http://127.0.0.1:3000",
       },
       api: {
-        listDapps:
-          overrides?.listDapps ??
-          (() => new Promise(() => {})),
+        listDapps: overrides?.listDapps ?? (() => new Promise(() => {})),
       },
       loadStellarXdr: async () => ({
-        runRecordingSimulation:
-          overrides?.runRecordingSimulation ??
-          (() => new Promise(() => {})),
+        runRecordingSimulation: overrides?.runRecordingSimulation ?? (() => new Promise(() => {})),
       }),
     },
   } as unknown as PlatformAdapter;
@@ -667,12 +664,13 @@ describe("StatusMessage", () => {
     const searchInput = env.container.findAll(
       (el) => el.getAttribute("id") === "dapp-search-input",
     )[0]!;
-    const reactPropsKey = Object.keys(searchInput).find((key) =>
-      key.startsWith("__reactProps$"),
-    );
+    const reactPropsKey = Object.keys(searchInput).find((key) => key.startsWith("__reactProps$"));
     expect(reactPropsKey).toBeTruthy();
     const onChange = (
-      searchInput as unknown as Record<string, { onChange: (e: { target: { value: string } }) => void }>
+      searchInput as unknown as Record<
+        string,
+        { onChange: (e: { target: { value: string } }) => void }
+      >
     )[reactPropsKey!]!.onChange;
 
     await act(async () => {
@@ -730,12 +728,13 @@ describe("StatusMessage", () => {
     const searchInput = env.container.findAll(
       (el) => el.getAttribute("data-testid") === "send-token-search",
     )[0]!;
-    const reactPropsKey = Object.keys(searchInput).find((key) =>
-      key.startsWith("__reactProps$"),
-    );
+    const reactPropsKey = Object.keys(searchInput).find((key) => key.startsWith("__reactProps$"));
     expect(reactPropsKey).toBeTruthy();
     const onChange = (
-      searchInput as unknown as Record<string, { onChange: (e: { target: { value: string } }) => void }>
+      searchInput as unknown as Record<
+        string,
+        { onChange: (e: { target: { value: string } }) => void }
+      >
     )[reactPropsKey!]!.onChange;
 
     await act(async () => {

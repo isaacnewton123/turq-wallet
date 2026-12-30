@@ -8,13 +8,7 @@ export const metadata: Metadata = {
 
 export default function ExplorePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">
-          Loading apps…
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="surface-sheet p-6 text-sm text-muted">Loading apps…</div>}>
       <ExploreView />
     </Suspense>
   );

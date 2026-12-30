@@ -21,16 +21,16 @@
 
 ## Live Production Deployment (Stellar Testnet Protocol 30)
 
-| Service | Production URL | Notes |
-| :--- | :--- | :--- |
-| **Landing Page (`turqwallet.xyz`)** | [`https://turqwallet.xyz`](https://turqwallet.xyz) | Product overview and browser extension downloads |
-| **Web Wallet (`apps/web`)** | [`https://app.turqwallet.xyz`](https://app.turqwallet.xyz) | Client-side BIP-39 / ML-DSA-65 WASM Web Worker wallet |
-| **Browser Extension (`apps/extension`)** | [GitHub Releases (`v0.1.3`)](https://github.com/isaacnewton123/turq-wallet/releases/latest) | Chrome, Brave, Edge, Opera, and Firefox packages |
-| **TurqPulse dApp (`apps/pulse`)** | [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz) | Standalone Protocol 30 XLM and USDC savings vault |
-| **Relayer, Auditor & API (`turq-server`)** | [`https://api.turqwallet.xyz`](https://api.turqwallet.xyz) | Testnet fee sponsorship, XLM SAC faucet, SSE queue & pairing |
-| **Turq MCP (Streamable HTTP)** | `https://api.turqwallet.xyz/mcp` | Policy-gated 8-tool MCP server (`Authorization: Bearer turq_tok_...`) |
-| **AI Assistant One-Line Setup** | [`https://app.turqwallet.xyz/agent-setup/prompt.md`](https://app.turqwallet.xyz/agent-setup/prompt.md) | Automated browser consent pairing for Claude, Cursor, Codex & OpenCode |
-| **Mintlify Documentation** | [`https://docs.turqwallet.xyz`](https://docs.turqwallet.xyz) | Architecture, post-quantum cryptography, API & MCP guides |
+| Service                                    | Production URL                                                                                         | Notes                                                                  |
+| :----------------------------------------- | :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| **Landing Page (`turqwallet.xyz`)**        | [`https://turqwallet.xyz`](https://turqwallet.xyz)                                                     | Product overview and browser extension downloads                       |
+| **Web Wallet (`apps/web`)**                | [`https://app.turqwallet.xyz`](https://app.turqwallet.xyz)                                             | Client-side BIP-39 / ML-DSA-65 WASM Web Worker wallet                  |
+| **Browser Extension (`apps/extension`)**   | [GitHub Releases (`v0.1.3`)](https://github.com/isaacnewton123/turq-wallet/releases/latest)            | Chrome, Brave, Edge, Opera, and Firefox packages                       |
+| **TurqPulse dApp (`apps/pulse`)**          | [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz)                                         | Standalone Protocol 30 XLM and USDC savings vault                      |
+| **Relayer, Auditor & API (`turq-server`)** | [`https://api.turqwallet.xyz`](https://api.turqwallet.xyz)                                             | Testnet fee sponsorship, XLM SAC faucet, SSE queue & pairing           |
+| **Turq MCP (Streamable HTTP)**             | `https://api.turqwallet.xyz/mcp`                                                                       | Policy-gated 8-tool MCP server (`Authorization: Bearer turq_tok_...`)  |
+| **AI Assistant One-Line Setup**            | [`https://app.turqwallet.xyz/agent-setup/prompt.md`](https://app.turqwallet.xyz/agent-setup/prompt.md) | Automated browser consent pairing for Claude, Cursor, Codex & OpenCode |
+| **Mintlify Documentation**                 | [`https://docs.turqwallet.xyz`](https://docs.turqwallet.xyz)                                           | Architecture, post-quantum cryptography, API & MCP guides              |
 
 One-line AI assistant pairing prompt:
 
@@ -143,11 +143,11 @@ turq-wallet/
 
 Turq follows Stage 1 of Stellar's [Quantum Preparedness Plan](https://developers.stellar.org/docs/build/quantum-readiness):
 
-| Layer | Identifier | Signature Algorithm | Quantum Resistance | Role & Trust Boundary |
-| :--- | :--- | :--- | :--- | :--- |
-| **Smart Account Ownership & Auth** | `C...` Contract Address | **ML-DSA-65** (NIST FIPS 204, Category 3) | **Post-Quantum** (`CAP-0087`) | Authorizes all transfers, Soroban dApp calls, signer rotations, and freezes via `TurqAccount::__check_auth`. |
-| **Off-Chain Message Signing** | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:message:v1`) | **Post-Quantum** | Verifiable proof of account ownership and dApp challenges without touching on-chain state. |
-| **Outer Tx Fee Sponsorship** | `G...` Relayer Account | **Ed25519** (Stellar Classic) | **Classical** (until Stage 2) | Pays XLM resource/inclusion fees and supplies sequence numbers only. Holds **zero** signer authority over any `TurqAccount`. |
+| Layer                              | Identifier              | Signature Algorithm                       | Quantum Resistance            | Role & Trust Boundary                                                                                                        |
+| :--------------------------------- | :---------------------- | :---------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| **Smart Account Ownership & Auth** | `C...` Contract Address | **ML-DSA-65** (NIST FIPS 204, Category 3) | **Post-Quantum** (`CAP-0087`) | Authorizes all transfers, Soroban dApp calls, signer rotations, and freezes via `TurqAccount::__check_auth`.                 |
+| **Off-Chain Message Signing**      | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:message:v1`)   | **Post-Quantum**              | Verifiable proof of account ownership and dApp challenges without touching on-chain state.                                   |
+| **Outer Tx Fee Sponsorship**       | `G...` Relayer Account  | **Ed25519** (Stellar Classic)             | **Classical** (until Stage 2) | Pays XLM resource/inclusion fees and supplies sequence numbers only. Holds **zero** signer authority over any `TurqAccount`. |
 
 Even a hypothetical attacker capable of breaking the relayer's Ed25519 key **cannot** move funds, call contracts on behalf of, or alter the signers or policy of a Turq `C...` Smart Account. Outer transaction sponsorship will migrate to post-quantum account signers once Stellar Stage 2 activates on-network.
 
@@ -161,13 +161,13 @@ Turq runs locally with no paid or external API keys required. On first startup, 
 
 ### Prerequisites
 
-| Tool | Minimum Version | Purpose |
-| :--- | :--- | :--- |
-| **Rust & Cargo** | `1.91+` | Smart contracts, crypto core, backend, and CLI client |
-| **Rust Targets** | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
-| **Stellar CLI** | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
-| **wasm-pack** | `0.13+` | Packaging `crates/turq-crypto` for Next.js browser execution |
-| **Node.js & pnpm** | Node `22+`, pnpm `12+` | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
+| Tool               | Minimum Version                           | Purpose                                                              |
+| :----------------- | :---------------------------------------- | :------------------------------------------------------------------- |
+| **Rust & Cargo**   | `1.91+`                                   | Smart contracts, crypto core, backend, and CLI client                |
+| **Rust Targets**   | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM                |
+| **Stellar CLI**    | `30.0.0+`                                 | Building and deploying Protocol 30 (`CAP-0087`) contracts            |
+| **wasm-pack**      | `0.13+`                                   | Packaging `crates/turq-crypto` for Next.js browser execution         |
+| **Node.js & pnpm** | Node `22+`, pnpm `12+`                    | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
 
 ```bash
 rustup target add wasm32v1-none wasm32-unknown-unknown
@@ -217,39 +217,39 @@ The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects walle
 
 ## Stellar Testnet Deployment & Verification
 
-| Resource | Network / Address / Hash | Explorer / Verification |
-| :--- | :--- | :--- |
-| **Network Passphrase** | `Test SDF Network ; September 2015` | CAIP-2: `stellar:testnet` |
-| **Soroban RPC** | `https://soroban-testnet.stellar.org` | Protocol 30 |
-| **Horizon & Friendbot** | `https://horizon-testnet.stellar.org` · `https://friendbot.stellar.org` | Classic `G...` queries & server faucet funding (`C...` funded via Native XLM SAC drip) |
-| **Native XLM SAC (Testnet)** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | Canonical SEP-41 XLM interface |
-| **Circle USDC Issuer (Testnet)** | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` | Classic USDC issuer |
-| **Circle USDC SAC (Testnet)** | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | Canonical SEP-41 USDC contract |
-| **`TurqFactory` Contract** | `CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5) · `turq_factory.wasm` SHA-256: `c5c54c383a49552e3a902ed63c1a6e236d98af6f078be19d7d109d133b65410e` (`4,145 B`) |
-| **`TurqAccount` WASM Hash** | `df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/ca653200ab0d4416309dddb9af88e71acb4374ba6658f4f7ae2d9af53bb3064c) (`11,832 B`) |
-| **`TurqPulse` Contract** | `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT) · `turq_pulse.wasm` SHA-256: `ec0afe8b237b8467b6fb3220cfaa568ff22a4e873d34ddbc41261622e5582bef` (`6,512 B`) |
-| **Deployed `TurqAccount`** | `CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS` | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS) · [Deploy Tx](https://stellar.expert/explorer/testnet/tx/05ba3072f926402db8ebbb84d919ce920de60046260db7da3d5d6ce260ff974f) (Ledger `6486577`) |
-| **SAC Faucet Drip (`100 XLM`)** | `9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743` | Native XLM SAC drip (Ledger `6486578`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743) |
-| **ML-DSA-65 Proof: `TurqPulse::deposit`** | `378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476` | `10 XLM` vault deposit via `pulse.turqwallet.xyz` (Ledger `6486581`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476) |
-| **ML-DSA-65 Proof: `TurqPulse::withdraw`** | `669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635` | `4 XLM` vault withdrawal via `pulse.turqwallet.xyz` (Ledger `6486583`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635) |
-| **ML-DSA-65 Proof: XLM Transfer** | `ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34` | `0.5 XLM` transfer inline from `docs.turqwallet.xyz/dapp-integration` (Ledger `6486856`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34) |
+| Resource                                   | Network / Address / Hash                                                | Explorer / Verification                                                                                                                                                                                                                                                  |
+| :----------------------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Network Passphrase**                     | `Test SDF Network ; September 2015`                                     | CAIP-2: `stellar:testnet`                                                                                                                                                                                                                                                |
+| **Soroban RPC**                            | `https://soroban-testnet.stellar.org`                                   | Protocol 30                                                                                                                                                                                                                                                              |
+| **Horizon & Friendbot**                    | `https://horizon-testnet.stellar.org` · `https://friendbot.stellar.org` | Classic `G...` queries & server faucet funding (`C...` funded via Native XLM SAC drip)                                                                                                                                                                                   |
+| **Native XLM SAC (Testnet)**               | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`              | Canonical SEP-41 XLM interface                                                                                                                                                                                                                                           |
+| **Circle USDC Issuer (Testnet)**           | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`              | Classic USDC issuer                                                                                                                                                                                                                                                      |
+| **Circle USDC SAC (Testnet)**              | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`              | Canonical SEP-41 USDC contract                                                                                                                                                                                                                                           |
+| **`TurqFactory` Contract**                 | `CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5`              | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CBSNNEU6E57QEZRPXY5PFIHKNTDGYSYEE2RCHIJIZEH2LP5O2P6WD7M5) · `turq_factory.wasm` SHA-256: `c5c54c383a49552e3a902ed63c1a6e236d98af6f078be19d7d109d133b65410e` (`4,145 B`)                                 |
+| **`TurqAccount` WASM Hash**                | `df1aea064fe091f2cb15e3a05f1acbd86f2ee1d2bf4847197db098e509b4c367`      | [Upload Tx](https://stellar.expert/explorer/testnet/tx/ca653200ab0d4416309dddb9af88e71acb4374ba6658f4f7ae2d9af53bb3064c) (`11,832 B`)                                                                                                                                    |
+| **`TurqPulse` Contract**                   | `CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT`              | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CABYA2MOZYUXJ6TNQXZNTD523OLOADBHARPVKB55Z22A4NX735NMPMCT) · `turq_pulse.wasm` SHA-256: `ec0afe8b237b8467b6fb3220cfaa568ff22a4e873d34ddbc41261622e5582bef` (`6,512 B`)                                   |
+| **Deployed `TurqAccount`**                 | `CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS`              | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS) · [Deploy Tx](https://stellar.expert/explorer/testnet/tx/05ba3072f926402db8ebbb84d919ce920de60046260db7da3d5d6ce260ff974f) (Ledger `6486577`) |
+| **SAC Faucet Drip (`100 XLM`)**            | `9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743`      | Native XLM SAC drip (Ledger `6486578`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/9383c806f297f738a0ecbb2c230729020fc56f768179b08f67105e3e9dcce743)                                                                                                    |
+| **ML-DSA-65 Proof: `TurqPulse::deposit`**  | `378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476`      | `10 XLM` vault deposit via `pulse.turqwallet.xyz` (Ledger `6486581`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/378030317870cab9a11038f10d3476c31b5645617363ab01ae0fafb306d58476)                                                                      |
+| **ML-DSA-65 Proof: `TurqPulse::withdraw`** | `669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635`      | `4 XLM` vault withdrawal via `pulse.turqwallet.xyz` (Ledger `6486583`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/669629193ab13a584a34f13177c050a1a725caf15d606f1256e03e9cbea5c635)                                                                    |
+| **ML-DSA-65 Proof: XLM Transfer**          | `ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34`      | `0.5 XLM` transfer inline from `docs.turqwallet.xyz/dapp-integration` (Ledger `6486856`) · [StellarExpert](https://stellar.expert/explorer/testnet/tx/ddd1c2ea06f569f20867dbddb3a6608c5448c9b1093df4a9f281bc85e8cc8a34)                                                  |
 
 ---
 
 ## Documentation Suite
 
-| Document | Description |
-| :--- | :--- |
-| [Public Documentation Portal](https://docs.turqwallet.xyz) | Hosted Mintlify documentation site (`mintlify/`) |
-| [`AGENTS.md`](./AGENTS.md) | Turq MCP client pairing guide, 8-tool reference, agent workflow rules, and repository engineering invariants |
-| [`docs/architecture.md`](./docs/architecture.md) | Monorepo component topology, trust boundaries, lifecycle sequences, SQLite schema, and REST/SSE API |
-| [`docs/cryptography.md`](./docs/cryptography.md) | BIP-39 → HKDF-SHA256 → ML-DSA-65 key derivation, FIPS 204 `ctx` domain separation, and WASM vault security |
-| [`docs/smart-contracts.md`](./docs/smart-contracts.md) | `TurqAccount`, `TurqFactory`, and `TurqPulse` Soroban specs, two-pass simulation, and Protocol 30 resource budgets |
-| [`docs/mcp-protocol.md`](./docs/mcp-protocol.md) | Turq MCP transports, scoped token lifecycle, complete JSON tool schemas, risk engine, and approval state machine |
-| [`docs/dapp-integration.md`](./docs/dapp-integration.md) | TurqPulse savings vault, `window.turq` extension provider, and web popup/deep-link signing protocol |
-| [`docs/quantum-audit-and-migration.md`](./docs/quantum-audit-and-migration.md) | Classic `G...` quantum exposure analysis, issuer compliance flags, and SAC migration protocol |
-| [`docs/ux-and-design-system.md`](./docs/ux-and-design-system.md) | Visual identity, color/type tokens, screen wireframes, and accessibility requirements |
-| [`docs/security-and-testing.md`](./docs/security-and-testing.md) | Threat model, cryptographic & relayer mitigations, multi-layer test matrix, and verification plan |
+| Document                                                                       | Description                                                                                                        |
+| :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| [Public Documentation Portal](https://docs.turqwallet.xyz)                     | Hosted Mintlify documentation site (`mintlify/`)                                                                   |
+| [`AGENTS.md`](./AGENTS.md)                                                     | Turq MCP client pairing guide, 8-tool reference, agent workflow rules, and repository engineering invariants       |
+| [`docs/architecture.md`](./docs/architecture.md)                               | Monorepo component topology, trust boundaries, lifecycle sequences, SQLite schema, and REST/SSE API                |
+| [`docs/cryptography.md`](./docs/cryptography.md)                               | BIP-39 → HKDF-SHA256 → ML-DSA-65 key derivation, FIPS 204 `ctx` domain separation, and WASM vault security         |
+| [`docs/smart-contracts.md`](./docs/smart-contracts.md)                         | `TurqAccount`, `TurqFactory`, and `TurqPulse` Soroban specs, two-pass simulation, and Protocol 30 resource budgets |
+| [`docs/mcp-protocol.md`](./docs/mcp-protocol.md)                               | Turq MCP transports, scoped token lifecycle, complete JSON tool schemas, risk engine, and approval state machine   |
+| [`docs/dapp-integration.md`](./docs/dapp-integration.md)                       | TurqPulse savings vault, `window.turq` extension provider, and web popup/deep-link signing protocol                |
+| [`docs/quantum-audit-and-migration.md`](./docs/quantum-audit-and-migration.md) | Classic `G...` quantum exposure analysis, issuer compliance flags, and SAC migration protocol                      |
+| [`docs/ux-and-design-system.md`](./docs/ux-and-design-system.md)               | Visual identity, color/type tokens, screen wireframes, and accessibility requirements                              |
+| [`docs/security-and-testing.md`](./docs/security-and-testing.md)               | Threat model, cryptographic & relayer mitigations, multi-layer test matrix, and verification plan                  |
 
 ---
 

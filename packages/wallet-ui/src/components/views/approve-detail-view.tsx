@@ -328,11 +328,7 @@ export function ApproveDetailView() {
           {item.summary}
         </p>
         {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
-        <ReviewRow
-          label="Network fee"
-          value="Free (Sponsored)"
-          valueClassName="text-success"
-        />
+        <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
       </ReviewSummaryWell>
 
       {item.risk_flags.length > 0 && (
@@ -370,10 +366,7 @@ export function ApproveDetailView() {
       )}
 
       {inspectedTxAuth?.ok && (
-        <SorobanTxAuthReview
-          inspected={inspectedTxAuth.data}
-          walletCAddress={identity.c_address}
-        />
+        <SorobanTxAuthReview inspected={inspectedTxAuth.data} walletCAddress={identity.c_address} />
       )}
 
       <TechDetails label="View technical details">

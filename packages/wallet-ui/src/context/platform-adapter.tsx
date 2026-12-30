@@ -154,7 +154,10 @@ export interface PlatformApiClient {
   auditClassicAccount: (gAddress: string) => Promise<ClassicAuditReport>;
   listDapps: (category?: string) => Promise<DappEntry[]>;
   listTokens: (cAddress: string, signAdmin: AdminSignFn) => Promise<ScopedTokenSummary[]>;
-  createScopedToken: (input: CreateTokenInput, signAdmin: AdminSignFn) => Promise<CreateTokenResponse>;
+  createScopedToken: (
+    input: CreateTokenInput,
+    signAdmin: AdminSignFn,
+  ) => Promise<CreateTokenResponse>;
   revokeToken: (
     tokenId: string,
     signAdmin: AdminSignFn,
@@ -165,10 +168,7 @@ export interface PlatformApiClient {
     status?: string,
     signal?: AbortSignal,
   ) => Promise<ApprovalRecord[]>;
-  getApprovalItem: (
-    approvalId: string,
-    signAdmin: AdminSignFn,
-  ) => Promise<ApprovalItemResponse>;
+  getApprovalItem: (approvalId: string, signAdmin: AdminSignFn) => Promise<ApprovalItemResponse>;
   submitApproval: (
     approvalId: string,
     signedTxXdr: string,
@@ -491,9 +491,7 @@ export function PlatformAdapterProvider({
   return (
     <PlatformServicesContext value={servicesValue}>
       <PlatformNavigationContext value={navigation}>
-        <PlatformAdapterContext value={adapter}>
-          {children}
-        </PlatformAdapterContext>
+        <PlatformAdapterContext value={adapter}>{children}</PlatformAdapterContext>
       </PlatformNavigationContext>
     </PlatformServicesContext>
   );

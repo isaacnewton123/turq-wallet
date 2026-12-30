@@ -3,11 +3,7 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  CompactActionLink,
-  CompactIconButton,
-  CompactTextButton,
-} from "@turq/wallet-ui";
+import { CompactActionLink, CompactIconButton, CompactTextButton } from "@turq/wallet-ui";
 
 describe("extension 24px hit-target utility and compact primitives", () => {
   it("defines @utility touch-target-24 in shared a11y.css imported by base.css and assets/globals.css", () => {

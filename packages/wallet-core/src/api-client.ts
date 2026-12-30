@@ -187,10 +187,7 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       });
     },
 
-    async listTokens(
-      cAddress: string,
-      signProof: AdminProofSigner,
-    ): Promise<ScopedTokenSummary[]> {
+    async listTokens(cAddress: string, signProof: AdminProofSigner): Promise<ScopedTokenSummary[]> {
       const path = `/api/v1/tokens/${encodeURIComponent(cAddress)}`;
       const adminProof = await signProof("GET", path, "");
       const res = await apiRequest<{ tokens: ScopedTokenSummary[] }>(path, { adminProof });

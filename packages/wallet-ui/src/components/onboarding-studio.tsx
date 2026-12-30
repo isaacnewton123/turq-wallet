@@ -106,7 +106,15 @@ export function OnboardingStudio() {
       restorePhrase,
       backedUp,
     });
-  }, [backedUp, draftHydrated, effectiveStep, flow, generatedMnemonic, onboardingDraft, restorePhrase]);
+  }, [
+    backedUp,
+    draftHydrated,
+    effectiveStep,
+    flow,
+    generatedMnemonic,
+    onboardingDraft,
+    restorePhrase,
+  ]);
 
   const loadNewMnemonic = async () => {
     setErrorMsg(null);
@@ -338,7 +346,8 @@ export function OnboardingStudio() {
                     Your quantum-safe Stellar wallet
                   </h1>
                   <p className="max-w-sm text-xs leading-relaxed text-muted sm:text-sm">
-                    Send tokens, explore Stellar apps, and set safe spending rules for AI assistants. Your keys stay on this device.
+                    Send tokens, explore Stellar apps, and set safe spending rules for AI
+                    assistants. Your keys stay on this device.
                   </p>
                 </header>
 
@@ -394,13 +403,17 @@ export function OnboardingStudio() {
                     {flow === "create" ? "Create a password" : "Create a password for this device"}
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
-                    This locks your wallet on this browser so nobody else using your device can open it.
+                    This locks your wallet on this browser so nobody else using your device can open
+                    it.
                   </p>
                 </div>
 
                 <div className="space-y-3.5 sm:space-y-4">
                   <div>
-                    <label htmlFor="onboard-password" className="block text-xs font-medium text-ink">
+                    <label
+                      htmlFor="onboard-password"
+                      className="block text-xs font-medium text-ink"
+                    >
                       Password
                     </label>
                     <input
@@ -501,7 +514,8 @@ export function OnboardingStudio() {
                     Save your recovery phrase
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
-                    Write these 24 words down somewhere safe. Nobody at Turq can reset or recover them if lost.
+                    Write these 24 words down somewhere safe. Nobody at Turq can reset or recover
+                    them if lost.
                   </p>
                 </div>
 
@@ -597,7 +611,11 @@ export function OnboardingStudio() {
 
             {/* Import Path Step 2: Paste 24 Words */}
             {flow === "import" && effectiveStep === 2 && (
-              <form noValidate onSubmit={handleImportPhraseContinue} className="space-y-4 sm:space-y-5">
+              <form
+                noValidate
+                onSubmit={handleImportPhraseContinue}
+                className="space-y-4 sm:space-y-5"
+              >
                 <CompactTextButton
                   onClick={goBack}
                   className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
@@ -609,16 +627,22 @@ export function OnboardingStudio() {
                 <div>
                   <h1 className="text-lg font-semibold text-ink sm:text-xl">Import your wallet</h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
-                    Enter your 24-word recovery phrase separated by spaces. Your existing Stellar balance and settings will load automatically.
+                    Enter your 24-word recovery phrase separated by spaces. Your existing Stellar
+                    balance and settings will load automatically.
                   </p>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between">
-                    <label htmlFor="restore-mnemonic-input" className="text-xs font-medium text-ink">
+                    <label
+                      htmlFor="restore-mnemonic-input"
+                      className="text-xs font-medium text-ink"
+                    >
                       24-word recovery phrase
                     </label>
-                    <span className="font-mono text-xs text-muted">{importWordCount} / 24 words</span>
+                    <span className="font-mono text-xs text-muted">
+                      {importWordCount} / 24 words
+                    </span>
                   </div>
                   <textarea
                     ref={restoreTextareaRef}

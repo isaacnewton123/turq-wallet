@@ -116,10 +116,7 @@ export function findFallbackFocusTarget(doc: Document): HTMLElement | null {
   return null;
 }
 
-export function restoreFocus(
-  previousFocus: Element | null,
-  doc: Document,
-): HTMLElement | null {
+export function restoreFocus(previousFocus: Element | null, doc: Document): HTMLElement | null {
   if (
     previousFocus &&
     previousFocus !== doc.body &&
@@ -146,10 +143,7 @@ export function restoreFocus(
   return null;
 }
 
-export function applyBackgroundInert(
-  portalRoot: Element,
-  doc: Document,
-): () => void {
+export function applyBackgroundInert(portalRoot: Element, doc: Document): () => void {
   const body = doc.body;
   if (!body) return () => {};
 
@@ -212,7 +206,10 @@ export interface DialogKeyDownOptions {
 }
 
 export function handleDialogKeyDown(
-  event: Pick<KeyboardEvent, "key" | "shiftKey" | "defaultPrevented" | "preventDefault" | "stopPropagation">,
+  event: Pick<
+    KeyboardEvent,
+    "key" | "shiftKey" | "defaultPrevented" | "preventDefault" | "stopPropagation"
+  >,
   dialogEl: HTMLElement,
   options: DialogKeyDownOptions,
 ): boolean {

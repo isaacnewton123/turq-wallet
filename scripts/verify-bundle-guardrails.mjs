@@ -123,7 +123,9 @@ function verifyWeb(errors) {
     .filter((name) => name.endsWith(".css"))
     .map((name) => fs.statSync(path.join(chunksDir, name)).size);
   if (cssFiles.length === 0 || cssFiles.every((size) => size === 0)) {
-    errors.push("[web] Missing non-empty CSS bundle in .next/static/chunks (check sideEffects CSS rules)");
+    errors.push(
+      "[web] Missing non-empty CSS bundle in .next/static/chunks (check sideEffects CSS rules)",
+    );
   }
 
   console.log(
@@ -137,7 +139,9 @@ function verifyExtension(errors) {
   const chunksDir = path.join(outDir, "chunks");
 
   if (!fs.existsSync(bgPath)) {
-    errors.push(`[extension] Missing production build artifact: ${path.relative(REPO_ROOT, bgPath)}`);
+    errors.push(
+      `[extension] Missing production build artifact: ${path.relative(REPO_ROOT, bgPath)}`,
+    );
     return;
   }
 
@@ -197,7 +201,9 @@ function verifyExtension(errors) {
       (name) => name.startsWith(`${viewPrefix}-`) && name.endsWith(".js"),
     );
     if (!matchingChunk) {
-      errors.push(`[extension] Expected lazy route chunk "${viewPrefix}-*.js" not found in chunks/`);
+      errors.push(
+        `[extension] Expected lazy route chunk "${viewPrefix}-*.js" not found in chunks/`,
+      );
     } else if (allStartupFiles.has(matchingChunk)) {
       errors.push(
         `[extension] Lazy route chunk "${matchingChunk}" was statically imported on startup`,
@@ -268,7 +274,9 @@ function verifyPulse(errors) {
     (name) => name.startsWith("pulse-chain-") && name.endsWith(".js"),
   );
   if (!lazyChainChunk) {
-    errors.push('[pulse] Expected lazy chunk "pulse-chain-*.js" not found in apps/pulse/dist/assets');
+    errors.push(
+      '[pulse] Expected lazy chunk "pulse-chain-*.js" not found in apps/pulse/dist/assets',
+    );
   }
 
   console.log(

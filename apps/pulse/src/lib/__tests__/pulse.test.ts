@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import {
-  formatBalanceDisplay,
-  formatStroopsExact,
-  parseUnits7ToStroops,
-} from "../format";
+import { formatBalanceDisplay, formatStroopsExact, parseUnits7ToStroops } from "../format";
 import {
   buildSimulatedCallXdr,
   buildVaultArgs,
   fetchAllBalances,
   submitSponsoredTx,
 } from "../pulse-chain";
-import { DEFAULT_PULSE_CONTRACT_ID, NATIVE_XLM_SAC_TESTNET, stellarExpertTxUrl } from "../constants";
+import {
+  DEFAULT_PULSE_CONTRACT_ID,
+  NATIVE_XLM_SAC_TESTNET,
+  stellarExpertTxUrl,
+} from "../constants";
 import { connectWallet } from "../turq-wallet-client";
 
 describe("TurqPulse savings helpers", () => {
@@ -128,7 +128,11 @@ describe("TurqPulse savings helpers", () => {
           data: {
             jsonrpc: "2.0",
             id: decodedReq.rpcId,
-            result: { cAddress: "CTEST", publicKeyHex: "ab".repeat(32), network: "stellar:testnet" },
+            result: {
+              cAddress: "CTEST",
+              publicKeyHex: "ab".repeat(32),
+              network: "stellar:testnet",
+            },
           },
         } as unknown as MessageEvent);
       }
@@ -151,7 +155,11 @@ describe("TurqPulse savings helpers", () => {
           data: {
             jsonrpc: "2.0",
             id: decodedReq2.rpcId,
-            result: { cAddress: "CTEST2", publicKeyHex: "cd".repeat(32), network: "stellar:testnet" },
+            result: {
+              cAddress: "CTEST2",
+              publicKeyHex: "cd".repeat(32),
+              network: "stellar:testnet",
+            },
           },
         } as unknown as MessageEvent);
       }

@@ -285,10 +285,7 @@ export function DappApprovalReview({
             onConfirm={onApprove}
             cancelDisabled={busy}
             confirmDisabled={
-              busy ||
-              confirmDisabled ||
-              Boolean(authPreimageError) ||
-              Boolean(txInspectionError)
+              busy || confirmDisabled || Boolean(authPreimageError) || Boolean(txInspectionError)
             }
             confirmDanger={Boolean(
               inspectedAuth?.risks.isHighRisk || inspectedTx?.risks.isHighRisk,
@@ -310,10 +307,7 @@ export function DappApprovalReview({
               {authPreimageError}
             </ReviewErrorBox>
           ) : txInspectionError ? (
-            <ReviewErrorBox
-              title="Invalid Soroban Transaction"
-              testId="invalid-soroban-tx-alert"
-            >
+            <ReviewErrorBox title="Invalid Soroban Transaction" testId="invalid-soroban-tx-alert">
               {txInspectionError}
             </ReviewErrorBox>
           ) : !hideWarningBanner ? (
@@ -348,8 +342,7 @@ export function DappApprovalReview({
                 compact={isCompact}
               />
             )}
-            {request.method === "turq:sign_auth_entry" ||
-            request.method === "turq:sign_transaction"
+            {request.method === "turq:sign_auth_entry" || request.method === "turq:sign_transaction"
               ? (inspectedAuth || inspectedTx) &&
                 request.summary && (
                   <UnverifiedAppSummaryNote summary={request.summary} compact={isCompact} />
@@ -424,7 +417,8 @@ export function DappApprovalReview({
                   <p>
                     <span className="text-ink">Auth Entries:</span>{" "}
                     <span className="font-mono text-ink">
-                      {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
+                      {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount}{" "}
+                      matching your Smart Account)
                     </span>
                   </p>
                 </>

@@ -5,12 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores([
-    ".output/**",
-    ".wxt/**",
-    "dist/**",
-    "node_modules/**",
-  ]),
+  globalIgnores([".output/**", ".wxt/**", "dist/**", "node_modules/**"]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,

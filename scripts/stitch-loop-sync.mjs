@@ -18,8 +18,7 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 const DEFAULT_WORKSPACE_CONFIG = path.join(REPO_ROOT, ".stitch.json");
 const STATE_DIR = path.join(REPO_ROOT, ".stitch");
 const STATE_FILE = path.join(STATE_DIR, "loop-sync-state.json");
-const DEFAULT_REFERENCE_ACCOUNT =
-  "CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS";
+const DEFAULT_REFERENCE_ACCOUNT = "CANZZPFO7M5H67WYSLQT5JQIQBVOTBKRLQPSSNKTLMF5LGPIZRVOB7DS";
 const DEFAULT_REPO = "isaacnewton123/turq-wallet";
 const MAX_PAYLOAD_BYTES = 9.5 * 1024 * 1024;
 const ALL_STREAMS = ["logs", "sqlite", "onchain", "ci", "docs"];
@@ -140,9 +139,10 @@ function parseArgs(argv) {
     expireDays: null,
     workspace: process.env.STITCH_WORKSPACE || readWorkspaceFromConfig(),
     apiUrl: (process.env.TURQ_PUBLIC_API_URL || "https://api.turqwallet.xyz").replace(/\/+$/, ""),
-    backupApiUrl: (
-      process.env.TURQ_BACKUP_API_URL || "https://turq-api.duckdns.org"
-    ).replace(/\/+$/, ""),
+    backupApiUrl: (process.env.TURQ_BACKUP_API_URL || "https://turq-api.duckdns.org").replace(
+      /\/+$/,
+      "",
+    ),
     vpsHost: process.env.TURQ_VPS_HOST || "myvps",
     noSsh: false,
     accounts: (process.env.TURQ_REFERENCE_ACCOUNT || DEFAULT_REFERENCE_ACCOUNT)
@@ -280,13 +280,9 @@ function extractContextId(parsed) {
     parsed?.id ||
     parsed?.data?.contextId ||
     parsed?.contextId ||
-    (typeof parsed?.data?.name === "string"
-      ? parsed.data.name.split("/").pop()
-      : null) ||
+    (typeof parsed?.data?.name === "string" ? parsed.data.name.split("/").pop() : null) ||
     (typeof parsed?.name === "string" ? parsed.name.split("/").pop() : null);
-  return typeof candidate === "string" && candidate.trim().length > 0
-    ? candidate.trim()
-    : null;
+  return typeof candidate === "string" && candidate.trim().length > 0 ? candidate.trim() : null;
 }
 
 function isNotFoundResponse(res) {
@@ -336,7 +332,9 @@ function validatePayloadAgainstSchema(streamKey, payload, createSchema, editSche
   const allowedKeys = new Set(Object.keys(bodySchema.properties));
   for (const key of Object.keys(payload)) {
     if (!allowedKeys.has(key)) {
-      throw new Error(`[${streamKey}] Payload key "${key}" is not allowed by create context schema.`);
+      throw new Error(
+        `[${streamKey}] Payload key "${key}" is not allowed by create context schema.`,
+      );
     }
   }
   for (const req of bodySchema.required || []) {
@@ -348,7 +346,9 @@ function validatePayloadAgainstSchema(streamKey, payload, createSchema, editSche
   if (editBodyProps) {
     for (const key of Object.keys(payload)) {
       if (!(key in editBodyProps)) {
-        throw new Error(`[${streamKey}] Payload key "${key}" is not allowed by edit context schema.`);
+        throw new Error(
+          `[${streamKey}] Payload key "${key}" is not allowed by edit context schema.`,
+        );
       }
     }
   }
@@ -356,7 +356,7 @@ function validatePayloadAgainstSchema(streamKey, payload, createSchema, editSche
   const bytes = Buffer.byteLength(serialized, "utf8");
   if (bytes > MAX_PAYLOAD_BYTES) {
     throw new Error(
-      `[${streamKey}] Serialized payload is ${(bytes / (1024 * 1024)).toFixed(2)} MB (> 9.5 MB cap).`
+      `[${streamKey}] Serialized payload is ${(bytes / (1024 * 1024)).toFixed(2)} MB (> 9.5 MB cap).`,
     );
   }
   return { serialized, bytes };
@@ -394,23 +394,19 @@ function collectLogs(opts, capturedAt) {
       opts.vpsHost,
       "docker logs --timestamps --tail 250 turq-server 2>&1",
     ],
-    { encoding: "utf8", shell: false, maxBuffer: 8 * 1024 * 1024 }
+    { encoding: "utf8", shell: false, maxBuffer: 8 * 1024 * 1024 },
   );
   if (res.status !== 0) {
     throw new Error(
-      `Failed to fetch turq-server logs from ${opts.vpsHost}: ${(res.stderr || res.stdout || "").trim()}`
+      `Failed to fetch turq-server logs from ${opts.vpsHost}: ${(res.stderr || res.stdout || "").trim()}`,
     );
   }
-  const rawLines = (res.stdout || "")
-    .split(/\r?\n/)
-    .filter((line) => line.length > 0);
+  const rawLines = (res.stdout || "").split(/\r?\n/).filter((line) => line.length > 0);
   const entries = rawLines.map((line, index) => ({
     lineNumber: index + 1,
     raw: redactSecrets(line),
   }));
-  const errorAndWarnEntries = entries.filter((entry) =>
-    /\b(ERROR|WARN)\b/.test(entry.raw)
-  );
+  const errorAndWarnEntries = entries.filter((entry) => /\b(ERROR|WARN)\b/.test(entry.raw));
   return {
     dataSource: "turq-server-logs",
     description: `turq-server Docker container log tail from ${opts.vpsHost}. ${entries.length} raw log lines (${errorAndWarnEntries.length} WARN/ERROR lines). Captured at ${capturedAt}.`,
@@ -449,11 +445,11 @@ function collectSqlite(opts, capturedAt) {
         encoding: "utf8",
         shell: false,
         maxBuffer: 8 * 1024 * 1024,
-      }
+      },
     );
     if (res.status !== 0) {
       throw new Error(
-        `Failed to query SQLite on ${opts.vpsHost}: ${(res.stderr || res.stdout || "").trim()}`
+        `Failed to query SQLite on ${opts.vpsHost}: ${(res.stderr || res.stdout || "").trim()}`,
       );
     }
     parsed = JSON.parse((res.stdout || "").trim());
@@ -494,7 +490,7 @@ function collectSqlite(opts, capturedAt) {
     });
     if (res.status !== 0) {
       throw new Error(
-        `Failed to query local SQLite database: ${(res.stderr || res.stdout || "").trim()}`
+        `Failed to query local SQLite database: ${(res.stderr || res.stdout || "").trim()}`,
       );
     }
     parsed = JSON.parse((res.stdout || "").trim());
@@ -502,7 +498,9 @@ function collectSqlite(opts, capturedAt) {
 
   const tc = parsed.tableCounts || {};
   const discoveredWallets = Array.isArray(parsed.wallets)
-    ? parsed.wallets.map((w) => w.c_address).filter((a) => typeof a === "string" && a.startsWith("C"))
+    ? parsed.wallets
+        .map((w) => w.c_address)
+        .filter((a) => typeof a === "string" && a.startsWith("C"))
     : [];
 
   return {
@@ -582,9 +580,7 @@ async function collectOnchain(opts, capturedAt, discoveredWallets) {
           ml_dsa_pk_bytes: pkHex.length / 2,
         };
       }
-      const items = Array.isArray(activityRes.payload?.items)
-        ? activityRes.payload.items
-        : [];
+      const items = Array.isArray(activityRes.payload?.items) ? activityRes.payload.items : [];
       return {
         c_address: cAddress,
         snapshotStatus: snapshotRes.status,
@@ -593,7 +589,7 @@ async function collectOnchain(opts, capturedAt, discoveredWallets) {
         activityCount: items.length,
         activityItems: items,
       };
-    })
+    }),
   );
 
   const latestLedger = primaryHealth.payload?.latest_ledger ?? "unknown";
@@ -630,12 +626,10 @@ function collectCi(capturedAt) {
       "--json",
       "databaseId,workflowName,displayTitle,event,headBranch,headSha,status,conclusion,createdAt,updatedAt,url",
     ],
-    { encoding: "utf8", shell: false, maxBuffer: 4 * 1024 * 1024 }
+    { encoding: "utf8", shell: false, maxBuffer: 4 * 1024 * 1024 },
   );
   const workflowRuns =
-    runsRes.status === 0 && runsRes.stdout.trim()
-      ? JSON.parse(runsRes.stdout.trim())
-      : [];
+    runsRes.status === 0 && runsRes.stdout.trim() ? JSON.parse(runsRes.stdout.trim()) : [];
 
   const relRes = spawnSync(
     "gh",
@@ -647,7 +641,7 @@ function collectCi(capturedAt) {
       "--json",
       "tagName,name,publishedAt,isDraft,isPrerelease,url,assets",
     ],
-    { encoding: "utf8", shell: false, maxBuffer: 2 * 1024 * 1024 }
+    { encoding: "utf8", shell: false, maxBuffer: 2 * 1024 * 1024 },
   );
   let latestRelease = null;
   if (relRes.status === 0 && relRes.stdout.trim()) {
@@ -698,10 +692,7 @@ function collectCi(capturedAt) {
                   file: r.file ?? null,
                   status: r.status ?? null,
                   durationMs: lastAttempt?.durationMs ?? null,
-                  error:
-                    lastAttempt?.error?.message ??
-                    lastAttempt?.error ??
-                    null,
+                  error: lastAttempt?.error?.message ?? lastAttempt?.error ?? null,
                 };
               })
             : [],
@@ -732,20 +723,18 @@ function collectCi(capturedAt) {
 
 function sendContext(runner, opts, state, streamKey, payload, createSchema, editSchema) {
   if (opts.expireDays !== null) {
-    payload.expireTime = new Date(
-      Date.now() + opts.expireDays * 86_400_000
-    ).toISOString();
+    payload.expireTime = new Date(Date.now() + opts.expireDays * 86_400_000).toISOString();
   }
   const { serialized, bytes } = validatePayloadAgainstSchema(
     streamKey,
     payload,
     createSchema,
-    editSchema
+    editSchema,
   );
 
   if (process.platform === "win32" && serialized.length > 28_000) {
     console.warn(
-      `[${streamKey}] WARNING: payload is ${serialized.length} chars; Windows CreateProcessW limits command lines near 32,767 chars.`
+      `[${streamKey}] WARNING: payload is ${serialized.length} chars; Windows CreateProcessW limits command lines near 32,767 chars.`,
     );
   }
   const savedId = opts.mode === "rolling" ? state.contexts[streamKey]?.contextId : null;
@@ -763,7 +752,7 @@ function sendContext(runner, opts, state, streamKey, payload, createSchema, edit
     ]);
     if (editRes.status === 0) {
       console.log(
-        `[${streamKey}] ${opts.dryRun ? "DRY-RUN EDIT" : "UPDATED"} context ${savedId} (${bytes} bytes)`
+        `[${streamKey}] ${opts.dryRun ? "DRY-RUN EDIT" : "UPDATED"} context ${savedId} (${bytes} bytes)`,
       );
       if (!opts.dryRun) {
         state.contexts[streamKey] = {
@@ -776,27 +765,22 @@ function sendContext(runner, opts, state, streamKey, payload, createSchema, edit
       return;
     }
     if (editRes.status !== 0 && !isNotFoundResponse(editRes)) {
-      const detail =
-        editRes.error?.message || editRes.stderr || editRes.stdout || "unknown error";
+      const detail = editRes.error?.message || editRes.stderr || editRes.stdout || "unknown error";
       throw new Error(
-        `[${streamKey}] stitch edit context ${savedId} failed (exit ${editRes.status}): ${detail}`
+        `[${streamKey}] stitch edit context ${savedId} failed (exit ${editRes.status}): ${detail}`,
       );
     }
-    console.warn(`[${streamKey}] Saved context ${savedId} was not found remotely; creating a new one.`);
+    console.warn(
+      `[${streamKey}] Saved context ${savedId} was not found remotely; creating a new one.`,
+    );
   }
 
-  const createRes = runStitch(runner, [
-    "create",
-    "context",
-    ...baseArgs,
-    "--json",
-    serialized,
-  ]);
+  const createRes = runStitch(runner, ["create", "context", ...baseArgs, "--json", serialized]);
   if (createRes.status !== 0) {
     const detail =
       createRes.error?.message || createRes.stderr || createRes.stdout || "unknown error";
     throw new Error(
-      `[${streamKey}] stitch create context failed (exit ${createRes.status}): ${detail}`
+      `[${streamKey}] stitch create context failed (exit ${createRes.status}): ${detail}`,
     );
   }
   const createdId = opts.dryRun ? null : extractContextId(createRes.json);
@@ -804,7 +788,7 @@ function sendContext(runner, opts, state, streamKey, payload, createSchema, edit
     console.log(`[${streamKey}] DRY-RUN CREATE OK (${bytes} bytes)`);
   } else {
     console.log(
-      `[${streamKey}] CREATED context ${createdId || "(id omitted in response)"} (${bytes} bytes)`
+      `[${streamKey}] CREATED context ${createdId || "(id omitted in response)"} (${bytes} bytes)`,
     );
     if (createdId) {
       state.contexts[streamKey] = {
@@ -826,12 +810,7 @@ function syncDocs(runner, opts, state) {
     }
     const hash = sha256File(absPath);
     const prev = state.docs[doc.path];
-    if (
-      !opts.dryRun &&
-      !opts.forceDocs &&
-      opts.mode === "rolling" &&
-      prev?.sha256 === hash
-    ) {
+    if (!opts.dryRun && !opts.forceDocs && opts.mode === "rolling" && prev?.sha256 === hash) {
       console.log(`[docs:${doc.path}] Unchanged (sha256 ${hash.slice(0, 12)}), skipped.`);
       continue;
     }
@@ -853,7 +832,7 @@ function syncDocs(runner, opts, state) {
     const res = runStitch(runner, args);
     if (res.status !== 0) {
       throw new Error(
-        `[docs:${doc.path}] stitch upload file failed (exit ${res.status}): ${res.stderr || res.stdout}`
+        `[docs:${doc.path}] stitch upload file failed (exit ${res.status}): ${res.stderr || res.stdout}`,
       );
     }
     if (opts.dryRun) {
@@ -861,7 +840,7 @@ function syncDocs(runner, opts, state) {
     } else {
       const ctxId = extractContextId(res.json);
       console.log(
-        `[docs:${doc.path}] UPLOADED ${ctxId ? `(${ctxId})` : ""} (${hash.slice(0, 12)})`
+        `[docs:${doc.path}] UPLOADED ${ctxId ? `(${ctxId})` : ""} (${hash.slice(0, 12)})`,
       );
       state.docs[doc.path] = {
         sha256: hash,
@@ -880,7 +859,7 @@ async function main() {
   }
   if (!opts.workspace) {
     throw new Error(
-      "Missing workspace ID. Set STITCH_WORKSPACE, pass --workspace <id>, or run `stitch config set workspace <id>`."
+      "Missing workspace ID. Set STITCH_WORKSPACE, pass --workspace <id>, or run `stitch config set workspace <id>`.",
     );
   }
 
@@ -889,12 +868,12 @@ async function main() {
   const editSchemaRes = runStitch(runner, ["edit", "context", "--schema"]);
   if (createSchemaRes.status !== 0 || !createSchemaRes.json) {
     throw new Error(
-      `Failed to fetch create context schema: ${createSchemaRes.stderr || createSchemaRes.stdout}`
+      `Failed to fetch create context schema: ${createSchemaRes.stderr || createSchemaRes.stdout}`,
     );
   }
   if (editSchemaRes.status !== 0 || !editSchemaRes.json) {
     throw new Error(
-      `Failed to fetch edit context schema: ${editSchemaRes.stderr || editSchemaRes.stdout}`
+      `Failed to fetch edit context schema: ${editSchemaRes.stderr || editSchemaRes.stdout}`,
     );
   }
 
@@ -932,7 +911,7 @@ async function main() {
     console.log(`Saved Stitch Loop sync state to ${path.relative(REPO_ROOT, STATE_FILE)}.`);
   }
   console.log(
-    `Stitch Loop sync complete (workspace=${opts.workspace}, mode=${opts.mode}, dryRun=${opts.dryRun}).`
+    `Stitch Loop sync complete (workspace=${opts.workspace}, mode=${opts.mode}, dryRun=${opts.dryRun}).`,
   );
 }
 

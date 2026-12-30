@@ -182,9 +182,7 @@ export async function buildSimulatedCallXdr(params: {
     throw new Error(`Soroban RPC error (${decoded.error.code}): ${decoded.error.message}`);
   }
   if (!decoded.result || decoded.result.error) {
-    throw new Error(
-      decoded.result?.error || `Transaction simulation failed for ${params.method}.`,
-    );
+    throw new Error(decoded.result?.error || `Transaction simulation failed for ${params.method}.`);
   }
 
   const env = xdr.TransactionEnvelope.fromXDR(tx.toXDR(), "base64");

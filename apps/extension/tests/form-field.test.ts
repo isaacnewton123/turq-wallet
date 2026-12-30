@@ -1,11 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import {
-  FieldsetGroup,
-  FormField,
-  focusFirstInvalidField,
-} from "@turq/wallet-ui";
+import { FieldsetGroup, FormField, focusFirstInvalidField } from "@turq/wallet-ui";
 
 describe("FormField (extension)", () => {
   it("associates label, hint, and valid ARIA state with the control", () => {
@@ -37,9 +33,7 @@ describe("FormField (extension)", () => {
     );
 
     expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain(
-      'aria-describedby="ext-amount-input-hint ext-amount-input-error"',
-    );
+    expect(html).toContain('aria-describedby="ext-amount-input-hint ext-amount-input-error"');
     expect(html).toContain('id="ext-amount-input-error"');
     expect(html).toContain("Enter an amount greater than 0 XLM.");
     expect(html).not.toContain('role="alert"');

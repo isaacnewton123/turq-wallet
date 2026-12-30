@@ -295,7 +295,8 @@ export function AgentPairView() {
       {codeMismatch && (
         <ReviewWarningBox title="Confirmation code mismatch">
           This link included code <code className="font-mono">{urlCode}</code>, which differs from{" "}
-          <code className="font-mono">{session.user_code}</code>. Only continue if you started this pairing yourself.
+          <code className="font-mono">{session.user_code}</code>. Only continue if you started this
+          pairing yourself.
         </ReviewWarningBox>
       )}
 
@@ -320,7 +321,9 @@ export function AgentPairView() {
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink">
-                {hasProposeScope ? "Propose actions for your approval" : "Read-only assistant session"}
+                {hasProposeScope
+                  ? "Propose actions for your approval"
+                  : "Read-only assistant session"}
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {hasProposeScope
@@ -378,7 +381,10 @@ export function AgentPairView() {
           {isPending && (
             <div className="space-y-3 border-t border-hairline pt-3">
               <div>
-                <label htmlFor="pair-label-input" className="block text-[11px] font-medium text-ink">
+                <label
+                  htmlFor="pair-label-input"
+                  className="block text-[11px] font-medium text-ink"
+                >
                   Assistant label
                 </label>
                 <input

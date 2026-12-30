@@ -10,12 +10,7 @@ export interface StatusBannerProps extends HTMLAttributes<HTMLDivElement> {
   "data-testid"?: string;
 }
 
-export function StatusBanner({
-  tone,
-  children,
-  className,
-  ...rest
-}: StatusBannerProps) {
+export function StatusBanner({ tone, children, className, ...rest }: StatusBannerProps) {
   const isAlert = tone === "alert";
 
   return (

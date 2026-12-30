@@ -47,11 +47,7 @@ function verifyAllManifests() {
     assert.ok(fs.existsSync(manifestPath), `Missing manifest: ${manifestPath}`);
     const m = readJson(manifestPath);
     assert.equal(m.manifest_version, 3, `${target} should be MV3`);
-    assert.equal(
-      m.version,
-      EXPECTED_VERSION,
-      `${target} should be version ${EXPECTED_VERSION}`,
-    );
+    assert.equal(m.version, EXPECTED_VERSION, `${target} should be version ${EXPECTED_VERSION}`);
     assert.ok(
       m.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
       `${target} CSP must allow 'wasm-unsafe-eval'`,
@@ -70,11 +66,7 @@ function verifyAllManifests() {
   assert.ok(fs.existsSync(operaPath), `Missing manifest: ${operaPath}`);
   const opera = readJson(operaPath);
   assert.equal(opera.manifest_version, 3, "opera-mv3 should be MV3");
-  assert.equal(
-    opera.version,
-    EXPECTED_VERSION,
-    `opera-mv3 should be version ${EXPECTED_VERSION}`,
-  );
+  assert.equal(opera.version, EXPECTED_VERSION, `opera-mv3 should be version ${EXPECTED_VERSION}`);
   assert.ok(
     opera.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
     "opera-mv3 CSP must allow 'wasm-unsafe-eval'",
@@ -94,11 +86,7 @@ function verifyAllManifests() {
   assert.ok(fs.existsSync(ffPath), `Missing manifest: ${ffPath}`);
   const ff = readJson(ffPath);
   assert.equal(ff.manifest_version, 2, "firefox-mv2 should be MV2");
-  assert.equal(
-    ff.version,
-    EXPECTED_VERSION,
-    `firefox-mv2 should be version ${EXPECTED_VERSION}`,
-  );
+  assert.equal(ff.version, EXPECTED_VERSION, `firefox-mv2 should be version ${EXPECTED_VERSION}`);
   assert.equal(typeof ff.content_security_policy, "string", "firefox-mv2 CSP must be a string");
   assert.ok(
     ff.content_security_policy.includes("'wasm-unsafe-eval'"),
@@ -181,7 +169,9 @@ function findFullChromiumExecutable() {
       }
     }
   }
-  throw new Error("Could not locate full Chromium binary (set CHROME_PATH) for MV3 extension testing");
+  throw new Error(
+    "Could not locate full Chromium binary (set CHROME_PATH) for MV3 extension testing",
+  );
 }
 
 async function getFreePort() {
@@ -380,7 +370,9 @@ async function main() {
     const popup2 = await context.newPage();
     await popup2.setViewportSize({ width: 380, height: 600 });
     await popup2.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popup2.getByTestId("portfolio-xlm-balance").waitFor({ state: "visible", timeout: 20_000 });
+    await popup2
+      .getByTestId("portfolio-xlm-balance")
+      .waitFor({ state: "visible", timeout: 20_000 });
     console.log("  ✓ Popup reopened straight into unlocked wallet");
 
     console.log("[5/6] Testing faucet drip, ML-DSA-65 transfer, sidepanel, and full tab...");
@@ -491,10 +483,12 @@ async function main() {
         await p.keyboard.press("Escape");
         await p.getByRole("heading", { name: "Receive tokens" }).waitFor({ state: "detached" });
         assert.equal(
-          await p.evaluate(() => ({
-            rootInert: Boolean(document.getElementById("root")?.inert),
-            activeText: document.activeElement?.textContent?.trim(),
-          })).then((r) => `${r.rootInert}:${r.activeText}`),
+          await p
+            .evaluate(() => ({
+              rootInert: Boolean(document.getElementById("root")?.inert),
+              activeText: document.activeElement?.textContent?.trim(),
+            }))
+            .then((r) => `${r.rootInert}:${r.activeText}`),
           "false:Receive",
         );
 
@@ -502,10 +496,7 @@ async function main() {
         const tokenCardId = `balance-card-${NATIVE_XLM_SAC_TESTNET}`;
         await p.getByTestId(tokenCardId).click();
         await p.getByTestId("token-detail-sheet").waitFor({ state: "visible" });
-        assert.equal(
-          await p.evaluate(() => Boolean(document.getElementById("root")?.inert)),
-          true,
-        );
+        assert.equal(await p.evaluate(() => Boolean(document.getElementById("root")?.inert)), true);
         await p.keyboard.press("Tab");
         assert.equal(
           await p.evaluate(() => document.activeElement?.getAttribute("aria-label")),
@@ -515,7 +506,9 @@ async function main() {
         assert.equal(
           await p.evaluate(() => {
             const dialog = document.querySelector('[data-testid="token-detail-sheet"]');
-            return Boolean(dialog?.contains(document.activeElement)) && document.activeElement !== dialog;
+            return (
+              Boolean(dialog?.contains(document.activeElement)) && document.activeElement !== dialog
+            );
           }),
           true,
         );
@@ -528,7 +521,10 @@ async function main() {
 
         // 3. WalletTour: non-modal (background not inert), refocuses on Next/Back, Escape restores focus
         await p.getByTestId("account-menu-trigger").click();
-        await p.getByTestId("account-menu-dropdown").getByRole("button", { name: /guided tour|wallet tour/i }).click();
+        await p
+          .getByTestId("account-menu-dropdown")
+          .getByRole("button", { name: /guided tour|wallet tour/i })
+          .click();
         await p.getByTestId("wallet-tour-card").waitFor({ state: "visible" });
         const tourState = await p.evaluate(() => {
           const dialog = document.querySelector('[data-testid="wallet-tour-card"]');
@@ -561,7 +557,9 @@ async function main() {
           await p.evaluate(() => document.activeElement?.getAttribute("data-testid")),
           "account-menu-trigger",
         );
-        console.log("  ✓ Extension ReceiveModal, TokenDetailSheet, and WalletTour keyboard accessibility verified");
+        console.log(
+          "  ✓ Extension ReceiveModal, TokenDetailSheet, and WalletTour keyboard accessibility verified",
+        );
       }
 
       await p.close();
@@ -600,7 +598,9 @@ async function main() {
     await connectPopup
       .getByTestId("dapp-confirm-origin")
       .waitFor({ state: "visible", timeout: 15_000 });
-    const connectOriginText = (await connectPopup.getByTestId("dapp-confirm-origin").innerText()).trim();
+    const connectOriginText = (
+      await connectPopup.getByTestId("dapp-confirm-origin").innerText()
+    ).trim();
     assert.equal(connectOriginText, dappServer.origin, "confirm.html origin mismatch for connect");
     await connectPopup.getByTestId("dapp-confirm-approve-btn").click();
 

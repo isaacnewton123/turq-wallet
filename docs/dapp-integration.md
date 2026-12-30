@@ -41,13 +41,13 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 
 ### JSON-RPC Error Codes
 
-| Code | Meaning |
-| :--- | :--- |
-| `4100` | Site is not connected, origin is disallowed (non-`http://`/`https://`), or site was disconnected during signing. |
-| `4001` | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired. |
-| `-32002` | Pending approval popup limit reached (max 1 per origin or 5 globally). |
-| `-32601` | Unsupported JSON-RPC method. |
-| `-32603` | Failed to open the approval popup window. |
+| Code     | Meaning                                                                                                          |
+| :------- | :--------------------------------------------------------------------------------------------------------------- |
+| `4100`   | Site is not connected, origin is disallowed (non-`http://`/`https://`), or site was disconnected during signing. |
+| `4001`   | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired.           |
+| `-32002` | Pending approval popup limit reached (max 1 per origin or 5 globally).                                           |
+| `-32601` | Unsupported JSON-RPC method.                                                                                     |
+| `-32603` | Failed to open the approval popup window.                                                                        |
 
 ### Signing Validation & Security Rules
 

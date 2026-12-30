@@ -36,7 +36,11 @@ let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlocke
 let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
 
 beforeAll(async () => {
-  (globalThis as unknown as { self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void } }).self = {
+  (
+    globalThis as unknown as {
+      self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void };
+    }
+  ).self = {
     onmessage: null,
     postMessage: (msg: WorkerResponseMessage) => {
       postedMessages.push(msg);

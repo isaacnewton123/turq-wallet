@@ -10,7 +10,9 @@ import {
 } from "@turq/wallet-ui";
 import type { ToastMessage } from "@turq/wallet-core";
 
-function makeToast(overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">): ToastMessage {
+function makeToast(
+  overrides: Partial<ToastMessage> & Pick<ToastMessage, "id" | "kind" | "text">,
+): ToastMessage {
   return {
     durationMs: 4000,
     createdAt: 1000,
@@ -74,7 +76,11 @@ describe("ToastViewport", () => {
     expect(polite.textContent).toBe("Wallet address copied.");
     expect(assertive.textContent).toBe("Insufficient XLM balance.");
 
-    const infoToast = makeToast({ id: "t3", kind: "info", text: "Session locked after inactivity." });
+    const infoToast = makeToast({
+      id: "t3",
+      kind: "info",
+      text: "Session locked after inactivity.",
+    });
     announcer.sync([okToast, errToast, infoToast], { polite, assertive });
     expect(polite.textContent).toBe("Session locked after inactivity.");
     expect(assertive.textContent).toBe("Insufficient XLM balance.");
@@ -89,10 +95,10 @@ describe("ToastViewport", () => {
     const assertive: LiveRegionNode = { textContent: "" };
     const announcer = createToastLiveAnnouncer();
 
-    announcer.sync(
-      [makeToast({ id: "copy-1", kind: "success", text: "Wallet address copied." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "copy-1", kind: "success", text: "Wallet address copied." })], {
+      polite,
+      assertive,
+    });
     expect(polite.textContent).toBe("Wallet address copied.");
 
     // Dismissing the toast does not disturb the live region.
@@ -100,26 +106,26 @@ describe("ToastViewport", () => {
     expect(polite.textContent).toBe("Wallet address copied.");
 
     // Repeating the same message clears synchronously and restores after the tick delay.
-    announcer.sync(
-      [makeToast({ id: "copy-2", kind: "success", text: "Wallet address copied." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "copy-2", kind: "success", text: "Wallet address copied." })], {
+      polite,
+      assertive,
+    });
     expect(polite.textContent).toBe("");
 
     vi.advanceTimersByTime(REPEAT_ANNOUNCE_DELAY_MS);
     expect(polite.textContent).toBe("Wallet address copied.");
 
     // Repeat assertive error message as well.
-    announcer.sync(
-      [makeToast({ id: "err-1", kind: "error", text: "Network timeout." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "err-1", kind: "error", text: "Network timeout." })], {
+      polite,
+      assertive,
+    });
     expect(assertive.textContent).toBe("Network timeout.");
 
-    announcer.sync(
-      [makeToast({ id: "err-2", kind: "error", text: "Network timeout." })],
-      { polite, assertive },
-    );
+    announcer.sync([makeToast({ id: "err-2", kind: "error", text: "Network timeout." })], {
+      polite,
+      assertive,
+    });
     expect(assertive.textContent).toBe("");
 
     vi.advanceTimersByTime(REPEAT_ANNOUNCE_DELAY_MS);
@@ -140,7 +146,11 @@ describe("StatusBanner", () => {
     expect(alertHtml).toContain("Wallet paused.");
 
     const statusHtml = renderToStaticMarkup(
-      createElement(StatusBanner, { tone: "status", "data-testid": "pair-approved-banner" }, "Connected!"),
+      createElement(
+        StatusBanner,
+        { tone: "status", "data-testid": "pair-approved-banner" },
+        "Connected!",
+      ),
     );
     expect(statusHtml).toContain('role="status"');
     expect(statusHtml).toContain('aria-live="polite"');

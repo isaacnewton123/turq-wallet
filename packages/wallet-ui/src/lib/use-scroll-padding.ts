@@ -10,10 +10,7 @@ export interface SyncStickyFooterScrollPaddingOptions {
   ResizeObserverCtor?: typeof ResizeObserver | null;
 }
 
-function measureFooterHeight(
-  footerEl: HTMLElement,
-  entry?: ResizeObserverEntry,
-): number {
+function measureFooterHeight(footerEl: HTMLElement, entry?: ResizeObserverEntry): number {
   const borderBoxSize = entry?.borderBoxSize;
   const blockSize = Array.isArray(borderBoxSize)
     ? borderBoxSize[0]?.blockSize
@@ -56,10 +53,7 @@ export function syncStickyFooterScrollPadding(
   const applyHeight = (entry?: ResizeObserverEntry) => {
     const height = measureFooterHeight(footerEl, entry);
     if (height > 0) {
-      root.style.setProperty(
-        TURQ_SCROLL_PAD_BOTTOM_VAR,
-        `${Math.ceil(height) + clearancePx}px`,
-      );
+      root.style.setProperty(TURQ_SCROLL_PAD_BOTTOM_VAR, `${Math.ceil(height) + clearancePx}px`);
     }
   };
 

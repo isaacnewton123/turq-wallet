@@ -164,9 +164,9 @@ describe("turq-crypto WASM inside extension bundle", () => {
       expect(() =>
         signer.sign_offchain_message("turq-admin:v1", ts, "POST\n/api/v1/freeze\nnonce-1"),
       ).toThrow(/reserved admin domain/i);
-      expect(() =>
-        signer.sign_offchain_message(" TURQ-ADMIN:v2 ", ts, "hello"),
-      ).toThrow(/reserved admin domain/i);
+      expect(() => signer.sign_offchain_message(" TURQ-ADMIN:v2 ", ts, "hello")).toThrow(
+        /reserved admin domain/i,
+      );
 
       signer.lock();
       expect(() => signer.public_identity_json()).toThrow();

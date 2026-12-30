@@ -9,11 +9,7 @@ export const metadata: Metadata = {
 export default function AgentsPage() {
   return (
     <Suspense
-      fallback={
-        <div className="surface-sheet p-6 text-sm text-muted">
-          Loading assistants…
-        </div>
-      }
+      fallback={<div className="surface-sheet p-6 text-sm text-muted">Loading assistants…</div>}
     >
       <AgentsView />
     </Suspense>

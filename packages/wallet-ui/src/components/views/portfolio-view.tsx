@@ -109,12 +109,12 @@ export function PortfolioView() {
   const isFrozen = accountInfo?.is_frozen ?? false;
   const factoryMismatch = Boolean(
     identity.factory_contract_id &&
-      factoryContractId &&
-      identity.factory_contract_id !== factoryContractId,
+    factoryContractId &&
+    identity.factory_contract_id !== factoryContractId,
   );
   const needsDeploy = Boolean(
     factoryMismatch ||
-      (accountInfo && (!accountInfo.deployed || !accountInfo.ml_dsa_public_key_hex)),
+    (accountInfo && (!accountInfo.deployed || !accountInfo.ml_dsa_public_key_hex)),
   );
 
   const handleDeploy = async () => {
@@ -158,7 +158,9 @@ export function PortfolioView() {
   };
 
   return (
-    <div className={`mx-auto w-full min-w-0 max-w-[520px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}>
+    <div
+      className={`mx-auto w-full min-w-0 max-w-[520px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}
+    >
       {needsDeploy && (
         <div
           data-testid="portfolio-deploy-banner"
@@ -243,7 +245,9 @@ export function PortfolioView() {
           )}
         </div>
 
-        <div className={`grid gap-2 ${isCompact ? "grid-cols-2" : "grid-cols-2 gap-2.5 sm:grid-cols-4"}`}>
+        <div
+          className={`grid gap-2 ${isCompact ? "grid-cols-2" : "grid-cols-2 gap-2.5 sm:grid-cols-4"}`}
+        >
           <Link
             href="/send"
             data-tour="action-send"
@@ -294,7 +298,9 @@ export function PortfolioView() {
         </div>
       </section>
 
-      <section className={`surface-sheet min-w-0 ${isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"}`}>
+      <section
+        className={`surface-sheet min-w-0 ${isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"}`}
+      >
         <div
           role="tablist"
           aria-label="Wallet items"
@@ -369,10 +375,7 @@ export function PortfolioView() {
               })}
           </div>
 
-          <div
-            {...walletTabs.getTabPanelProps("activity")}
-            hidden={homeTab !== "activity"}
-          >
+          <div {...walletTabs.getTabPanelProps("activity")} hidden={homeTab !== "activity"}>
             {homeTab === "activity" &&
               (activityRows.length === 0 ? (
                 <div className="space-y-1 rounded-2xl bg-well p-5 text-center sm:space-y-1.5 sm:p-6">

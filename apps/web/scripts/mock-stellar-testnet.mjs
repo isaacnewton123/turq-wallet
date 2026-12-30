@@ -19,23 +19,12 @@ function loadStellarSdk() {
   }
 }
 
-const {
-  Address,
-  Asset,
-  hash,
-  Keypair,
-  nativeToScVal,
-  scValToNative,
-  StrKey,
-  Transaction,
-  xdr,
-} = loadStellarSdk();
+const { Address, Asset, hash, Keypair, nativeToScVal, scValToNative, StrKey, Transaction, xdr } =
+  loadStellarSdk();
 
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
-export const NATIVE_XLM_SAC_TESTNET =
-  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-export const USDC_SAC_TESTNET =
-  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+export const NATIVE_XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+export const USDC_SAC_TESTNET = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
 const EXPOSED_CLASSIC_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x21));
 const CORP_ISSUER_KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 0x37));
@@ -71,7 +60,9 @@ function getAddressCreds(creds) {
 
 function deriveSmartAccountAddress(factoryId, networkPassphrase, pkBytes) {
   const networkId = sha256Buf(Buffer.from(networkPassphrase, "utf8"));
-  const salt = sha256Buf(Buffer.concat([Buffer.from("turq:account:v1", "utf8"), Buffer.from(pkBytes)]));
+  const salt = sha256Buf(
+    Buffer.concat([Buffer.from("turq:account:v1", "utf8"), Buffer.from(pkBytes)]),
+  );
   const preimage = Buffer.concat([
     Buffer.from([0, 0, 0, 8]), // ENVELOPE_TYPE_CONTRACT_ID = 8
     networkId,
@@ -276,15 +267,23 @@ export async function startMockStellarTestnet(options = {}) {
     balances: [{ asset_type: "native", balance: "100.0000000" }],
   });
 
-  function ensureAuthorizer(authorizer, sourceG, invokeContractArgs, authEntries, authMode, transferAmt) {
+  function ensureAuthorizer(
+    authorizer,
+    sourceG,
+    invokeContractArgs,
+    authEntries,
+    authMode,
+    transferAmt,
+  ) {
     if (authorizer === sourceG) {
       return [
         new xdr.SorobanAuthorizationEntry({
           credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
           rootInvocation: new xdr.SorobanAuthorizedInvocation({
-            function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-              invokeContractArgs,
-            ),
+            function:
+              xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                invokeContractArgs,
+              ),
             subInvocations: [],
           }),
         }),
@@ -303,9 +302,10 @@ export async function startMockStellarTestnet(options = {}) {
           }),
         ),
         rootInvocation: new xdr.SorobanAuthorizedInvocation({
-          function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-            invokeContractArgs,
-          ),
+          function:
+            xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+              invokeContractArgs,
+            ),
           subInvocations: [],
         }),
       });
@@ -381,8 +381,14 @@ export async function startMockStellarTestnet(options = {}) {
         const args = invoke.args;
 
         if (method === "deploy_account") {
-          if (!state.factoryContractId || target !== state.factoryContractId || !state.deployedContracts.has(target)) {
-            throw new Error(`HostError: Error(Storage, MissingValue): factory contract ${target} is not deployed`);
+          if (
+            !state.factoryContractId ||
+            target !== state.factoryContractId ||
+            !state.deployedContracts.has(target)
+          ) {
+            throw new Error(
+              `HostError: Error(Storage, MissingValue): factory contract ${target} is not deployed`,
+            );
           }
           const pkVal = args[0];
           if (!pkVal || pkVal.type !== "scvBytes") {
@@ -415,10 +421,16 @@ export async function startMockStellarTestnet(options = {}) {
           return { ret: Address.fromString(cAddr).toScVal(), auth: [] };
         }
 
-        if (["is_frozen", "get_max_per_tx", "set_frozen", "set_max_per_tx", "rotate_signer"].includes(method)) {
+        if (
+          ["is_frozen", "get_max_per_tx", "set_frozen", "set_max_per_tx", "rotate_signer"].includes(
+            method,
+          )
+        ) {
           const acct = state.smartAccounts.get(target);
           if (!acct) {
-            throw new Error(`HostError: Error(Storage, MissingValue): smart account ${target} is not deployed`);
+            throw new Error(
+              `HostError: Error(Storage, MissingValue): smart account ${target} is not deployed`,
+            );
           }
           if (method === "is_frozen") {
             return { ret: xdr.ScVal.scvBool(acct.isFrozen), auth: [] };
@@ -530,7 +542,9 @@ export async function startMockStellarTestnet(options = {}) {
             const auth = ensureAuthorizer(user, sourceG, invoke, authEntries, authMode, amount);
             const userBal = state.sacBalances.get(`${token}:${user}`) ?? 0n;
             if (userBal < amount) {
-              throw new Error(`insufficient SAC balance for deposit: have ${userBal}, need ${amount}`);
+              throw new Error(
+                `insufficient SAC balance for deposit: have ${userBal}, need ${amount}`,
+              );
             }
             const curVault = state.pulseBalances.get(`${user}:${token}`) ?? 0n;
             const nextVault = curVault + amount;
@@ -646,7 +660,9 @@ export async function startMockStellarTestnet(options = {}) {
           for (const keyB64 of params.keys ?? []) {
             const key = xdr.LedgerKey.fromXDR(keyB64, "base64");
             if (key.type === "account") {
-              const g = StrKey.encodeEd25519PublicKey(Buffer.from(key.account.accountId.ed25519.value));
+              const g = StrKey.encodeEd25519PublicKey(
+                Buffer.from(key.account.accountId.ed25519.value),
+              );
               const acct = state.classicAccounts.get(g);
               if (acct) {
                 entries.push({
@@ -780,7 +796,8 @@ export async function startMockStellarTestnet(options = {}) {
         }
         case "getEvents": {
           const startLedger = Number(params.startLedger ?? 1);
-          const endLedger = params.endLedger != null ? Number(params.endLedger) : Number.MAX_SAFE_INTEGER;
+          const endLedger =
+            params.endLedger != null ? Number(params.endLedger) : Number.MAX_SAFE_INTEGER;
           const filters = Array.isArray(params.filters) ? params.filters : [];
           const limit = Math.min(Number(params.pagination?.limit ?? 100), 200);
           const matched = state.events

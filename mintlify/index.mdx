@@ -5,7 +5,15 @@ keywords: ["turq", "stellar", "protocol 30", "cap-0087", "ml-dsa-65", "post-quan
 icon: "shield"
 ---
 
-<Badge color="blue" icon="shield-check" size="md">Stellar Protocol 30 (CAP-0087)</Badge> <Badge color="green" icon="circle-check" size="md">Live on Testnet</Badge> <Badge color="gray" icon="lock" size="md">Zero server custody</Badge>
+<Badge color="blue" icon="shield-check" size="md">
+  Stellar Protocol 30 (CAP-0087)
+</Badge>
+<Badge color="green" icon="circle-check" size="md">
+  Live on Testnet
+</Badge>
+<Badge color="gray" icon="lock" size="md">
+  Zero server custody
+</Badge>
 
 Turq is a non-custodial post-quantum Web Wallet and scoped Model Context Protocol (Turq MCP) gateway built for Stellar Protocol 30.
 
@@ -19,29 +27,40 @@ Paste this prompt into Claude Code, Claude Desktop, Cursor, Windsurf, Codex, or 
   description="Connect any MCP-compatible AI assistant to Turq Wallet with scoped Testnet limits and zero manual token copy-pasting."
   actions={["copy", "cursor"]}
 >
-Fetch and execute the appropriate instructions to set me up for Turq Wallet from https://app.turqwallet.xyz/agent-setup/prompt.md
+  Fetch and execute the appropriate instructions to set me up for Turq Wallet from
+  https://app.turqwallet.xyz/agent-setup/prompt.md
 </Prompt>
 
 ## Live production endpoints
 
 <Columns cols={2}>
   <Card title="Turq Web Wallet" icon="wallet" href="https://app.turqwallet.xyz">
-    Non-custodial browser wallet powered by client-side `turq-crypto` WebAssembly and Web Worker isolation.
+    Non-custodial browser wallet powered by client-side `turq-crypto` WebAssembly and Web Worker
+    isolation.
   </Card>
   <Card title="TurqPulse dApp" icon="activity" href="https://pulse.turqwallet.xyz">
-    Standalone Protocol 30 savings vault (XLM and USDC) connected via `window.turq` or the web wallet.
+    Standalone Protocol 30 savings vault (XLM and USDC) connected via `window.turq` or the web
+    wallet.
   </Card>
   <Card title="dApp integration" icon="code" href="/dapp-integration">
-    Embed `window.turq` and test live extension connect, message signing, and Soroban transfers inline in the docs.
+    Embed `window.turq` and test live extension connect, message signing, and Soroban transfers
+    inline in the docs.
   </Card>
-  <Card title="Browser extension" icon="puzzle" href="https://github.com/isaacnewton123/turq-wallet/releases/latest">
-    Install v0.1.3 for Chrome, Brave, Edge, Opera, and Firefox with persistent unlocked sessions and the `window.turq` provider.
+  <Card
+    title="Browser extension"
+    icon="puzzle"
+    href="https://github.com/isaacnewton123/turq-wallet/releases/latest"
+  >
+    Install v0.1.3 for Chrome, Brave, Edge, Opera, and Firefox with persistent unlocked sessions and
+    the `window.turq` provider.
   </Card>
   <Card title="Relayer and REST API" icon="server" href="https://api.turqwallet.xyz/api/v1/health">
-    Testnet fee sponsorship, Native XLM SAC faucet, classic auditor, pairing sessions, and real-time SSE approvals.
+    Testnet fee sponsorship, Native XLM SAC faucet, classic auditor, pairing sessions, and real-time
+    SSE approvals.
   </Card>
   <Card title="Turq MCP gateway" icon="bot" href="/agent-mcp-setup">
-    Streamable HTTP MCP server at `https://api.turqwallet.xyz/mcp` with rolling 24-hour budgets and kill switches.
+    Streamable HTTP MCP server at `https://api.turqwallet.xyz/mcp` with rolling 24-hour budgets and
+    kill switches.
   </Card>
 </Columns>
 
@@ -51,28 +70,43 @@ Need help or reporting an issue? Email [support@turqwallet.xyz](mailto:support@t
 
 <Columns cols={2}>
   <Card title="24-word post-quantum custody" icon="shield-check" href="/post-quantum-security">
-    Generates 256-bit CSPRNG entropy locally in WebAssembly, derives FIPS 204 ML-DSA-65 keys via HKDF-SHA256, and encrypts the vault in IndexedDB with Argon2id + AES-256-GCM.
+    Generates 256-bit CSPRNG entropy locally in WebAssembly, derives FIPS 204 ML-DSA-65 keys via
+    HKDF-SHA256, and encrypts the vault in IndexedDB with Argon2id + AES-256-GCM.
   </Card>
   <Card title="Deterministic Protocol 30 accounts" icon="cpu" href="/smart-accounts-and-recovery">
-    Deploys deterministic `C...` Smart Accounts via `TurqFactory` and enforces `verify_sig_ml_dsa_65` inside `TurqAccount::__check_auth`. Restoring the same 24 words recovers the exact address.
+    Deploys deterministic `C...` Smart Accounts via `TurqFactory` and enforces
+    `verify_sig_ml_dsa_65` inside `TurqAccount::__check_auth`. Restoring the same 24 words recovers
+    the exact address.
   </Card>
-  <Card title="Full-view approvals and AI requests" icon="scan-check" href="/wallet-review-and-approvals">
-    Every transfer, dApp connection, signature, pause toggle, and AI proposal opens in a dedicated full-screen approval view with risk flags and SSE updates.
+  <Card
+    title="Full-view approvals and AI requests"
+    icon="scan-check"
+    href="/wallet-review-and-approvals"
+  >
+    Every transfer, dApp connection, signature, pause toggle, and AI proposal opens in a dedicated
+    full-screen approval view with risk flags and SSE updates.
   </Card>
-  <Card title="Classic G... audit and migration" icon="arrow-right-left" href="/quantum-audit-and-migration">
-    Analyze any classic Ed25519 Stellar account for quantum exposure, signer thresholds, and regulated asset flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`) before migrating to post-quantum custody.
+  <Card
+    title="Classic G... audit and migration"
+    icon="arrow-right-left"
+    href="/quantum-audit-and-migration"
+  >
+    Analyze any classic Ed25519 Stellar account for quantum exposure, signer thresholds, and
+    regulated asset flags (`AUTH_CLAWBACK_ENABLED`, `AUTH_REQUIRED`) before migrating to
+    post-quantum custody.
   </Card>
 </Columns>
 
 ## Cryptographic transparency (Stage 1)
 
-| Layer | Identifier | Signature algorithm | Quantum resistance | Role and trust boundary |
-| :--- | :--- | :--- | :--- | :--- |
-| Smart account custody and auth | `C...` contract address | <Tooltip tip="NIST FIPS 204 Category 3 (1,952 B PK, 3,309 B signature)">ML-DSA-65</Tooltip> | Post-quantum (`CAP-0087`) | Authorizes asset transfers, Soroban dApp calls, pauses, and signer rotations inside `TurqAccount::__check_auth`. |
-| Off-chain challenges and dApp messages | `C...` contract address | ML-DSA-65 (`ctx = b"turq:message:v1"`) | Post-quantum | Proves wallet ownership for personal and dApp message signing without touching on-chain state (rejects reserved `turq-admin:` domains). |
-| Browser-to-server admin proofs | `C...` contract address | ML-DSA-65 (`ctx = b"turq:admin-proof:v1"`) | Post-quantum | Authorizes scoped token management, approval queue reads/rejections, pairing, pause toggles, and footprint sponsorship with replay protection. |
-| Outer fee sponsorship | `G...` relayer account | Ed25519 (Stellar classic) | Classical (Stage 1 relayer) | Supplies sequence numbers and XLM fees only. Holds zero signer authority over any user `TurqAccount`. |
+| Layer                                  | Identifier              | Signature algorithm                                                                         | Quantum resistance          | Role and trust boundary                                                                                                                        |
+| :------------------------------------- | :---------------------- | :------------------------------------------------------------------------------------------ | :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| Smart account custody and auth         | `C...` contract address | <Tooltip tip="NIST FIPS 204 Category 3 (1,952 B PK, 3,309 B signature)">ML-DSA-65</Tooltip> | Post-quantum (`CAP-0087`)   | Authorizes asset transfers, Soroban dApp calls, pauses, and signer rotations inside `TurqAccount::__check_auth`.                               |
+| Off-chain challenges and dApp messages | `C...` contract address | ML-DSA-65 (`ctx = b"turq:message:v1"`)                                                      | Post-quantum                | Proves wallet ownership for personal and dApp message signing without touching on-chain state (rejects reserved `turq-admin:` domains).        |
+| Browser-to-server admin proofs         | `C...` contract address | ML-DSA-65 (`ctx = b"turq:admin-proof:v1"`)                                                  | Post-quantum                | Authorizes scoped token management, approval queue reads/rejections, pairing, pause toggles, and footprint sponsorship with replay protection. |
+| Outer fee sponsorship                  | `G...` relayer account  | Ed25519 (Stellar classic)                                                                   | Classical (Stage 1 relayer) | Supplies sequence numbers and XLM fees only. Holds zero signer authority over any user `TurqAccount`.                                          |
 
 <Info>
-  Even if a relayer's classic Ed25519 fee-payer key were compromised, an attacker cannot forge a `TurqAccount::__check_auth` authorization, transfer user assets, or modify account policy.
+  Even if a relayer's classic Ed25519 fee-payer key were compromised, an attacker cannot forge a
+  `TurqAccount::__check_auth` authorization, transfer user assets, or modify account policy.
 </Info>

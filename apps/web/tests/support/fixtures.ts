@@ -81,10 +81,7 @@ export async function createWallet(
 }
 
 export async function navigatePrimary(screen: Screen, label: PrimaryNavLabel): Promise<void> {
-  await screen
-    .getByRole("navigation", "Primary wallet navigation")
-    .getByRole("link", label)
-    .tap();
+  await screen.getByRole("navigation", "Primary wallet navigation").getByRole("link", label).tap();
 }
 
 export async function openAccountMenu(screen: Screen): Promise<void> {
@@ -167,10 +164,7 @@ export function extractMcpToolJson<T = Record<string, unknown>>(rpcReply: McpRpc
   return rpcReply as T;
 }
 
-export async function issueScopedTokenViaUi(
-  screen: Screen,
-  label: string,
-): Promise<string> {
+export async function issueScopedTokenViaUi(screen: Screen, label: string): Promise<string> {
   await navigatePrimary(screen, "Assistants");
   await screen.getByTestId("agents-tab-connect").tap();
   await screen

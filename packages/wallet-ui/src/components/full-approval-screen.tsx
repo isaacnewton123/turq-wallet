@@ -347,11 +347,7 @@ function FullTxApprovalInner({
           {target.summary}
         </p>
         <ReviewRow label="Action" value={target.method} mono />
-        <ReviewRow
-          label="Network fee"
-          value="Free (Sponsored)"
-          valueClassName="text-success"
-        />
+        <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
       </ReviewSummaryWell>
 
       {riskFlags.length > 0 && (
@@ -374,9 +370,7 @@ function FullTxApprovalInner({
         {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
       </StatusMessage>
 
-      {simError && (
-        <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>
-      )}
+      {simError && <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>}
 
       <TechDetails label="View technical details">
         <div className={`grid grid-cols-1 gap-2 ${isCompact ? "" : "sm:grid-cols-2"}`}>
@@ -489,11 +483,8 @@ function FullPauseApprovalInner({
         if (syncOnChain) {
           txHash = await submitOnChainFreeze(true);
         }
-        const res = await services.api.freezeWallet(
-          identity.c_address,
-          true,
-          txHash,
-          (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        const res = await services.api.freezeWallet(identity.c_address, true, txHash, (m, p, b) =>
+          services.cryptoWorker.signAdminProof(m, p, b),
         );
         await refreshWalletState();
         announceNotice(
@@ -501,11 +492,8 @@ function FullPauseApprovalInner({
           `Wallet paused. Cancelled ${res.cancelled_approvals} pending AI request(s).`,
         );
       } else {
-        await services.api.freezeWallet(
-          identity.c_address,
-          false,
-          undefined,
-          (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        await services.api.freezeWallet(identity.c_address, false, undefined, (m, p, b) =>
+          services.cryptoWorker.signAdminProof(m, p, b),
         );
         if (syncOnChain) {
           txHash = await submitOnChainFreeze(false);
@@ -537,11 +525,7 @@ function FullPauseApprovalInner({
           cancelLabel="Cancel"
           onCancel={closeFreezeModal}
           confirmLabel={
-            busy
-              ? "Updating…"
-              : targetFreezeState
-                ? "Pause wallet now"
-                : "Unpause wallet"
+            busy ? "Updating…" : targetFreezeState ? "Pause wallet now" : "Unpause wallet"
           }
           onConfirm={() => void handleConfirm()}
           cancelDisabled={busy}

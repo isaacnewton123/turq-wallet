@@ -80,7 +80,9 @@ describe("turqApi approval read auth and SSE client", () => {
         // First connection delivers an approval event split across chunks, then closes.
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(encoder.encode(": ping\n\nevent: connected\ndata: {\"c_address\":\"C1\"}\n\n"));
+            controller.enqueue(
+              encoder.encode(': ping\n\nevent: connected\ndata: {"c_address":"C1"}\n\n'),
+            );
             controller.enqueue(
               encoder.encode(
                 `event: approval\ndata: {"approval_id":"apr_1","c_address":"C1","token_id":"tok_1","action_type":"transfer",`,

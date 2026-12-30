@@ -48,7 +48,9 @@ function openWebWalletPopup<T>(
   );
   if (!popup) {
     return Promise.reject(
-      new Error("Popup blocked by the browser. Allow popups for pulse.turqwallet.xyz and try again."),
+      new Error(
+        "Popup blocked by the browser. Allow popups for pulse.turqwallet.xyz and try again.",
+      ),
     );
   }
 

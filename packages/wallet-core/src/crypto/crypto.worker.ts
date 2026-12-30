@@ -52,8 +52,7 @@ function randomAdminNonceHex(): string {
 export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
   const lockedError =
     options.messages?.lockedError ?? "Vault is locked. Unlock with your passphrase first.";
-  const noVaultError =
-    options.messages?.noVaultError ?? "No encrypted wallet found in IndexedDB";
+  const noVaultError = options.messages?.noVaultError ?? "No encrypted wallet found in IndexedDB";
   const emitMessage =
     options.postMessage ?? ((msg: WorkerResponseMessage) => self.postMessage(msg));
 
@@ -248,10 +247,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
 
       case "REBIND_FACTORY": {
         const session = requireUnlocked();
-        const mnemonicPhrase = wasm_export_mnemonic(
-          session.record.vaultJson,
-          session.passphrase,
-        );
+        const mnemonicPhrase = wasm_export_mnemonic(session.record.vaultJson, session.passphrase);
         const createdJson = wasm_import_wallet(
           mnemonicPhrase,
           session.passphrase,
@@ -400,11 +396,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
         const session = requireUnlocked();
         const ts = msg.timestamp ?? Math.floor(Date.now() / 1000);
         const tsBig = BigInt(ts);
-        const signatureHex = session.signer.sign_offchain_message(
-          msg.domain,
-          tsBig,
-          msg.message,
-        );
+        const signatureHex = session.signer.sign_offchain_message(msg.domain, tsBig, msg.message);
         const digestHex = wasm_compute_offchain_digest(
           msg.domain,
           session.identity.c_address,

@@ -1,8 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import {
-  NATIVE_XLM_SAC_TESTNET,
-  USDC_SAC_TESTNET,
-} from "../scripts/mock-stellar-testnet.mjs";
+import { NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET } from "../scripts/mock-stellar-testnet.mjs";
 import {
   createWallet,
   describe,

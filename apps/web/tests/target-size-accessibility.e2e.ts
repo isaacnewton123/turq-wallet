@@ -1,4 +1,11 @@
-import { createWallet, describe, expect, navigatePrimary, openAccountMenu, test } from "./support/fixtures";
+import {
+  createWallet,
+  describe,
+  expect,
+  navigatePrimary,
+  openAccountMenu,
+  test,
+} from "./support/fixtures";
 
 interface TargetAuditViolation {
   label: string;
@@ -31,9 +38,9 @@ const VIEWPORTS = [
  * 24px diameter circle centered on the undersized target does not intersect any other
  * target's bounding box or any other undersized target's 24px spacing circle.
  */
-async function auditTargetSizesOnPage(
-  browser: { evaluate: <T>(fn: () => T) => Promise<T> },
-): Promise<TargetAuditResult> {
+async function auditTargetSizesOnPage(browser: {
+  evaluate: <T>(fn: () => T) => Promise<T>;
+}): Promise<TargetAuditResult> {
   return await browser.evaluate(() => {
     const MIN_PX = 24;
     const TOLERANCE = 0.1;
@@ -90,10 +97,7 @@ async function auditTargetSizesOnPage(
 
     function resolveTargetRect(el: HTMLElement) {
       const base = el.getBoundingClientRect();
-      if (
-        el instanceof HTMLInputElement &&
-        (el.type === "checkbox" || el.type === "radio")
-      ) {
+      if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
         const labels = el.labels ? Array.from(el.labels) : [];
         const enclosingLabel = el.closest("label");
         if (enclosingLabel && !labels.includes(enclosingLabel)) {
@@ -110,10 +114,7 @@ async function auditTargetSizesOnPage(
         for (const lbl of labels) {
           if (isVisibleElement(lbl)) {
             const lblRect = lbl.getBoundingClientRect();
-            rect = unionRect(
-              new DOMRect(rect.left, rect.top, rect.width, rect.height),
-              lblRect,
-            );
+            rect = unionRect(new DOMRect(rect.left, rect.top, rect.width, rect.height), lblRect);
           }
         }
         return rect;

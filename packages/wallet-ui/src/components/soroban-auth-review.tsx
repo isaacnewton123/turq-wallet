@@ -29,7 +29,10 @@ export function SorobanAuthRiskBanners({
   }
 
   return (
-    <div className={isCompact ? "space-y-2" : "space-y-2.5"} data-testid="soroban-auth-risk-banners">
+    <div
+      className={isCompact ? "space-y-2" : "space-y-2.5"}
+      data-testid="soroban-auth-risk-banners"
+    >
       {inspected.risks.warnings.map((warning) =>
         warning.severity === "danger" ? (
           <ReviewErrorBox
@@ -104,7 +107,9 @@ function SubInvocationTree({
               )}
             </div>
             {inv.args.length > 0 && (
-              <ol className={`${compact ? "mt-1" : "mt-1.5"} space-y-0.5 font-mono text-[10px] text-muted`}>
+              <ol
+                className={`${compact ? "mt-1" : "mt-1.5"} space-y-0.5 font-mono text-[10px] text-muted`}
+              >
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="wrap-anywhere">
                     <span className="text-muted">#{argIdx + 1}:</span>{" "}
@@ -144,9 +149,7 @@ export function SorobanAuthReviewRows({
 }) {
   const isCompact = useIsCompact(compact);
   const { rootInvocation } = inspected;
-  const isRootSelfCall = Boolean(
-    walletCAddress && rootInvocation.contractId === walletCAddress,
-  );
+  const isRootSelfCall = Boolean(walletCAddress && rootInvocation.contractId === walletCAddress);
 
   return (
     <>
@@ -256,20 +259,15 @@ export function SorobanAuthReviewRows({
         testId="soroban-auth-expiration"
       />
 
-      <ReviewRow
-        label="Nonce"
-        value={inspected.nonce}
-        mono
-        breakAll
-        testId="soroban-auth-nonce"
-      />
+      <ReviewRow label="Nonce" value={inspected.nonce} mono breakAll testId="soroban-auth-nonce" />
 
       {inspected.hasTruncatedValues && (
         <p
           className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
           data-testid="soroban-auth-truncated-note"
         >
-          Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.
+          Some deep or large values were truncated for safe display. Inspect the raw XDR in View
+          Details.
         </p>
       )}
     </>
@@ -287,9 +285,7 @@ export function SorobanTransactionReviewRows({
 }) {
   const isCompact = useIsCompact(compact);
   const { outerInvocation, authEntries } = inspected;
-  const isOuterSelfCall = Boolean(
-    walletCAddress && outerInvocation.contractId === walletCAddress,
-  );
+  const isOuterSelfCall = Boolean(walletCAddress && outerInvocation.contractId === walletCAddress);
 
   return (
     <>
@@ -381,9 +377,7 @@ export function SorobanTransactionReviewRows({
           data-testid="soroban-tx-auth-entries"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-muted">
-              Authorizations ({inspected.totalAuthEntryCount})
-            </span>
+            <span className="text-muted">Authorizations ({inspected.totalAuthEntryCount})</span>
             {inspected.matchingWalletAuthEntryCount > 0 && (
               <span className="text-[10px] font-semibold text-primary">
                 {inspected.matchingWalletAuthEntryCount} for your Smart Account
@@ -437,7 +431,8 @@ export function SorobanTransactionReviewRows({
           className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
           data-testid="soroban-tx-truncated-note"
         >
-          Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.
+          Some deep or large values were truncated for safe display. Inspect the raw XDR in View
+          Details.
         </p>
       )}
     </>
@@ -639,11 +634,7 @@ function TxAuthEntryCard({
           )}
         </div>
       ) : (
-        <ReviewRow
-          label="Sub-invocations"
-          value="None (leaf call)"
-          valueClassName="text-success"
-        />
+        <ReviewRow label="Sub-invocations" value="None (leaf call)" valueClassName="text-success" />
       )}
 
       {entry.hasTruncatedValues && (

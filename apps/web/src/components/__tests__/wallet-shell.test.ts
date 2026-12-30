@@ -144,25 +144,22 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     },
   );
 
-  it.each([
-    "/connect",
-    "/sign",
-    "/approve/apr_123",
-    "/pair/pair_456",
-    "/agent-setup",
-  ])("mounts children immediately on public/review route %s even when locked", (route) => {
-    mockPathname = route;
-    mockWalletState = baseWalletState({ status: "locked" });
-    const childSpy = vi.fn(() =>
-      React.createElement("div", { "data-testid": "public-child" }, "PUBLIC_CONTENT"),
-    );
+  it.each(["/connect", "/sign", "/approve/apr_123", "/pair/pair_456", "/agent-setup"])(
+    "mounts children immediately on public/review route %s even when locked",
+    (route) => {
+      mockPathname = route;
+      mockWalletState = baseWalletState({ status: "locked" });
+      const childSpy = vi.fn(() =>
+        React.createElement("div", { "data-testid": "public-child" }, "PUBLIC_CONTENT"),
+      );
 
-    const html = renderShell(React.createElement(childSpy));
+      const html = renderShell(React.createElement(childSpy));
 
-    expect(childSpy).toHaveBeenCalledTimes(1);
-    expect(html).toContain("PUBLIC_CONTENT");
-    expect(html).not.toContain("Unlock wallet");
-  });
+      expect(childSpy).toHaveBeenCalledTimes(1);
+      expect(html).toContain("PUBLIC_CONTENT");
+      expect(html).not.toContain("Unlock wallet");
+    },
+  );
 
   it("mounts children when unlocked and gates ReceiveModal and WalletTour on open flags", () => {
     mockPathname = "/explore";

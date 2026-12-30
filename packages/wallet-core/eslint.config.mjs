@@ -4,10 +4,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores([
-    "node_modules/**",
-    "wasm/**",
-  ]),
+  globalIgnores(["node_modules/**", "wasm/**"]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -132,10 +132,7 @@
         "groups": [
           {
             "group": "Getting started",
-            "pages": [
-              "index",
-              "quickstart"
-            ]
+            "pages": ["index", "quickstart"]
           },
           {
             "group": "Core architecture and security",
@@ -148,17 +145,11 @@
           },
           {
             "group": "AI agents and dApps",
-            "pages": [
-              "agent-mcp-setup",
-              "wallet-review-and-approvals",
-              "dapp-integration"
-            ]
+            "pages": ["agent-mcp-setup", "wallet-review-and-approvals", "dapp-integration"]
           },
           {
             "group": "Releases",
-            "pages": [
-              "changelog"
-            ]
+            "pages": ["changelog"]
           }
         ]
       },
@@ -167,11 +158,7 @@
         "groups": [
           {
             "group": "Overview and tooling",
-            "pages": [
-              "api-reference",
-              "mcp-tools-reference",
-              "testnet-contracts"
-            ]
+            "pages": ["api-reference", "mcp-tools-reference", "testnet-contracts"]
           },
           {
             "group": "REST endpoints",

@@ -5,7 +5,11 @@ keywords: ["turq-pulse", "dapps", "window.turq", "soroban", "developer guide", "
 icon: "blocks"
 ---
 
-import { TurqConnectInline, TurqSignMessageInline, TurqSignTransactionInline } from "/snippets/turq-extension-demos.jsx";
+import {
+  TurqConnectInline,
+  TurqSignMessageInline,
+  TurqSignTransactionInline,
+} from "/snippets/turq-extension-demos.jsx";
 
 Turq Wallet keeps the consumer wallet interface focused on balances, transfers, AI approvals, and account upgrades. Developer integration guides, provider APIs, and live interactive `window.turq` controls live inline on this page.
 
@@ -88,13 +92,13 @@ await window.turq.disconnect();
 - **Disconnect cancellation:** Disconnecting a site (or disconnecting all sites) immediately cancels any open signing popups for that site with error `4100`. Before resolving a signing request, the extension re-checks site connection and returns `4100` if the site was disconnected in the meantime.
 - **Pending popup queue limits:** The extension allows at most **1** pending approval popup per origin and **5** globally, with a **5-minute TTL**. Requests that exceed the queue cap reject with `-32002`; requests that expire after 5 minutes reject with `4001`.
 
-| Code | Meaning |
-| :--- | :--- |
-| `4100` | Unconnected site, disallowed origin (non-`http://`/`https://`), or site disconnected during signing. |
-| `4001` | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired. |
-| `-32002` | Pending approval popup limit reached (1 per origin or 5 globally). |
-| `-32601` | Unsupported JSON-RPC method. |
-| `-32603` | Failed to open the approval popup window. |
+| Code     | Meaning                                                                                                |
+| :------- | :----------------------------------------------------------------------------------------------------- |
+| `4100`   | Unconnected site, disallowed origin (non-`http://`/`https://`), or site disconnected during signing.   |
+| `4001`   | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired. |
+| `-32002` | Pending approval popup limit reached (1 per origin or 5 globally).                                     |
+| `-32601` | Unsupported JSON-RPC method.                                                                           |
+| `-32603` | Failed to open the approval popup window.                                                              |
 
 Handle rejected provider promises by checking `error.code`:
 
@@ -171,7 +175,11 @@ const API_URL = "https://api.turqwallet.xyz";
 const NATIVE_XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PASSPHRASE = "Test SDF Network ; September 2015";
 
-export async function sendXlmWithExtension(fromCAddress: string, toAddress: string, stroops: string) {
+export async function sendXlmWithExtension(
+  fromCAddress: string,
+  toAddress: string,
+  stroops: string,
+) {
   // 1. Run Recording Mode simulation to produce an unsigned Soroban envelope
   const prepared = await fetch(`${API_URL}/api/v1/tx/prepare`, {
     method: "POST",

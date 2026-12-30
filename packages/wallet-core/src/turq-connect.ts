@@ -1,8 +1,5 @@
 export type TurqConnectMethod =
-  | "turq:connect"
-  | "turq:sign_auth_entry"
-  | "turq:sign_transaction"
-  | "turq:sign_message";
+  "turq:connect" | "turq:sign_auth_entry" | "turq:sign_transaction" | "turq:sign_message";
 
 export const SUPPORTED_TURQ_CONNECT_METHODS: readonly TurqConnectMethod[] = [
   "turq:connect",
@@ -139,8 +136,7 @@ export function validateIncomingPostMessageRequest(input: {
   const method = data.method as TurqConnectMethod;
   const rpcId: string | number | null =
     typeof data.id === "string" || typeof data.id === "number" ? data.id : null;
-  const params =
-    typeof data.params === "object" && data.params !== null ? data.params : undefined;
+  const params = typeof data.params === "object" && data.params !== null ? data.params : undefined;
 
   if (input.urlPayload) {
     if (input.urlPayload.origin !== undefined) {

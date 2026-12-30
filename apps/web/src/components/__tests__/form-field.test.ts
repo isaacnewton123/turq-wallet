@@ -45,9 +45,7 @@ describe("FormField", () => {
     });
 
     expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain(
-      'aria-describedby="amount-input-hint amount-input-error"',
-    );
+    expect(html).toContain('aria-describedby="amount-input-hint amount-input-error"');
     expect(html).toContain('id="amount-input-error"');
     expect(html).toContain("Enter an amount greater than 0 XLM.");
     expect(html).not.toContain('role="alert"');
@@ -116,18 +114,14 @@ describe("FieldsetGroup", () => {
     });
 
     expect(html).toContain('<fieldset id="agent-scopes"');
-    expect(html).toContain(
-      'aria-describedby="agent-scopes-hint agent-scopes-error"',
-    );
+    expect(html).toContain('aria-describedby="agent-scopes-hint agent-scopes-error"');
     expect(html).toContain("border-0");
     expect(html).toContain("min-w-0");
     expect(html).toContain("<legend");
     expect(html).toContain("Allowed permissions");
     expect(html).toContain('<div class="mt-2 flex flex-wrap gap-2">');
     expect(html).toContain('id="agent-scopes-error"');
-    expect(html).toContain(
-      "Select at least one permission before creating an agent key.",
-    );
+    expect(html).toContain("Select at least one permission before creating an agent key.");
     expect(html).not.toContain('role="alert"');
   });
 });

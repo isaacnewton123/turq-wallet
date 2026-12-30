@@ -17,10 +17,7 @@ function isLoopbackApiUrl(apiBase: string): boolean {
   }
 }
 
-export function buildAgentSetupMarkdown(params: {
-  webOrigin: string;
-  apiBaseUrl: string;
-}): string {
+export function buildAgentSetupMarkdown(params: { webOrigin: string; apiBaseUrl: string }): string {
   const webOrigin = params.webOrigin.replace(/\/$/, "");
   const apiBase = params.apiBaseUrl.replace(/\/$/, "");
   const mcpUrl = `${apiBase}/mcp`;

@@ -168,7 +168,8 @@ describe("explore dapps and external wallet requests", { tags: ["explore", "conn
 
     await attackerTab.activate();
     const attackerCount = await browser.evaluate(
-      () => ((window as unknown as { __attackerReplies?: unknown[] }).__attackerReplies ?? []).length,
+      () =>
+        ((window as unknown as { __attackerReplies?: unknown[] }).__attackerReplies ?? []).length,
     );
     expect(attackerCount).toBe(0);
 

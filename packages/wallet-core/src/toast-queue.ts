@@ -49,9 +49,7 @@ export function enqueueToast(
     createdAt: next.createdAt,
   };
 
-  const deduped = queue.filter(
-    (item) => !(item.kind === entry.kind && item.text === entry.text),
-  );
+  const deduped = queue.filter((item) => !(item.kind === entry.kind && item.text === entry.text));
   const appended = [...deduped, entry];
   if (appended.length <= MAX_VISIBLE_TOASTS) {
     return appended;

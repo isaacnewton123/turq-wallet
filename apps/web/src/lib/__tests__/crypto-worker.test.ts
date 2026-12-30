@@ -24,9 +24,8 @@ vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
 }));
 
 vi.mock("@turq/wallet-core/wasm", async () => {
-  const actual = await vi.importActual<typeof import("@turq/wallet-core/wasm")>(
-    "@turq/wallet-core/wasm",
-  );
+  const actual =
+    await vi.importActual<typeof import("@turq/wallet-core/wasm")>("@turq/wallet-core/wasm");
   const wasmBytes = readFileSync(
     resolve(process.cwd(), "../../packages/wallet-core/wasm/turq_crypto_bg.wasm"),
   );
@@ -53,7 +52,11 @@ let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlocke
 let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
 
 beforeAll(async () => {
-  (globalThis as unknown as { self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void } }).self = {
+  (
+    globalThis as unknown as {
+      self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void };
+    }
+  ).self = {
     onmessage: null,
     postMessage: (msg: WorkerResponseMessage) => {
       postedMessages.push(msg);

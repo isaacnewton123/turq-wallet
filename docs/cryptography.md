@@ -12,11 +12,11 @@ Stellar Protocol 30 ("Bell") enacted [CAP-0087](https://github.com/stellar/stell
 
 ### Why ML-DSA-65
 
-| Parameter Set | NIST Security Category | Public Key Size | Secret Key (Expanded) | Signature Size | Turq Role |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `ML-DSA-44` | Category 2 (~AES-128) | 1,312 bytes | 2,560 bytes | 2,420 bytes | Not used by default |
-| **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes** | **3,309 bytes** | **Default Turq Smart Account signer** |
-| `ML-DSA-87` | Category 5 (~AES-256) | 2,592 bytes | 4,896 bytes | 4,627 bytes | Future upgrade path via `TurqAccount::upgrade` |
+| Parameter Set   | NIST Security Category    | Public Key Size | Secret Key (Expanded) | Signature Size  | Turq Role                                      |
+| :-------------- | :------------------------ | :-------------- | :-------------------- | :-------------- | :--------------------------------------------- |
+| `ML-DSA-44`     | Category 2 (~AES-128)     | 1,312 bytes     | 2,560 bytes           | 2,420 bytes     | Not used by default                            |
+| **`ML-DSA-65`** | **Category 3 (~AES-192)** | **1,952 bytes** | **4,032 bytes**       | **3,309 bytes** | **Default Turq Smart Account signer**          |
+| `ML-DSA-87`     | Category 5 (~AES-256)     | 2,592 bytes     | 4,896 bytes           | 4,627 bytes     | Future upgrade path via `TurqAccount::upgrade` |
 
 ML-DSA-65 provides NIST Category 3 quantum security with a ~5.3 KB single-signer auth footprint and ~2.74M CPU instructions inside the `CAP-0087` `verify_sig_ml_dsa_65` host function (invoked in Rust via `soroban-sdk` 30's `env.crypto().ml_dsa_65_verify`).
 
@@ -119,6 +119,7 @@ admin_payload =
 ```
 
 Requests carry `X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, and `X-Turq-Signature` headers. `turq-server`:
+
 1. Validates header formats, enforces `|server_now - timestamp| <= 60` seconds, checks `X-Turq-Nonce` length/ASCII bounds (`8..=128`), and decodes the 3,309-byte ML-DSA-65 signature (prior to querying RPC to prevent unauthenticated RPC amplification),
 2. Resolves the wallet's live on-chain `OwnerPk` via `resolve_active_wallet_pk` and atomically syncs any rotated key into SQLite (`wallets.ml_dsa_pk_hex`),
 3. Recomputes `SHA-256(raw_body)` and reconstructs `admin_payload` from the live HTTP method, canonical path/query, body hash, and `X-Turq-Nonce`,
@@ -132,6 +133,7 @@ Requests carry `X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, and `X-Turq
 ### Encrypted IndexedDB Vault
 
 When the user creates or imports a wallet and sets a local unlock passphrase:
+
 1. A fresh `16-byte` random salt and `12-byte` AES-GCM nonce are sampled from `crypto.getRandomValues`.
 2. **Argon2id** (`m = 65536 KiB`, `t = 3`, `p = 1`, output `32 bytes`) derives the vault encryption key `KEK` (validated on encrypt/decrypt within `8 MiB..=256 MiB`, `t = 1..=16`, `p = 1..=4` to prevent browser WASM OOM/freeze DoS from tampered vault metadata).
 3. **AES-256-GCM** encrypts the 24-word mnemonic (and cached `ml_dsa_pk_hex` / `c_address` metadata as AAD) into IndexedDB.
@@ -140,6 +142,7 @@ When the user creates or imports a wallet and sets a local unlock passphrase:
 ### WebAssembly Side-Channel Posture
 
 Browser JavaScript/WASM JIT runtimes do not provide hardware-enforced constant-time execution guarantees due to dynamic compilation and shared CPU caches. Turq mitigates exposure by:
+
 - Executing `crates/turq-crypto` inside a dedicated **Web Worker** (`packages/wallet-core/src/crypto/crypto.worker.ts`) isolated from third-party page scripts,
 - Caching the expanded `TurqKeypair` inside `WasmUnlockedSigner` in WASM linear memory only while the session is unlocked, and immediately dropping and zeroizing it on explicit lock (`WasmUnlockedSigner::lock()`) or when the 15-minute inactivity auto-lock timer expires, and
 - Setting `Content-Security-Policy: frame-ancestors 'none'` (alongside `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`) in `apps/web/next.config.ts` and `crates/turq-server/src/routes.rs` to prevent cross-origin framing and clickjacking.
@@ -155,5 +158,6 @@ Stellar's Quantum Preparedness Plan rolls out in three stages:
 3. **Stage 3 (Future):** Deprecation of Ed25519 transaction authorization network-wide.
 
 **What this means for Turq today:**
+
 - **Post-Quantum Protected:** All custody of XLM, USDC, and Soroban assets inside a user's Turq `C...` Smart Account, all dApp authorizations, and all signer-rotation / freeze policies are **ML-DSA-65 protected**.
 - **Classical Layer:** Because Soroban `C...` contracts cannot act as the outer transaction `source_account` or pay XLM gas directly on Stellar Protocol 30, `turq-server`'s fee-payer relayer uses a classic `G...` account signed with **Ed25519** to wrap and sponsor transactions. Compromising the relayer's Ed25519 key **cannot** forge a `TurqAccount::__check_auth` call or drain user funds.
