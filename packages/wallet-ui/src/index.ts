@@ -91,6 +91,7 @@ export {
   FullTxApprovalView,
 } from "./components/full-approval-screen";
 export { OnboardingStudio } from "./components/onboarding-studio";
+export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
 export {
   ReviewCard,

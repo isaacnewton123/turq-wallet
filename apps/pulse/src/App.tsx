@@ -715,7 +715,7 @@ export default function App() {
             </span>
           </div>
 
-          <form onSubmit={(e) => void handleVaultSubmit(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleVaultSubmit(e)} className="space-y-4">
             <div>
               <label htmlFor="pulse-vault-amount" className="block text-xs font-medium text-ink">
                 Amount ({activeAsset.symbol})
@@ -723,8 +723,13 @@ export default function App() {
               <input
                 ref={amountInputRef}
                 id="pulse-vault-amount"
+                name="amount"
                 type="text"
                 inputMode="decimal"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="done"
+                required
                 value={amountInput}
                 onChange={(e) => {
                   setAmountInput(e.target.value);
@@ -767,7 +772,7 @@ export default function App() {
               <button
                 type="submit"
                 data-testid="pulse-submit-btn"
-                disabled={Boolean(txStep) || !amountInput.trim()}
+                disabled={Boolean(txStep)}
                 className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45"
               >
                 {vaultAction === "deposit"
