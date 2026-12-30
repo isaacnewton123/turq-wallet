@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { DappEntry } from "../../types";
+import { StatusMessage } from "../status-message";
 
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
@@ -168,32 +169,42 @@ export function ExploreView() {
         </div>
       </section>
 
-      <section className="surface-sheet divide-y divide-hairline overflow-hidden px-4 py-1 sm:px-5">
-        {dappsLoading ? (
-          <p className="py-4 text-xs text-muted sm:py-5">Loading apps…</p>
-        ) : filteredDapps.length === 0 ? (
-          <p className="py-4 text-center text-xs text-muted sm:py-5">
-            No apps matched your search.
-          </p>
-        ) : (
-          filteredDapps.map((entry) => {
-            const primaryHref = entry.app_url || entry.explorer_url;
-            return (
-              <a
-                key={entry.id}
-                href={primaryHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 sm:gap-4 sm:py-4"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink">{entry.name}</p>
-                  <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
-                </div>
-                <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-              </a>
-            );
-          })
+      <section className="surface-sheet overflow-hidden px-4 py-1 sm:px-5">
+        <StatusMessage
+          debounceMs={dappsLoading || !searchQuery.trim() ? 0 : 300}
+          className={
+            dappsLoading
+              ? "py-4 text-xs text-muted sm:py-5"
+              : "py-4 text-center text-xs text-muted sm:py-5"
+          }
+        >
+          {dappsLoading
+            ? "Loading apps…"
+            : filteredDapps.length === 0
+              ? "No apps matched your search."
+              : null}
+        </StatusMessage>
+        {!dappsLoading && filteredDapps.length > 0 && (
+          <div className="divide-y divide-hairline">
+            {filteredDapps.map((entry) => {
+              const primaryHref = entry.app_url || entry.explorer_url;
+              return (
+                <a
+                  key={entry.id}
+                  href={primaryHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 sm:gap-4 sm:py-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-ink">{entry.name}</p>
+                    <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
+                  </div>
+                  <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                </a>
+              );
+            })}
+          </div>
         )}
       </section>
     </div>

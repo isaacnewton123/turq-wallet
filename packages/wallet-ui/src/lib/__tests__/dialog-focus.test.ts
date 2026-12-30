@@ -5,7 +5,7 @@ import {
   handleDialogKeyDown,
   moveFocusToDialog,
   restoreFocus,
-} from "@/lib/dialog-focus";
+} from "../dialog-focus";
 
 class MockElement {
   tagName: string;
@@ -175,7 +175,7 @@ function makeKeyEvent(key: string, options: { shiftKey?: boolean; defaultPrevent
   };
 }
 
-describe("extension dialog focus utilities", () => {
+describe("dialog focus utilities", () => {
   it("discovers tabbable elements while excluding disabled, hidden, inert, and negative tabindex", () => {
     const doc = new MockDocument();
     const dialog = doc.createElement("div", { role: "dialog", tabindex: "-1" });
@@ -237,6 +237,7 @@ describe("extension dialog focus utilities", () => {
 
     const onClose = vi.fn();
 
+    // From dialog container -> Tab goes to first
     dialog.focus();
     const tabFromDialog = makeKeyEvent("Tab");
     handleDialogKeyDown(tabFromDialog, dialog as unknown as HTMLElement, {
@@ -247,6 +248,7 @@ describe("extension dialog focus utilities", () => {
     expect(tabFromDialog.preventDefault).toHaveBeenCalledTimes(1);
     expect(doc.activeElement).toBe(first);
 
+    // From middle -> Tab is not intercepted
     middle.focus();
     const tabFromMiddle = makeKeyEvent("Tab");
     handleDialogKeyDown(tabFromMiddle, dialog as unknown as HTMLElement, {
@@ -256,6 +258,7 @@ describe("extension dialog focus utilities", () => {
     });
     expect(tabFromMiddle.preventDefault).not.toHaveBeenCalled();
 
+    // From last -> Tab wraps to first
     last.focus();
     const tabFromLast = makeKeyEvent("Tab");
     handleDialogKeyDown(tabFromLast, dialog as unknown as HTMLElement, {
@@ -266,6 +269,7 @@ describe("extension dialog focus utilities", () => {
     expect(tabFromLast.preventDefault).toHaveBeenCalledTimes(1);
     expect(doc.activeElement).toBe(first);
 
+    // From first -> Shift+Tab wraps to last
     first.focus();
     const shiftTabFromFirst = makeKeyEvent("Tab", { shiftKey: true });
     handleDialogKeyDown(shiftTabFromFirst, dialog as unknown as HTMLElement, {
@@ -276,6 +280,7 @@ describe("extension dialog focus utilities", () => {
     expect(shiftTabFromFirst.preventDefault).toHaveBeenCalledTimes(1);
     expect(doc.activeElement).toBe(last);
 
+    // Escape closes dialog
     const escapeEvt = makeKeyEvent("Escape");
     handleDialogKeyDown(escapeEvt, dialog as unknown as HTMLElement, {
       modal: true,
@@ -314,7 +319,7 @@ describe("extension dialog focus utilities", () => {
 
   it("applies inert and aria-hidden to background siblings and reference-counts restoration", () => {
     const doc = new MockDocument();
-    const appRoot = doc.createElement("div", { id: "root" });
+    const appRoot = doc.createElement("div");
     const preHidden = doc.createElement("div", { "aria-hidden": "true" });
     const scriptEl = doc.createElement("script");
     const portal1 = doc.createElement("div", { "data-turq-dialog-portal": "true" });
@@ -336,20 +341,24 @@ describe("extension dialog focus utilities", () => {
     expect(scriptEl.inert).toBe(false);
     expect(portal1.inert).toBe(false);
 
+    // Overlapping second modal (e.g. TokenDetailSheet -> ReceiveModal)
     doc.body.appendChild(portal2);
     const release2 = applyBackgroundInert(
       portal2 as unknown as Element,
       doc as unknown as Document,
     );
 
+    // Releasing first keeps appRoot inert because second modal is still open
     release1();
     expect(appRoot.inert).toBe(true);
     expect(appRoot.getAttribute("aria-hidden")).toBe("true");
 
+    // Releasing second restores exact original state
     release2();
     expect(appRoot.inert).toBe(false);
     expect(appRoot.hasAttribute("inert")).toBe(false);
     expect(appRoot.getAttribute("aria-hidden")).toBeNull();
+    // Pre-existing aria-hidden="true" is preserved
     expect(preHidden.getAttribute("aria-hidden")).toBe("true");
   });
 
@@ -369,6 +378,7 @@ describe("extension dialog focus utilities", () => {
     expect(restored1).toBe(trigger);
     expect(doc.activeElement).toBe(trigger);
 
+    // Trigger removed from DOM -> fallback to main h1
     trigger.remove();
     const restored2 = restoreFocus(
       trigger as unknown as Element,
