@@ -30,7 +30,7 @@
     "stitch:sync:append": "node scripts/stitch-loop-sync.mjs --mode append"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "eslint": "^9.39.5",
     "globals": "^17.15.1",
     "lefthook": "^2.3.3",
