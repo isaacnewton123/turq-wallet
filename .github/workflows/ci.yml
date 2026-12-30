@@ -43,6 +43,9 @@ jobs:
       - name: Check frontend formatting
         run: pnpm format:check
 
+      - name: Lint root scripts
+        run: pnpm scripts:lint
+
   changes:
     name: Detect Changed Areas
     runs-on: ubuntu-latest
