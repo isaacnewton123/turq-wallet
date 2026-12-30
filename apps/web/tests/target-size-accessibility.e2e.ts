@@ -1,0 +1,343 @@
+import { createWallet, describe, expect, navigatePrimary, openAccountMenu, test } from "./support/fixtures";
+
+interface TargetAuditViolation {
+  label: string;
+  tag: string;
+  id: string;
+  width: number;
+  height: number;
+  conflictingNeighbor: string;
+}
+
+interface TargetAuditResult {
+  checkedCount: number;
+  violations: TargetAuditViolation[];
+}
+
+interface MeasuredControl {
+  width: number;
+  height: number;
+}
+
+const VIEWPORTS = [
+  { name: "desktop", width: 1280, height: 800 },
+  { name: "mobile", width: 390, height: 844 },
+] as const;
+
+/**
+ * Evaluates WCAG 2.2 SC 2.5.8 Target Size (Minimum) across all visible interactive
+ * controls on the current page: every control must have an effective pointer target
+ * bounding box of at least 24x24 CSS px, or satisfy the Spacing exception where a
+ * 24px diameter circle centered on the undersized target does not intersect any other
+ * target's bounding box or any other undersized target's 24px spacing circle.
+ */
+async function auditTargetSizesOnPage(
+  browser: { evaluate: <T>(fn: () => T) => Promise<T> },
+): Promise<TargetAuditResult> {
+  return await browser.evaluate(() => {
+    const MIN_PX = 24;
+    const TOLERANCE = 0.1;
+    const THRESHOLD = MIN_PX - TOLERANCE;
+    const RADIUS = MIN_PX / 2;
+
+    const selector = [
+      "a[href]",
+      "button:not(:disabled)",
+      "summary",
+      "select:not(:disabled)",
+      "textarea:not(:disabled)",
+      'input:not([type="hidden"]):not(:disabled)',
+      '[role="button"]:not([aria-disabled="true"])',
+      '[role="link"]:not([aria-disabled="true"])',
+      '[role="tab"]:not([aria-disabled="true"])',
+      '[role="checkbox"]:not([aria-disabled="true"])',
+      '[role="radio"]:not([aria-disabled="true"])',
+      '[role="switch"]:not([aria-disabled="true"])',
+      '[role="menuitem"]:not([aria-disabled="true"])',
+    ].join(", ");
+
+    function isVisibleElement(el: HTMLElement): boolean {
+      const style = window.getComputedStyle(el);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity) === 0
+      ) {
+        return false;
+      }
+      const closedDetails = el.closest("details:not([open])");
+      if (closedDetails) {
+        const directSummary = closedDetails.querySelector(":scope > summary");
+        if (directSummary !== el && !directSummary?.contains(el)) {
+          return false;
+        }
+      }
+      const rect = el.getBoundingClientRect();
+      // Ignore visually-hidden skip links / sr-only controls (<= 1px) and zero-area nodes
+      if (rect.width <= 1 || rect.height <= 1) {
+        return false;
+      }
+      return true;
+    }
+
+    function unionRect(a: DOMRect, b: DOMRect) {
+      const left = Math.min(a.left, b.left);
+      const top = Math.min(a.top, b.top);
+      const right = Math.max(a.right, b.right);
+      const bottom = Math.max(a.bottom, b.bottom);
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    }
+
+    function resolveTargetRect(el: HTMLElement) {
+      const base = el.getBoundingClientRect();
+      if (
+        el instanceof HTMLInputElement &&
+        (el.type === "checkbox" || el.type === "radio")
+      ) {
+        const labels = el.labels ? Array.from(el.labels) : [];
+        const enclosingLabel = el.closest("label");
+        if (enclosingLabel && !labels.includes(enclosingLabel)) {
+          labels.push(enclosingLabel);
+        }
+        let rect = {
+          left: base.left,
+          top: base.top,
+          right: base.right,
+          bottom: base.bottom,
+          width: base.width,
+          height: base.height,
+        };
+        for (const lbl of labels) {
+          if (isVisibleElement(lbl)) {
+            const lblRect = lbl.getBoundingClientRect();
+            rect = unionRect(
+              new DOMRect(rect.left, rect.top, rect.width, rect.height),
+              lblRect,
+            );
+          }
+        }
+        return rect;
+      }
+      return {
+        left: base.left,
+        top: base.top,
+        right: base.right,
+        bottom: base.bottom,
+        width: base.width,
+        height: base.height,
+      };
+    }
+
+    function pointToRectDistance(
+      px: number,
+      py: number,
+      rect: { left: number; top: number; right: number; bottom: number },
+    ): number {
+      const dx = Math.max(rect.left - px, 0, px - rect.right);
+      const dy = Math.max(rect.top - py, 0, py - rect.bottom);
+      return Math.hypot(dx, dy);
+    }
+
+    const elements = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
+      isVisibleElement,
+    );
+
+    const targets = elements.map((el) => {
+      const rect = resolveTargetRect(el);
+      const label =
+        el.getAttribute("aria-label") ||
+        el.textContent?.replace(/\s+/g, " ").trim() ||
+        el.id ||
+        el.tagName.toLowerCase();
+      return {
+        el,
+        label: label.slice(0, 80),
+        tag: el.tagName.toLowerCase(),
+        id: el.id || "",
+        rect,
+        cx: rect.left + rect.width / 2,
+        cy: rect.top + rect.height / 2,
+        undersized: rect.width < THRESHOLD || rect.height < THRESHOLD,
+      };
+    });
+
+    const violations: TargetAuditViolation[] = [];
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i];
+      if (!target.undersized) {
+        continue;
+      }
+      let conflictingNeighbor: string | null = null;
+      for (let j = 0; j < targets.length; j += 1) {
+        if (i === j) {
+          continue;
+        }
+        const other = targets[j];
+        if (target.el.contains(other.el) || other.el.contains(target.el)) {
+          continue;
+        }
+        const distToBox = pointToRectDistance(target.cx, target.cy, other.rect);
+        if (distToBox < RADIUS - TOLERANCE) {
+          conflictingNeighbor = other.label;
+          break;
+        }
+        if (other.undersized) {
+          const centerDist = Math.hypot(target.cx - other.cx, target.cy - other.cy);
+          if (centerDist < MIN_PX - TOLERANCE) {
+            conflictingNeighbor = other.label;
+            break;
+          }
+        }
+      }
+
+      if (conflictingNeighbor !== null) {
+        violations.push({
+          label: target.label,
+          tag: target.tag,
+          id: target.id,
+          width: Number(target.rect.width.toFixed(2)),
+          height: Number(target.rect.height.toFixed(2)),
+          conflictingNeighbor,
+        });
+      }
+    }
+
+    return {
+      checkedCount: targets.length,
+      violations,
+    };
+  });
+}
+
+describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target-size"] }, () => {
+  test("all interactive controls on /agent-setup, /audit, and /settings satisfy 24x24px minimum or Spacing exception on desktop and mobile", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen, { fund: false });
+
+    // 1. /audit — verify quick-check preset buttons and full-page controls on desktop and mobile
+    await browser.setViewport({ width: 1280, height: 800 });
+    await navigatePrimary(screen, "Upgrade");
+    await screen.getByRole("button", "Check account").waitFor();
+    await screen.getByRole("button", /USDC Issuer/i).waitFor();
+
+    for (const viewport of VIEWPORTS) {
+      await browser.setViewport({ width: viewport.width, height: viewport.height });
+
+      const presetSizes: MeasuredControl[] = await browser.evaluate(() => {
+        const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter(
+          (btn) =>
+            btn.textContent?.includes("USDC Issuer") ||
+            btn.textContent?.includes("Active Testnet sponsor"),
+        );
+        return buttons.map((btn) => {
+          const rect = btn.getBoundingClientRect();
+          return { width: rect.width, height: rect.height };
+        });
+      });
+      expect(presetSizes.length).toBeGreaterThanOrEqual(1);
+      for (const size of presetSizes) {
+        expect(size.width).toBeGreaterThanOrEqual(24);
+        expect(size.height).toBeGreaterThanOrEqual(24);
+      }
+
+      const auditPageResult = await auditTargetSizesOnPage(browser);
+      expect(auditPageResult.checkedCount).toBeGreaterThan(0);
+      expect(auditPageResult.violations).toEqual([]);
+    }
+
+    // 2. /settings — expand Technical Details and verify public-key toggle + #rotate-ack checkbox on desktop and mobile
+    await browser.setViewport({ width: 1280, height: 800 });
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-settings-link").tap();
+    await screen.getByRole("heading", "Settings & Security").waitFor();
+
+    await screen.getByText("Advanced cryptography & key settings").tap();
+    await screen.getByRole("button", "View full 1,952-byte public key hex").waitFor();
+
+    for (const viewport of VIEWPORTS) {
+      await browser.setViewport({ width: viewport.width, height: viewport.height });
+
+      const settingsControls = await browser.evaluate(() => {
+        const pkBtn = document.querySelector<HTMLElement>(
+          'button[aria-controls="full-public-key-hex"]',
+        );
+        const ackInput = document.querySelector<HTMLInputElement>("#rotate-ack");
+        const ackLabel = ackInput?.closest("label") ?? null;
+        const pkRect = pkBtn?.getBoundingClientRect();
+        const ackLabelRect = ackLabel?.getBoundingClientRect();
+        return {
+          pkWidth: pkRect?.width ?? 0,
+          pkHeight: pkRect?.height ?? 0,
+          ackLabelWidth: ackLabelRect?.width ?? 0,
+          ackLabelHeight: ackLabelRect?.height ?? 0,
+        };
+      });
+      expect(settingsControls.pkWidth).toBeGreaterThanOrEqual(24);
+      expect(settingsControls.pkHeight).toBeGreaterThanOrEqual(24);
+      expect(settingsControls.ackLabelWidth).toBeGreaterThanOrEqual(24);
+      expect(settingsControls.ackLabelHeight).toBeGreaterThanOrEqual(24);
+
+      const settingsAudit = await auditTargetSizesOnPage(browser);
+      expect(settingsAudit.checkedCount).toBeGreaterThan(0);
+      expect(settingsAudit.violations).toEqual([]);
+    }
+
+    // 3. /agent-setup — verify Back to AI Assistants link and full-page controls on desktop and mobile
+    await app.open("/agent-setup");
+    await screen.getByRole("heading", "Connect any AI assistant in one step").waitFor();
+
+    for (const viewport of VIEWPORTS) {
+      await browser.setViewport({ width: viewport.width, height: viewport.height });
+
+      const backLinkSize: MeasuredControl = await browser.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('a[href="/agents"]');
+        if (!el) return { width: 0, height: 0 };
+        const rect = el.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      });
+      expect(backLinkSize.width).toBeGreaterThanOrEqual(24);
+      expect(backLinkSize.height).toBeGreaterThanOrEqual(24);
+
+      const agentSetupAudit = await auditTargetSizesOnPage(browser);
+      expect(agentSetupAudit.checkedCount).toBeGreaterThan(0);
+      expect(agentSetupAudit.violations).toEqual([]);
+    }
+  });
+
+  test("target-size audit flags undersized controls that violate the 24px Spacing exception", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/agent-setup");
+    await screen.getByRole("heading", "Connect any AI assistant in one step").waitFor();
+
+    // Inject two 16px tall links stacked with a 4px gap (20px center-to-center < 24px)
+    await browser.evaluate(() => {
+      const container = document.createElement("div");
+      container.id = "sc-2-5-8-regression-probe";
+      container.style.cssText =
+        "position:fixed;top:16px;left:16px;z-index:9999;display:flex;flex-direction:column;gap:4px;";
+      const a1 = document.createElement("a");
+      a1.href = "#probe-1";
+      a1.textContent = "Probe Link 1";
+      a1.style.cssText = "display:inline-block;height:16px;line-height:16px;font-size:12px;";
+      const a2 = document.createElement("a");
+      a2.href = "#probe-2";
+      a2.textContent = "Probe Link 2";
+      a2.style.cssText = "display:inline-block;height:16px;line-height:16px;font-size:12px;";
+      container.append(a1, a2);
+      document.body.append(container);
+      return true;
+    });
+
+    const result = await auditTargetSizesOnPage(browser);
+    expect(result.violations.length).toBeGreaterThanOrEqual(2);
+    expect(result.violations.some((v) => v.label === "Probe Link 1")).toBe(true);
+    expect(result.violations.some((v) => v.label === "Probe Link 2")).toBe(true);
+  });
+});

@@ -3,6 +3,7 @@
 import { ArrowLeft, Bot, Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
+import { compactTextLinkClassName } from "@turq/wallet-ui/compact-target";
 import { useWalletActions } from "@turq/wallet-ui/context/wallet-context";
 import { ReviewCard } from "@turq/wallet-ui/review-card";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
@@ -98,7 +99,7 @@ export default function AgentSetupOverviewPage() {
         <div className="pt-1">
           <Link
             href="/agents"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            className={compactTextLinkClassName("gap-1.5 text-xs font-semibold text-primary hover:underline")}
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back to AI Assistants
