@@ -1,9 +1,13 @@
-import React from "react";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AgentsView,
+  ExploreView,
   PlatformAdapterProvider,
   ReceiveModal,
+  SendSignView,
   SettingsView,
   ThemeToggle,
   WalletContext,
@@ -55,6 +59,17 @@ const mockAdapter = {
   services: {
     qr: { generateQrMatrix, generateQrSvg },
     stroops,
+    api: {
+      listDapps: vi.fn().mockResolvedValue([]),
+      listTokens: vi.fn().mockResolvedValue([]),
+    },
+    agentPrompt: {
+      buildOneLineAgentPrompt: () => "connect turq",
+    },
+    cryptoWorker: {
+      signAdminProof: vi.fn().mockResolvedValue({}),
+    },
+    formatActionableError: (err: unknown) => String(err),
     runtime: {
       getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
       getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
@@ -72,6 +87,8 @@ const mockWallet = {
     public_key_hex: "cd".repeat(1952),
   },
   accountInfo: { is_frozen: false, max_per_tx_stroops: null },
+  balances: [],
+  approvals: [],
   autoLockMinutes: 15,
   wasmVersion: "0.1.0",
   factoryContractId: "CFACTORYTEST",
@@ -83,6 +100,7 @@ const mockWallet = {
   wipeVault: vi.fn(),
   openFreezeModal: vi.fn(),
   requestTxApproval: vi.fn(),
+  refreshWalletState: vi.fn(),
   startTour: vi.fn(),
   announceNotice: vi.fn(),
 } as unknown as WalletContextValue;
@@ -148,7 +166,7 @@ describe("web accessibility semantics", () => {
     expect(html).not.toContain('data-testid="receive-qr-svg"');
   });
 
-  it("uses sequential h1/h2 headings, 3-state appearance selector, and public-key disclosure in SettingsView", () => {
+  it("uses sequential h1/h2 headings, 3-state appearance selector, and native details/summary disclosure for the full public key in SettingsView", () => {
     const html = renderWithWallet(React.createElement(SettingsView));
 
     const headingLevels = [...html.matchAll(/<(h[1-6])\b/g)].map((m) => m[1]);
@@ -162,8 +180,223 @@ describe("web accessibility semantics", () => {
     expect(html).toContain('data-testid="theme-option-light"');
     expect(html).toContain('data-testid="theme-option-dark"');
 
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-controls="full-public-key-hex"');
-    expect(html).not.toContain('id="full-public-key-hex"');
+    expect(html).not.toContain('aria-controls="full-public-key-hex"');
+    expect(html).toMatch(
+      /<details\b[^>]*><summary\b[^>]*class="[^"]*touch-target-24[^"]*"[^>]*>[\s\S]*View full 1,952-byte public key hex[\s\S]*<\/summary><pre id="full-public-key-hex"/,
+    );
+    expect(html).toContain("cd".repeat(1952));
+  });
+
+  it("renders native search landmarks and type=search inputs in SendSignView and ExploreView", () => {
+    const sendHtml = renderWithWallet(React.createElement(SendSignView));
+    expect(sendHtml).toMatch(/<search\b[^>]*>/);
+    expect(sendHtml).toMatch(/<input\b[^>]*id="send-token-search"[^>]*type="search"/);
+
+    const exploreHtml = renderWithWallet(React.createElement(ExploreView));
+    expect(exploreHtml).toMatch(/<search\b[^>]*aria-label="Search and open dApp site"/);
+    expect(exploreHtml).not.toMatch(/<section\b[^>]*aria-label="Search and open dApp site"/);
+    expect(exploreHtml).toMatch(/<input\b[^>]*id="dapp-search-input"[^>]*type="search"/);
+  });
+
+  it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
+    class FakeNode {
+      nodeType: number;
+      nodeName: string;
+      parentNode: FakeNode | null = null;
+      childNodes: FakeNode[] = [];
+      ownerDocument: FakeDocument;
+      constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
+        this.nodeType = nodeType;
+        this.nodeName = nodeName;
+        this.ownerDocument = ownerDocument;
+      }
+      get firstChild(): FakeNode | null {
+        return this.childNodes[0] ?? null;
+      }
+      get lastChild(): FakeNode | null {
+        return this.childNodes[this.childNodes.length - 1] ?? null;
+      }
+      get nextSibling(): FakeNode | null {
+        if (!this.parentNode) return null;
+        const idx = this.parentNode.childNodes.indexOf(this);
+        return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+      }
+      appendChild<T extends FakeNode>(child: T): T {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        child.parentNode = this;
+        this.childNodes.push(child);
+        return child;
+      }
+      removeChild<T extends FakeNode>(child: T): T {
+        const idx = this.childNodes.indexOf(child);
+        if (idx >= 0) {
+          this.childNodes.splice(idx, 1);
+          child.parentNode = null;
+        }
+        return child;
+      }
+      insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
+        if (!refNode) return this.appendChild(newNode);
+        if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
+        const idx = this.childNodes.indexOf(refNode);
+        if (idx < 0) return this.appendChild(newNode);
+        newNode.parentNode = this;
+        this.childNodes.splice(idx, 0, newNode);
+        return newNode;
+      }
+      addEventListener() {}
+      removeEventListener() {}
+    }
+
+    class FakeText extends FakeNode {
+      nodeValue: string;
+      constructor(value: string, ownerDocument: FakeDocument) {
+        super(3, "#text", ownerDocument);
+        this.nodeValue = value;
+      }
+      get data() {
+        return this.nodeValue;
+      }
+      set data(val: string) {
+        this.nodeValue = String(val);
+      }
+    }
+
+    class FakeElement extends FakeNode {
+      tagName: string;
+      namespaceURI = "http://www.w3.org/1999/xhtml";
+      style: Record<string, string> = {};
+      attributes = new Map<string, string>();
+      constructor(tagName: string, ownerDocument: FakeDocument) {
+        super(1, tagName.toUpperCase(), ownerDocument);
+        this.tagName = tagName.toUpperCase();
+      }
+      setAttribute(name: string, value: string) {
+        this.attributes.set(name, String(value));
+      }
+      getAttribute(name: string) {
+        return this.attributes.get(name) ?? null;
+      }
+      removeAttribute(name: string) {
+        this.attributes.delete(name);
+      }
+      findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
+        const matches: FakeElement[] = [];
+        const walk = (node: FakeNode) => {
+          if (node instanceof FakeElement && predicate(node)) matches.push(node);
+          for (const child of node.childNodes) walk(child);
+        };
+        walk(this);
+        return matches;
+      }
+    }
+
+    class FakeDocument extends FakeNode {
+      documentElement: FakeElement;
+      body: FakeElement;
+      head: FakeElement;
+      defaultView: Record<string, unknown>;
+      constructor(win: Record<string, unknown>) {
+        super(9, "#document", null as unknown as FakeDocument);
+        this.ownerDocument = this;
+        this.defaultView = win;
+        this.documentElement = new FakeElement("html", this);
+        this.head = new FakeElement("head", this);
+        this.body = new FakeElement("body", this);
+        this.documentElement.appendChild(this.head);
+        this.documentElement.appendChild(this.body);
+        this.appendChild(this.documentElement);
+      }
+      createElement(tagName: string) {
+        return new FakeElement(tagName, this);
+      }
+      createElementNS(_ns: string, tagName: string) {
+        return new FakeElement(tagName, this);
+      }
+      createTextNode(text: string) {
+        return new FakeText(text, this);
+      }
+      createComment(text: string) {
+        const node = new FakeText(text, this);
+        node.nodeType = 8;
+        node.nodeName = "#comment";
+        return node;
+      }
+    }
+
+    const win: Record<string, unknown> = {
+      HTMLElement: FakeElement,
+      HTMLIFrameElement: FakeElement,
+      Node: FakeNode,
+      Element: FakeElement,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const doc = new FakeDocument(win);
+    win.document = doc;
+    const container = doc.createElement("div");
+    doc.body.appendChild(container);
+
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("Node", FakeNode);
+    vi.stubGlobal("Element", FakeElement);
+    vi.stubGlobal("HTMLElement", FakeElement);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+    const agentsAdapter = {
+      ...mockAdapter,
+      navigation: {
+        ...mockAdapter.navigation,
+        pathname: "/agents",
+        searchParams: new URLSearchParams("tab=connected"),
+        fullPath: "/agents?tab=connected",
+      },
+      services: {
+        ...mockAdapter.services,
+        api: {
+          ...mockAdapter.services.api,
+          listTokens: vi.fn().mockResolvedValue([
+            {
+              token_id: "tok_1",
+              label: "Claude Desktop",
+              scopes: ["read:balances"],
+              per_tx_limit_stroops: "250000000",
+              daily_limit_stroops: "1000000000",
+              daily_spent_or_pending_stroops: "350000000",
+              expires_at: "2027-01-01T00:00:00Z",
+              revoked_at: null,
+            },
+          ]),
+        },
+      },
+    } as unknown as PlatformAdapter;
+
+    const root = createRoot(container as unknown as Element);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            PlatformAdapterProvider,
+            { adapter: agentsAdapter },
+            React.createElement(
+              WalletContext,
+              { value: mockWallet },
+              React.createElement(AgentsView),
+            ),
+          ),
+        );
+      });
+
+      const progressBars = container.findAll((el) => el.tagName === "PROGRESS");
+      expect(progressBars).toHaveLength(1);
+      expect(progressBars[0]!.getAttribute("value")).toBe("35");
+      expect(progressBars[0]!.getAttribute("max")).toBe("100");
+      expect(progressBars[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
   });
 });

@@ -217,7 +217,7 @@ export function SendSignView() {
             isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"
           }`}
         >
-          <div className="relative flex min-w-0 items-center">
+          <search aria-label="Filter tokens" className="relative flex min-w-0 items-center">
             <Search
               className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted"
               aria-hidden="true"
@@ -229,7 +229,7 @@ export function SendSignView() {
               id="send-token-search"
               name="tokenSearch"
               data-testid="send-token-search"
-              type="text"
+              type="search"
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
@@ -247,7 +247,7 @@ export function SendSignView() {
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </CompactIconButton>
             )}
-          </div>
+          </search>
 
           {filteredTokens.length > 0 ? (
             <div className="divide-y divide-hairline">
