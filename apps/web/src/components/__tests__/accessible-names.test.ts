@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -6,11 +8,17 @@ import * as stroops from "@turq/wallet-core/stroops";
 import {
   AccountMenu,
   AddressPill,
+  AgentsView,
+  ExploreView,
   PlatformAdapterProvider,
+  TokenDetailSheet,
   WalletContext,
+  type ApprovalRecord,
+  type BalanceEntry,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
+  type WalletActivityItem,
   type WalletContextValue,
 } from "@turq/wallet-ui";
 
@@ -34,7 +42,17 @@ const mockAdapter = {
     resolveAssetUrl: (path: string) => path,
     Image: ({ alt, ...rest }: PlatformImageProps) => createElement("img", { alt, ...rest }),
   },
-  services: { stroops },
+  services: {
+    stroops,
+    agentPrompt: {
+      buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
+    },
+    runtime: {
+      getWebAppUrl: () => "http://127.0.0.1:3000",
+      getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
+      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
+    },
+  },
 } as unknown as PlatformAdapter;
 
 const mockWallet = {
@@ -507,5 +525,272 @@ describe("WCAG 2.5.3 Label in Name for web AddressPill and AccountMenu", () => {
       }
       vi.clearAllTimers();
     }
+  });
+});
+
+interface InspectedLink {
+  href: string | null;
+  ariaLabel: string | null;
+  accessibleName: string;
+  visibleLabel: string;
+}
+
+function inspectLinks(markup: string): InspectedLink[] {
+  const links: InspectedLink[] = [];
+  for (const match of markup.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
+    const attrs = match[1] ?? "";
+    const innerHtml = match[2] ?? "";
+    const hrefMatch = attrs.match(/\bhref="([^"]*)"/);
+    const ariaLabelMatch = attrs.match(/\baria-label="([^"]*)"/);
+    const href = hrefMatch?.[1] !== undefined ? decodeHtmlEntities(hrefMatch[1]) : null;
+    const ariaLabel =
+      ariaLabelMatch?.[1] !== undefined ? decodeHtmlEntities(ariaLabelMatch[1]) : null;
+    const visibleLabel = extractText(innerHtml, { includeSrOnly: false });
+    const accessibleName = ariaLabel ?? extractText(innerHtml, { includeSrOnly: true });
+    links.push({ href, ariaLabel, accessibleName, visibleLabel });
+  }
+  return links;
+}
+
+function renderWithCustomWallet(
+  node: ReactNode,
+  walletOverrides: Partial<WalletContextValue> = {},
+): string {
+  return renderToStaticMarkup(
+    createElement(
+      PlatformAdapterProvider,
+      { adapter: mockAdapter },
+      createElement(
+        WalletContext,
+        { value: { ...mockWallet, ...walletOverrides } as WalletContextValue },
+        node,
+      ),
+    ),
+  );
+}
+
+describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for web views", () => {
+  it("renders TokenDetailSheet recent activity as a semantic list with unique receipt link labels", () => {
+    const token: BalanceEntry = {
+      asset: "XLM",
+      sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+      amount_stroops: "50000000",
+      display: "5 XLM",
+    };
+    const activity: WalletActivityItem[] = [
+      {
+        id: "act-1",
+        kind: "transfer",
+        summary: "Sent 10 XLM to Alice",
+        status: "APPROVED_SETTLED",
+        direction: "out",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "100000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: "a".repeat(64),
+        ledger: 100,
+        approval_id: null,
+        on_chain: true,
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "act-2",
+        kind: "transfer",
+        summary: "Received 25 XLM from Bob",
+        status: "APPROVED_SETTLED",
+        direction: "in",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "250000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: "b".repeat(64),
+        ledger: 101,
+        approval_id: null,
+        on_chain: true,
+        created_at: "2026-01-02T00:00:00Z",
+      },
+    ];
+
+    const markup = renderWithCustomWallet(
+      createElement(TokenDetailSheet, { token, onClose: vi.fn() }),
+      { activity },
+    );
+
+    const listMatch = markup.match(/<ul\b([^>]*)>([\s\S]*?)<\/ul>/);
+    expect(listMatch).not.toBeNull();
+    const listAttrs = listMatch?.[1] ?? "";
+    const listInner = listMatch?.[2] ?? "";
+    expect(listAttrs).toMatch(/\blist-none\b/);
+    expect(listAttrs).toMatch(/\bm-0\b/);
+    expect(listAttrs).toMatch(/\bp-0\b/);
+
+    const listItems = [...listInner.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/g)];
+    expect(listItems).toHaveLength(2);
+
+    const receiptLinks = inspectLinks(listInner);
+    expect(receiptLinks.map((l) => l.accessibleName)).toEqual([
+      "Open transaction receipt for Sent 10 XLM to Alice",
+      "Open transaction receipt for Received 25 XLM from Bob",
+    ]);
+    expect(new Set(receiptLinks.map((l) => l.accessibleName)).size).toBe(2);
+  });
+
+  it("renders AgentsView Past requests as a semantic list with distinct, WCAG 2.5.3-compliant Receipt links", () => {
+    const approvals: ApprovalRecord[] = [
+      {
+        approval_id: "apr_1",
+        c_address: TEST_C_ADDRESS,
+        token_id: "tok_1",
+        kind: "transfer",
+        status: "APPROVED_SETTLED",
+        asset_or_contract: stroops.NATIVE_XLM_SAC_TESTNET,
+        method: "transfer",
+        recipient: "CDEST1",
+        amount_stroops: "50000000",
+        args_json: {},
+        unsigned_xdr: "",
+        risk_flags: [],
+        summary: "Transfer 5 XLM to Alice",
+        tx_hash: "c".repeat(64),
+        error_message: null,
+        expires_at: "2026-01-02T00:00:00Z",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:01:00Z",
+      },
+      {
+        approval_id: "apr_2",
+        c_address: TEST_C_ADDRESS,
+        token_id: "tok_1",
+        kind: "contract_call",
+        status: "APPROVED_SETTLED",
+        asset_or_contract: stroops.USDC_SAC_TESTNET,
+        method: "deposit",
+        recipient: "CDEST2",
+        amount_stroops: "120000000",
+        args_json: {},
+        unsigned_xdr: "",
+        risk_flags: [],
+        summary: "Deposit 12 USDC to TurqPulse",
+        tx_hash: "d".repeat(64),
+        error_message: null,
+        expires_at: "2026-01-04T00:00:00Z",
+        created_at: "2026-01-03T00:00:00Z",
+        updated_at: "2026-01-03T00:01:00Z",
+      },
+    ];
+
+    const markup = renderWithCustomWallet(createElement(AgentsView), {
+      approvals,
+      refreshWalletState: vi.fn(),
+    });
+
+    const pastSectionMatch = markup.match(/Past requests<\/h2>([\s\S]*?)<\/section>/);
+    expect(pastSectionMatch).not.toBeNull();
+    const pastSection = pastSectionMatch?.[1] ?? "";
+
+    const listMatch = pastSection.match(/<ul\b([^>]*)>([\s\S]*?)<\/ul>/);
+    expect(listMatch).not.toBeNull();
+    expect(listMatch?.[1]).toMatch(/\blist-none\b/);
+    expect(listMatch?.[1]).toMatch(/\bm-0\b/);
+    expect(listMatch?.[1]).toMatch(/\bp-0\b/);
+
+    expect(pastSection).toContain('<li data-testid="history-approval-apr_1"');
+    expect(pastSection).toContain('<li data-testid="history-approval-apr_2"');
+
+    const links = inspectLinks(pastSection);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.ariaLabel).toBeNull();
+      expect(link.visibleLabel).toBe("Receipt");
+      expect(link.accessibleName.startsWith(link.visibleLabel)).toBe(true);
+    }
+    expect(links.map((l) => l.accessibleName)).toEqual([
+      "Receipt for Transfer 5 XLM to Alice",
+      "Receipt for Deposit 12 USDC to TurqPulse",
+    ]);
+  });
+
+  it("gives ExploreView TurqPulse featured card links destination context while preserving Label in Name", () => {
+    const markup = renderWithCustomWallet(createElement(ExploreView), {
+      pulseContractId: "CPULSETEST123",
+    });
+
+    const cardMatch = markup.match(
+      /<section\b[^>]*data-testid="turq-pulse-featured-card"[^>]*>([\s\S]*?)<\/section>/,
+    );
+    expect(cardMatch).not.toBeNull();
+    const links = inspectLinks(cardMatch?.[1] ?? "");
+    expect(links).toHaveLength(2);
+
+    const [contractLink, openLink] = links;
+    expect(contractLink).toBeDefined();
+    expect(openLink).toBeDefined();
+    expect(contractLink?.ariaLabel).toBeNull();
+    expect(contractLink?.visibleLabel).toBe("Contract");
+    expect(contractLink?.accessibleName).toBe("Contract for TurqPulse on StellarExpert");
+    expect(contractLink?.accessibleName.startsWith(contractLink.visibleLabel)).toBe(true);
+
+    expect(openLink?.ariaLabel).toBeNull();
+    expect(openLink?.visibleLabel).toBe("Open");
+    expect(openLink?.accessibleName).toBe("Open TurqPulse");
+    expect(openLink?.accessibleName.startsWith(openLink.visibleLabel)).toBe(true);
+  });
+
+  it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
+    const source = readFileSync(
+      path.resolve(process.cwd(), "../../packages/wallet-ui/src/components/views/portfolio-view.tsx"),
+      "utf8",
+    );
+
+    const listBlockMatch = source.match(
+      /<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/,
+    );
+    expect(listBlockMatch).not.toBeNull();
+    const ulClasses = listBlockMatch?.[1] ?? "";
+    const ulBody = listBlockMatch?.[2] ?? "";
+
+    expect(ulClasses).toMatch(/\blist-none\b/);
+    expect(ulClasses).toMatch(/\bm-0\b/);
+    expect(ulClasses).toMatch(/\bp-0\b/);
+    expect(ulBody).toContain("<li");
+    expect(ulBody).toContain('data-testid="activity-row"');
+
+    const anchorMatch = ulBody.match(/<a\b([\s\S]*?)>([\s\S]*?)<\/a>/);
+    expect(anchorMatch).not.toBeNull();
+    expect(anchorMatch?.[1]).not.toContain("aria-label=");
+    expect(anchorMatch?.[1]).toContain('rel="noopener noreferrer"');
+    const anchorBody = anchorMatch?.[2] ?? "";
+    expect(anchorBody).toContain("Receipt");
+    expect(anchorBody).toContain('<span className="sr-only"> for {row.summary}</span>');
+    expect(anchorBody.indexOf("Receipt")).toBeLessThan(
+      anchorBody.indexOf('<span className="sr-only"> for {row.summary}</span>'),
+    );
+  });
+
+  it("appends StellarExpert sr-only context to the AuditView truncated account link", () => {
+    const source = readFileSync(
+      path.resolve(process.cwd(), "../../packages/wallet-ui/src/components/views/audit-view.tsx"),
+      "utf8",
+    );
+
+    const anchorMatch = source.match(
+      /<a\b[^>]*stellarExpertAccountUrl\(report\.g_address\)([\s\S]*?)<\/a>/,
+    );
+    expect(anchorMatch).not.toBeNull();
+    const anchor = anchorMatch?.[0] ?? "";
+    expect(anchor).not.toContain("aria-label=");
+    expect(anchor).toContain('rel="noopener noreferrer"');
+    expect(anchor).toContain("<span>{services.stroops.truncateStrKey(report.g_address, 6, 6)}</span>");
+    expect(anchor).toContain('<span className="sr-only"> on StellarExpert</span>');
+    expect(anchor.indexOf("truncateStrKey(report.g_address, 6, 6)")).toBeLessThan(
+      anchor.indexOf('<span className="sr-only"> on StellarExpert</span>'),
+    );
   });
 });

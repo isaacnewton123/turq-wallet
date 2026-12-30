@@ -152,6 +152,7 @@ export function ExploreView() {
             className="inline-flex h-9 items-center gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:h-10 sm:gap-1.5 sm:px-4"
           >
             Contract
+            <span className="sr-only"> for TurqPulse on StellarExpert</span>
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>
           <a
@@ -162,6 +163,7 @@ export function ExploreView() {
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-10 sm:px-5"
           >
             Open
+            <span className="sr-only"> TurqPulse</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>

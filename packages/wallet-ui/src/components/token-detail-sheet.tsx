@@ -138,9 +138,9 @@ function TokenDetailDialog({
               No {meta.symbol} activity yet.
             </div>
           ) : (
-            <div className="min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-3.5 py-1 sm:px-4">
+            <ul className="list-none m-0 p-0 min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-3.5 py-1 sm:px-4">
               {tokenActivity.map((row) => (
-                <div
+                <li
                   key={row.id}
                   className="flex min-w-0 items-center justify-between gap-2.5 py-2.5 text-xs sm:gap-3"
                 >
@@ -169,16 +169,16 @@ function TokenDetailDialog({
                         href={stroops.stellarLabTxUrl(row.tx_hash)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="Open transaction receipt"
+                        aria-label={`Open transaction receipt for ${row.summary}`}
                         className="-my-1 -mr-1.5 text-primary hover:bg-container-high"
                       >
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </CompactActionLink>
                     )}
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
 
