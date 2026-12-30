@@ -88,26 +88,6 @@ export function wasm_generate_mnemonic(): string;
 export function wasm_import_wallet(mnemonic_phrase: string, passphrase: string, factory_c_address: string, network_passphrase: string): string;
 
 /**
- * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
- */
-export function wasm_sign_admin_proof(vault_json: string, passphrase: string, timestamp_unix_secs: bigint, http_method: string, canonical_path_and_query: string, raw_body_utf8: string, nonce: string): string;
-
-/**
- * Signs an off-chain message under `turq:message:v1`, returning hex `signature`.
- */
-export function wasm_sign_offchain_message(vault_json: string, passphrase: string, domain: string, timestamp_unix_secs: bigint, message_utf8: string): string;
-
-/**
- * Signs a 32-byte Soroban `signature_payload` hex under `turq:soroban-auth:v1`, returning hex `signature`.
- */
-export function wasm_sign_soroban_auth(vault_json: string, passphrase: string, signature_payload_hex: string): string;
-
-/**
- * Decrypts the encrypted vault and returns the public identity metadata without exposing the mnemonic.
- */
-export function wasm_unlock_vault(vault_json: string, passphrase: string): string;
-
-/**
  * Verifies an off-chain message signature in the browser.
  */
 export function wasm_verify_offchain_message(public_key_hex: string, domain: string, c_address: string, timestamp_unix_secs: bigint, message_utf8: string, signature_hex: string): boolean;
@@ -124,10 +104,6 @@ export interface InitOutput {
     readonly wasm_export_mnemonic: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_generate_mnemonic: (a: number) => void;
     readonly wasm_import_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-    readonly wasm_sign_admin_proof: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
-    readonly wasm_sign_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number) => void;
-    readonly wasm_sign_soroban_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
-    readonly wasm_unlock_vault: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
     readonly wasmunlockedsigner_clear_seed: (a: number) => void;
     readonly wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;

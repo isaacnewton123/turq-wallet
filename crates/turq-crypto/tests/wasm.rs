@@ -57,7 +57,7 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     // Tampered Argon2id upper bound must fail fast without allocating GiBs in WASM.
     let mut poisoned = serde_json::to_string(&vault).expect("serialize vault");
     poisoned = poisoned.replace("\"m_cost_kib\":8192", "\"m_cost_kib\":4294967295");
-    assert!(turq_crypto::wasm::wasm_unlock_vault(&poisoned, "browser-pass").is_err());
+    assert!(turq_crypto::wasm::WasmUnlockedSigner::unlock(&poisoned, "browser-pass").is_err());
 
     // Browser onboarding and off-chain digest helpers.
     let generated_phrase =
@@ -103,23 +103,12 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     let cached_soroban_sig = signer
         .sign_soroban_auth(&payload_hex)
         .expect("sign_soroban_auth");
-    let stateless_soroban_sig =
-        turq_crypto::wasm::wasm_sign_soroban_auth(&vault_json, "browser-pass", &payload_hex)
-            .expect("wasm_sign_soroban_auth");
-    assert_eq!(cached_soroban_sig, stateless_soroban_sig);
+    assert_eq!(cached_soroban_sig, hex::encode(soroban_sig));
 
     let cached_msg_sig = signer
         .sign_offchain_message("turq.local", 1_790_000_000, "hello wasm")
         .expect("sign_offchain_message");
-    let stateless_msg_sig = turq_crypto::wasm::wasm_sign_offchain_message(
-        &vault_json,
-        "browser-pass",
-        "turq.local",
-        1_790_000_000,
-        "hello wasm",
-    )
-    .expect("wasm_sign_offchain_message");
-    assert_eq!(cached_msg_sig, stateless_msg_sig);
+    assert_eq!(cached_msg_sig, hex::encode(msg_sig));
 
     let cached_admin_sig = signer
         .sign_admin_proof(
@@ -130,17 +119,7 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
             "nonce_wasm_test",
         )
         .expect("sign_admin_proof");
-    let stateless_admin_sig = turq_crypto::wasm::wasm_sign_admin_proof(
-        &vault_json,
-        "browser-pass",
-        1_790_000_000,
-        "POST",
-        "/api/v1/tokens",
-        "{}",
-        "nonce_wasm_test",
-    )
-    .expect("wasm_sign_admin_proof");
-    assert_eq!(cached_admin_sig, stateless_admin_sig);
+    assert_eq!(cached_admin_sig.len(), 3309 * 2);
 
     // Extract 32-byte seed once, verify second extraction fails, and hydrate via from_seed.
     let seed_bytes = signer.take_seed().expect("take_seed once");

@@ -10,10 +10,6 @@ import {
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
   wasm_import_wallet,
-  wasm_sign_admin_proof,
-  wasm_sign_offchain_message,
-  wasm_sign_soroban_auth,
-  wasm_unlock_vault,
   wasm_verify_offchain_message,
 } from "@turq/wallet-core/wasm";
 import { deriveBootstrapFactoryId } from "@turq/wallet-core";
@@ -75,13 +71,19 @@ describe("turq-crypto WASM inside extension bundle", () => {
     expect(rederived.c_address).toBe(imported.c_address);
     expect(rederived.public_key_hex).toBe(imported.public_key_hex);
 
-    const unlocked = JSON.parse(wasm_unlock_vault(imported.vault_json, TEST_PASSPHRASE)) as {
-      c_address: string;
-      public_key_hex: string;
-    };
-    expect(unlocked.c_address).toBe(imported.c_address);
+    const signer = WasmUnlockedSigner.unlock(imported.vault_json, TEST_PASSPHRASE);
+    try {
+      const unlocked = JSON.parse(signer.public_identity_json()) as {
+        c_address: string;
+        public_key_hex: string;
+      };
+      expect(unlocked.c_address).toBe(imported.c_address);
+      expect(unlocked.public_key_hex).toBe(imported.public_key_hex);
+    } finally {
+      signer.free();
+    }
     expect(wasm_export_mnemonic(imported.vault_json, TEST_PASSPHRASE)).toBe(mnemonic);
-    expect(() => wasm_unlock_vault(imported.vault_json, "wrong-passphrase")).toThrow();
+    expect(() => WasmUnlockedSigner.unlock(imported.vault_json, "wrong-passphrase")).toThrow();
   });
 
   it("signs Soroban auth payloads, off-chain messages, and admin proofs", () => {
@@ -94,53 +96,14 @@ describe("turq-crypto WASM inside extension bundle", () => {
     };
 
     const payloadHex = "ab".repeat(32);
-    const sorobanSig = wasm_sign_soroban_auth(created.vault_json, TEST_PASSPHRASE, payloadHex);
-    expect(sorobanSig).toHaveLength(3309 * 2);
-
     const ts = BigInt(1_760_000_000);
     const msg = "Approve session with Example App";
-    const msgSig = wasm_sign_offchain_message(
-      created.vault_json,
-      TEST_PASSPHRASE,
-      "https://example.org",
-      ts,
-      msg,
-    );
-    expect(msgSig).toHaveLength(3309 * 2);
-    expect(
-      wasm_verify_offchain_message(
-        created.public_key_hex,
-        "https://example.org",
-        created.c_address,
-        ts,
-        msg,
-        msgSig,
-      ),
-    ).toBe(true);
-    expect(
-      wasm_verify_offchain_message(
-        created.public_key_hex,
-        "https://other.example.org",
-        created.c_address,
-        ts,
-        msg,
-        msgSig,
-      ),
-    ).toBe(false);
-
-    const adminSig = wasm_sign_admin_proof(
-      created.vault_json,
-      TEST_PASSPHRASE,
-      ts,
-      "POST",
-      "/api/v1/freeze",
-      '{"freeze":true}',
-      "nonce-1",
-    );
-    expect(adminSig).toHaveLength(3309 * 2);
 
     // WasmUnlockedSigner caches expanded key in WASM memory and zeroizes on lock()
     expect(() => WasmUnlockedSigner.unlock(created.vault_json, "wrong-passphrase")).toThrow();
+    let sorobanSig: string;
+    let msgSig: string;
+    let adminSig: string;
     const signer = WasmUnlockedSigner.unlock(created.vault_json, TEST_PASSPHRASE);
     try {
       const id = JSON.parse(signer.public_identity_json()) as {
@@ -149,13 +112,60 @@ describe("turq-crypto WASM inside extension bundle", () => {
       };
       expect(id.c_address).toBe(created.c_address);
       expect(id.public_key_hex).toBe(created.public_key_hex);
-      expect(signer.sign_soroban_auth(payloadHex)).toBe(sorobanSig);
-      expect(signer.sign_offchain_message("https://example.org", ts, msg)).toBe(msgSig);
+
+      sorobanSig = signer.sign_soroban_auth(payloadHex);
+      expect(sorobanSig).toHaveLength(3309 * 2);
+
+      msgSig = signer.sign_offchain_message("https://example.org", ts, msg);
+      expect(msgSig).toHaveLength(3309 * 2);
       expect(
-        signer.sign_admin_proof(ts, "POST", "/api/v1/freeze", '{"freeze":true}', "nonce-1"),
-      ).toBe(adminSig);
+        wasm_verify_offchain_message(
+          created.public_key_hex,
+          "https://example.org",
+          created.c_address,
+          ts,
+          msg,
+          msgSig,
+        ),
+      ).toBe(true);
+      expect(
+        wasm_verify_offchain_message(
+          created.public_key_hex,
+          "https://other.example.org",
+          created.c_address,
+          ts,
+          msg,
+          msgSig,
+        ),
+      ).toBe(false);
+
+      adminSig = signer.sign_admin_proof(
+        ts,
+        "POST",
+        "/api/v1/freeze",
+        '{"freeze":true}',
+        "nonce-1",
+      );
+      expect(adminSig).toHaveLength(3309 * 2);
+
+      // Admin proof signed under CONTEXT_ADMIN_PROOF must NOT verify under CONTEXT_OFFCHAIN_MSG.
+      expect(
+        wasm_verify_offchain_message(
+          created.public_key_hex,
+          "turq-admin:v1",
+          created.c_address,
+          ts,
+          "POST\n/api/v1/freeze\nnonce-1",
+          adminSig,
+        ),
+      ).toBe(false);
+
+      // Off-chain signing must reject reserved turq-admin: domains (case-insensitive, trimmed).
       expect(() =>
-        signer.sign_offchain_message("turq-admin:v1", ts, "hello"),
+        signer.sign_offchain_message("turq-admin:v1", ts, "POST\n/api/v1/freeze\nnonce-1"),
+      ).toThrow(/reserved admin domain/i);
+      expect(() =>
+        signer.sign_offchain_message(" TURQ-ADMIN:v2 ", ts, "hello"),
       ).toThrow(/reserved admin domain/i);
 
       signer.lock();
@@ -202,24 +212,5 @@ describe("turq-crypto WASM inside extension bundle", () => {
       seedSigner.lock();
       seedSigner.free();
     }
-
-    expect(() =>
-      wasm_sign_offchain_message(
-        created.vault_json,
-        TEST_PASSPHRASE,
-        "turq-admin:v1",
-        ts,
-        "POST\n/api/v1/freeze\nnonce-1",
-      ),
-    ).toThrow(/reserved admin domain/i);
-    expect(() =>
-      wasm_sign_offchain_message(
-        created.vault_json,
-        TEST_PASSPHRASE,
-        " TURQ-ADMIN:v2 ",
-        ts,
-        "hello",
-      ),
-    ).toThrow(/reserved admin domain/i);
   }, 20_000);
 });
