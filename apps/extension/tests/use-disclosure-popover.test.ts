@@ -4,19 +4,34 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
-  bindDisclosurePopoverEvents,
-  getDisclosurePopoverProps,
-  getDisclosureTriggerProps,
-  useDisclosurePopover,
-  type DisclosureEventTarget,
+  bindPopoverFallbackPositioning,
+  computeAnchoredPopoverPosition,
+  hideNativePopover,
+  showNativePopover,
+  type FallbackPopoverElement,
+  type FallbackWindowLike,
+  type PopoverRectLike,
 } from "@turq/wallet-ui";
 
-function createFakeEventTarget(): DisclosureEventTarget & {
+function createFakePopoverElement(rect: PopoverRectLike): FallbackPopoverElement & {
   dispatch(type: string, event: Record<string, unknown>): void;
   listenerCount(type: string): number;
+  showPopover: ReturnType<typeof vi.fn>;
+  hidePopover: ReturnType<typeof vi.fn>;
 } {
   const listeners = new Map<string, Set<EventListener>>();
+  let isOpen = false;
   return {
+    style: {
+      position: "",
+      inset: "",
+      margin: "",
+      top: "",
+      right: "",
+      bottom: "",
+      left: "",
+    },
+    getBoundingClientRect: () => rect,
     addEventListener(type: string, listener: EventListener) {
       let set = listeners.get(type);
       if (!set) {
@@ -28,6 +43,15 @@ function createFakeEventTarget(): DisclosureEventTarget & {
     removeEventListener(type: string, listener: EventListener) {
       listeners.get(type)?.delete(listener);
     },
+    matches(selector: string) {
+      return selector === ":popover-open" ? isOpen : false;
+    },
+    showPopover: vi.fn(() => {
+      isOpen = true;
+    }),
+    hidePopover: vi.fn(() => {
+      isOpen = false;
+    }),
     dispatch(type: string, event: Record<string, unknown>) {
       for (const listener of [...(listeners.get(type) ?? [])]) {
         listener(event as unknown as Event);
@@ -39,145 +63,173 @@ function createFakeEventTarget(): DisclosureEventTarget & {
   };
 }
 
-function TestDisclosureMenu({ initialOpen }: { initialOpen: boolean }) {
-  const { open, containerRef, triggerProps, popoverProps } = useDisclosurePopover({
-    id: "extension-account-menu",
-    initialOpen,
-  });
+function createFakeWindow(
+  width: number,
+  height: number,
+): FallbackWindowLike & {
+  dispatch(type: string): void;
+  listenerCount(type: string): number;
+} {
+  const listeners = new Map<string, Set<EventListener>>();
+  return {
+    innerWidth: width,
+    innerHeight: height,
+    addEventListener(type: string, listener: EventListener) {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      listeners.get(type)?.delete(listener);
+    },
+    dispatch(type: string) {
+      for (const listener of [...(listeners.get(type) ?? [])]) {
+        listener({ type } as Event);
+      }
+    },
+    listenerCount(type: string) {
+      return listeners.get(type)?.size ?? 0;
+    },
+  };
+}
 
+function TestExtensionNativeMenu({ open }: { open: boolean }) {
   return React.createElement(
     "div",
-    { ref: containerRef },
-    React.createElement("button", { ...triggerProps, "aria-label": "Account menu" }, "Account"),
-    open
-      ? React.createElement(
-          "div",
-          popoverProps,
-          React.createElement("a", { href: "https://example.com" }, "Explorer"),
-          React.createElement("button", { type: "button" }, "Copy"),
-        )
-      : null,
+    null,
+    React.createElement(
+      "button",
+      {
+        id: "extension-account-menu-trigger",
+        type: "button",
+        popoverTarget: "extension-account-menu-popover",
+        "aria-controls": "extension-account-menu-popover",
+        "aria-expanded": open,
+        "aria-label": "Account menu",
+      },
+      "Account",
+    ),
+    React.createElement(
+      "div",
+      {
+        id: "extension-account-menu-popover",
+        popover: "auto",
+        role: "region",
+        "aria-labelledby": "extension-account-menu-trigger",
+      },
+      React.createElement("a", { href: "https://example.com" }, "Explorer"),
+      React.createElement("button", { type: "button" }, "Copy"),
+    ),
   );
 }
 
-describe("useDisclosurePopover (extension)", () => {
-  it("exposes matching aria-expanded, aria-controls, role='region', and aria-labelledby attributes", () => {
-    const closedHtml = renderToStaticMarkup(
-      React.createElement(TestDisclosureMenu, { initialOpen: false }),
+describe("Native disclosure popover (extension)", () => {
+  it("exposes always-mounted popover='auto' with popovertarget and matching ARIA attributes", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TestExtensionNativeMenu, { open: false }),
     );
-    expect(closedHtml).toContain('id="extension-account-menu-trigger"');
-    expect(closedHtml).toContain('aria-expanded="false"');
-    expect(closedHtml).toContain('aria-controls="extension-account-menu-popover"');
-    expect(closedHtml).not.toContain('id="extension-account-menu-popover"');
-    expect(closedHtml).not.toContain('aria-haspopup="menu"');
+    expect(html).toContain('id="extension-account-menu-trigger"');
+    expect(html).toMatch(/popovertarget="extension-account-menu-popover"/i);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="extension-account-menu-popover"');
+    expect(html).toContain('id="extension-account-menu-popover"');
+    expect(html).toContain('popover="auto"');
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-labelledby="extension-account-menu-trigger"');
+    expect(html).not.toContain('role="menu"');
+    expect(html).not.toContain('role="menuitem"');
+    expect(html).not.toContain('aria-haspopup="menu"');
 
-    const openHtml = renderToStaticMarkup(
-      React.createElement(TestDisclosureMenu, { initialOpen: true }),
-    );
-    expect(openHtml).toContain('aria-expanded="true"');
-    expect(openHtml).toContain('aria-controls="extension-account-menu-popover"');
-    expect(openHtml).toContain('id="extension-account-menu-popover"');
-    expect(openHtml).toContain('role="region"');
-    expect(openHtml).toContain('aria-labelledby="extension-account-menu-trigger"');
-    expect(openHtml).not.toContain('role="menu"');
-    expect(openHtml).not.toContain('role="menuitem"');
-
-    const triggerIndex = openHtml.indexOf('id="extension-account-menu-trigger"');
-    const popoverIndex = openHtml.indexOf('id="extension-account-menu-popover"');
+    const triggerIndex = html.indexOf('id="extension-account-menu-trigger"');
+    const popoverIndex = html.indexOf('id="extension-account-menu-popover"');
     expect(triggerIndex).toBeGreaterThan(-1);
     expect(popoverIndex).toBeGreaterThan(triggerIndex);
   });
 
-  it("builds consistent trigger and popover props", () => {
-    const onClick = vi.fn();
-    const triggerProps = getDisclosureTriggerProps({
-      triggerId: "ext-t-1",
-      popoverId: "ext-p-1",
-      open: true,
-      onClick,
-    });
-    const popoverProps = getDisclosurePopoverProps({
-      popoverId: "ext-p-1",
-      triggerId: "ext-t-1",
-    });
-
-    expect(triggerProps["aria-expanded"]).toBe(true);
-    expect(triggerProps["aria-controls"]).toBe(popoverProps.id);
-    expect(popoverProps.role).toBe("region");
-    expect(popoverProps["aria-labelledby"]).toBe(triggerProps.id);
+  it("keeps popup fallback placement within 360x600 extension popup bounds", () => {
+    const pos = computeAnchoredPopoverPosition(
+      { top: 12, right: 346, bottom: 44, left: 226, width: 120, height: 32 },
+      { top: 0, right: 256, bottom: 360, left: 0, width: 256, height: 360 },
+      { width: 360, height: 600 },
+    );
+    expect(pos.top).toBe(52);
+    expect(pos.left).toBe(90);
+    expect(pos.left + 256).toBeLessThanOrEqual(360 - 8);
+    expect(pos.top + 360).toBeLessThanOrEqual(600 - 8);
   });
 
-  it("dismisses on Escape, prevents default, and restores focus to trigger", () => {
-    const eventTarget = createFakeEventTarget();
-    const triggerFocus = vi.fn();
-    let open = true;
+  it("skips JS inline positioning when CSS Anchor Positioning is supported", () => {
+    const popover = createFakePopoverElement({
+      top: 0,
+      right: 256,
+      bottom: 300,
+      left: 0,
+      width: 256,
+      height: 300,
+    });
+    const trigger = {
+      getBoundingClientRect: () => ({
+        top: 12,
+        right: 346,
+        bottom: 44,
+        left: 226,
+        width: 120,
+        height: 32,
+      }),
+    };
+    const win = createFakeWindow(360, 600);
+    const onOpenChange = vi.fn();
 
-    const cleanup = bindDisclosurePopoverEvents({
-      eventTarget,
-      container: { contains: () => true },
-      onEscape: () => {
-        open = false;
-        triggerFocus();
-      },
-      onOutsidePointerDown: () => {
-        open = false;
-      },
+    const cleanup = bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      win,
+      supportsAnchorPositioning: () => true,
+      onOpenChange,
     });
 
-    const preventDefault = vi.fn();
-    eventTarget.dispatch("keydown", { key: "Enter", preventDefault });
-    expect(open).toBe(true);
-    expect(triggerFocus).not.toHaveBeenCalled();
-
-    eventTarget.dispatch("keydown", { key: "Escape", preventDefault });
-    expect(open).toBe(false);
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(triggerFocus).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    expect(eventTarget.listenerCount("keydown")).toBe(0);
-    expect(eventTarget.listenerCount("pointerdown")).toBe(0);
-    expect(eventTarget.listenerCount("mousedown")).toBe(0);
-  });
-
-  it("dismisses on outside click without trapping focus and ignores inside clicks", () => {
-    const eventTarget = createFakeEventTarget();
-    const insideNode = {} as Node;
-    const outsideNode = {} as Node;
-    const triggerFocus = vi.fn();
-    const onOutside = vi.fn();
-
-    const cleanup = bindDisclosurePopoverEvents({
-      eventTarget,
-      container: { contains: (node) => node === insideNode },
-      onEscape: () => {
-        triggerFocus();
-      },
-      onOutsidePointerDown: onOutside,
-    });
-
-    eventTarget.dispatch("pointerdown", { target: insideNode });
-    eventTarget.dispatch("mousedown", { target: insideNode });
-    expect(onOutside).not.toHaveBeenCalled();
-    expect(triggerFocus).not.toHaveBeenCalled();
-
-    eventTarget.dispatch("pointerdown", { target: outsideNode });
-    expect(onOutside).toHaveBeenCalledTimes(1);
-    expect(triggerFocus).not.toHaveBeenCalled();
-
-    eventTarget.dispatch("mousedown", { target: outsideNode });
-    expect(onOutside).toHaveBeenCalledTimes(2);
-    expect(triggerFocus).not.toHaveBeenCalled();
+    popover.dispatch("beforetoggle", { newState: "open" });
+    popover.dispatch("toggle", { newState: "open" });
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(popover.style.top).toBe("");
+    expect(popover.style.inset).toBe("");
+    expect(win.listenerCount("resize")).toBe(0);
+    expect(win.listenerCount("scroll")).toBe(0);
 
     cleanup();
   });
 
-  it("ensures extension AccountMenu removes invalid ARIA menu roles and uses useDisclosurePopover", () => {
+  it("hides popover and restores focus to trigger on action dismissal", () => {
+    const popover = createFakePopoverElement({
+      top: 0,
+      right: 256,
+      bottom: 300,
+      left: 0,
+      width: 256,
+      height: 300,
+    });
+    const focus = vi.fn();
+    showNativePopover(popover);
+    hideNativePopover(popover, {
+      getBoundingClientRect: () => ({ top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 }),
+      focus,
+    });
+    expect(popover.hidePopover).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("ensures extension AccountMenu uses native popover='auto' without useDisclosurePopover or z-50 clipping", () => {
     const source = readFileSync(
       resolve(__dirname, "../../../packages/wallet-ui/src/components/account-menu.tsx"),
       "utf8",
     );
-    expect(source).toContain("useDisclosurePopover");
+    expect(source).toContain('popover="auto"');
+    expect(source).toContain("popoverTarget={popoverId}");
+    expect(source).not.toContain("useDisclosurePopover");
+    expect(source).not.toContain("z-50");
     expect(source).not.toContain('role="menu"');
     expect(source).not.toContain('role="menuitem"');
     expect(source).not.toContain('aria-haspopup="menu"');

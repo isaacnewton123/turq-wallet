@@ -31,8 +31,9 @@ describe("Extension ToastViewport", () => {
     );
 
     expect(html).toMatch(
-      /<section[^>]*role="region"[^>]*data-testid="toast-viewport"[^>]*aria-label="Notifications"/,
+      /<section[^>]*popover="manual"[^>]*role="region"[^>]*data-testid="toast-viewport"[^>]*aria-label="Notifications"/,
     );
+    expect(html).not.toContain("z-[70]");
     expect(html).toMatch(
       /<div[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"[^>]*data-testid="toast-live-polite"[^>]*class="sr-only"/,
     );

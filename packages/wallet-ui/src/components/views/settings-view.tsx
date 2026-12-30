@@ -19,8 +19,15 @@ import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
 import { CompactCheckbox, CompactTextButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { PasswordInput } from "../password-input";
 import { TechDetails } from "../tech-details";
-import { useTurqTheme } from "../theme-toggle";
+import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
+
+const THEME_OPTIONS: ReadonlyArray<{ value: TurqThemePreference; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 5, label: "5m" },
@@ -32,6 +39,7 @@ const AUTO_LOCK_OPTIONS = [
 export function SettingsView() {
   const { navigation, extension, services } = usePlatformAdapter();
   const autoLockGroupName = useId();
+  const themeGroupName = useId();
   const {
     surface,
     isCompact,
@@ -82,7 +90,7 @@ export function SettingsView() {
   const [rpcUrlInput, setRpcUrlInput] = useState(() => endpointsApi?.getCached().rpcUrl ?? "");
   const [endpointBusy, setEndpointBusy] = useState(false);
 
-  const { theme, toggleTheme } = useTurqTheme();
+  const { preference, systemTheme, setTheme } = useTurqTheme();
 
   useEffect(() => {
     if (!connectedSitesApi) return;
@@ -248,20 +256,47 @@ export function SettingsView() {
 
       {/* Preferences & Session */}
       <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6"}`}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
             <p className="text-xs text-muted">
-              {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
+              {preference === "system"
+                ? `System (Currently ${systemTheme})`
+                : preference === "dark"
+                  ? "Deep slate dark"
+                  : "Porcelain light"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            {theme === "dark" ? "Light mode" : "Dark mode"}
-          </button>
+          <fieldset className="min-w-0 border-0 p-0">
+            <legend className="sr-only">Appearance theme</legend>
+            <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+              {THEME_OPTIONS.map((opt) => {
+                const active = preference === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    data-testid={`theme-option-${opt.value}`}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                      active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={themeGroupName}
+                      value={opt.value}
+                      checked={active}
+                      aria-label={
+                        opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label
+                      }
+                      onChange={() => setTheme(opt.value)}
+                      className="sr-only"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">
@@ -420,7 +455,14 @@ export function SettingsView() {
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-2.5">
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSetMaxPerTx(false);
+          }}
+          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-2.5"
+        >
           <FormField
             id="max-pertx-input"
             label="Spending limit in XLM"
@@ -432,8 +474,10 @@ export function SettingsView() {
               <input
                 {...props}
                 ref={maxPerTxRef}
+                name="maxPerTx"
                 type="text"
                 inputMode="decimal"
+                enterKeyHint="done"
                 value={maxPerTxInput}
                 onChange={(e) => {
                   setMaxPerTxInput(e.target.value);
@@ -446,8 +490,7 @@ export function SettingsView() {
             )}
           </FormField>
           <button
-            type="button"
-            onClick={() => void handleSetMaxPerTx(false)}
+            type="submit"
             className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:px-5"
           >
             Set limit
@@ -459,7 +502,7 @@ export function SettingsView() {
           >
             Remove limit
           </button>
-        </div>
+        </form>
       </section>
 
       {/* Recovery Phrase Backup */}
@@ -493,14 +536,17 @@ export function SettingsView() {
             <label htmlFor="reveal-passphrase" className="sr-only">
               Enter your password to reveal recovery phrase
             </label>
-            <input
+            <PasswordInput
               id="reveal-passphrase"
-              type="password"
+              name="current-password"
+              autoComplete="current-password"
+              enterKeyHint="done"
               value={revealPassphrase}
               onChange={(e) => setRevealPassphrase(e.target.value)}
               placeholder="Enter password to view your 24 words"
               required
-              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-2.5"
+              wrapperClassName="min-w-0 w-full sm:flex-1"
+              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-2.5"
             />
             <button
               type="submit"
@@ -558,9 +604,13 @@ export function SettingsView() {
                   </label>
                   <input
                     id="settings-api-url"
+                    name="apiUrl"
                     type="url"
                     value={apiUrlInput}
                     onChange={(e) => setApiUrlInput(e.target.value)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
                     required
                     className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
@@ -574,9 +624,13 @@ export function SettingsView() {
                   </label>
                   <input
                     id="settings-rpc-url"
+                    name="rpcUrl"
                     type="url"
                     value={rpcUrlInput}
                     onChange={(e) => setRpcUrlInput(e.target.value)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="done"
                     required
                     className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
                   />
@@ -674,6 +728,7 @@ export function SettingsView() {
                 <input
                   {...props}
                   ref={rotatePkHexRef}
+                  name="rotatePkHex"
                   type="text"
                   value={rotatePkHex}
                   onChange={(e) => {
@@ -681,6 +736,9 @@ export function SettingsView() {
                     clearError("rotatePkHex");
                   }}
                   placeholder="3,904 hex chars (1,952 bytes)"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="done"
                   className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted sm:px-3.5 ${
                     errors.rotatePkHex ? "border-danger" : "border-input-border"
                   }`}

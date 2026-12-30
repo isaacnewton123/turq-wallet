@@ -4,14 +4,17 @@ import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 export type TurqTheme = "dark" | "light";
+export type TurqThemePreference = "system" | "light" | "dark";
 
 const THEME_STORAGE_KEY = "turq_theme";
 const THEME_CHANGE_EVENT = "turq-theme-change";
+const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
 interface BrowserStorageLike {
   local?: {
     get: (key: string) => Promise<Record<string, unknown>>;
     set: (items: Record<string, unknown>) => Promise<void>;
+    remove?: (key: string) => Promise<void>;
   };
   onChanged?: {
     addListener: (
@@ -28,43 +31,118 @@ function getExtensionStorage(): BrowserStorageLike | undefined {
   return g.browser?.storage;
 }
 
+function parseThemePreference(value: unknown): TurqThemePreference {
+  return value === "light" || value === "dark" ? value : "system";
+}
+
+export function getSystemTheme(): TurqTheme {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return "light";
+  }
+  return window.matchMedia(DARK_MEDIA_QUERY).matches ? "dark" : "light";
+}
+
+function readMetaPreference(): TurqThemePreference {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+    return "system";
+  }
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const content = meta?.getAttribute("content")?.trim().toLowerCase();
+  if (content === "dark") return "dark";
+  if (content === "light") return "light";
+  return "system";
+}
+
+export function applyColorScheme(pref: TurqThemePreference): void {
+  if (typeof document === "undefined") return;
+  const content = pref === "system" ? "light dark" : pref;
+  const metas =
+    typeof document.querySelectorAll === "function"
+      ? Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="color-scheme"]'))
+      : [];
+  const [first, ...rest] = metas;
+  if (first) {
+    first.setAttribute("content", content);
+    for (const extra of rest) {
+      extra.remove();
+    }
+    return;
+  }
+  const existing =
+    typeof document.querySelector === "function"
+      ? document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+      : null;
+  if (existing) {
+    existing.setAttribute("content", content);
+    return;
+  }
+  if (document.head && typeof document.createElement === "function") {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "color-scheme");
+    meta.setAttribute("content", content);
+    document.head.appendChild(meta);
+  }
+}
+
+function syncLocalStorage(pref: TurqThemePreference): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (pref === "system") {
+      window.localStorage.removeItem(THEME_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
 function subscribeTheme(callback: () => void): () => void {
   if (typeof window === "undefined") {
     return () => {};
   }
   const onChange = () => callback();
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== THEME_STORAGE_KEY) return;
+    const nextPref = parseThemePreference(event.newValue);
+    applyColorScheme(nextPref);
+    callback();
+  };
   window.addEventListener(THEME_CHANGE_EVENT, onChange);
-  window.addEventListener("storage", onChange);
+  window.addEventListener("storage", onStorage);
+
+  const mediaQuery =
+    typeof window.matchMedia === "function" ? window.matchMedia(DARK_MEDIA_QUERY) : null;
+  const onMediaChange = () => {
+    // Never clear a user-pinned override when OS schedule switches schemes.
+    callback();
+  };
+  mediaQuery?.addEventListener("change", onMediaChange);
+
   const extStorage = getExtensionStorage();
   const onExtStorage = (changes: Record<string, { newValue?: unknown }>, area: string) => {
     if (area === "local" && changes[THEME_STORAGE_KEY]) {
-      const next = changes[THEME_STORAGE_KEY].newValue === "light" ? "light" : "dark";
-      applyThemeClass(next);
+      const nextPref = parseThemePreference(changes[THEME_STORAGE_KEY].newValue);
+      applyColorScheme(nextPref);
+      syncLocalStorage(nextPref);
       callback();
     }
   };
   if (extStorage?.onChanged) {
     extStorage.onChanged.addListener(onExtStorage);
   }
+
   return () => {
     window.removeEventListener(THEME_CHANGE_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
+    window.removeEventListener("storage", onStorage);
+    mediaQuery?.removeEventListener("change", onMediaChange);
     if (extStorage?.onChanged) {
       extStorage.onChanged.removeListener(onExtStorage);
     }
   };
 }
 
-export function applyThemeClass(next: TurqTheme) {
-  if (typeof document === "undefined") return;
-  if (next === "dark") {
-    document.documentElement.classList.add("dark");
-  } else {
-    document.documentElement.classList.remove("dark");
-  }
-}
-
-export function initThemeFromStorage() {
+export function initThemeFromStorage(): void {
   if (typeof window === "undefined") return;
   let saved: string | null = null;
   try {
@@ -72,59 +150,63 @@ export function initThemeFromStorage() {
   } catch {
     // Ignore storage errors
   }
-  applyThemeClass(saved === "light" ? "light" : "dark");
+  applyColorScheme(parseThemePreference(saved));
   const extStorage = getExtensionStorage();
   if (extStorage?.local) {
     void extStorage.local.get(THEME_STORAGE_KEY).then((res) => {
-      const val = res[THEME_STORAGE_KEY];
-      if (val === "light" || val === "dark") {
-        applyThemeClass(val);
-        try {
-          window.localStorage.setItem(THEME_STORAGE_KEY, val);
-        } catch {
-          // Ignore
-        }
-        window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
-      }
+      const nextPref = parseThemePreference(res[THEME_STORAGE_KEY]);
+      applyColorScheme(nextPref);
+      syncLocalStorage(nextPref);
+      window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
     });
   }
 }
 
-function getThemeSnapshot(): TurqTheme {
-  if (typeof document === "undefined") return "dark";
-  return document.documentElement.classList.contains("dark") ? "dark" : "light";
+function getThemeSnapshotKey(): string {
+  return `${readMetaPreference()}:${getSystemTheme()}`;
 }
 
-function getServerThemeSnapshot(): TurqTheme {
-  return "dark";
+function getServerThemeSnapshotKey(): string {
+  return "system:light";
 }
 
 export function useTurqTheme(): {
   theme: TurqTheme;
+  preference: TurqThemePreference;
+  systemTheme: TurqTheme;
   toggleTheme: () => void;
-  setTheme: (next: TurqTheme) => void;
+  setTheme: (next: TurqThemePreference) => void;
 } {
-  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+  const snapshot = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshotKey,
+    getServerThemeSnapshotKey,
+  );
+  const [rawPref, rawSystem] = snapshot.split(":") as [TurqThemePreference, TurqTheme];
+  const preference = rawPref;
+  const systemTheme = rawSystem;
+  const theme: TurqTheme = preference === "system" ? systemTheme : preference;
 
-  const setTheme = (next: TurqTheme) => {
-    applyThemeClass(next);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage errors in restricted contexts
-    }
+  const setTheme = (next: TurqThemePreference) => {
+    applyColorScheme(next);
+    syncLocalStorage(next);
     const extStorage = getExtensionStorage();
     if (extStorage?.local) {
-      void extStorage.local.set({ [THEME_STORAGE_KEY]: next });
+      if (next === "system") {
+        void extStorage.local.remove?.(THEME_STORAGE_KEY);
+      } else {
+        void extStorage.local.set({ [THEME_STORAGE_KEY]: next });
+      }
     }
     window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
   };
 
   const toggleTheme = () => {
-    setTheme(theme === "dark" ? "light" : "dark");
+    const target: TurqTheme = theme === "dark" ? "light" : "dark";
+    setTheme(target === systemTheme ? "system" : target);
   };
 
-  return { theme, toggleTheme, setTheme };
+  return { theme, preference, systemTheme, toggleTheme, setTheme };
 }
 
 export function ThemeToggle({ className = "" }: { className?: string }) {

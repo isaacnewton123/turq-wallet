@@ -68,7 +68,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
 
   useEffect(() => {
+    const controller = new AbortController();
+    let rafId: number | null = null;
+
     const measure = () => {
+      rafId = null;
+      if (controller.signal.aborted) return;
       const candidates = document.querySelectorAll(step.selector);
       for (const el of candidates) {
         const r = el.getBoundingClientRect();
@@ -85,13 +90,27 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       setTargetRect(null);
     };
 
-    const raf = window.requestAnimationFrame(measure);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    scheduleMeasure();
+    window.addEventListener("resize", scheduleMeasure, {
+      passive: true,
+      signal: controller.signal,
+    });
+    window.addEventListener("scroll", scheduleMeasure, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
     return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
+      controller.abort();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     };
   }, [step.selector]);
 
@@ -103,7 +122,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       {targetRect && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] transition-[top,left,width,height] duration-150"
+          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight] motion-safe:transition-[top,left,width,height] motion-safe:duration-150"
           style={{
             top: Math.max(4, targetRect.top - pad),
             left: Math.max(4, targetRect.left - pad),
@@ -120,7 +139,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         describedBy="wallet-tour-description"
         focusKey={stepIdx}
         testId="wallet-tour-card"
-        className={`surface-sheet pointer-events-auto fixed z-50 border-primary/40 ${
+        className={`surface-sheet pointer-events-auto fixed border-primary/40 ${
           isCompact
             ? "inset-x-3 bottom-20 p-4"
             : "bottom-20 right-4 w-[min(22rem,calc(100vw-2rem))] p-5 md:bottom-6 md:right-6"

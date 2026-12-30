@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Account,
   Address,
@@ -20,6 +20,7 @@ import {
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
   inspectSorobanTransactionXdr,
+  simulateRawRpc,
 } from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -606,5 +607,35 @@ describe("inspectSorobanTransactionEnvelopeXdr", () => {
     expect(res.data.outerInvocation.args).toEqual(['"init"']);
     expect(res.data.outerInvocation.createContractDetails?.deployerAddress).toBe(WALLET_C);
     expect(res.data.outerInvocation.createContractDetails?.wasmHashHex).toBe("ab".repeat(32));
+  });
+});
+
+describe("simulateRawRpc timeout guard", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("attaches a bounded AbortSignal to Soroban RPC simulateTransaction requests", async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_input, init) => {
+      seenSignal = init?.signal;
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            latestLedger: 12345,
+            minResourceFee: "1000",
+            results: [{ auth: [] }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const result = await simulateRawRpc("https://soroban-testnet.stellar.org", "AAAA", "record");
+    expect(result.latestLedger).toBe(12345);
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    expect(seenSignal?.aborted).toBe(false);
   });
 });

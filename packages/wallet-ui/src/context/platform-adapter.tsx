@@ -2,6 +2,7 @@
 
 import type { xdr } from "@stellar/stellar-sdk";
 import type { SignedOffchainMessageResult } from "@turq/wallet-core/crypto/worker-protocol";
+import type { QrMatrix } from "@turq/wallet-core/qr";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import {
   ACCOUNT_MENU_SR_LABEL,
@@ -337,6 +338,7 @@ export interface PlatformServicesAdapter {
     getWebAppUrl: () => string;
   };
   qr: {
+    generateQrMatrix: (text: string) => Promise<QrMatrix>;
     generateQrSvg: (text: string) => Promise<string>;
   };
   agentPrompt: {
@@ -428,6 +430,10 @@ const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
 };
 
 const DEFAULT_QR_SERVICE: PlatformServicesAdapter["qr"] = {
+  generateQrMatrix: async (text: string) => {
+    const { generateQrMatrix } = await import("@turq/wallet-core/qr");
+    return generateQrMatrix(text);
+  },
   generateQrSvg: async (text: string) => {
     const { generateQrSvg } = await import("@turq/wallet-core/qr");
     return generateQrSvg(text);

@@ -29,48 +29,35 @@
 }
 
 :root {
-  --surface: #f4f7fa;
-  --card: #ffffff;
-  --well: #ebf0f5;
-  --container-high: #e0e8f0;
-  --hairline: #d6e0ea;
-  --input-border: #6b7c8e;
-  --ink: #0f172a;
-  --muted: #516173;
-  --primary: #0369a1;
-  --on-primary: #ffffff;
-  --secondary-container: #e0f2fe;
-  --on-secondary-container: #075985;
-  --accent: #059669;
-  --success: #047857;
-  --caution: #92400e;
-  --danger: #b91c1c;
-  --danger-container: #fee2e2;
-  --on-danger-container: #991b1b;
-  --tab-active: #ffffff;
+  color-scheme: light dark;
+  --surface: light-dark(#f4f7fa, #0a0e14);
+  --card: light-dark(#ffffff, #10161f);
+  --well: light-dark(#ebf0f5, #161e29);
+  --container-high: light-dark(#e0e8f0, #1e2836);
+  --hairline: light-dark(#d6e0ea, #222e3d);
+  --input-border: light-dark(#6b7c8e, #64748b);
+  --ink: light-dark(#0f172a, #eef3f7);
+  --muted: light-dark(#516173, #8fa3b8);
+  --primary: light-dark(#0369a1, #38bdf8);
+  --on-primary: light-dark(#ffffff, #062133);
+  --secondary-container: light-dark(#e0f2fe, #0c2c42);
+  --on-secondary-container: light-dark(#075985, #7dd3fc);
+  --accent: light-dark(#059669, #34d399);
+  --success: light-dark(#047857, #34d399);
+  --caution: light-dark(#92400e, #f59e0b);
+  --danger: light-dark(#b91c1c, #f87171);
+  --danger-container: light-dark(#fee2e2, #38181b);
+  --on-danger-container: light-dark(#991b1b, #fecaca);
+  --tab-active: light-dark(#ffffff, #1d2735);
   --pulse-scroll-pad-top: 5rem;
 }
 
-.dark {
-  --surface: #0a0e14;
-  --card: #10161f;
-  --well: #161e29;
-  --container-high: #1e2836;
-  --hairline: #222e3d;
-  --input-border: #64748b;
-  --ink: #eef3f7;
-  --muted: #8fa3b8;
-  --primary: #38bdf8;
-  --on-primary: #062133;
-  --secondary-container: #0c2c42;
-  --on-secondary-container: #7dd3fc;
-  --accent: #34d399;
-  --success: #34d399;
-  --caution: #f59e0b;
-  --danger: #f87171;
-  --danger-container: #38181b;
-  --on-danger-container: #fecaca;
-  --tab-active: #1d2735;
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
 }
 
 @theme inline {
@@ -130,4 +117,25 @@
   border-radius: 1.5rem;
   border: 1px solid var(--hairline);
   background-color: var(--card);
+}
+
+input:user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: var(--danger);
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(1rem, 1em);
+  }
+}
+
+@media (forced-colors: active) {
+  .pulse-sheet {
+    background-color: Canvas;
+    border: 1px solid ButtonBorder;
+  }
 }
