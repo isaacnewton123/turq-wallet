@@ -1,4 +1,5 @@
-import { SkipLink, WalletProvider } from "@turq/wallet-ui";
+import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
+import { SkipLink } from "@turq/wallet-ui/skip-link";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";

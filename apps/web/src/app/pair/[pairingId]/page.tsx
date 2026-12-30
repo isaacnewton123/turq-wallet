@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AgentPairView } from "@turq/wallet-ui";
+import { AgentPairView } from "@turq/wallet-ui/views/agent-pair-view";
 
 export const metadata: Metadata = {
   title: "Pair Assistant",

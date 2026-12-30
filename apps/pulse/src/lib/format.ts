@@ -3,7 +3,7 @@ import {
   formatStroopsExact,
   parseUnits7ToStroops as parseCoreUnits7ToStroops,
   truncateStrKey,
-} from "@turq/wallet-core";
+} from "@turq/wallet-core/stroops-format";
 
 export function parseUnits7ToStroops(raw: string): bigint {
   return parseCoreUnits7ToStroops(raw.trim().replace(/,/g, ""));

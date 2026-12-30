@@ -542,9 +542,9 @@ export function AgentsView() {
               className={`surface-sheet min-w-0 space-y-3 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
             >
               <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
-              <div className="divide-y divide-hairline text-xs">
+              <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
                 {historyApprovals.map((item) => (
-                  <div
+                  <li
                     key={item.approval_id}
                     data-testid={`history-approval-${item.approval_id}`}
                     className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
@@ -564,13 +564,14 @@ export function AgentsView() {
                           className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                         >
                           Receipt
+                          <span className="sr-only"> for {item.summary}</span>
                           <ExternalLink className="h-3 w-3" aria-hidden="true" />
                         </a>
                       )}
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
           )}
         </div>

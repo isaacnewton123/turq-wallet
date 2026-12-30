@@ -1,13 +1,13 @@
 "use client";
 
+import { AddressPill } from "@turq/wallet-ui/address-pill";
+import { BrandLogo } from "@turq/wallet-ui/brand-logo";
+import { useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
+import { ThemeToggle } from "@turq/wallet-ui/theme-toggle";
 import {
-  AddressPill,
-  BrandLogo,
-  ThemeToggle,
   WalletShell as SharedWalletShell,
-  useWalletAuth,
   type WalletShellLazyComponents,
-} from "@turq/wallet-ui";
+} from "@turq/wallet-ui/wallet-shell";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";

@@ -3,7 +3,9 @@
 import { ArrowLeft, Bot, Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { ReviewCard, compactTextLinkClassName, useWalletActions } from "@turq/wallet-ui";
+import { compactTextLinkClassName } from "@turq/wallet-ui/compact-target";
+import { useWalletActions } from "@turq/wallet-ui/context/wallet-context";
+import { ReviewCard } from "@turq/wallet-ui/review-card";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 
 const emptySubscribe = () => () => {};

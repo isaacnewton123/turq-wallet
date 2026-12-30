@@ -1,5 +1,7 @@
 import "@/assets/globals.css";
-import { SkipLink, WalletProvider, initThemeFromStorage } from "@turq/wallet-ui";
+import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
+import { SkipLink } from "@turq/wallet-ui/skip-link";
+import { initThemeFromStorage } from "@turq/wallet-ui/theme-toggle";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";

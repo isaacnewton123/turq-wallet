@@ -382,13 +382,13 @@ export function PortfolioView() {
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-hairline">
+                <ul className="list-none m-0 p-0 divide-y divide-hairline">
                   {activityRows.map((row) => {
                     const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
                     const prefix =
                       row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
                     return (
-                      <div
+                      <li
                         key={row.id}
                         data-testid="activity-row"
                         className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 sm:gap-4 sm:py-3.5"
@@ -421,6 +421,7 @@ export function PortfolioView() {
                                   className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                                 >
                                   Receipt
+                                  <span className="sr-only"> for {row.summary}</span>
                                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                 </a>
                               )}
@@ -442,10 +443,10 @@ export function PortfolioView() {
                             {services.stroops.friendlyApprovalStatus(row.status)}
                           </p>
                         </div>
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               ))}
           </div>
         </div>

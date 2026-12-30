@@ -9,7 +9,7 @@ import {
   type SessionSeedMetadata,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
-import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
 import type { ConnectedSiteRecord, DappApprovalParams, DappRpcMethod, PendingDappApproval } from "@/lib/extension-types";
 
 const SESSION_ENVELOPE_KEY = "turq_session_envelope_v1";

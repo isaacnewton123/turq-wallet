@@ -9,8 +9,8 @@
     "lint": "eslint --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run",
-    "test:e2e": "e2e run",
-    "test": "vitest run && e2e run",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "test": "vitest run && node scripts/run-e2e.mjs",
     "mock:stellar": "node scripts/mock-stellar.mjs"
   },
   "dependencies": {

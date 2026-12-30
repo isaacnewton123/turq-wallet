@@ -1,4 +1,6 @@
-import { SkipLink, WalletShell, useWalletAuth } from "@turq/wallet-ui";
+import { useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
+import { SkipLink } from "@turq/wallet-ui/skip-link";
+import { WalletShell } from "@turq/wallet-ui/wallet-shell";
 import { Maximize2, PanelRightOpen } from "lucide-react";
 import { useExtensionRouter } from "@/context/router-context";
 import {
