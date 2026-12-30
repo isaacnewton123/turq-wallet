@@ -21,6 +21,7 @@ jobs:
   frontend-format:
     name: Frontend Format Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +47,7 @@ jobs:
   changes:
     name: Detect Changed Areas
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       wallet_core: ${{ steps.filter.outputs.wallet_core }}
@@ -207,6 +209,7 @@ jobs:
         needs.changes.outputs.rust_artifacts_cached != 'true'
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -297,6 +300,8 @@ jobs:
             target/wasm32v1-none/release/turq_pulse.wasm
             packages/wallet-core/wasm/
             target/debug/turq-server
+          if-no-files-found: error
+          retention-days: 7
 
   rust-lint-and-test:
     name: Rust Lint, Unit & Browser WASM Tests
@@ -305,6 +310,7 @@ jobs:
       needs.changes.outputs.rust == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -377,6 +383,7 @@ jobs:
       needs.changes.outputs.workspace_js == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -421,6 +428,7 @@ jobs:
         needs.changes.outputs.ci_config == 'true'
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/web
@@ -589,6 +597,7 @@ jobs:
         needs.changes.outputs.ci_config == 'true'
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -673,6 +682,7 @@ jobs:
       needs.changes.outputs.pulse == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -710,6 +720,7 @@ jobs:
       needs.changes.outputs.docs == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       MINT_VERSION: "4.3.206"
     defaults:
@@ -739,6 +750,7 @@ jobs:
   ci-status:
     name: CI Status
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       - frontend-format
       - changes
