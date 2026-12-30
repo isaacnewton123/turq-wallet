@@ -9,10 +9,6 @@ export const wasm_derive_public_identity: (a: number, b: number, c: number, d: n
 export const wasm_export_mnemonic: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasm_generate_mnemonic: (a: number) => void;
 export const wasm_import_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-export const wasm_sign_admin_proof: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
-export const wasm_sign_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number) => void;
-export const wasm_sign_soroban_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
-export const wasm_unlock_vault: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
 export const wasmunlockedsigner_clear_seed: (a: number) => void;
 export const wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;

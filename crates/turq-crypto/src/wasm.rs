@@ -62,14 +62,6 @@ fn unlock_seed_and_keypair(
     Ok((vault, seed, keypair))
 }
 
-fn unlock_keypair(
-    vault_json: &str,
-    passphrase: &str,
-) -> Result<(EncryptedVault, TurqKeypair), JsValue> {
-    let (vault, _seed, keypair) = unlock_seed_and_keypair(vault_json, passphrase)?;
-    Ok((vault, keypair))
-}
-
 struct UnlockedSignerState {
     keypair: TurqKeypair,
     c_address: String,
@@ -320,83 +312,11 @@ pub fn wasm_import_wallet(
     serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-/// Decrypts the encrypted vault and returns the public identity metadata without exposing the mnemonic.
-#[wasm_bindgen]
-pub fn wasm_unlock_vault(vault_json: &str, passphrase: &str) -> Result<String, JsValue> {
-    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
-    let out = PublicIdentityResult::from_keypair(&keypair, vault.c_address);
-    serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
-}
-
 /// Decrypts the encrypted vault and reveals the 24-word backup phrase after passphrase verification.
 #[wasm_bindgen]
 pub fn wasm_export_mnemonic(vault_json: &str, passphrase: &str) -> Result<String, JsValue> {
     let (_vault, mnemonic) = decrypt_vault(vault_json, passphrase)?;
     Ok(mnemonic.phrase().to_owned())
-}
-
-/// Signs a 32-byte Soroban `signature_payload` hex under `turq:soroban-auth:v1`, returning hex `signature`.
-#[wasm_bindgen]
-pub fn wasm_sign_soroban_auth(
-    vault_json: &str,
-    passphrase: &str,
-    signature_payload_hex: &str,
-) -> Result<String, JsValue> {
-    let payload: [u8; 32] = decode_fixed(
-        signature_payload_hex,
-        "expected 32-byte signature_payload hex",
-    )?;
-    let (_vault, keypair) = unlock_keypair(vault_json, passphrase)?;
-    let sig = keypair
-        .sign_soroban_auth_payload(&payload)
-        .map_err(to_js_error)?;
-    Ok(hex::encode(sig))
-}
-
-/// Signs an off-chain message under `turq:message:v1`, returning hex `signature`.
-#[wasm_bindgen]
-pub fn wasm_sign_offchain_message(
-    vault_json: &str,
-    passphrase: &str,
-    domain: &str,
-    timestamp_unix_secs: u64,
-    message_utf8: &str,
-) -> Result<String, JsValue> {
-    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
-    let sig = keypair
-        .sign_offchain_message(
-            domain,
-            &vault.c_address,
-            timestamp_unix_secs,
-            message_utf8.as_bytes(),
-        )
-        .map_err(to_js_error)?;
-    Ok(hex::encode(sig))
-}
-
-/// Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
-#[wasm_bindgen]
-pub fn wasm_sign_admin_proof(
-    vault_json: &str,
-    passphrase: &str,
-    timestamp_unix_secs: u64,
-    http_method: &str,
-    canonical_path_and_query: &str,
-    raw_body_utf8: &str,
-    nonce: &str,
-) -> Result<String, JsValue> {
-    let (vault, keypair) = unlock_keypair(vault_json, passphrase)?;
-    let sig = sign_admin_proof(
-        &keypair,
-        &vault.c_address,
-        timestamp_unix_secs,
-        http_method,
-        canonical_path_and_query,
-        raw_body_utf8.as_bytes(),
-        nonce,
-    )
-    .map_err(to_js_error)?;
-    Ok(hex::encode(sig))
 }
 
 /// Computes the canonical 32-byte off-chain message digest (`Turq Signed Message`) as hex.
