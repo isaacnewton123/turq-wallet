@@ -44,7 +44,7 @@ export default function AgentSetupOverviewPage() {
           </p>
           <p
             data-testid="agent-setup-overview-prompt"
-            className="font-mono text-xs leading-relaxed text-primary break-words [overflow-wrap:anywhere]"
+            className="font-mono text-xs leading-relaxed text-primary wrap-anywhere"
           >
             {promptText}
           </p>

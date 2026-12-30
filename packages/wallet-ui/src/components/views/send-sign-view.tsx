@@ -12,6 +12,7 @@ import {
   useFormErrors,
   type FieldErrors,
 } from "../form-field";
+import { StatusMessage } from "../status-message";
 
 const AMOUNT_PRESETS = [
   { label: "25%", pct: 25 },
@@ -305,12 +306,22 @@ export function SendSignView() {
               </div>
               <ChevronRight className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             </button>
-          ) : (
-            <div className="rounded-2xl bg-well p-4 text-center text-xs text-muted sm:p-5">
-              No tokens matched &ldquo;{trimmedSearch}&rdquo;. Try another symbol or paste a valid{" "}
-              <code className="font-mono text-ink">C…</code> contract address.
-            </div>
-          )}
+          ) : null}
+
+          <StatusMessage
+            debounceMs={300}
+            messageKey={
+              filteredTokens.length === 0 && !searchMatchesCustomCAddress ? trimmedSearch : null
+            }
+            className="rounded-2xl bg-well p-4 text-center text-xs text-muted sm:p-5"
+          >
+            {filteredTokens.length === 0 && !searchMatchesCustomCAddress ? (
+              <>
+                No tokens matched &ldquo;{trimmedSearch}&rdquo;. Try another symbol or paste a valid{" "}
+                <code className="font-mono text-ink">C…</code> contract address.
+              </>
+            ) : null}
+          </StatusMessage>
 
           <div className="border-t border-hairline pt-2.5 sm:pt-3">
             <button

@@ -18,6 +18,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./review-card";
+import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -126,14 +127,14 @@ export function FullReviewScaffold({
           <BrandLogo size={isCompact ? 28 : 32} showWordmark={false} />
           {statusBadge && <div className="mt-2 sm:mt-2.5">{statusBadge}</div>}
           <h1
-            className={`font-semibold tracking-tight text-ink break-words [overflow-wrap:anywhere] ${
+            className={`font-semibold tracking-tight text-ink wrap-anywhere ${
               isCompact ? "mt-2.5 text-lg sm:text-xl" : "mt-3 text-xl sm:text-2xl"
             }`}
           >
             {title}
           </h1>
           {subtitle && (
-            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted break-words [overflow-wrap:anywhere] sm:mt-1.5">
+            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
               {subtitle}
             </p>
           )}
@@ -342,7 +343,7 @@ function FullTxApprovalInner({
       </div>
 
       <ReviewSummaryWell>
-        <p className="py-2.5 text-xs font-medium text-ink break-words [overflow-wrap:anywhere] sm:py-3 sm:text-sm">
+        <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
           {target.summary}
         </p>
         <ReviewRow label="Action" value={target.method} mono />
@@ -369,11 +370,9 @@ function FullTxApprovalInner({
         </ReviewWarningBox>
       )}
 
-      {simLoading && (
-        <p className="text-center text-xs text-muted">
-          Checking transaction details on Stellar Testnet…
-        </p>
-      )}
+      <StatusMessage className="text-center text-xs text-muted">
+        {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
+      </StatusMessage>
 
       {simError && (
         <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>

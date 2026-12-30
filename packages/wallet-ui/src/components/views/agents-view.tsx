@@ -497,7 +497,7 @@ export function AgentsView() {
                     >
                       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-ink break-words [overflow-wrap:anywhere]">
+                          <p className="text-sm font-semibold text-ink wrap-anywhere">
                             {item.summary}
                           </p>
                           <p className="mt-1 text-xs tabular-nums text-muted">
@@ -549,7 +549,7 @@ export function AgentsView() {
                     data-testid={`history-approval-${item.approval_id}`}
                     className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <span className="min-w-0 flex-1 font-medium text-ink break-words [overflow-wrap:anywhere]">
+                    <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
                       {item.summary}
                     </span>
                     <div className="flex shrink-0 items-center gap-2.5">
@@ -721,7 +721,7 @@ export function AgentsView() {
               <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
                 <code
                   data-testid="agent-setup-prompt"
-                  className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary break-words [overflow-wrap:anywhere]"
+                  className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary wrap-anywhere"
                   translate="no"
                 >
                   {oneLinePrompt}

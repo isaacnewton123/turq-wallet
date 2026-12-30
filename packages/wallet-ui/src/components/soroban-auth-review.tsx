@@ -51,7 +51,7 @@ function InvocationSubtree({
             {inv.args.length > 0 && (
               <ol className="mt-1.5 space-y-0.5 font-mono text-[10px] text-muted">
                 {inv.args.map((arg, argIdx) => (
-                  <li key={argIdx} className="break-words [overflow-wrap:anywhere]">
+                  <li key={argIdx} className="wrap-anywhere">
                     <span className="text-muted/75">#{argIdx + 1}:</span>{" "}
                     <span className="text-ink">{arg}</span>
                   </li>
@@ -146,7 +146,7 @@ function TxAuthEntryCard({
           </div>
           <ol className="mt-1.5 max-h-32 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
             {rootInvocation.args.map((arg, idx) => (
-              <li key={idx} className="break-words [overflow-wrap:anywhere]">
+              <li key={idx} className="wrap-anywhere">
                 <span className="text-muted">#{idx + 1}:</span> {arg}
               </li>
             ))}

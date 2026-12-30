@@ -2,8 +2,6 @@ import { encodeConnectPayload } from "@turq/wallet-core/turq-connect";
 import { STELLAR_TESTNET_PASSPHRASE, getWebWalletUrl } from "./constants";
 import type { TurqAccount, TurqSignedTransaction } from "../vite-env";
 
-export { encodeConnectPayload };
-
 export type WalletConnectionMode = "extension" | "web";
 
 export function isExtensionInstalled(): boolean {

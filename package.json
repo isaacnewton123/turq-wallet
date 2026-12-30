@@ -8,6 +8,7 @@
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
     "ui:lint": "pnpm --filter @turq/wallet-ui lint",
     "ui:typecheck": "pnpm --filter @turq/wallet-ui typecheck",
+    "ui:test": "pnpm --filter @turq/wallet-ui test",
     "web:lint": "pnpm --filter turq-wallet-web lint",
     "web:typecheck": "pnpm --filter turq-wallet-web typecheck",
     "web:test": "pnpm --filter turq-wallet-web test:unit",

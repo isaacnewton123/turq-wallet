@@ -410,11 +410,11 @@ export default function App() {
               href={stellarExpertContractUrl(pulseContractId)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="View TurqPulse contract on StellarExpert"
               className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-[11px] text-muted transition-colors hover:text-ink sm:inline-flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
               <span>{truncateAddress(pulseContractId, 5, 4)}</span>
+              <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
 
@@ -436,12 +436,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void handleCopyAddress()}
-                  aria-label="Copy connected wallet address"
                   data-testid="pulse-connected-address"
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
                 >
                   <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
                   <span>{truncateAddress(account.cAddress, 4, 4)}</span>
+                  <span className="sr-only">{" Copy connected wallet address"}</span>
                   {copiedAddr ? (
                     <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
                   ) : (

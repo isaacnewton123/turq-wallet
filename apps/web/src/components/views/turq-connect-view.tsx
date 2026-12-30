@@ -488,14 +488,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                   <UnverifiedAppSummaryNote summary={activeRequest.summary} />
                 )
               : activeRequest.summary && (
-                  <p className="py-3 text-xs font-medium text-ink break-words [overflow-wrap:anywhere]">
+                  <p className="py-3 text-xs font-medium text-ink wrap-anywhere">
                     {activeRequest.summary}
                   </p>
                 )}
             {activeRequest.message && (
               <div className="min-w-0 py-3">
                 <span className="text-muted">Message</span>
-                <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
+                <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
                   {activeRequest.message}
                 </pre>
               </div>
