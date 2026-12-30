@@ -1,0 +1,14 @@
+packages/wallet-core/wasm/
+pnpm-lock.yaml
+.next/
+out/
+dist/
+build/
+.output/
+.wxt/
+.e2e/
+target/
+node_modules/
+SUBMISSION.md
+VIDEO_SCRIPT.md
+.stitch/

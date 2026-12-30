@@ -1,6 +1,7 @@
 # AGENTS.md: Turq MCP Integration & Repository Engineering Guide
 
 This guide serves two audiences:
+
 1. **External AI Agents & MCP Client Integrators** connecting safely to a user's post-quantum Stellar wallet via **Turq MCP**.
 2. **Codebase Contributors** building, testing, and auditing the Turq monorepo.
 
@@ -74,16 +75,16 @@ TURQ_AGENT_TOKEN="turq_tok_REPLACE_WITH_SCOPED_TOKEN" cargo run -p turq-agent-de
 
 All amounts are denominated in **stroops** (`1 XLM = 10,000,000 stroops`, `10^7`) as base-10 integer strings to prevent floating-point precision loss. See [docs/mcp-protocol.md](./docs/mcp-protocol.md) for complete JSON input/output schemas.
 
-| Tool Name | Mode | Required Scope | Purpose |
-| :--- | :--- | :--- | :--- |
-| `turq_get_wallet_overview` | Read-only | `read:balances` | Returns the bound `C...` Smart Account address, deployment state, XLM/SAC balances, and frozen status. |
-| `turq_get_policy_status` | Read-only | `read:policy` | Returns token scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, and token expiry. |
-| `turq_audit_classic_account` | Read-only | `read:audit` | Audits any classic `G...` address for Ed25519 exposure, signers/thresholds, asset compliance flags (`clawback`, `auth_required`), and migration readiness. |
-| `turq_list_dapps` | Read-only | `read:dapps` | Lists curated Stellar ecosystem and live Testnet Soroban dApps (`TurqPulse`, SACs, DeFi, Oracles) with contract IDs and method specs. |
-| `turq_propose_transfer` | State-proposing | `propose:transfer` | Validates policy limits, simulates on Stellar RPC, attaches risk flags, queues an approval request, and returns `approval_id` + `approval_url`. |
-| `turq_propose_contract_call` | State-proposing | `propose:contract_call` | Validates contract allowlist and budget, simulates an external Soroban invocation, and queues it for human ML-DSA-65 approval. |
-| `turq_get_approval_status` | Read-only | `read:activity` | Polls an `approval_id` for state transitions (`PENDING_APPROVAL`, `SUBMITTING`, `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `FAILED_ONCHAIN`, `CANCELLED_BY_FREEZE`) and `tx_hash`. |
-| `turq_list_recent_activity` | Read-only | `read:activity` | Returns recent agent proposals, approvals, rejections, and settled Testnet transaction hashes. |
+| Tool Name                    | Mode            | Required Scope          | Purpose                                                                                                                                                                            |
+| :--------------------------- | :-------------- | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `turq_get_wallet_overview`   | Read-only       | `read:balances`         | Returns the bound `C...` Smart Account address, deployment state, XLM/SAC balances, and frozen status.                                                                             |
+| `turq_get_policy_status`     | Read-only       | `read:policy`           | Returns token scopes, per-tx cap, 24h rolling spent/remaining budget, allowlists, and token expiry.                                                                                |
+| `turq_audit_classic_account` | Read-only       | `read:audit`            | Audits any classic `G...` address for Ed25519 exposure, signers/thresholds, asset compliance flags (`clawback`, `auth_required`), and migration readiness.                         |
+| `turq_list_dapps`            | Read-only       | `read:dapps`            | Lists curated Stellar ecosystem and live Testnet Soroban dApps (`TurqPulse`, SACs, DeFi, Oracles) with contract IDs and method specs.                                              |
+| `turq_propose_transfer`      | State-proposing | `propose:transfer`      | Validates policy limits, simulates on Stellar RPC, attaches risk flags, queues an approval request, and returns `approval_id` + `approval_url`.                                    |
+| `turq_propose_contract_call` | State-proposing | `propose:contract_call` | Validates contract allowlist and budget, simulates an external Soroban invocation, and queues it for human ML-DSA-65 approval.                                                     |
+| `turq_get_approval_status`   | Read-only       | `read:activity`         | Polls an `approval_id` for state transitions (`PENDING_APPROVAL`, `SUBMITTING`, `APPROVED_SETTLED`, `REJECTED`, `EXPIRED`, `FAILED_ONCHAIN`, `CANCELLED_BY_FREEZE`) and `tx_hash`. |
+| `turq_list_recent_activity`  | Read-only       | `read:activity`         | Returns recent agent proposals, approvals, rejections, and settled Testnet transaction hashes.                                                                                     |
 
 ---
 
@@ -106,20 +107,20 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Monorepo Boundaries
 
-| Workspace Path | Language / Runtime | Responsibility |
-| :--- | :--- | :--- |
-| `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`) | Post-quantum `CustomAccountInterface` verifying ML-DSA-65 via Protocol 30 (`CAP-0087`) |
-| `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`) | Deterministic `C...` deployment from `SHA-256("turq:account:v1" \|\| pk)` |
-| `contracts/turq-pulse` | Rust (`#![no_std]`, `wasm32v1-none`) | On-chain savings vault and post-quantum attestation contract |
-| `crates/turq-crypto` | Rust (native + `wasm32-unknown-unknown`) | BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-256-GCM vault, `zeroize` |
-| `crates/turq-types` | Rust | Shared policy, audit, error, and approval domain models |
-| `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server |
-| `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising full agent flow |
-| `packages/wallet-core` | TypeScript (`@turq/wallet-core`) | Shared types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker, and `turq-crypto` WASM bindings |
-| `packages/wallet-ui` | TypeScript (React, `@turq/wallet-ui`) | Shared wallet views, review components, `WalletProvider`, and `PlatformAdapterProvider` boundary for web and extension |
-| `apps/web` | TypeScript (Next.js App Router) | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI |
-| `apps/extension` | TypeScript (WXT + React + Vite) | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider |
-| `apps/pulse` | TypeScript (React + Vite) | Standalone TurqPulse XLM and USDC savings vault dApp (`https://pulse.turqwallet.xyz`) |
+| Workspace Path           | Language / Runtime                       | Responsibility                                                                                                         |
+| :----------------------- | :--------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `contracts/turq-account` | Rust (`#![no_std]`, `wasm32v1-none`)     | Post-quantum `CustomAccountInterface` verifying ML-DSA-65 via Protocol 30 (`CAP-0087`)                                 |
+| `contracts/turq-factory` | Rust (`#![no_std]`, `wasm32v1-none`)     | Deterministic `C...` deployment from `SHA-256("turq:account:v1" \|\| pk)`                                              |
+| `contracts/turq-pulse`   | Rust (`#![no_std]`, `wasm32v1-none`)     | On-chain savings vault and post-quantum attestation contract                                                           |
+| `crates/turq-crypto`     | Rust (native + `wasm32-unknown-unknown`) | BIP-39, HKDF-SHA256, ML-DSA-65, Argon2id/AES-256-GCM vault, `zeroize`                                                  |
+| `crates/turq-types`      | Rust                                     | Shared policy, audit, error, and approval domain models                                                                |
+| `crates/turq-server`     | Rust (`tokio`, `axum`, `rmcp`, `sqlx`)   | Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server                                          |
+| `crates/turq-agent-demo` | Rust                                     | Standalone terminal MCP client exercising full agent flow                                                              |
+| `packages/wallet-core`   | TypeScript (`@turq/wallet-core`)         | Shared types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker, and `turq-crypto` WASM bindings          |
+| `packages/wallet-ui`     | TypeScript (React, `@turq/wallet-ui`)    | Shared wallet views, review components, `WalletProvider`, and `PlatformAdapterProvider` boundary for web and extension |
+| `apps/web`               | TypeScript (Next.js App Router)          | Standalone consumer Web Wallet (dark & light themes) and `turq-crypto` WASM UI                                         |
+| `apps/extension`         | TypeScript (WXT + React + Vite)          | Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox) with `window.turq` provider                       |
+| `apps/pulse`             | TypeScript (React + Vite)                | Standalone TurqPulse XLM and USDC savings vault dApp (`https://pulse.turqwallet.xyz`)                                  |
 
 ### Non-Negotiable Cryptographic & Security Invariants
 
@@ -140,7 +141,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Pre-Commit Verification Gate
 
-Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`:
+Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged `.ts`, `.tsx`, `.mjs`, `.js`, `.json`, `.css`, `.yml`, `.yaml`, `.md`, and `.mdx` files, and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`:
 
 ```bash
 pnpm install
@@ -161,6 +162,7 @@ wasm-pack test --headless --chrome crates/turq-crypto
 
 # 4. Formatting and strict static analysis (zero warnings)
 cargo fmt --all -- --check
+pnpm format:check # auto-format with: pnpm format
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 
@@ -177,22 +179,22 @@ cd mintlify && mint validate && mint broken-links
 
 #### Path-Scoped CI Job Matrix
 
-`.github/workflows/ci.yml` always runs the lightweight `changes` job and the final `ci-status` aggregator gate (`if: always()`), and scopes the heavy CI jobs to the monorepo areas touched by each pull request or `main` push:
+`.github/workflows/ci.yml` always runs the lightweight `changes` job, the standalone `frontend-format` (`pnpm format:check`) job, and the final `ci-status` aggregator gate (`if: always()`), and scopes the heavy CI jobs to the monorepo areas touched by each pull request or `main` push:
 
-| Changed Paths (`changes` output) | CI Jobs Triggered | Matching Local Verification Steps |
-| :--- | :--- | :--- |
-| `contracts/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` (`rust`) | `rust-build-artifacts`, `rust-lint-and-test`, `web-wallet`, `extension-e2e` | Steps 1–4 (Rust, Soroban, WASM) plus `apps/web` & `apps/extension` checks in Step 5 |
-| `packages/wallet-core/**` (`wallet_core`) | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse` | Steps 1–4 (for `turq-crypto` WASM / `turq-server` artifacts) plus all Step 5 workspace checks |
-| `packages/wallet-ui/**` (`wallet_ui`) | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e` | `packages/wallet-ui`, `apps/web`, and `apps/extension` checks in Step 5 (with fresh WASM/server artifacts from Steps 1 & 3) |
-| `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (`workspace_js`) | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse` | All Step 5 frontend workspace checks |
-| `apps/web/**` (`web`) | `rust-build-artifacts`, `web-wallet` | `apps/web` lint, typecheck, unit, build, and E2E commands in Step 5 |
-| `apps/extension/**` (`extension`) | `rust-build-artifacts`, `extension-e2e` | `apps/extension` commands in Step 5 |
-| `apps/pulse/**` (`pulse`) | `pulse` | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build` |
-| `mintlify/**` (`docs`) | `docs` | Step 6 (`cd mintlify && mint validate && mint broken-links`) |
-| `.github/workflows/ci.yml` (`ci_config`) or missing `push` base history | All 7 jobs (`rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) | Full Pre-Commit Verification Gate (Steps 1–6) |
-| Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`) | `changes` and `ci-status` only (heavy jobs skipped) | Verify Markdown/links as appropriate |
+| Changed Paths (`changes` output)                                                                                     | CI Jobs Triggered                                                                                                            | Matching Local Verification Steps                                                                                           |
+| :------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` (`rust`)                                                     | `rust-build-artifacts`, `rust-lint-and-test`, `web-wallet`, `extension-e2e`                                                  | Steps 1–4 (Rust, Soroban, WASM) plus `apps/web` & `apps/extension` checks in Step 5                                         |
+| `packages/wallet-core/**` (`wallet_core`)                                                                            | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`                                            | Steps 1–4 (for `turq-crypto` WASM / `turq-server` artifacts) plus all Step 5 workspace checks                               |
+| `packages/wallet-ui/**` (`wallet_ui`)                                                                                | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`                                                     | `packages/wallet-ui`, `apps/web`, and `apps/extension` checks in Step 5 (with fresh WASM/server artifacts from Steps 1 & 3) |
+| `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (`workspace_js`)                                             | `rust-build-artifacts`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`                                            | All Step 5 frontend workspace checks                                                                                        |
+| `apps/web/**` (`web`)                                                                                                | `rust-build-artifacts`, `web-wallet`                                                                                         | `apps/web` lint, typecheck, unit, build, and E2E commands in Step 5                                                         |
+| `apps/extension/**` (`extension`)                                                                                    | `rust-build-artifacts`, `extension-e2e`                                                                                      | `apps/extension` commands in Step 5                                                                                         |
+| `apps/pulse/**` (`pulse`)                                                                                            | `pulse`                                                                                                                      | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build`                                                   |
+| `mintlify/**` (`docs`)                                                                                               | `docs`                                                                                                                       | Step 6 (`cd mintlify && mint validate && mint broken-links`)                                                                |
+| `.github/workflows/ci.yml` (`ci_config`) or missing `push` base history                                              | All 7 jobs (`rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) | Full Pre-Commit Verification Gate (Steps 1–6)                                                                               |
+| Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`) | `changes` and `ci-status` only (heavy jobs skipped)                                                                          | Verify Markdown/links as appropriate                                                                                        |
 
-`ci-status` passes only when every upstream job (`changes`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) finishes with `success` or `skipped`, and fails on any `failure` or `cancelled` result.
+`ci-status` passes only when every upstream job (`frontend-format`, `changes`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) finishes with `success` or `skipped`, and fails on any `failure` or `cancelled` result.
 
 ### Extension Release Flow & Artifact Verification
 

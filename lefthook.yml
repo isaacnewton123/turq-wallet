@@ -4,6 +4,15 @@ pre-commit:
     rust-fmt:
       glob: "*.rs"
       run: cargo fmt --all -- --check
+    frontend-fmt:
+      glob: "*.{ts,tsx,mjs,js,json,css,yml,yaml,md,mdx}"
+      exclude:
+        - "packages/wallet-core/wasm/**"
+        - "pnpm-lock.yaml"
+        - "SUBMISSION.md"
+        - "VIDEO_SCRIPT.md"
+        - ".stitch/**"
+      run: pnpm exec prettier --check {staged_files}
     wallet-core-lint:
       root: "packages/wallet-core/"
       glob: "*.{ts,tsx,js,mjs}"
