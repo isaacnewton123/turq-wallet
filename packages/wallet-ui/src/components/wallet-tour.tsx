@@ -139,7 +139,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         describedBy="wallet-tour-description"
         focusKey={stepIdx}
         testId="wallet-tour-card"
-        className={`surface-sheet pointer-events-auto fixed z-50 border-primary/40 ${
+        className={`surface-sheet pointer-events-auto fixed border-primary/40 ${
           isCompact
             ? "inset-x-3 bottom-20 p-4"
             : "bottom-20 right-4 w-[min(22rem,calc(100vw-2rem))] p-5 md:bottom-6 md:right-6"
