@@ -2,8 +2,13 @@
 
 import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformNavigation } from "../context/platform-adapter";
+import {
+  useWalletActions,
+  useWalletAuth,
+  useWalletData,
+  useWalletUi,
+} from "../context/wallet-context";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { StatusBanner } from "./status-banner";
@@ -48,26 +53,161 @@ export interface WalletShellProps {
   components?: Partial<WalletShellLazyComponents>;
 }
 
+function FullActionModalHost({
+  FullTxApprovalView,
+  FullPauseApprovalView,
+}: {
+  FullTxApprovalView: ComponentType;
+  FullPauseApprovalView: ComponentType;
+}) {
+  const { modalTarget, freezeModalOpen } = useWalletUi();
+  return (
+    <Suspense fallback={null}>
+      {modalTarget?.mode === "user" && <FullTxApprovalView />}
+      {freezeModalOpen && <FullPauseApprovalView />}
+    </Suspense>
+  );
+}
+
+function FullActionHidingContainer({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const { modalTarget, freezeModalOpen } = useWalletUi();
+  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
+  return (
+    <div
+      hidden={showingFullAction}
+      aria-hidden={showingFullAction || undefined}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+}
+
+function ShellMain({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
+  const { modalTarget, freezeModalOpen } = useWalletUi();
+  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
+  return (
+    <main
+      id={showingFullAction ? undefined : "main-workspace"}
+      tabIndex={-1}
+      className={className}
+    >
+      {children}
+    </main>
+  );
+}
+
+function OverlayModalHost({
+  ReceiveModal,
+  WalletTour,
+}: {
+  ReceiveModal: ComponentType;
+  WalletTour: ComponentType;
+}) {
+  const { receiveModalOpen, tourOpen } = useWalletUi();
+  return (
+    <Suspense fallback={null}>
+      {receiveModalOpen && <ReceiveModal />}
+      {tourOpen && <WalletTour />}
+    </Suspense>
+  );
+}
+
+function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
+  const { pendingCount } = useWalletData();
+  if (pendingCount <= 0) return null;
+  if (variant === "desktop") {
+    return (
+      <span
+        data-testid="nav-pending-badge"
+        className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary"
+      >
+        {pendingCount}
+      </span>
+    );
+  }
+  return (
+    <span className="absolute right-2.5 top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-on-primary sm:right-3 sm:top-1">
+      {pendingCount}
+    </span>
+  );
+}
+
+function ShellStatusBanners() {
+  const { Link } = usePlatformNavigation();
+  const { accountInfo, pendingCount } = useWalletData();
+  const { openFreezeModal } = useWalletActions();
+  const isFrozen = accountInfo?.is_frozen ?? false;
+
+  if (!isFrozen && pendingCount <= 0) return null;
+
+  return (
+    <>
+      {isFrozen && (
+        <StatusBanner
+          tone="alert"
+          className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
+            <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+              Wallet paused. Outgoing transfers and AI assistants are disabled.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={openFreezeModal}
+            className="shrink-0 self-start rounded-full bg-danger px-3.5 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
+          >
+            Unpause wallet
+          </button>
+        </StatusBanner>
+      )}
+
+      {pendingCount > 0 && (
+        <StatusBanner
+          tone="status"
+          className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-caution sm:gap-2.5">
+            <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
+              {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
+              confirmation
+            </span>
+          </div>
+          <Link
+            href="/agents"
+            className="shrink-0 self-start rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
+          >
+            Review
+          </Link>
+        </StatusBanner>
+      )}
+    </>
+  );
+}
+
 export function WalletShell({
   children,
   isFullScreenRoute = false,
   headerActions,
   components,
 }: WalletShellProps) {
-  const { navigation } = usePlatformAdapter();
-  const {
-    surface,
-    isCompact,
-    status,
-    accountInfo,
-    pendingCount,
-    modalTarget,
-    freezeModalOpen,
-    receiveModalOpen,
-    onboardingCompletePending,
-    tourOpen,
-    openFreezeModal,
-  } = useWallet();
+  const navigation = usePlatformNavigation();
+  const { surface, isCompact, status, onboardingCompletePending } = useWalletAuth();
 
   const FullPauseApprovalView = components?.FullPauseApprovalView ?? DefaultFullPauseApprovalView;
   const FullTxApprovalView = components?.FullTxApprovalView ?? DefaultFullTxApprovalView;
@@ -77,18 +217,15 @@ export function WalletShell({
 
   const Link = navigation.Link;
   const pathname = navigation.pathname;
-  const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
 
   if (isFullScreenRoute) {
     return (
       <>
-        <Suspense fallback={null}>
-          {modalTarget?.mode === "user" && <FullTxApprovalView />}
-          {freezeModalOpen && <FullPauseApprovalView />}
-        </Suspense>
-        <div hidden={showingFullAction} aria-hidden={showingFullAction || undefined}>
-          {children}
-        </div>
+        <FullActionModalHost
+          FullTxApprovalView={FullTxApprovalView}
+          FullPauseApprovalView={FullPauseApprovalView}
+        />
+        <FullActionHidingContainer>{children}</FullActionHidingContainer>
       </>
     );
   }
@@ -119,18 +256,14 @@ export function WalletShell({
     return <UnlockScreen />;
   }
 
-  const isFrozen = accountInfo?.is_frozen ?? false;
-
   return (
     <>
-      <Suspense fallback={null}>
-        {modalTarget?.mode === "user" && <FullTxApprovalView />}
-        {freezeModalOpen && <FullPauseApprovalView />}
-      </Suspense>
+      <FullActionModalHost
+        FullTxApprovalView={FullTxApprovalView}
+        FullPauseApprovalView={FullPauseApprovalView}
+      />
 
-      <div
-        hidden={showingFullAction}
-        aria-hidden={showingFullAction || undefined}
+      <FullActionHidingContainer
         className={`flex flex-col bg-surface text-ink ${
           surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-screen"
         }`}
@@ -166,14 +299,7 @@ export function WalletShell({
                       }`}
                     >
                       <span>{item.label}</span>
-                      {item.href === "/agents" && pendingCount > 0 && (
-                        <span
-                          data-testid="nav-pending-badge"
-                          className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary"
-                        >
-                          {pendingCount}
-                        </span>
-                      )}
+                      {item.href === "/agents" && <NavPendingBadge variant="desktop" />}
                     </Link>
                   );
                 })}
@@ -187,9 +313,7 @@ export function WalletShell({
           </div>
         </header>
 
-        <main
-          id={showingFullAction ? undefined : "main-workspace"}
-          tabIndex={-1}
+        <ShellMain
           className={`mx-auto flex w-full min-w-0 flex-1 flex-col ${
             surface === "popup"
               ? "turq-scroll gap-4 overflow-y-auto px-3.5 pb-4 pt-4"
@@ -198,50 +322,9 @@ export function WalletShell({
                 : "max-w-[960px] gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
           }`}
         >
-          {isFrozen && (
-            <StatusBanner
-              tone="alert"
-              className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
-                <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
-                  Wallet paused. Outgoing transfers and AI assistants are disabled.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={openFreezeModal}
-                className="shrink-0 self-start rounded-full bg-danger px-3.5 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
-              >
-                Unpause wallet
-              </button>
-            </StatusBanner>
-          )}
-
-          {pendingCount > 0 && (
-            <StatusBanner
-              tone="status"
-              className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-2 text-caution sm:gap-2.5">
-                <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">
-                  {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
-                  confirmation
-                </span>
-              </div>
-              <Link
-                href="/agents"
-                className="shrink-0 self-start rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:self-auto sm:px-4"
-              >
-                Review
-              </Link>
-            </StatusBanner>
-          )}
-
+          <ShellStatusBanners />
           <div className="w-full min-w-0">{children}</div>
-        </main>
+        </ShellMain>
 
         <nav
           aria-label={isCompact ? "Wallet navigation" : "Mobile wallet navigation"}
@@ -266,22 +349,15 @@ export function WalletShell({
                 >
                   <Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
                   <span className="truncate">{item.label}</span>
-                  {item.href === "/agents" && pendingCount > 0 && (
-                    <span className="absolute right-2.5 top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-on-primary sm:right-3 sm:top-1">
-                      {pendingCount}
-                    </span>
-                  )}
+                  {item.href === "/agents" && <NavPendingBadge variant="mobile" />}
                 </Link>
               );
             })}
           </div>
         </nav>
 
-        <Suspense fallback={null}>
-          {receiveModalOpen && <ReceiveModal />}
-          {tourOpen && <WalletTour />}
-        </Suspense>
-      </div>
+        <OverlayModalHost ReceiveModal={ReceiveModal} WalletTour={WalletTour} />
+      </FullActionHidingContainer>
     </>
   );
 }

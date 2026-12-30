@@ -2,7 +2,7 @@
 
 import { useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useOptionalPlatformAdapter } from "../context/platform-adapter";
+import { useOptionalPlatformServices } from "../context/platform-adapter";
 import { useDialogFocus } from "../lib/use-dialog-focus";
 
 export { useDialogFocus } from "../lib/use-dialog-focus";
@@ -34,8 +34,8 @@ export function AccessibleDialog({
   backdropClassName,
   testId,
 }: AccessibleDialogProps) {
-  const adapter = useOptionalPlatformAdapter();
-  const isCompact = adapter?.surface.isCompact ?? false;
+  const platform = useOptionalPlatformServices();
+  const isCompact = platform?.surface.isCompact ?? false;
   const resolvedBackdropClassName =
     backdropClassName ??
     `fixed inset-0 z-50 flex items-center justify-center bg-black/65 ${isCompact ? "p-3" : "p-4"} overscroll-contain`;

@@ -2,7 +2,7 @@
 
 import { KeyRound, Maximize2, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { usePlatformServices } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
@@ -10,7 +10,7 @@ import { CompactTextButton } from "./compact-target";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
-  const { extension, services } = usePlatformAdapter();
+  const { extension, services } = usePlatformServices();
   const { surface, isCompact, identity, unlock, wipeVault } = useWallet();
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);

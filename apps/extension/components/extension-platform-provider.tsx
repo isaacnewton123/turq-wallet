@@ -192,31 +192,41 @@ export function ExtensionPlatformProvider({
 }) {
   const { pathname, searchParams, fullPath, push, replace } = useExtensionRouter();
 
+  const surfaceAdapter = useMemo<PlatformAdapter["surface"]>(
+    () => ({
+      surface,
+      isCompact: surface === "popup" || surface === "sidepanel",
+    }),
+    [surface],
+  );
+
+  const navigation = useMemo<PlatformAdapter["navigation"]>(
+    () => ({
+      pathname,
+      searchParams,
+      fullPath,
+      params: {},
+      push,
+      replace,
+      Link: ExtensionLink,
+      approvalHref: (approvalId: string) => `/approve?id=${encodeURIComponent(approvalId)}`,
+      pairingHref: (pairingId: string, code?: string) =>
+        code
+          ? `/pair?id=${encodeURIComponent(pairingId)}&code=${encodeURIComponent(code)}`
+          : `/pair?id=${encodeURIComponent(pairingId)}`,
+    }),
+    [pathname, searchParams, fullPath, push, replace],
+  );
+
   const adapter = useMemo<PlatformAdapter>(
     () => ({
-      navigation: {
-        pathname,
-        searchParams,
-        fullPath,
-        params: {},
-        push,
-        replace,
-        Link: ExtensionLink,
-        approvalHref: (approvalId: string) => `/approve?id=${encodeURIComponent(approvalId)}`,
-        pairingHref: (pairingId: string, code?: string) =>
-          code
-            ? `/pair?id=${encodeURIComponent(pairingId)}&code=${encodeURIComponent(code)}`
-            : `/pair?id=${encodeURIComponent(pairingId)}`,
-      },
-      surface: {
-        surface,
-        isCompact: surface === "popup" || surface === "sidepanel",
-      },
+      navigation,
+      surface: surfaceAdapter,
       assets: EXTENSION_ASSETS,
       extension: EXTENSION_BRIDGE,
       services: EXTENSION_SERVICES,
     }),
-    [pathname, searchParams, fullPath, push, replace, surface],
+    [navigation, surfaceAdapter],
   );
 
   return <PlatformAdapterProvider adapter={adapter}>{children}</PlatformAdapterProvider>;

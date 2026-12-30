@@ -183,7 +183,7 @@ export function WebPlatformProvider({ children }: { children: React.ReactNode })
   const rawParams = useParams();
   const router = useRouter();
 
-  const adapter = useMemo<PlatformAdapter>(() => {
+  const navigation = useMemo<PlatformAdapter["navigation"]>(() => {
     const query = searchParams.toString();
     const fullPath = query ? `${pathname}?${query}` : pathname;
     const params: Record<string, string | undefined> = {};
@@ -194,25 +194,30 @@ export function WebPlatformProvider({ children }: { children: React.ReactNode })
     }
 
     return {
-      navigation: {
-        pathname,
-        searchParams,
-        fullPath,
-        params,
-        push: (href: string) => router.push(href),
-        replace: (href: string) => router.replace(href),
-        Link: WebLink,
-        approvalHref: (approvalId: string) => `/approve/${encodeURIComponent(approvalId)}`,
-        pairingHref: (pairingId: string, code?: string) =>
-          code
-            ? `/pair/${encodeURIComponent(pairingId)}?code=${encodeURIComponent(code)}`
-            : `/pair/${encodeURIComponent(pairingId)}`,
-      },
+      pathname,
+      searchParams,
+      fullPath,
+      params,
+      push: (href: string) => router.push(href),
+      replace: (href: string) => router.replace(href),
+      Link: WebLink,
+      approvalHref: (approvalId: string) => `/approve/${encodeURIComponent(approvalId)}`,
+      pairingHref: (pairingId: string, code?: string) =>
+        code
+          ? `/pair/${encodeURIComponent(pairingId)}?code=${encodeURIComponent(code)}`
+          : `/pair/${encodeURIComponent(pairingId)}`,
+    };
+  }, [pathname, searchParams, rawParams, router]);
+
+  const adapter = useMemo<PlatformAdapter>(
+    () => ({
+      navigation,
       surface: WEB_SURFACE,
       assets: WEB_ASSETS,
       services: WEB_SERVICES,
-    };
-  }, [pathname, searchParams, rawParams, router]);
+    }),
+    [navigation],
+  );
 
   return <PlatformAdapterProvider adapter={adapter}>{children}</PlatformAdapterProvider>;
 }

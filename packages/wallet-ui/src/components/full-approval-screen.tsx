@@ -2,7 +2,7 @@
 
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { usePlatformServices } from "../context/platform-adapter";
 import {
   type ApprovalModalTarget,
   getApprovalDefaults,
@@ -49,7 +49,7 @@ export function FullReviewScaffold({
   testId = "full-approval-screen",
   children,
 }: FullReviewScaffoldProps) {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
   const { surface, isCompact } = useWallet();
   const isPopup = surface === "popup";
 
@@ -201,7 +201,7 @@ function FullTxApprovalInner({
   ) => Promise<void>;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
   const { isCompact } = useWallet();
   const [simLoading, setSimLoading] = useState(true);
   const [simError, setSimError] = useState<string | null>(null);
@@ -442,7 +442,7 @@ function FullPauseApprovalInner({
   refreshWalletState: () => Promise<void>;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
   const targetFreezeState = !isFrozen;
   const [syncOnChain, setSyncOnChain] = useState(true);
   const [busy, setBusy] = useState(false);

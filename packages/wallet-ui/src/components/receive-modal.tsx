@@ -2,13 +2,15 @@
 
 import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformServices } from "../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 
 export function ReceiveModal() {
-  const { identity, receiveModalOpen, closeReceiveModal, announceNotice } = useWallet();
+  const { identity } = useWalletAuth();
+  const { receiveModalOpen } = useWalletUi();
+  const { closeReceiveModal, announceNotice } = useWalletActions();
 
   if (!receiveModalOpen || !identity) return null;
 
@@ -31,7 +33,7 @@ function ReceiveModalDialog({
   onClose: () => void;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
   const [qrSvg, setQrSvg] = useState<string>("");
   const [copied, setCopied] = useState(false);
 

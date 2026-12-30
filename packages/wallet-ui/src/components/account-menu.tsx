@@ -16,25 +16,18 @@ import {
   Sun,
 } from "lucide-react";
 import { useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../context/wallet-context";
 import { useDisclosurePopover } from "../lib/use-disclosure-popover";
 import { useTurqTheme } from "./theme-toggle";
 
 export function AccountMenu() {
-  const { navigation, extension, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { extension, services } = usePlatformServices();
   const { pathname, fullPath, push, Link } = navigation;
-  const {
-    surface,
-    isCompact,
-    identity,
-    accountInfo,
-    openReceiveModal,
-    openFreezeModal,
-    startTour,
-    lock,
-    announceNotice,
-  } = useWallet();
+  const { surface, isCompact, identity } = useWalletAuth();
+  const { accountInfo } = useWalletData();
+  const { openReceiveModal, openFreezeModal, startTour, lock, announceNotice } = useWalletActions();
   const { theme, toggleTheme } = useTurqTheme();
   const { stroops } = services;
 

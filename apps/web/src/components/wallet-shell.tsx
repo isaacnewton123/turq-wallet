@@ -5,7 +5,7 @@ import {
   BrandLogo,
   ThemeToggle,
   WalletShell as SharedWalletShell,
-  useWallet,
+  useWalletAuth,
   type WalletShellLazyComponents,
 } from "@turq/wallet-ui";
 import dynamic from "next/dynamic";
@@ -43,7 +43,7 @@ const WEB_LAZY_COMPONENTS: WalletShellLazyComponents = {
 
 export function WalletShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/";
-  const { identity } = useWallet();
+  const { identity } = useWalletAuth();
 
   if (pathname.startsWith("/agent-setup")) {
     return (
