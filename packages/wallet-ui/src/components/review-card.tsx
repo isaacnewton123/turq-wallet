@@ -2,7 +2,7 @@
 
 import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { usePlatformAdapter, usePlatformServices } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
 
@@ -31,7 +31,7 @@ export function ReviewCard({
   footer,
   children,
 }: ReviewCardProps) {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
 
   return (
     <article

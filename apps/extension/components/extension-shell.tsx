@@ -1,4 +1,4 @@
-import { SkipLink, WalletShell, useWallet } from "@turq/wallet-ui";
+import { SkipLink, WalletShell, useWalletAuth } from "@turq/wallet-ui";
 import { Maximize2, PanelRightOpen } from "lucide-react";
 import { useExtensionRouter } from "@/context/router-context";
 import {
@@ -9,7 +9,7 @@ import {
 
 export function ExtensionShell({ children }: { children: React.ReactNode }) {
   const { pathname, fullPath } = useExtensionRouter();
-  const { surface } = useWallet();
+  const { surface } = useWalletAuth();
 
   const isFullScreenRoute = pathname === "/approve" || pathname === "/pair";
   const showSidePanelBtn = surface === "popup" && canOpenSidePanel();

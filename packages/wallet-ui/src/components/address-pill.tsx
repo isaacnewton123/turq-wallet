@@ -2,8 +2,8 @@
 
 import { Check, Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformServices } from "../context/platform-adapter";
+import { useWalletActions } from "../context/wallet-context";
 
 interface AddressPillProps {
   address: string;
@@ -16,8 +16,8 @@ export function AddressPill({
   labelPrefix = "Address",
   className = "",
 }: AddressPillProps) {
-  const { services } = usePlatformAdapter();
-  const { announceNotice } = useWallet();
+  const { services } = usePlatformServices();
+  const { announceNotice } = useWalletActions();
   const [copied, setCopied] = useState(false);
   const visibleLabel = services.stroops.formatAddressPillLabel(address);
   const actionText = services.stroops.formatAddressPillActionText(labelPrefix);

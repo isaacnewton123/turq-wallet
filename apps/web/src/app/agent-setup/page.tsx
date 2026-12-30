@@ -3,13 +3,13 @@
 import { ArrowLeft, Bot, Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { ReviewCard, useWallet } from "@turq/wallet-ui";
+import { ReviewCard, useWalletActions } from "@turq/wallet-ui";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 
 const emptySubscribe = () => () => {};
 
 export default function AgentSetupOverviewPage() {
-  const { announceNotice } = useWallet();
+  const { announceNotice } = useWalletActions();
   const [copied, setCopied] = useState(false);
 
   const origin = useSyncExternalStore(

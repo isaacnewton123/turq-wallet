@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useWallet } from "../context/wallet-context";
+import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactIconButton, CompactTextButton } from "./compact-target";
 
@@ -52,7 +52,8 @@ interface RectBox {
 }
 
 export function WalletTour() {
-  const { tourOpen, closeTour } = useWallet();
+  const { tourOpen } = useWalletUi();
+  const { closeTour } = useWalletActions();
 
   if (!tourOpen) return null;
 
@@ -60,7 +61,7 @@ export function WalletTour() {
 }
 
 function WalletTourOverlay({ onClose }: { onClose: () => void }) {
-  const { isCompact } = useWallet();
+  const { isCompact } = useWalletAuth();
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
 

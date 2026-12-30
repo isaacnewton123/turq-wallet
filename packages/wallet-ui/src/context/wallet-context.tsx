@@ -3,6 +3,7 @@
 import type { xdr } from "@stellar/stellar-sdk";
 import React, {
   createContext,
+  use,
   useCallback,
   useContext,
   useEffect,
@@ -11,7 +12,7 @@ import React, {
   useState,
 } from "react";
 import { ToastViewport } from "../components/toast-viewport";
-import { usePlatformAdapter } from "./platform-adapter";
+import { usePlatformServices } from "./platform-adapter";
 import type {
   AccountInfoResponse,
   AnnounceNoticeOptions,
@@ -53,7 +54,7 @@ export interface UserApprovalInput {
 
 export type { AnnounceNoticeOptions, ToastKind, ToastMessage };
 
-export interface WalletContextValue {
+export interface WalletAuthContextValue {
   surface: WalletSurface;
   isCompact: boolean;
   status: VaultWorkerStatus | "loading";
@@ -65,15 +66,24 @@ export interface WalletContextValue {
   factoryContractId: string | null;
   pulseContractId: string | null;
   relayerGAddress: string | null;
+  onboardingCompletePending: boolean;
+}
+
+export interface WalletDataContextValue {
   accountInfo: AccountInfoResponse | null;
   approvals: ApprovalRecord[];
   pendingCount: number;
   activity: WalletActivityItem[];
+}
+
+export interface WalletUiContextValue {
   modalTarget: ApprovalModalTarget | null;
   freezeModalOpen: boolean;
   receiveModalOpen: boolean;
-  onboardingCompletePending: boolean;
   tourOpen: boolean;
+}
+
+export interface WalletActionsContextValue {
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   refreshHealth: (
     baseUrl?: string,
@@ -104,6 +114,12 @@ export interface WalletContextValue {
   closeFreezeModal: () => void;
 }
 
+export interface WalletContextValue
+  extends WalletAuthContextValue,
+    WalletDataContextValue,
+    WalletUiContextValue,
+    WalletActionsContextValue {}
+
 const TOUR_STORAGE_KEY = "turq_tour_v1_done";
 
 function normalizeApiUrl(url: string | undefined): string {
@@ -128,10 +144,14 @@ function markTourCompleted() {
   }
 }
 
+export const WalletAuthContext = createContext<WalletAuthContextValue | null>(null);
+export const WalletDataContext = createContext<WalletDataContextValue | null>(null);
+export const WalletUiContext = createContext<WalletUiContextValue | null>(null);
+export const WalletActionsContext = createContext<WalletActionsContextValue | null>(null);
 export const WalletContext = createContext<WalletContextValue | null>(null);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const { surface: surfaceAdapter, extension, services } = usePlatformAdapter();
+  const { surface: surfaceAdapter, extension, services } = usePlatformServices();
   const { surface, isCompact } = surfaceAdapter;
   const {
     api: turqApi,
@@ -170,6 +190,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   } | null>(null);
   const statusRef = useRef<VaultWorkerStatus | "loading">(status);
   const activeCAddressRef = useRef<string | null>(identity?.c_address ?? null);
+  const identityRef = useRef<PublicWalletIdentity | null>(identity);
+  const healthRef = useRef<HealthResponse | null>(health);
+  const accountInfoRef = useRef<AccountInfoResponse | null>(accountInfo);
+  const factoryContractIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     modalRef.current = modalTarget;
@@ -231,6 +255,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
       const request = (baseUrl ? turqApi.getHealth(baseUrl) : turqApi.getHealth())
         .then((h) => {
+          healthRef.current = h;
           setHealth(h);
           return h;
         })
@@ -316,8 +341,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshWalletState = useCallback(async () => {
-    if (identity?.c_address) {
-      await Promise.all([refreshHealth(), refreshWalletData(identity.c_address)]);
+    const currentCAddress = identityRef.current?.c_address;
+    if (currentCAddress) {
+      await Promise.all([refreshHealth(), refreshWalletData(currentCAddress)]);
       return;
     }
     const h = await refreshHealth();
@@ -329,13 +355,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           : "Unable to reach turq-server. Check that the backend is running on port 4000.",
       );
     }
-  }, [announceNotice, extension, identity, refreshHealth, refreshWalletData]);
+  }, [announceNotice, extension, refreshHealth, refreshWalletData]);
 
   useEffect(() => {
     let active = true;
 
     const unsubAutoLock = cryptoWorker.onAutoLock((snap) => {
       if (!active) return;
+      identityRef.current = snap.identity;
       setStatus(snap.status);
       setIdentity(snap.identity);
       setAutoLockMinutesState(snap.autoLockMinutes);
@@ -347,6 +374,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         void cryptoWorker.getStatus().then((snap) => {
           if (!active) return;
+          identityRef.current = snap.identity;
           setStatus(snap.status);
           setIdentity(snap.identity);
           setAutoLockMinutesState(snap.autoLockMinutes);
@@ -356,6 +384,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         void cryptoWorker.getStatus().then((snap) => {
           if (!active) return;
+          identityRef.current = snap.identity;
           setStatus(snap.status);
           setIdentity(snap.identity);
           setAutoLockMinutesState(snap.autoLockMinutes);
@@ -388,6 +417,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const [, snapRes] = await Promise.all([refreshHealth().catch(() => undefined), statusPromise]);
       if (!active) return;
       if (snapRes.status === "fulfilled") {
+        identityRef.current = snapRes.value.identity;
         setStatus(snapRes.value.status);
         setIdentity(snapRes.value.identity);
         setAutoLockMinutesState(snapRes.value.autoLockMinutes);
@@ -504,9 +534,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const pulseContractId = health?.pulse_contract_id ?? null;
   const relayerGAddress = health?.relayer_address ?? null;
 
+  useEffect(() => {
+    identityRef.current = identity;
+    healthRef.current = health;
+    accountInfoRef.current = accountInfo;
+    factoryContractIdRef.current = factoryContractId;
+  }, [accountInfo, factoryContractId, health, identity]);
+
   const unlock = useCallback(
     async (passphrase: string) => {
       const snap = await cryptoWorker.unlockVault(passphrase);
+      identityRef.current = snap.identity;
       setStatus(snap.status);
       setIdentity(snap.identity);
       setAutoLockMinutesState(snap.autoLockMinutes);
@@ -517,6 +555,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const lock = useCallback(async () => {
     const snap = await cryptoWorker.lockVault();
+    identityRef.current = snap.identity;
     setStatus(snap.status);
     setIdentity(snap.identity);
     setOnboardingCompletePending(false);
@@ -526,6 +565,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const wipeVault = useCallback(async () => {
     const snap = await cryptoWorker.wipeVault();
+    identityRef.current = snap.identity;
+    accountInfoRef.current = null;
     setStatus(snap.status);
     setIdentity(snap.identity);
     setAccountInfo(null);
@@ -551,7 +592,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const createOrRestoreAndDeploy = useCallback(
     async (params: { mnemonicPhrase: string; passphrase: string; holdReadyStep?: boolean }) => {
-      let currentHealth = health;
+      let currentHealth = healthRef.current;
       if (!currentHealth) {
         currentHealth = await refreshHealth();
       }
@@ -608,6 +649,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         (statusRef.current !== "unlocked" ||
           activeCAddressRef.current !== updatedIdentity.c_address);
 
+      identityRef.current = updatedIdentity;
       setOnboardingCompletePending(Boolean(params.holdReadyStep));
       setStatus(snap.status);
       setIdentity(updatedIdentity);
@@ -633,7 +675,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       announceNotice,
       cryptoWorker,
       extension,
-      health,
       refreshHealth,
       refreshWalletData,
       loadStellarXdr,
@@ -666,18 +707,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const closeReceiveModal = useCallback(() => setReceiveModalOpen(false), []);
 
   const deployCurrentAccount = useCallback(async () => {
-    if (!identity?.public_key_hex) {
+    const currentIdentity = identityRef.current;
+    if (!currentIdentity?.public_key_hex) {
       throw new Error("Unlock your wallet before deploying your Smart Account.");
     }
-    const deployed = await turqApi.deployAccount(identity.public_key_hex);
+    const deployed = await turqApi.deployAccount(currentIdentity.public_key_hex);
     let updatedIdentity: PublicWalletIdentity = {
-      ...identity,
+      ...currentIdentity,
       c_address: deployed.c_address,
       factory_contract_id: deployed.factory_contract_id,
     };
     if (
-      deployed.c_address !== identity.c_address ||
-      deployed.factory_contract_id !== identity.factory_contract_id
+      deployed.c_address !== currentIdentity.c_address ||
+      deployed.factory_contract_id !== currentIdentity.factory_contract_id
     ) {
       const rebound = await cryptoWorker.rebindFactory(
         deployed.factory_contract_id,
@@ -692,6 +734,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       statusRef.current === "unlocked" &&
       activeCAddressRef.current !== updatedIdentity.c_address;
 
+    identityRef.current = updatedIdentity;
     setIdentity(updatedIdentity);
     if (willTriggerActiveEffect) {
       await refreshHealth();
@@ -699,21 +742,24 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await Promise.all([refreshHealth(), refreshWalletData(updatedIdentity.c_address)]);
     }
     return deployed;
-  }, [cryptoWorker, identity, refreshHealth, refreshWalletData, stroops, surface, turqApi]);
+  }, [cryptoWorker, refreshHealth, refreshWalletData, stroops, surface, turqApi]);
 
   const fundFromFaucet = useCallback(async () => {
-    if (!identity?.c_address) return;
-    let targetAddress = identity.c_address;
+    const currentIdentity = identityRef.current;
+    if (!currentIdentity?.c_address) return;
+    let targetAddress = currentIdentity.c_address;
+    const currentFactoryId = factoryContractIdRef.current;
+    const currentAccountInfo = accountInfoRef.current;
     const factoryMismatch = Boolean(
-      identity.factory_contract_id &&
-        factoryContractId &&
-        identity.factory_contract_id !== factoryContractId,
+      currentIdentity.factory_contract_id &&
+        currentFactoryId &&
+        currentIdentity.factory_contract_id !== currentFactoryId,
     );
     const undeployedOrUnregistered =
       factoryMismatch ||
-      !accountInfo ||
-      !accountInfo.deployed ||
-      !accountInfo.ml_dsa_public_key_hex;
+      !currentAccountInfo ||
+      !currentAccountInfo.deployed ||
+      !currentAccountInfo.ml_dsa_public_key_hex;
 
     if (undeployedOrUnregistered) {
       const deployed = await deployCurrentAccount();
@@ -746,11 +792,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       },
     );
   }, [
-    accountInfo,
     announceNotice,
     deployCurrentAccount,
-    factoryContractId,
-    identity,
     isApiError,
     refreshWalletData,
     stroops,
@@ -779,13 +822,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     async (receipt: SponsorTxResponse) => {
       const cur = modalRef.current;
       if (!cur || cur.mode !== "user") return;
-      if (identity?.c_address) {
-        await refreshWalletData(identity.c_address);
+      const currentCAddress = identityRef.current?.c_address;
+      if (currentCAddress) {
+        await refreshWalletData(currentCAddress);
       }
       cur.resolve(receipt);
       setModalTarget(null);
     },
-    [identity, refreshWalletData],
+    [refreshWalletData],
   );
 
   const openFreezeModal = useCallback(() => setFreezeModalOpen(true), []);
@@ -796,7 +840,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [approvals],
   );
 
-  const value = useMemo<WalletContextValue>(
+  const authValue = useMemo<WalletAuthContextValue>(
     () => ({
       surface,
       isCompact,
@@ -809,15 +853,46 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       factoryContractId,
       pulseContractId,
       relayerGAddress,
+      onboardingCompletePending,
+    }),
+    [
+      autoLockMinutes,
+      endpoints,
+      factoryContractId,
+      health,
+      identity,
+      isCompact,
+      onboardingCompletePending,
+      pulseContractId,
+      relayerGAddress,
+      status,
+      surface,
+      wasmVersion,
+    ],
+  );
+
+  const dataValue = useMemo<WalletDataContextValue>(
+    () => ({
       accountInfo,
       approvals,
       pendingCount,
       activity,
+    }),
+    [accountInfo, activity, approvals, pendingCount],
+  );
+
+  const uiValue = useMemo<WalletUiContextValue>(
+    () => ({
       modalTarget,
       freezeModalOpen,
       receiveModalOpen,
-      onboardingCompletePending,
       tourOpen,
+    }),
+    [freezeModalOpen, modalTarget, receiveModalOpen, tourOpen],
+  );
+
+  const actionsValue = useMemo<WalletActionsContextValue>(
+    () => ({
       announceNotice,
       refreshHealth,
       refreshWalletState,
@@ -841,11 +916,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       closeFreezeModal,
     }),
     [
-      accountInfo,
-      activity,
       announceNotice,
-      approvals,
-      autoLockMinutes,
       closeApprovalModal,
       closeFreezeModal,
       closeReceiveModal,
@@ -853,44 +924,78 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       completeUserApproval,
       createOrRestoreAndDeploy,
       deployCurrentAccount,
-      endpoints,
-      factoryContractId,
       finishOnboarding,
-      freezeModalOpen,
       fundFromFaucet,
-      health,
-      identity,
-      isCompact,
       lock,
-      modalTarget,
-      onboardingCompletePending,
       openFreezeModal,
       openReceiveModal,
-      pendingCount,
-      pulseContractId,
-      receiveModalOpen,
       refreshEndpoints,
       refreshHealth,
       refreshWalletState,
-      relayerGAddress,
       requestTxApproval,
       setAutoLockMinutes,
       startTour,
-      status,
-      surface,
-      tourOpen,
       unlock,
-      wasmVersion,
       wipeVault,
     ],
   );
 
-  return (
-    <WalletContext value={value}>
-      {children}
-      <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-    </WalletContext>
+  const value = useMemo<WalletContextValue>(
+    () => ({
+      ...authValue,
+      ...dataValue,
+      ...uiValue,
+      ...actionsValue,
+    }),
+    [actionsValue, authValue, dataValue, uiValue],
   );
+
+  return (
+    <WalletAuthContext value={authValue}>
+      <WalletDataContext value={dataValue}>
+        <WalletUiContext value={uiValue}>
+          <WalletActionsContext value={actionsValue}>
+            <WalletContext value={value}>
+              {children}
+              <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
+            </WalletContext>
+          </WalletActionsContext>
+        </WalletUiContext>
+      </WalletDataContext>
+    </WalletAuthContext>
+  );
+}
+
+export function useWalletAuth(): WalletAuthContextValue {
+  const ctx = useContext(WalletAuthContext);
+  if (ctx) return ctx;
+  const legacy = use(WalletContext);
+  if (legacy) return legacy;
+  throw new Error("useWalletAuth must be used inside <WalletProvider>");
+}
+
+export function useWalletData(): WalletDataContextValue {
+  const ctx = useContext(WalletDataContext);
+  if (ctx) return ctx;
+  const legacy = use(WalletContext);
+  if (legacy) return legacy;
+  throw new Error("useWalletData must be used inside <WalletProvider>");
+}
+
+export function useWalletUi(): WalletUiContextValue {
+  const ctx = useContext(WalletUiContext);
+  if (ctx) return ctx;
+  const legacy = use(WalletContext);
+  if (legacy) return legacy;
+  throw new Error("useWalletUi must be used inside <WalletProvider>");
+}
+
+export function useWalletActions(): WalletActionsContextValue {
+  const ctx = useContext(WalletActionsContext);
+  if (ctx) return ctx;
+  const legacy = use(WalletContext);
+  if (legacy) return legacy;
+  throw new Error("useWalletActions must be used inside <WalletProvider>");
 }
 
 export function useWallet(): WalletContextValue {

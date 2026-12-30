@@ -2,7 +2,7 @@
 
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
+import { usePlatformServices } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { DappEntry } from "../../types";
 
@@ -10,7 +10,7 @@ const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
 
 export function ExploreView() {
-  const { services } = usePlatformAdapter();
+  const { services } = usePlatformServices();
   const { isCompact, identity, pulseContractId, announceNotice } = useWallet();
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);

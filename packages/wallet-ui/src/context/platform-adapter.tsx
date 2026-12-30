@@ -2,7 +2,7 @@
 
 import type { xdr } from "@stellar/stellar-sdk";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core";
-import React, { createContext, useContext } from "react";
+import React, { createContext, useContext, useMemo } from "react";
 import type {
   AccountInfoResponse,
   AdminProofHeaders,
@@ -344,14 +344,19 @@ export interface PlatformServicesAdapter {
   };
 }
 
-export interface PlatformAdapter {
-  navigation: PlatformNavigationAdapter;
+export interface PlatformServicesContextValue {
   surface: PlatformSurfaceAdapter;
   assets: PlatformAssetAdapter;
   extension?: PlatformExtensionAdapter;
   services: PlatformServicesAdapter;
 }
 
+export interface PlatformAdapter extends PlatformServicesContextValue {
+  navigation: PlatformNavigationAdapter;
+}
+
+export const PlatformServicesContext = createContext<PlatformServicesContextValue | null>(null);
+export const PlatformNavigationContext = createContext<PlatformNavigationAdapter | null>(null);
 const PlatformAdapterContext = createContext<PlatformAdapter | null>(null);
 
 export function PlatformAdapterProvider({
@@ -361,11 +366,46 @@ export function PlatformAdapterProvider({
   adapter: PlatformAdapter;
   children?: React.ReactNode;
 }) {
-  return (
-    <PlatformAdapterContext value={adapter}>
-      {children}
-    </PlatformAdapterContext>
+  const { navigation, surface, assets, extension, services } = adapter;
+  const servicesValue = useMemo<PlatformServicesContextValue>(
+    () => ({
+      surface,
+      assets,
+      extension,
+      services,
+    }),
+    [surface, assets, extension, services],
   );
+
+  return (
+    <PlatformServicesContext value={servicesValue}>
+      <PlatformNavigationContext value={navigation}>
+        <PlatformAdapterContext value={adapter}>
+          {children}
+        </PlatformAdapterContext>
+      </PlatformNavigationContext>
+    </PlatformServicesContext>
+  );
+}
+
+export function useOptionalPlatformServices(): PlatformServicesContextValue | null {
+  return useContext(PlatformServicesContext);
+}
+
+export function usePlatformServices(): PlatformServicesContextValue {
+  const ctx = useContext(PlatformServicesContext);
+  if (!ctx) {
+    throw new Error("usePlatformServices must be used inside <PlatformAdapterProvider>");
+  }
+  return ctx;
+}
+
+export function usePlatformNavigation(): PlatformNavigationAdapter {
+  const ctx = useContext(PlatformNavigationContext);
+  if (!ctx) {
+    throw new Error("usePlatformNavigation must be used inside <PlatformAdapterProvider>");
+  }
+  return ctx;
 }
 
 export function useOptionalPlatformAdapter(): PlatformAdapter | null {

@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { usePlatformServices } from "../context/platform-adapter";
 import { useWallet } from "../context/wallet-context";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
@@ -14,7 +14,7 @@ import { ThemeToggle } from "./theme-toggle";
 type FlowMode = "create" | "import";
 
 export function OnboardingStudio() {
-  const { extension, services } = usePlatformAdapter();
+  const { extension, services } = usePlatformServices();
   const {
     surface,
     isCompact,

@@ -2,8 +2,13 @@
 
 export {
   PlatformAdapterProvider,
+  PlatformNavigationContext,
+  PlatformServicesContext,
   useOptionalPlatformAdapter,
+  useOptionalPlatformServices,
   usePlatformAdapter,
+  usePlatformNavigation,
+  usePlatformServices,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformAssetAdapter,
@@ -14,6 +19,7 @@ export {
   type PlatformNavigationAdapter,
   type PlatformRecordingSimulationResult,
   type PlatformServicesAdapter,
+  type PlatformServicesContextValue,
   type PlatformStellarXdr,
   type PlatformStroopsHelpers,
   type PlatformSurfaceAdapter,
@@ -21,13 +27,25 @@ export {
 } from "./context/platform-adapter";
 
 export {
+  WalletActionsContext,
+  WalletAuthContext,
   WalletContext,
+  WalletDataContext,
   WalletProvider,
+  WalletUiContext,
   getApprovalDefaults,
   useWallet,
+  useWalletActions,
+  useWalletAuth,
+  useWalletData,
+  useWalletUi,
   type ApprovalModalTarget,
   type UserApprovalInput,
+  type WalletActionsContextValue,
+  type WalletAuthContextValue,
   type WalletContextValue,
+  type WalletDataContextValue,
+  type WalletUiContextValue,
 } from "./context/wallet-context";
 
 export {

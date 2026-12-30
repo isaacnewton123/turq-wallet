@@ -1,6 +1,6 @@
 "use client";
 
-import { usePlatformAdapter } from "../context/platform-adapter";
+import { usePlatformServices } from "../context/platform-adapter";
 import { useTurqTheme } from "./theme-toggle";
 
 interface BrandLogoProps {
@@ -14,7 +14,7 @@ export function BrandLogo({
   showWordmark = true,
   subtitle,
 }: BrandLogoProps) {
-  const { assets, surface } = usePlatformAdapter();
+  const { assets, surface } = usePlatformServices();
   const { theme } = useTurqTheme();
   const relPath =
     theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png";
