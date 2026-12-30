@@ -297,19 +297,28 @@ fn decode_ml_dsa_pk_hex_inner(
     Ok(arr)
 }
 
-/// Decodes a user-supplied hex ML-DSA-65 public key, rejecting all-zero keys with HTTP 400.
-pub(crate) fn decode_user_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+/// Decodes a user-supplied hex ML-DSA-65 public key for `field_name`, rejecting all-zero keys
+/// with HTTP 400.
+pub(crate) fn decode_user_ml_dsa_pk_hex_for_field(
+    hex_str: &str,
+    field_name: &str,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
     decode_ml_dsa_pk_hex_inner(hex_str, true).map_err(|err| match err {
         MlDsaPkDecodeError::InvalidHex => {
-            AppError::invalid_input("ml_dsa_public_key_hex must be valid hex")
+            AppError::invalid_input(format!("{field_name} must be valid hex"))
         }
         MlDsaPkDecodeError::InvalidLength => {
-            AppError::invalid_input("ml_dsa_public_key_hex must decode to exactly 1,952 bytes")
+            AppError::invalid_input(format!("{field_name} must decode to exactly 1,952 bytes"))
         }
         MlDsaPkDecodeError::AllZeros => {
             AppError::invalid_input("ML-DSA-65 public key must not be all zeros")
         }
     })
+}
+
+/// Decodes a user-supplied hex ML-DSA-65 public key, rejecting all-zero keys with HTTP 400.
+pub(crate) fn decode_user_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    decode_user_ml_dsa_pk_hex_for_field(hex_str, "ml_dsa_public_key_hex")
 }
 
 /// Decodes a persisted hex ML-DSA-65 public key from SQLite, mapping corruption to HTTP 500.

@@ -41,7 +41,7 @@ use crate::{
     dapps::filter_dapps,
     db::{
         str_to_approval_status, ApprovalRecord, NewPairingSessionParams, NewScopedTokenParams,
-        PairingClaimOutcome, PairingSessionPublic, PairingStatus, ScopedTokenSummary,
+        PairingClaimOutcome, PairingSessionPublic, PairingStatus, ScopedTokenSummary, TurqDb,
     },
     error::AppError,
     mcp::build_mcp_http_service,
@@ -952,6 +952,42 @@ struct SubmitApprovalResponse {
     stellar_lab_url: String,
 }
 
+async fn load_submittable_approval(
+    db: &TurqDb,
+    approval_id: &str,
+) -> Result<ApprovalRecord, AppError> {
+    let rec = db
+        .get_approval(approval_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
+
+    if rec.status != ApprovalStatus::PendingApproval {
+        return Err(AppError::conflict(
+            "APPROVAL_NOT_PENDING",
+            format!("approval request is in non-pending status {:?}", rec.status),
+        ));
+    }
+
+    let wallet = db
+        .get_wallet(&rec.c_address)
+        .await?
+        .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
+    if wallet.is_frozen {
+        return Err(AppError::forbidden(
+            "WALLET_FROZEN",
+            "cannot submit approval while Emergency Freeze is active",
+        ));
+    }
+    if db.is_token_revoked(&rec.token_id).await? {
+        return Err(AppError::forbidden(
+            "TOKEN_REVOKED",
+            "cannot submit approval created by a revoked agent token",
+        ));
+    }
+
+    Ok(rec)
+}
+
 async fn submit_approval_handler(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
@@ -960,39 +996,7 @@ async fn submit_approval_handler(
 ) -> Result<Json<SubmitApprovalResponse>, AppError> {
     let _in_flight = state.db.try_claim_approval_in_flight(&approval_id)?;
 
-    let initial_rec = state
-        .db
-        .get_approval(&approval_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
-
-    if initial_rec.status != ApprovalStatus::PendingApproval {
-        return Err(AppError::conflict(
-            "APPROVAL_NOT_PENDING",
-            format!(
-                "approval request is in non-pending status {:?}",
-                initial_rec.status
-            ),
-        ));
-    }
-
-    let initial_wallet = state
-        .db
-        .get_wallet(&initial_rec.c_address)
-        .await?
-        .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
-    if initial_wallet.is_frozen {
-        return Err(AppError::forbidden(
-            "WALLET_FROZEN",
-            "cannot submit approval while Emergency Freeze is active",
-        ));
-    }
-    if state.db.is_token_revoked(&initial_rec.token_id).await? {
-        return Err(AppError::forbidden(
-            "TOKEN_REVOKED",
-            "cannot submit approval created by a revoked agent token",
-        ));
-    }
+    let initial_rec = load_submittable_approval(&state.db, &approval_id).await?;
 
     // Validate XDR structure and resolve live on-chain OwnerPk before acquiring wallet_lock
     // so wallet_lock is never held across Soroban RPC I/O and malformed XDRs never query RPC.
@@ -1011,36 +1015,7 @@ async fn submit_approval_handler(
         let _wallet_guard = wallet_lock.lock().await;
 
         // Re-read after acquiring wallet_lock to observe concurrent freeze/revoke/submit.
-        let rec = state
-            .db
-            .get_approval(&approval_id)
-            .await?
-            .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
-
-        if rec.status != ApprovalStatus::PendingApproval {
-            return Err(AppError::conflict(
-                "APPROVAL_NOT_PENDING",
-                format!("approval request is in non-pending status {:?}", rec.status),
-            ));
-        }
-
-        let wallet = state
-            .db
-            .get_wallet(&rec.c_address)
-            .await?
-            .ok_or_else(|| AppError::not_found("NOT_FOUND", "wallet not found"))?;
-        if wallet.is_frozen {
-            return Err(AppError::forbidden(
-                "WALLET_FROZEN",
-                "cannot submit approval while Emergency Freeze is active",
-            ));
-        }
-        if state.db.is_token_revoked(&rec.token_id).await? {
-            return Err(AppError::forbidden(
-                "TOKEN_REVOKED",
-                "cannot submit approval created by a revoked agent token",
-            ));
-        }
+        let rec = load_submittable_approval(&state.db, &approval_id).await?;
 
         verify_approval_submission_xdr(
             &rec.unsigned_xdr,

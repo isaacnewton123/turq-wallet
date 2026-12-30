@@ -428,29 +428,17 @@ impl EndpointRateLimiter {
 
     /// Consumes a transaction preparation slot at `now` if per-IP and global ceilings allow.
     pub fn check_prepare_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
-        let mut guard = self
-            .state
-            .lock()
-            .map_err(|_| AppError::Internal("rate limiter mutex poisoned".to_owned()))?;
-        self.maybe_sweep(&mut guard, now);
-
-        Self::check_global(
-            &mut guard.prepare_global,
-            self.limits.prepare_global_hourly_limit,
+        self.check_and_record_global_and_ip(
+            ip,
             now,
-            "global transaction prepare rate limit exceeded",
-        )?;
-        Self::check_keyed(
-            &mut guard.prepare_by_ip,
-            &ip,
-            self.limits.prepare_ip_hourly_limit,
-            now,
-            "per-IP transaction prepare rate limit exceeded",
-        )?;
-
-        guard.prepare_global.push_back(now);
-        Self::record_keyed(&mut guard.prepare_by_ip, ip, now);
-        Ok(())
+            GlobalIpLimit {
+                global_limit: self.limits.prepare_global_hourly_limit,
+                global_msg: "global transaction prepare rate limit exceeded",
+                ip_limit: self.limits.prepare_ip_hourly_limit,
+                ip_msg: "per-IP transaction prepare rate limit exceeded",
+            },
+            |state| (&mut state.prepare_global, &mut state.prepare_by_ip),
+        )
     }
 
     /// Consumes a browser pairing session slot for `ip` using current wall clock.
@@ -620,7 +608,8 @@ mod tests {
         limiter.check_prepare_at(ip1, t0).unwrap();
         assert!(matches!(
             limiter.check_prepare_at(ip1, t0),
-            Err(AppError::RateLimited { .. })
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP transaction prepare rate limit exceeded"
         ));
 
         limiter.check_prepare_at(ip2, t0).unwrap();
@@ -629,7 +618,8 @@ mod tests {
         let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 22));
         assert!(matches!(
             limiter.check_prepare_at(ip3, t0),
-            Err(AppError::RateLimited { .. })
+            Err(AppError::RateLimited { message, .. })
+                if message == "global transaction prepare rate limit exceeded"
         ));
 
         let later = t0 + Duration::from_secs(3_660);
