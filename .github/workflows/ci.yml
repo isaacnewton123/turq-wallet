@@ -16,6 +16,8 @@ env:
   CARGO_TERM_COLOR: always
   STELLAR_CLI_VERSION: "30.1.0"
   STELLAR_CLI_SHA256: "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 
 jobs:
   frontend-format:
@@ -55,6 +57,7 @@ jobs:
       extension: ${{ steps.filter.outputs.extension }}
       pulse: ${{ steps.filter.outputs.pulse }}
       docs: ${{ steps.filter.outputs.docs }}
+      workflow_files: ${{ steps.filter.outputs.workflow_files }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
     steps:
       - name: Checkout repository
@@ -79,6 +82,7 @@ jobs:
           extension=false
           pulse=false
           docs=false
+          workflow_files=false
           ci_config=false
           fallback=false
 
@@ -120,6 +124,7 @@ jobs:
             extension=true
             pulse=true
             docs=true
+            workflow_files=true
             ci_config=true
           else
             while IFS= read -r -d '' path; do
@@ -151,6 +156,10 @@ jobs:
                   ;;
                 .github/workflows/ci.yml)
                   ci_config=true
+                  workflow_files=true
+                  ;;
+                .github/workflows/*|lefthook.yml)
+                  workflow_files=true
                   ;;
               esac
             done < "${diff_file}"
@@ -165,8 +174,53 @@ jobs:
             echo "extension=${extension}"
             echo "pulse=${pulse}"
             echo "docs=${docs}"
+            echo "workflow_files=${workflow_files}"
             echo "ci_config=${ci_config}"
           } | tee -a "${GITHUB_OUTPUT}"
+
+  workflow-lint:
+    name: Workflow & Shell Lint
+    needs: changes
+    if: >-
+      needs.changes.outputs.workflow_files == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache actionlint
+        id: actionlint-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/actionlint
+          key: ${{ runner.os }}-actionlint-${{ env.ACTIONLINT_VERSION }}-${{ env.ACTIONLINT_SHA256 }}
+
+      - name: Install actionlint
+        if: steps.actionlint-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          archive="${RUNNER_TEMP}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          trap 'rm -f "$archive"' EXIT
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$archive"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$HOME/.local/bin" actionlint
+          chmod +x "$HOME/.local/bin/actionlint"
+
+      - name: Verify actionlint and shellcheck
+        run: |
+          set -euo pipefail
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/actionlint" -version
+          command -v shellcheck
+          shellcheck --version
+
+      - name: Lint GitHub Actions workflows
+        run: |
+          set -euo pipefail
+          shellcheck_bin="$(command -v shellcheck)"
+          actionlint -color -shellcheck "${shellcheck_bin}" .github/workflows/*.yml
 
   rust-build-artifacts:
     name: Build Rust, Soroban & WASM Artifacts
@@ -643,6 +697,7 @@ jobs:
     needs:
       - frontend-format
       - changes
+      - workflow-lint
       - rust-build-artifacts
       - rust-lint-and-test
       - shared-packages
@@ -656,6 +711,7 @@ jobs:
         env:
           RESULT_FRONTEND_FORMAT: ${{ needs.frontend-format.result }}
           RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
           RESULT_RUST_BUILD: ${{ needs.rust-build-artifacts.result }}
           RESULT_RUST_LINT_TEST: ${{ needs.rust-lint-and-test.result }}
           RESULT_SHARED_PACKAGES: ${{ needs.shared-packages.result }}
@@ -683,6 +739,7 @@ jobs:
 
           check_result "frontend-format" "${RESULT_FRONTEND_FORMAT}"
           check_result "changes" "${RESULT_CHANGES}"
+          check_result "workflow-lint" "${RESULT_WORKFLOW_LINT}"
           check_result "rust-build-artifacts" "${RESULT_RUST_BUILD}"
           check_result "rust-lint-and-test" "${RESULT_RUST_LINT_TEST}"
           check_result "shared-packages" "${RESULT_SHARED_PACKAGES}"

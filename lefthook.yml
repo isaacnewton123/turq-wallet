@@ -36,3 +36,6 @@ pre-commit:
       root: "apps/pulse/"
       glob: "*.{ts,tsx,js,mjs}"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
+    workflow-lint:
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: actionlint {staged_files}
