@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "scripts": {
+    "prepare": "node -e \"const fs=require('node:fs'),{execSync}=require('node:child_process'),ci=(process.env.CI||'').toLowerCase();if((ci&&ci!=='false'&&ci!=='0')||!fs.existsSync('.git'))process.exit(0);execSync('lefthook install',{stdio:'inherit'})\"",
     "core:lint": "pnpm --filter @turq/wallet-core lint",
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
     "ui:lint": "pnpm --filter @turq/wallet-ui lint",
@@ -22,5 +23,8 @@
     "stitch:sync": "node scripts/stitch-loop-sync.mjs",
     "stitch:sync:dry-run": "node scripts/stitch-loop-sync.mjs --dry-run",
     "stitch:sync:append": "node scripts/stitch-loop-sync.mjs --mode append"
+  },
+  "devDependencies": {
+    "lefthook": "^2.3.3"
   }
 }
