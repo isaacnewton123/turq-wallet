@@ -180,6 +180,46 @@ a,
   textarea:disabled {
     cursor: not-allowed;
   }
+
+  dialog.turq-dialog {
+    color: var(--on-surface);
+    max-width: none;
+    max-height: none;
+  }
+
+  dialog.turq-dialog:modal {
+    margin: auto;
+    overscroll-behavior: contain;
+  }
+
+  dialog.turq-dialog[popover] {
+    inset: auto;
+    margin: 0;
+    width: auto;
+    height: auto;
+  }
+
+  .turq-toast-viewport[popover] {
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    width: auto;
+    height: auto;
+    overflow: visible;
+  }
+}
+
+dialog.turq-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.turq-toast-viewport[popover]:popover-open {
+  display: flex;
 }
 
 :focus-visible {
@@ -187,8 +227,8 @@ a,
   outline-offset: 2px;
 }
 
-[role="dialog"][tabindex="-1"]:focus,
-[role="dialog"][tabindex="-1"]:focus-visible {
+dialog[tabindex="-1"]:focus,
+dialog[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
