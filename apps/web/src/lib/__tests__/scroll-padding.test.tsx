@@ -133,6 +133,19 @@ describe("shared wallet-ui CSS scroll-padding tokens (WCAG 2.2 SC 2.4.11 / C43)"
       /\.turq-scroll\s*\{[^}]*scroll-padding-top:\s*var\(--turq-scroll-pad-top\);[^}]*scroll-padding-bottom:\s*var\(--turq-scroll-pad-bottom\);/s,
     );
   });
+
+  it("uses Baseline scrollbar-color, scrollbar-gutter, prefers-contrast: more, and root overflow-x: clip without vendor scrollbar selectors", () => {
+    expect(baseCss).toMatch(/html,\s*body\s*\{[^}]*overflow-x:\s*clip;/s);
+    expect(baseCss).not.toMatch(/html,\s*body\s*\{[^}]*overflow-x:\s*hidden;/s);
+    expect(baseCss).toMatch(
+      /\.turq-scroll\s*\{[^}]*--scrollbar-thumb:\s*var\(--input-border\);[^}]*--scrollbar-track:\s*transparent;[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
+    );
+    expect(baseCss).toMatch(
+      /@media\s*\(prefers-contrast:\s*more\)\s*\{\s*\.turq-scroll\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+    );
+    expect(baseCss).not.toContain("::-webkit-scrollbar");
+    expect(baseCss).not.toMatch(/scrollbar-width:\s*thin/);
+  });
 });
 
 describe("syncStickyFooterScrollPadding", () => {

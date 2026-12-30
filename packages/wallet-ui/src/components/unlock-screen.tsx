@@ -55,7 +55,7 @@ export function UnlockScreen() {
   return (
     <div
       className={`flex flex-col bg-surface text-ink ${
-        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-screen"
+        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-dvh"
       }`}
     >
       <header className="mx-auto flex h-14 w-full max-w-[1040px] shrink-0 items-center justify-between px-4 sm:h-16 sm:px-6">
