@@ -252,7 +252,7 @@ function parseCiWorkflow(ciContent) {
     if (/^\S/.test(line) && !line.startsWith("#")) {
       break;
     }
-    const jobMatch = line.match(/^  ([a-zA-Z0-9_-]+):\s*$/);
+    const jobMatch = line.match(/^ {2}([a-zA-Z0-9_-]+):\s*$/);
     if (jobMatch) {
       if (currentJob) {
         jobBlocks.set(currentJob, currentLines);
@@ -274,7 +274,7 @@ function parseCiWorkflow(ciContent) {
 
     for (let i = 0; i < block.length; i += 1) {
       const line = block[i];
-      const inlineNeeds = line.match(/^    needs:\s*(.+)$/);
+      const inlineNeeds = line.match(/^ {4}needs:\s*(.+)$/);
       if (inlineNeeds) {
         const raw = inlineNeeds[1].trim();
         if (raw.startsWith("[") && raw.endsWith("]")) {
@@ -287,9 +287,9 @@ function parseCiWorkflow(ciContent) {
         }
         continue;
       }
-      if (/^    needs:\s*$/.test(line)) {
+      if (/^ {4}needs:\s*$/.test(line)) {
         for (let j = i + 1; j < block.length; j += 1) {
-          const itemMatch = block[j].match(/^      -\s*([a-zA-Z0-9_-]+)\s*$/);
+          const itemMatch = block[j].match(/^ {6}-\s*([a-zA-Z0-9_-]+)\s*$/);
           if (!itemMatch) break;
           needs.push(itemMatch[1]);
           i = j;
@@ -297,13 +297,13 @@ function parseCiWorkflow(ciContent) {
         continue;
       }
 
-      const ifMatch = line.match(/^    if:\s*(.*)$/);
+      const ifMatch = line.match(/^ {4}if:\s*(.*)$/);
       if (ifMatch) {
         const rest = ifMatch[1].trim();
         if (rest === ">-" || rest === ">" || rest === "|" || rest === "|-") {
           const parts = [];
           for (let j = i + 1; j < block.length; j += 1) {
-            if (/^      /.test(block[j])) {
+            if (/^ {6}/.test(block[j])) {
               parts.push(block[j].trim());
               i = j;
             } else if (block[j].trim() === "") {
@@ -342,9 +342,9 @@ function parseCiWorkflow(ciContent) {
 
   const declaredOutputs = [];
   for (let i = 0; i < changesJob.lines.length; i += 1) {
-    if (/^    outputs:\s*$/.test(changesJob.lines[i])) {
+    if (/^ {4}outputs:\s*$/.test(changesJob.lines[i])) {
       for (let j = i + 1; j < changesJob.lines.length; j += 1) {
-        const outMatch = changesJob.lines[j].match(/^      ([a-zA-Z0-9_]+):\s*/);
+        const outMatch = changesJob.lines[j].match(/^ {6}([a-zA-Z0-9_]+):\s*/);
         if (!outMatch) break;
         declaredOutputs.push(outMatch[1]);
       }
