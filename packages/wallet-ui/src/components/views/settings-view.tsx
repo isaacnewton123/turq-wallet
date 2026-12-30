@@ -20,7 +20,13 @@ import { AddressPill } from "../address-pill";
 import { CompactCheckbox, CompactTextButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { TechDetails } from "../tech-details";
-import { useTurqTheme } from "../theme-toggle";
+import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
+
+const THEME_OPTIONS: ReadonlyArray<{ value: TurqThemePreference; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 5, label: "5m" },
@@ -32,6 +38,7 @@ const AUTO_LOCK_OPTIONS = [
 export function SettingsView() {
   const { navigation, extension, services } = usePlatformAdapter();
   const autoLockGroupName = useId();
+  const themeGroupName = useId();
   const {
     surface,
     isCompact,
@@ -82,7 +89,7 @@ export function SettingsView() {
   const [rpcUrlInput, setRpcUrlInput] = useState(() => endpointsApi?.getCached().rpcUrl ?? "");
   const [endpointBusy, setEndpointBusy] = useState(false);
 
-  const { theme, toggleTheme } = useTurqTheme();
+  const { preference, systemTheme, setTheme } = useTurqTheme();
 
   useEffect(() => {
     if (!connectedSitesApi) return;
@@ -248,20 +255,47 @@ export function SettingsView() {
 
       {/* Preferences & Session */}
       <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6"}`}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
             <p className="text-xs text-muted">
-              {theme === "dark" ? "Deep slate dark" : "Porcelain light"}
+              {preference === "system"
+                ? `System (Currently ${systemTheme})`
+                : preference === "dark"
+                  ? "Deep slate dark"
+                  : "Porcelain light"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="shrink-0 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            {theme === "dark" ? "Light mode" : "Dark mode"}
-          </button>
+          <fieldset className="min-w-0 border-0 p-0">
+            <legend className="sr-only">Appearance theme</legend>
+            <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
+              {THEME_OPTIONS.map((opt) => {
+                const active = preference === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    data-testid={`theme-option-${opt.value}`}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                      active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={themeGroupName}
+                      value={opt.value}
+                      checked={active}
+                      aria-label={
+                        opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label
+                      }
+                      onChange={() => setTheme(opt.value)}
+                      className="sr-only"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">

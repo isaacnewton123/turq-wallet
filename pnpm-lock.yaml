@@ -185,6 +185,15 @@ importers:
 
   .:
     devDependencies:
+      '@eslint/js':
+        specifier: ^9.39.5
+        version: 9.39.5
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      globals:
+        specifier: ^17.15.1
+        version: 17.15.1
       lefthook:
         specifier: ^2.3.3
         version: 2.3.3

@@ -226,7 +226,7 @@ export function WalletShell({
         id="main-workspace"
         tabIndex={-1}
         className={`flex items-center justify-center bg-surface text-ink ${
-          surface === "popup" ? "h-[600px]" : "min-h-screen"
+          surface === "popup" ? "h-[600px]" : "min-h-dvh"
         }`}
       >
         <div className="surface-sheet px-6 py-4 text-sm text-muted">Loading your wallet…</div>
@@ -255,7 +255,7 @@ export function WalletShell({
 
       <FullActionHidingContainer
         className={`flex flex-col bg-surface text-ink ${
-          surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-screen"
+          surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-dvh"
         }`}
       >
         <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">

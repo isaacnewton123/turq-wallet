@@ -63,7 +63,7 @@ function ReceiveModalDialog({
       modal={true}
       onClose={onClose}
       labelledBy="receive-modal-title"
-      className="surface-sheet turq-scroll max-h-[92dvh] w-full max-w-md min-w-0 overflow-y-auto p-5 sm:p-7"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-md min-w-0 overflow-y-auto p-5 sm:w-[calc(100vw-2rem)] sm:p-7"
     >
       <div className="flex items-start justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3">
@@ -125,6 +125,9 @@ function ReceiveModalDialog({
           )}
           {copied ? "Address copied" : "Copy address"}
         </button>
+        <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {copied ? "Wallet address copied." : ""}
+        </span>
 
         <a
           href={services.stroops.stellarExpertContractUrl(cAddress)}
