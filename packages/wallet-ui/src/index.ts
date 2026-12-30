@@ -4,11 +4,13 @@ export {
   PlatformAdapterProvider,
   PlatformNavigationContext,
   PlatformServicesContext,
+  createDefaultPlatformServices,
   useOptionalPlatformAdapter,
   useOptionalPlatformServices,
   usePlatformAdapter,
   usePlatformNavigation,
   usePlatformServices,
+  type DefaultPlatformServicesDeps,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformAssetAdapter,
@@ -61,6 +63,17 @@ export {
   CompactTextButton,
 } from "./components/compact-target";
 export {
+  DappApprovalReview,
+  executeDappApproval,
+  getDappReviewCopy,
+  useDappRequestInspection,
+  type DappApprovalRequest,
+  type DappApprovalReviewProps,
+  type DappRequestInspection,
+  type DappReviewCopy,
+  type ExecuteDappApprovalParams,
+} from "./components/dapp-approval-review";
+export {
   FieldsetGroup,
   FormField,
   focusFirstInvalidField,
@@ -87,7 +100,13 @@ export {
   ReviewWarningBox,
 } from "./components/review-card";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
-export { SorobanTxAuthReview } from "./components/soroban-auth-review";
+export {
+  SorobanAuthReviewRows,
+  SorobanAuthRiskBanners,
+  SorobanTransactionReviewRows,
+  SorobanTxAuthReview,
+  UnverifiedAppSummaryNote,
+} from "./components/soroban-auth-review";
 export {
   StatusBanner,
   type StatusBannerProps,

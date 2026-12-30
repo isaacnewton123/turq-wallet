@@ -29,7 +29,7 @@ import {
   type WalletActionsContextValue,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
+import { createSseRefreshScheduler, createWalletDataRefresher } from "@turq/wallet-core/wallet-refresh";
 
 let mockPathname = "/";
 let mockSearchParams = new URLSearchParams();

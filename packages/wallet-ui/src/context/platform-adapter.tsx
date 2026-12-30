@@ -1,7 +1,38 @@
 "use client";
 
 import type { xdr } from "@stellar/stellar-sdk";
+import type { SignedOffchainMessageResult } from "@turq/wallet-core/crypto/worker-protocol";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
+import {
+  ACCOUNT_MENU_SR_LABEL,
+  NATIVE_XLM_SAC_TESTNET,
+  STELLAR_LAB_TESTNET_IMPORT_URL,
+  STELLAR_TESTNET_PASSPHRASE,
+  USDC_ISSUER_TESTNET,
+  formatAccountMenuLabel,
+  formatAddressPillActionText,
+  formatAddressPillLabel,
+  formatFriendlyAmount,
+  formatStroopsToUnits7,
+  friendlyApprovalStatus,
+  friendlyAssetMeta,
+  friendlyRiskMeta,
+  isValidCAddress,
+  isValidGAddress,
+  isValidRecipientAddress,
+  orderedWalletBalances,
+  parseUnits7ToStroops,
+  stellarExpertAccountUrl,
+  stellarExpertContractUrl,
+  stellarExpertTxUrl,
+  stellarLabTxUrl,
+  truncateStrKey,
+} from "@turq/wallet-core/stroops-format";
+import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
+import {
+  createSseRefreshScheduler,
+  createWalletDataRefresher,
+} from "@turq/wallet-core/wallet-refresh";
 import React, { createContext, useContext, useMemo } from "react";
 import type {
   AccountInfoResponse,
@@ -198,6 +229,11 @@ export interface PlatformCryptoWorker {
   exportMnemonic: (passphrase: string) => Promise<string>;
   wipeVault: () => Promise<VaultStatusSnapshot>;
   signSorobanAuth: (signaturePayloadHex: string) => Promise<string>;
+  signOffchainMessage: (
+    domain: string,
+    message: string,
+    timestamp?: number,
+  ) => Promise<SignedOffchainMessageResult>;
   signAdminProof: (
     method: string,
     pathAndQuery: string,
@@ -349,6 +385,81 @@ export interface PlatformServicesContextValue {
   assets: PlatformAssetAdapter;
   extension?: PlatformExtensionAdapter;
   services: PlatformServicesAdapter;
+}
+
+export interface DefaultPlatformServicesDeps {
+  api: PlatformApiClient;
+  formatActionableError: PlatformServicesAdapter["formatActionableError"];
+  isApiError: PlatformServicesAdapter["isApiError"];
+  cryptoWorker: PlatformCryptoWorker;
+  runtime: PlatformServicesAdapter["runtime"];
+  agentPrompt: PlatformServicesAdapter["agentPrompt"];
+  loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
+  qr?: PlatformServicesAdapter["qr"];
+  stroops?: PlatformStroopsHelpers;
+  toastQueue?: PlatformServicesAdapter["toastQueue"];
+  walletRefresh?: PlatformServicesAdapter["walletRefresh"];
+}
+
+const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
+  NATIVE_XLM_SAC_TESTNET,
+  USDC_ISSUER_TESTNET,
+  STELLAR_TESTNET_PASSPHRASE,
+  STELLAR_LAB_TESTNET_IMPORT_URL,
+  parseUnits7ToStroops,
+  formatStroopsToUnits7,
+  formatFriendlyAmount,
+  friendlyAssetMeta,
+  friendlyApprovalStatus,
+  friendlyRiskMeta,
+  orderedWalletBalances,
+  truncateStrKey,
+  ACCOUNT_MENU_SR_LABEL,
+  formatAddressPillLabel,
+  formatAddressPillActionText,
+  formatAccountMenuLabel,
+  isValidCAddress,
+  isValidGAddress,
+  isValidRecipientAddress,
+  stellarLabTxUrl,
+  stellarExpertTxUrl,
+  stellarExpertContractUrl,
+  stellarExpertAccountUrl,
+};
+
+const DEFAULT_QR_SERVICE: PlatformServicesAdapter["qr"] = {
+  generateQrSvg: async (text: string) => {
+    const { generateQrSvg } = await import("@turq/wallet-core/qr");
+    return generateQrSvg(text);
+  },
+};
+
+const DEFAULT_TOAST_QUEUE_SERVICE: PlatformServicesAdapter["toastQueue"] = {
+  enqueueToast,
+  removeToast,
+};
+
+const DEFAULT_WALLET_REFRESH_SERVICE: PlatformServicesAdapter["walletRefresh"] = {
+  createWalletDataRefresher,
+  createSseRefreshScheduler,
+};
+
+export function createDefaultPlatformServices(
+  deps: DefaultPlatformServicesDeps,
+): PlatformServicesAdapter {
+  return {
+    api: deps.api,
+    formatActionableError: deps.formatActionableError,
+    isApiError: deps.isApiError,
+    cryptoWorker: deps.cryptoWorker,
+    loadStellarXdr: deps.loadStellarXdr ?? (() => import("@turq/wallet-core/stellar-xdr")),
+    runtime: deps.runtime,
+    qr: deps.qr ?? DEFAULT_QR_SERVICE,
+    agentPrompt: deps.agentPrompt,
+    stroops: deps.stroops ?? DEFAULT_STROOPS_HELPERS,
+    toastQueue: deps.toastQueue ?? DEFAULT_TOAST_QUEUE_SERVICE,
+    walletRefresh: deps.walletRefresh ?? DEFAULT_WALLET_REFRESH_SERVICE,
+  };
 }
 
 export interface PlatformAdapter extends PlatformServicesContextValue {

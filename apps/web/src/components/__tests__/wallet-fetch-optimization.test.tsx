@@ -25,7 +25,7 @@ import type {
   VaultStatusSnapshot,
   WalletActivityItem,
 } from "@turq/wallet-core";
-import { createSseRefreshScheduler, createWalletDataRefresher } from "@/lib/wallet-refresh";
+import { createSseRefreshScheduler, createWalletDataRefresher } from "@turq/wallet-core/wallet-refresh";
 
 const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const TEST_C_NEW = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -664,6 +664,7 @@ function createHarnessAdapter(options?: {
         exportMnemonic: vi.fn(),
         wipeVault: vi.fn(),
         signSorobanAuth,
+        signOffchainMessage: vi.fn(),
         signAdminProof,
       },
       loadStellarXdr: vi.fn(async () => ({

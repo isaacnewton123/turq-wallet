@@ -5,32 +5,16 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@turq/wallet-ui/context/wallet-context";
+import {
+  DappApprovalReview,
+  executeDappApproval,
+} from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
-import {
-  ReviewErrorBox,
-  ReviewInlineGateCard,
-  ReviewRow,
-  ReviewSummaryWell,
-  ReviewTwoButtonFooter,
-  ReviewWarningBox,
-} from "@turq/wallet-ui/review-card";
+import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { TechDetails } from "@turq/wallet-ui/tech-details";
-import {
-  SorobanAuthReviewRows,
-  SorobanAuthRiskBanners,
-  SorobanTransactionReviewRows,
-  UnverifiedAppSummaryNote,
-} from "@/components/soroban-auth-review";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
-import {
-  inspectSorobanAuthPreimageXdr,
-  inspectSorobanTransactionEnvelopeXdr,
-  resolveExpirationLedger,
-  signAndEnforceEnvelope,
-} from "@turq/wallet-core/stellar-xdr";
-import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
 import {
   buildCallbackResultUrl,
   decodeConnectRequestParam,
@@ -42,49 +26,6 @@ import {
   type BoundPostMessageRequest,
   type TurqConnectRequestPayload,
 } from "@turq/wallet-core/turq-connect";
-
-function getReviewCopy(req: TurqConnectRequestPayload | null, requestingOrigin: string) {
-  const appLabel = req?.appName?.trim() || requestingOrigin;
-  switch (req?.method) {
-    case "turq:sign_message":
-      return {
-        headerLabel: "Signature Request",
-        title: `Sign message for ${appLabel}`,
-        subtitle: `${requestingOrigin} wants you to sign an off-chain message`,
-        warningTitle: "Review the message before signing",
-        warningBody: "Only sign messages from websites and applications you trust.",
-        confirmLabel: "Approve & Sign",
-      };
-    case "turq:sign_auth_entry":
-      return {
-        headerLabel: "Authorization Request",
-        title: "Approve token or contract action",
-        subtitle: `${requestingOrigin} wants your ML-DSA-65 authorization`,
-        warningTitle: "Verify the requested permission",
-        warningBody: "Authorizing allows this app action to execute using your Smart Account.",
-        confirmLabel: "Approve & Sign",
-      };
-    case "turq:sign_transaction":
-      return {
-        headerLabel: "Transaction Review",
-        title: `Review transaction from ${appLabel}`,
-        subtitle: `${requestingOrigin} wants you to approve and sign a transaction`,
-        warningTitle: "Check the details before signing",
-        warningBody: "Verify the app identity, contract, and method before confirming.",
-        confirmLabel: "Approve & Sign",
-      };
-    case "turq:connect":
-    default:
-      return {
-        headerLabel: "App Connection",
-        title: `Connect wallet to ${appLabel}`,
-        subtitle: `${requestingOrigin} wants to view your wallet address`,
-        warningTitle: "Only connect to websites you trust",
-        warningBody: "Connecting shares your public Smart Account address. Your keys stay private.",
-        confirmLabel: "Connect",
-      };
-  }
-}
 
 export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sign" }) {
   const searchParams = useSearchParams();
@@ -173,31 +114,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     activeRequest?.appName ??
     "External App";
 
-  const txInspection = useMemo(() => {
-    if (activeRequest?.method !== "turq:sign_transaction") return null;
-    return inspectSorobanTransactionEnvelopeXdr(activeRequest.unsignedXdr ?? "", {
-      walletCAddress: identity?.c_address,
-      networkPassphrase: activeRequest.networkPassphrase,
-      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-    });
-  }, [activeRequest, identity?.c_address]);
-
-  const inspectedTx = txInspection?.ok ? txInspection.data : null;
-  const txInspectionError =
-    txInspection && !txInspection.ok ? txInspection.error : null;
-
-  const authPreimageCheck = useMemo(() => {
-    if (activeRequest?.method !== "turq:sign_auth_entry") return null;
-    return inspectSorobanAuthPreimageXdr(activeRequest.preimageXdr ?? "", {
-      walletCAddress: identity?.c_address,
-      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-    });
-  }, [activeRequest, identity?.c_address]);
-
-  const inspectedAuth = authPreimageCheck?.ok ? authPreimageCheck.data : null;
-  const authPreimageError =
-    authPreimageCheck && !authPreimageCheck.ok ? authPreimageCheck.error : null;
-
   const resolveReplyTarget = () =>
     resolvePopupReplyTarget({
       opener: typeof window !== "undefined" ? ((window.opener as WindowProxy | null) ?? null) : null,
@@ -232,88 +148,21 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     if (!identity || !activeRequest || callbackValidation.blockedError || busy) return;
     setBusy(true);
     try {
-      let result: unknown;
-      switch (activeRequest.method) {
-        case "turq:connect": {
-          result = {
-            cAddress: identity.c_address,
-            publicKeyHex: identity.public_key_hex,
-            network: "stellar:testnet",
-          };
-          break;
-        }
-        case "turq:sign_message": {
-          const msg = activeRequest.message ?? "";
-          const domain = resolveOffchainSignMessageDomain({
+      const result = await executeDappApproval({
+        request: activeRequest,
+        identity,
+        signMessageDomain: () =>
+          resolveOffchainSignMessageDomain({
             postMessageOrigin: postMsgReq?.origin,
             callbackUrl: callbackValidation.safeUrl,
             requestOrigin: activeRequest.origin,
             appName: activeRequest.appName,
-          });
-          result = await cryptoWorker.signOffchainMessage(domain, msg);
-          break;
-        }
-        case "turq:sign_auth_entry": {
-          const parsedAuth = inspectSorobanAuthPreimageXdr(activeRequest.preimageXdr ?? "", {
-            walletCAddress: identity.c_address,
-            expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-          });
-          if (!parsedAuth.ok) {
-            throw new Error(parsedAuth.error);
-          }
-          const payloadHex = parsedAuth.data.payloadHex;
-          const sigHex = await cryptoWorker.signSorobanAuth(payloadHex);
-          result = {
-            cAddress: identity.c_address,
-            payloadHex,
-            signatureHex: sigHex,
-          };
-          break;
-        }
-        case "turq:sign_transaction": {
-          const parsedTx = inspectSorobanTransactionEnvelopeXdr(
-            activeRequest.unsignedXdr ?? "",
-            {
-              walletCAddress: identity.c_address,
-              networkPassphrase: activeRequest.networkPassphrase,
-              expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-            },
-          );
-          if (!parsedTx.ok) {
-            throw new Error(parsedTx.error);
-          }
-          const unsignedXdr = (activeRequest.unsignedXdr ?? "").trim();
-          const rpcUrl = getStellarRpcUrl();
-          const expLedger = await resolveExpirationLedger(rpcUrl);
-          const signOnce = () =>
-            signAndEnforceEnvelope({
-              rpcUrl,
-              assembledXdrB64: unsignedXdr,
-              walletCAddress: identity.c_address,
-              networkPassphrase: parsedTx.data.networkPassphrase,
-              expirationLedger: expLedger,
-              signPayloadHex: (hex) => cryptoWorker.signSorobanAuth(hex),
-            });
-          let enforced;
-          try {
-            enforced = await signOnce();
-          } catch (firstErr) {
-            const msg = formatActionableError(firstErr).toLowerCase();
-            if (msg.includes("missing") || msg.includes("not found") || msg.includes("non-existing") || msg.includes("contract")) {
-              await turqApi.deployAccount(identity.public_key_hex);
-              enforced = await signOnce();
-            } else {
-              throw firstErr;
-            }
-          }
-          result = {
-            cAddress: identity.c_address,
-            signedXdr: enforced.enforcingTxXdr,
-            minResourceFeeStroops: enforced.minResourceFeeStroops,
-          };
-          break;
-        }
-      }
+          }),
+        cryptoWorker,
+        deployAccount: (publicKeyHex) => turqApi.deployAccount(publicKeyHex),
+        getStellarRpcUrl,
+        formatActionableError,
+      });
 
       terminalStateRef.current = true;
       setSignedOutput(result);
@@ -362,8 +211,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     );
   }
 
-  const copy = getReviewCopy(activeRequest, requestingOrigin);
-
   if (!activeRequest && !urlParsed.parseError) {
     return (
       <FullReviewScaffold
@@ -400,172 +247,30 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   }
 
   return (
-    <FullReviewScaffold
-      headerLabel={copy.headerLabel}
-      title={activeRequest ? copy.title : "Invalid request"}
-      subtitle={activeRequest ? copy.subtitle : undefined}
-      accountAddress={identity.c_address}
-      footer={
-        activeRequest && !signedOutput && !rejected ? (
-          <ReviewTwoButtonFooter
-            cancelLabel="Reject"
-            onCancel={handleReject}
-            confirmLabel={busy ? "Signing…" : copy.confirmLabel}
-            onConfirm={() => void handleApprove()}
-            cancelDisabled={busy}
-            confirmDisabled={
-              busy ||
-              Boolean(callbackValidation.blockedError) ||
-              Boolean(authPreimageError) ||
-              Boolean(txInspectionError)
-            }
-            confirmDanger={Boolean(
-              inspectedAuth?.risks.isHighRisk || inspectedTx?.risks.isHighRisk,
-            )}
-            confirmTestId="turq-connect-approve-btn"
-          />
-        ) : undefined
-      }
-    >
-      {callbackValidation.blockedError && (
-        <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
-          {callbackValidation.blockedError}
-        </ReviewErrorBox>
-      )}
-
-      {urlParsed.parseError && <ReviewErrorBox>{urlParsed.parseError}</ReviewErrorBox>}
-
-      {activeRequest && (
+    <DappApprovalReview
+      request={activeRequest}
+      requestingOrigin={requestingOrigin}
+      walletCAddress={identity.c_address}
+      busy={busy}
+      onApprove={() => void handleApprove()}
+      onReject={handleReject}
+      approveTestId="turq-connect-approve-btn"
+      originTestId="connect-origin"
+      showFooter={!signedOutput && !rejected}
+      confirmDisabled={Boolean(callbackValidation.blockedError)}
+      hideWarningBanner={Boolean(callbackValidation.blockedError || signedOutput || rejected)}
+      beforeReview={
         <>
-          {authPreimageError ? (
-            <ReviewErrorBox
-              title="Invalid Authorization Preimage"
-              testId="invalid-auth-preimage-alert"
-            >
-              {authPreimageError}
+          {callbackValidation.blockedError && (
+            <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
+              {callbackValidation.blockedError}
             </ReviewErrorBox>
-          ) : txInspectionError ? (
-            <ReviewErrorBox
-              title="Invalid Soroban Transaction"
-              testId="invalid-soroban-tx-alert"
-            >
-              {txInspectionError}
-            </ReviewErrorBox>
-          ) : !callbackValidation.blockedError && !signedOutput && !rejected ? (
-            inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedAuth} />
-            ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedTx} />
-            ) : (
-              <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
-            )
-          ) : null}
-
-          <ReviewSummaryWell>
-            <ReviewRow
-              label="Website"
-              value={requestingOrigin}
-              valueClassName="text-primary"
-              breakAll
-              testId="connect-origin"
-            />
-            {inspectedAuth && (
-              <SorobanAuthReviewRows
-                inspected={inspectedAuth}
-                walletCAddress={identity.c_address}
-              />
-            )}
-            {inspectedTx && (
-              <SorobanTransactionReviewRows
-                inspected={inspectedTx}
-                walletCAddress={identity.c_address}
-              />
-            )}
-            {activeRequest.method === "turq:sign_auth_entry" ||
-            activeRequest.method === "turq:sign_transaction"
-              ? (inspectedAuth || inspectedTx) &&
-                activeRequest.summary && (
-                  <UnverifiedAppSummaryNote summary={activeRequest.summary} />
-                )
-              : activeRequest.summary && (
-                  <p className="py-3 text-xs font-medium text-ink wrap-anywhere">
-                    {activeRequest.summary}
-                  </p>
-                )}
-            {activeRequest.message && (
-              <div className="min-w-0 py-3">
-                <span className="text-muted">Message</span>
-                <pre className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-3 font-mono text-xs text-ink">
-                  {activeRequest.message}
-                </pre>
-              </div>
-            )}
-          </ReviewSummaryWell>
-
-          <TechDetails label="View Details">
-            <div className="min-w-0 space-y-2">
-              <p>
-                <span className="text-ink">Method:</span>{" "}
-                <code className="break-all font-mono">{activeRequest.method}</code>
-              </p>
-              <p>
-                <span className="text-ink">Signature:</span>{" "}
-                <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
-              </p>
-              {inspectedAuth && (
-                <>
-                  <p>
-                    <span className="text-ink">Payload SHA-256:</span>{" "}
-                    <code
-                      className="break-all font-mono text-ink"
-                      data-testid="soroban-auth-payload-hex"
-                    >
-                      {inspectedAuth.payloadHex}
-                    </code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Network ID:</span>{" "}
-                    <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
-                  </p>
-                </>
-              )}
-              {activeRequest.preimageXdr && (
-                <div className="space-y-1">
-                  <p className="text-ink">Preimage XDR (base64):</p>
-                  <pre
-                    data-testid="soroban-auth-raw-xdr"
-                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted"
-                  >
-                    {activeRequest.preimageXdr}
-                  </pre>
-                </div>
-              )}
-              {inspectedTx && (
-                <>
-                  <p>
-                    <span className="text-ink">Network ID:</span>{" "}
-                    <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Network Passphrase:</span>{" "}
-                    <code className="break-all font-mono">{inspectedTx.networkPassphrase}</code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Auth Entries:</span>{" "}
-                    <span className="font-mono text-ink">
-                      {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
-                    </span>
-                  </p>
-                </>
-              )}
-              {activeRequest.unsignedXdr && (
-                <pre className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[10px] text-muted">
-                  {activeRequest.unsignedXdr}
-                </pre>
-              )}
-            </div>
-          </TechDetails>
-
+          )}
+          {urlParsed.parseError && <ReviewErrorBox>{urlParsed.parseError}</ReviewErrorBox>}
+        </>
+      }
+      afterReview={
+        <>
           {rejected && (
             <div
               role="status"
@@ -601,7 +306,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             </div>
           )}
         </>
-      )}
-    </FullReviewScaffold>
+      }
+    />
   );
 }
