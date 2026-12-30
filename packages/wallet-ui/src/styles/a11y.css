@@ -43,3 +43,42 @@ html.dark .skip-link,
   outline-offset: 2px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
+
+/* Native HTML Popover API disclosure dropdowns.
+ * Do not set inset: auto or margin: 0 outside @supports (position-area: block-end)
+ * so browsers without CSS Anchor Positioning (e.g. Firefox 128) retain safe default
+ * placement when JS fallback positioning is inactive. */
+[popover].turq-disclosure-popover {
+  color: inherit;
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+}
+
+@supports (position-area: block-end) {
+  .turq-account-menu-trigger {
+    anchor-name: --turq-account-menu-trigger;
+  }
+
+  [popover].turq-account-menu-popover {
+    position-anchor: --turq-account-menu-trigger;
+  }
+
+  .turq-pulse-connect-trigger {
+    anchor-name: --turq-pulse-connect-trigger;
+  }
+
+  [popover].turq-pulse-connect-popover {
+    position-anchor: --turq-pulse-connect-trigger;
+  }
+
+  [popover].turq-disclosure-popover {
+    inset: auto;
+    margin: 0;
+    margin-block-start: var(--turq-popover-gap, 0.5rem);
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}

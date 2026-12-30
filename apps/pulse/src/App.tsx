@@ -15,9 +15,11 @@ import {
   CompactTextLink,
   SkipLink,
   StatusBanner,
+  bindPopoverFallbackPositioning,
   getToggleButtonProps,
   getToggleGroupProps,
-  useDisclosurePopover,
+  hideNativePopover,
+  showNativePopover,
 } from "@turq/wallet-ui/primitives";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -82,15 +84,36 @@ export default function App() {
   const [extensionReady, setExtensionReady] = useState<boolean>(isExtensionInstalled);
   const [account, setAccount] = useState<TurqAccount | null>(null);
   const [walletMode, setWalletMode] = useState<WalletConnectionMode | null>(null);
-  const {
-    open: connectMenuOpen,
-    openPopover: openConnectMenu,
-    close: closeConnectMenu,
-    containerRef: connectContainerRef,
-    triggerRef: connectTriggerRef,
-    triggerProps: connectTriggerProps,
-    popoverProps: connectPopoverProps,
-  } = useDisclosurePopover();
+  const connectMenuBaseId = useId();
+  const connectTriggerId = `${connectMenuBaseId}-trigger`;
+  const connectPopoverId = `${connectMenuBaseId}-popover`;
+  const connectTriggerRef = useRef<HTMLButtonElement>(null);
+  const connectPopoverRef = useRef<HTMLDivElement>(null);
+  const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const isDisconnected = !account;
+
+  useEffect(() => {
+    if (!isDisconnected) return;
+    const popover = connectPopoverRef.current;
+    const trigger = connectTriggerRef.current;
+    if (!popover || !trigger) return;
+    return bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      onOpenChange: setConnectMenuOpen,
+    });
+  }, [isDisconnected]);
+
+  const openConnectMenu = useCallback(() => {
+    showNativePopover(connectPopoverRef.current);
+  }, []);
+
+  const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
+    hideNativePopover(
+      connectPopoverRef.current,
+      options?.restoreFocus ? connectTriggerRef.current : null,
+    );
+  }, []);
   const [connectBusy, setConnectBusy] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -252,6 +275,7 @@ export default function App() {
       setAccount(connected);
       setWalletMode(mode);
       closeConnectMenu({ restoreFocus: true });
+      setConnectMenuOpen(false);
       if (!health) {
         await loadHealth();
       }
@@ -482,61 +506,67 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div ref={connectContainerRef} className="relative">
+              <div>
                 <button
                   ref={connectTriggerRef}
-                  {...connectTriggerProps}
+                  id={connectTriggerId}
+                  type="button"
+                  popoverTarget={connectPopoverId}
+                  aria-controls={connectPopoverId}
+                  aria-expanded={connectMenuOpen}
                   data-testid="pulse-connect-btn"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+                  className="turq-pulse-connect-trigger inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
                 >
                   <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Connect Wallet</span>
                 </button>
 
-                {connectMenuOpen && (
-                  <div
-                    {...connectPopoverProps}
-                    data-testid="pulse-connect-dropdown"
-                    className="pulse-sheet absolute right-0 top-11 z-40 w-72 space-y-2 p-3"
+                <div
+                  ref={connectPopoverRef}
+                  id={connectPopoverId}
+                  popover="auto"
+                  role="region"
+                  aria-labelledby={connectTriggerId}
+                  data-testid="pulse-connect-dropdown"
+                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100vw-2rem)] space-y-2 p-3 text-ink"
+                >
+                  <button
+                    type="button"
+                    data-testid="pulse-connect-extension-btn"
+                    disabled={connectBusy || !extensionReady}
+                    onClick={() => void handleConnect("extension")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
-                    <button
-                      type="button"
-                      data-testid="pulse-connect-extension-btn"
-                      disabled={connectBusy || !extensionReady}
-                      onClick={() => void handleConnect("extension")}
-                      className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                    <span>Browser Extension</span>
+                    <span className="text-[11px] font-medium text-muted">
+                      {extensionReady ? "Detected" : "Not installed"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pulse-connect-web-btn"
+                    disabled={connectBusy}
+                    onClick={() => void handleConnect("web")}
+                    className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+                  >
+                    <span>Turq Web Wallet</span>
+                    <span className="text-[11px] font-medium text-muted">
+                      {new URL(getWebWalletUrl()).host}
+                    </span>
+                  </button>
+                  {!extensionReady && (
+                    <a
+                      href={EXTENSION_DOWNLOAD_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => closeConnectMenu({ restoreFocus: true })}
+                      className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
                     >
-                      <span>Browser Extension</span>
-                      <span className="text-[11px] font-medium text-muted">
-                        {extensionReady ? "Detected" : "Not installed"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="pulse-connect-web-btn"
-                      disabled={connectBusy}
-                      onClick={() => void handleConnect("web")}
-                      className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
-                    >
-                      <span>Turq Web Wallet</span>
-                      <span className="text-[11px] font-medium text-muted">
-                        {new URL(getWebWalletUrl()).host}
-                      </span>
-                    </button>
-                    {!extensionReady && (
-                      <a
-                        href={EXTENSION_DOWNLOAD_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => closeConnectMenu({ restoreFocus: true })}
-                        className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
-                      >
-                        <span>Install Turq Wallet extension</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                )}
+                      <span>Install Turq Wallet extension</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </div>
             )}
           </div>
