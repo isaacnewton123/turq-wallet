@@ -122,7 +122,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       {targetRect && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] transition-[top,left,width,height] duration-150"
+          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight] motion-safe:transition-[top,left,width,height] motion-safe:duration-150"
           style={{
             top: Math.max(4, targetRect.top - pad),
             left: Math.max(4, targetRect.left - pad),

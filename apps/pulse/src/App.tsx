@@ -572,7 +572,7 @@ export default function App() {
             role="status"
             className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
           >
-            <RefreshCw className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
             <span>{txStep}</span>
           </div>
         )}
@@ -607,7 +607,7 @@ export default function App() {
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${refreshing ? "motion-safe:animate-spin" : ""}`}
                 aria-hidden="true"
               />
               Refresh
