@@ -1,7 +1,7 @@
+import { CompactTextButton } from "@turq/wallet-ui/primitives";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CompactTextButton } from "../compact-target";
 
 describe("pulse 24px hit-target compact primitives", () => {
   it("renders CompactTextButton with touch-target-24", () => {

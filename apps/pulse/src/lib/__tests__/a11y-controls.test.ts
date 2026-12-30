@@ -1,10 +1,10 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
 import {
   getToggleButtonProps,
   getToggleGroupProps,
-} from "../a11y-controls";
+} from "@turq/wallet-ui/primitives";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
 
 function TestPulseToggleGroup({ active }: { active: "xlm" | "usdc" }) {
   return createElement(

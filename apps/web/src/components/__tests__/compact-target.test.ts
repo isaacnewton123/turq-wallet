@@ -10,14 +10,19 @@ import {
 } from "@turq/wallet-ui";
 
 describe("web 24px hit-target utility and compact primitives", () => {
-  it("defines @utility touch-target-24 in shared base.css imported by globals.css", () => {
+  it("defines @utility touch-target-24 in shared a11y.css imported by base.css and globals.css", () => {
     const globalsCss = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
     expect(globalsCss).toContain('@import "@turq/wallet-ui/styles/base.css"');
     const baseCss = readFileSync(
       resolve(process.cwd(), "../../packages/wallet-ui/src/styles/base.css"),
       "utf8",
     );
-    expect(baseCss).toMatch(
+    expect(baseCss).toContain('@import "./a11y.css"');
+    const a11yCss = readFileSync(
+      resolve(process.cwd(), "../../packages/wallet-ui/src/styles/a11y.css"),
+      "utf8",
+    );
+    expect(a11yCss).toMatch(
       /@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*24px;[\s\S]*min-height:\s*24px;/,
     );
   });

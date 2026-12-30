@@ -1,14 +1,14 @@
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import App from "../../App";
 import {
   bindDisclosurePopoverEvents,
   getDisclosurePopoverProps,
   getDisclosureTriggerProps,
   useDisclosurePopover,
   type DisclosureEventTarget,
-} from "../use-disclosure-popover";
+} from "@turq/wallet-ui/primitives";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import App from "../../App";
 
 function createFakeEventTarget(): DisclosureEventTarget & {
   dispatch(type: string, event: Record<string, unknown>): void;
