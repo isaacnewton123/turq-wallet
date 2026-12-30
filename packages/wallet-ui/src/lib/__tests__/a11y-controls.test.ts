@@ -9,7 +9,7 @@ import {
   handleRovingTabKeyDown,
   resolveRovingIndex,
   useRovingTablist,
-} from "@/lib/a11y-controls";
+} from "../a11y-controls";
 
 function TestTablist({
   items,
@@ -67,6 +67,7 @@ describe("a11y-controls", () => {
     it("ignores unrelated keys and empty lists", () => {
       expect(resolveRovingIndex(3, 0, "Enter")).toBeNull();
       expect(resolveRovingIndex(3, 0, "Tab")).toBeNull();
+      expect(resolveRovingIndex(3, 1, "Space")).toBeNull();
       expect(resolveRovingIndex(0, 0, "ArrowRight")).toBeNull();
     });
   });
