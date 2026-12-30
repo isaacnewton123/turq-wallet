@@ -2,6 +2,7 @@
 
 import {
   AlertOctagon,
+  ChevronDown,
   Eye,
   EyeOff,
   Globe,
@@ -17,7 +18,7 @@ import { usePlatformAdapter } from "../../context/platform-adapter";
 import { useWallet } from "../../context/wallet-context";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
-import { CompactCheckbox, CompactTextButton } from "../compact-target";
+import { CompactCheckbox } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { TechDetails } from "../tech-details";
 import { useTurqTheme } from "../theme-toggle";
@@ -68,7 +69,6 @@ export function SettingsView() {
 
   // Reset wallet confirmation
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [showFullPk, setShowFullPk] = useState(false);
 
   type SettingsField = "maxPerTx" | "rotatePkHex" | "rotateAck";
   const { errors, setError, setErrors, clearError } = useFormErrors<SettingsField>();
@@ -638,24 +638,21 @@ export function SettingsView() {
                 {identity.public_key_sha256_hex}
               </code>
             </div>
-            <CompactTextButton
-              aria-expanded={showFullPk}
-              aria-controls="full-public-key-hex"
-              onClick={() => setShowFullPk((v) => !v)}
-              className="font-semibold text-primary hover:underline"
-            >
-              {showFullPk
-                ? "Hide 1,952-byte public key hex"
-                : "View full 1,952-byte public key hex"}
-            </CompactTextButton>
-            {showFullPk && (
+            <details className="group/full-pk">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 touch-target-24 font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
+                <span>View full 1,952-byte public key hex</span>
+                <ChevronDown
+                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open/full-pk:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
               <pre
                 id="full-public-key-hex"
-                className="max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
+                className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
               >
                 {identity.public_key_hex}
               </pre>
-            )}
+            </details>
           </div>
 
           <form
