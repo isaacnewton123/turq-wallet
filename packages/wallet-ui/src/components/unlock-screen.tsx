@@ -7,6 +7,7 @@ import { useWallet } from "../context/wallet-context";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
+import { PasswordInput } from "./password-input";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
@@ -55,7 +56,7 @@ export function UnlockScreen() {
   return (
     <div
       className={`flex flex-col bg-surface text-ink ${
-        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-screen"
+        surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-dvh"
       }`}
     >
       <header className="mx-auto flex h-14 w-full max-w-[1040px] shrink-0 items-center justify-between px-4 sm:h-16 sm:px-6">
@@ -108,10 +109,10 @@ export function UnlockScreen() {
               <label htmlFor="unlock-passphrase" className="block text-xs font-medium text-ink">
                 Password
               </label>
-              <input
+              <PasswordInput
                 ref={passphraseRef}
                 id="unlock-passphrase"
-                type="password"
+                name="password"
                 value={passphrase}
                 onChange={(e) => {
                   setPassphrase(e.target.value);
@@ -119,11 +120,13 @@ export function UnlockScreen() {
                 }}
                 placeholder="Enter password"
                 autoComplete="current-password"
+                enterKeyHint="go"
                 autoFocus
                 required
                 aria-invalid={Boolean(errorMsg)}
                 aria-describedby={errorMsg ? errorId : undefined}
-                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                wrapperClassName="mt-1.5"
+                className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
                   errorMsg ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -141,7 +144,7 @@ export function UnlockScreen() {
 
             <button
               type="submit"
-              disabled={busy || !passphrase}
+              disabled={busy}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
             >
               <KeyRound className="h-4 w-4" aria-hidden="true" />

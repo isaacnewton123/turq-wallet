@@ -18,22 +18,22 @@
     "@turq/wallet-core": "workspace:*",
     "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
-    "next": "16.5.2",
+    "next": "16.5.3",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@e2e-dev/web": "^0.17.2",
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "e2e": "^0.26.1",
     "eslint": "^9.39.5",
-    "eslint-config-next": "16.5.2",
-    "tailwindcss": "4.3.3",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.5",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }

@@ -220,7 +220,7 @@ export function PortfolioView() {
               }`}
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshBusy ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${refreshBusy ? "motion-safe:animate-spin" : ""}`}
                 aria-hidden="true"
               />
             </button>

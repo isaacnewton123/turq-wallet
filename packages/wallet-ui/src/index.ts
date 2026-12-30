@@ -91,6 +91,7 @@ export {
   FullTxApprovalView,
 } from "./components/full-approval-screen";
 export { OnboardingStudio } from "./components/onboarding-studio";
+export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
 export {
   ReviewCard,
@@ -118,9 +119,12 @@ export { StatusMessage, type StatusMessageProps } from "./components/status-mess
 export { TechDetails } from "./components/tech-details";
 export {
   ThemeToggle,
+  applyColorScheme,
+  getSystemTheme,
   initThemeFromStorage,
   useTurqTheme,
   type TurqTheme,
+  type TurqThemePreference,
 } from "./components/theme-toggle";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
@@ -163,19 +167,24 @@ export {
 } from "./lib/a11y-controls";
 
 export {
-  bindDisclosurePopoverEvents,
-  getDisclosurePopoverProps,
-  getDisclosureTriggerProps,
-  useDisclosurePopover,
-  type BindDisclosurePopoverEventsOptions,
-  type CloseDisclosureOptions,
-  type DisclosureContainer,
-  type DisclosureEventTarget,
-  type DisclosurePopoverProps,
-  type DisclosureTriggerProps,
-  type UseDisclosurePopoverOptions,
-  type UseDisclosurePopoverResult,
-} from "./lib/use-disclosure-popover";
+  DEFAULT_POPOVER_GAP_PX,
+  DEFAULT_POPOVER_VIEWPORT_PADDING_PX,
+  applyFallbackPopoverPosition,
+  bindPopoverFallbackPositioning,
+  clearFallbackPopoverPosition,
+  computeAnchoredPopoverPosition,
+  hideNativePopover,
+  showNativePopover,
+  supportsCssAnchorPositioning,
+  type AnchoredPopoverCoordinates,
+  type AnchoredPopoverPositionOptions,
+  type BindPopoverFallbackPositioningOptions,
+  type FallbackPopoverElement,
+  type FallbackTriggerElement,
+  type FallbackWindowLike,
+  type PopoverRectLike,
+  type PopoverViewportLike,
+} from "./lib/popover-position";
 
 export {
   DEFAULT_SCROLL_PAD_CLEARANCE_PX,

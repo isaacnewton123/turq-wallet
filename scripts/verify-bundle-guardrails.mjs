@@ -79,22 +79,72 @@ function collectStaticEsmGraph(entryFile, seen = new Set()) {
   return seen;
 }
 
-function verifyWeb(errors) {
-  const webRoot = path.join(REPO_ROOT, "apps/web");
+function collectWebStartupScriptNames(webRoot, errors) {
   const htmlPath = path.join(webRoot, ".next/server/app/index.html");
-  const chunksDir = path.join(webRoot, ".next/static/chunks");
-
-  if (!fs.existsSync(htmlPath)) {
-    errors.push(`[web] Missing production build artifact: ${path.relative(REPO_ROOT, htmlPath)}`);
-    return;
+  if (fs.existsSync(htmlPath)) {
+    const html = fs.readFileSync(htmlPath, "utf8");
+    const scriptNames = [
+      ...new Set([...html.matchAll(/\/_next\/static\/chunks\/([^"'\s]+\.js)/g)].map((m) => m[1])),
+    ];
+    if (scriptNames.length === 0) {
+      errors.push("[web] No startup JS chunks found in .next/server/app/index.html");
+    }
+    return scriptNames;
   }
 
-  const html = fs.readFileSync(htmlPath, "utf8");
-  const scriptNames = [
-    ...new Set([...html.matchAll(/\/_next\/static\/chunks\/([^"'\s]+\.js)/g)].map((m) => m[1])),
-  ];
+  const buildManifestPath = path.join(webRoot, ".next/build-manifest.json");
+  const clientManifestPath = path.join(
+    webRoot,
+    ".next/server/app/page_client-reference-manifest.js",
+  );
+  if (!fs.existsSync(buildManifestPath) || !fs.existsSync(clientManifestPath)) {
+    errors.push(
+      `[web] Missing production build artifacts: ${path.relative(REPO_ROOT, htmlPath)} (and dynamic fallback manifests)`,
+    );
+    return [];
+  }
+
+  const names = new Set();
+  const addChunkPath = (chunkPath) => {
+    if (typeof chunkPath !== "string" || !chunkPath.endsWith(".js")) return;
+    const match = chunkPath.match(/(?:^|\/)static\/chunks\/([^"'\s]+\.js)$/);
+    if (match) names.add(match[1]);
+  };
+
+  const buildManifest = JSON.parse(fs.readFileSync(buildManifestPath, "utf8"));
+  for (const file of buildManifest.polyfillFiles ?? []) addChunkPath(file);
+  for (const file of buildManifest.rootMainFiles ?? []) addChunkPath(file);
+
+  // Extract static/chunks/*.js entries from the root page client reference manifest.
+  const clientManifestSrc = fs.readFileSync(clientManifestPath, "utf8");
+  for (const match of clientManifestSrc.matchAll(/static\/chunks\/([A-Za-z0-9_.-]+\.js)/g)) {
+    names.add(match[1]);
+  }
+  for (const match of clientManifestSrc.matchAll(
+    /\/_next\/static\/chunks\/([A-Za-z0-9_.-]+\.js)/g,
+  )) {
+    names.add(match[1]);
+  }
+  // Turbopack uses variable prefixes like p0+"<chunk>.js" or p2+"<chunk>.js"
+  for (const match of clientManifestSrc.matchAll(/\b(?:p0|p2)\+"([A-Za-z0-9_.-]+\.js)"/g)) {
+    names.add(match[1]);
+  }
+
+  const scriptNames = [...names];
   if (scriptNames.length === 0) {
-    errors.push("[web] No startup JS chunks found in .next/server/app/index.html");
+    errors.push(
+      "[web] No startup JS chunks found in .next/build-manifest.json or page_client-reference-manifest.js",
+    );
+  }
+  return scriptNames;
+}
+
+function verifyWeb(errors) {
+  const webRoot = path.join(REPO_ROOT, "apps/web");
+  const chunksDir = path.join(webRoot, ".next/static/chunks");
+
+  const scriptNames = collectWebStartupScriptNames(webRoot, errors);
+  if (scriptNames.length === 0) {
     return;
   }
 
