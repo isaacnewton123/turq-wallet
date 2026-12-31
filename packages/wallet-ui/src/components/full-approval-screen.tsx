@@ -218,7 +218,7 @@ export function FullReviewScaffold({
               : "px-4 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
           }`}
         >
-          <div className="mx-auto w-full max-w-[500px]">{footer}</div>
+          <div className="@container/wallet mx-auto w-full max-w-[500px]">{footer}</div>
         </footer>
       )}
     </div>
