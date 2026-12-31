@@ -13,7 +13,7 @@ Briefly describe what this pull request changes and why.
 - [ ] `apps/web` (web wallet)
 - [ ] `apps/extension` (browser extension)
 - [ ] `apps/pulse` (TurqPulse savings app)
-- [ ] `.github/workflows/` / `scripts/` / `lefthook.yml` (CI and tooling)
+- [ ] `.github/workflows/` / `.github/actions/` / `scripts/` / `lefthook.yml` / `deny.toml` / `.github/release-governance.json` (CI, dependency policy, release governance, and tooling)
 - [ ] `docs/` / `mintlify/` (documentation)
 
 ## Verification
@@ -22,6 +22,7 @@ See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CO
 
 - [ ] Always-on checks: formatting (`pnpm format:check`), root script lint (`pnpm scripts:lint`), and CI filter parity (`pnpm verify:ci-filters`)
 - [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, `wasm-pack test`, and API docs parity (`pnpm verify:api-docs`)
+- [ ] Dependency audits (if applicable): `cargo deny check advisories licenses bans sources` and `pnpm audit:js` (`pnpm audit --audit-level=high`)
 - [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
 - [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck`, `pnpm verify:ci-filters`, and `pnpm verify:api-docs`
 - [ ] Mintlify docs (if applicable): `mint validate`, `mint broken-links`, and `pnpm verify:api-docs`

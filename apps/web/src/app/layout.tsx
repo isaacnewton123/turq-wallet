@@ -13,14 +13,12 @@ import "./globals.css";
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-sans",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
-  weight: ["400", "500"],
   display: "swap",
 });
 
@@ -45,6 +43,9 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     title: "Turq Wallet",
+  },
+  other: {
+    "text-scale": "scale",
   },
 };
 

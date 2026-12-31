@@ -397,6 +397,34 @@ html[data-turq-surface="popup"] {
     border-radius: 9999px;
   }
 
+  .turq-meter {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0 solid;
+    border-radius: 9999px;
+    overflow: clip;
+    background: var(--surface-well);
+    background-color: var(--surface-well);
+  }
+
+  .turq-meter::-webkit-meter-bar {
+    background: var(--surface-well);
+    border: 0;
+    border-radius: 9999px;
+  }
+
+  .turq-meter::-webkit-meter-optimum-value,
+  .turq-meter::-webkit-meter-suboptimum-value,
+  .turq-meter::-webkit-meter-even-less-good-value {
+    background: var(--primary);
+    border-radius: 9999px;
+  }
+
+  .turq-meter::-moz-meter-bar {
+    background: var(--primary);
+    border-radius: 9999px;
+  }
+
   @media (forced-colors: active) {
     .turq-progress {
       background-color: Canvas;
@@ -413,6 +441,25 @@ html[data-turq-surface="popup"] {
 
     .turq-progress::-moz-progress-bar {
       background-color: Highlight;
+    }
+
+    .turq-meter {
+      background-color: Canvas;
+      border: 1px solid ButtonBorder;
+    }
+
+    .turq-meter::-webkit-meter-bar {
+      background: Canvas;
+    }
+
+    .turq-meter::-webkit-meter-optimum-value,
+    .turq-meter::-webkit-meter-suboptimum-value,
+    .turq-meter::-webkit-meter-even-less-good-value {
+      background: Highlight;
+    }
+
+    .turq-meter::-moz-meter-bar {
+      background: Highlight;
     }
   }
 

@@ -58,6 +58,7 @@ pre-commit:
       run: node scripts/verify-ci-path-filters.mjs
     api-docs-parity:
       glob:
+        - ".env.example"
         - "mintlify/openapi.yaml"
         - "mintlify/api-reference.mdx"
         - "docs/mcp-protocol.md"

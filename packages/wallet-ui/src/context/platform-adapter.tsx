@@ -147,7 +147,10 @@ export type AdminSignFn = (
 ) => Promise<AdminProofHeaders>;
 
 export interface PlatformApiClient {
-  getHealth: (baseUrl?: string) => Promise<HealthResponse>;
+  getHealth: (
+    baseUrl?: string,
+    options?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+  ) => Promise<HealthResponse>;
   deployAccount: (mlDsaPublicKeyHex: string) => Promise<DeployAccountResponse>;
   fundAccount: (cAddress: string) => Promise<FundAccountResponse>;
   getAccount: (cAddress: string, signal?: AbortSignal) => Promise<AccountInfoResponse>;

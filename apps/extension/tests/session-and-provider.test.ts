@@ -829,27 +829,24 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     expect(localArea.remove).toHaveBeenCalledTimes(1);
   });
 
-  it("overlaps WASM initialization with getBackgroundSession and clears session on mismatched seed", async () => {
+  it("spawns worker eagerly alongside getBackgroundSession without main-thread fetch or INIT_WASM and clears session on mismatched seed", async () => {
     const localStore: Record<string, unknown> = {};
     const localArea = makeStorageArea(localStore);
     const events: string[] = [];
     const sentMessages: Array<Record<string, unknown>> = [];
 
-    let resolveFetch!: (val: { ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }) => void;
-    const fetchPromise = new Promise<{ ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }>(
-      (resolve) => {
-        resolveFetch = resolve;
-      },
-    );
+    let resolveBgSession!: (val: Record<string, unknown>) => void;
+    const bgSessionPromise = new Promise<Record<string, unknown>>((resolve) => {
+      resolveBgSession = resolve;
+    });
+
+    const fetchSpy = vi.fn(() => {
+      events.push("fetch_start");
+      return Promise.reject(new Error("main-thread WASM fetch should not be called"));
+    });
 
     vi.stubGlobal("window", globalThis);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => {
-        events.push("fetch_start");
-        return fetchPromise;
-      }),
-    );
+    vi.stubGlobal("fetch", fetchSpy);
 
     const seed = Array.from({ length: 32 }, (_, i) => i + 1);
     vi.stubGlobal("browser", {
@@ -859,14 +856,7 @@ describe("identity mirror deduplication and parallel worker client hydration", (
           sentMessages.push(msg);
           if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
             events.push("bg_session_get");
-            return {
-              ok: true,
-              unlocked: true,
-              passphrase: "pass",
-              signingSeed: [...seed],
-              publicKeyHex: TEST_IDENTITY.public_key_hex,
-              autoLockMinutes: 15,
-            };
+            return bgSessionPromise;
           }
           return { ok: true };
         }),
@@ -878,15 +868,16 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     class FakeWorker {
       onmessage: ((ev: { data: unknown }) => void) | null = null;
       onerror: ((ev: unknown) => void) | null = null;
+      constructor() {
+        events.push("worker_spawn");
+      }
       postMessage(msg: { id: string; type: string }, transfer?: Transferable[]) {
         // Mirror real browser Worker.postMessage semantics by detaching transferred ArrayBuffers
         if (transfer && transfer.length > 0) {
           structuredClone(msg, { transfer });
         }
         workerMessages.push({ type: msg.type });
-        if (msg.type === "INIT_WASM") {
-          this.onmessage?.({ data: { id: msg.id, ok: true, result: { ready: true } } });
-        } else if (msg.type === "HYDRATE_SESSION") {
+        if (msg.type === "HYDRATE_SESSION") {
           // Simulate mismatched seed rejection leaving worker locked
           this.onmessage?.({
             data: {
@@ -911,16 +902,24 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     const statusPromise = client.getStatus();
     await flushMicrotasks(4);
 
-    // Both WASM fetch AND getBackgroundSession must have started before fetch settles
-    expect(events).toContain("fetch_start");
-    expect(events).toContain("bg_session_get");
+    // Worker must be spawned eagerly alongside getBackgroundSession with zero main-thread fetch
+    expect(events).toEqual(["worker_spawn", "bg_session_get"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
 
-    resolveFetch({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+    resolveBgSession({
+      ok: true,
+      unlocked: true,
+      passphrase: "pass",
+      signingSeed: [...seed],
+      publicKeyHex: TEST_IDENTITY.public_key_hex,
+      autoLockMinutes: 15,
+    });
     const snap = await statusPromise;
 
     expect(snap.status).toBe("locked");
-    // Combined status + hydration: no separate GET_STATUS RPC was sent
-    expect(workerMessages.map((m) => m.type)).toEqual(["INIT_WASM", "HYDRATE_SESSION"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // Direct HYDRATE_SESSION without INIT_WASM or a separate GET_STATUS RPC
+    expect(workerMessages.map((m) => m.type)).toEqual(["HYDRATE_SESSION"]);
     // Failed hydration must clear the invalid background session envelope
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });

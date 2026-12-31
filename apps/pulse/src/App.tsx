@@ -160,6 +160,13 @@ export default function App() {
   const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
   const actionErrorId = useId();
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const hasActionError = Boolean(actionError);
+  const { arm: armActionErrorDismissFocus } = useFocusTransition({
+    transitionKey: hasActionError,
+    requireArmed: true,
+    enabled: !hasActionError,
+    resolveTarget: () => amountInputRef.current,
+  });
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
@@ -177,19 +184,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void fetchPulseHealth()
+    const controller = new AbortController();
+    void fetchPulseHealth({ signal: controller.signal, priority: "low" })
       .then((info) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setHealth(info);
         setHealthError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setHealthError(err instanceof Error ? err.message : "Could not reach Stellar Testnet.");
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -665,7 +672,10 @@ export default function App() {
                 <span className="break-words">{actionError}</span>
               </div>
               <CompactTextButton
-                onClick={() => setActionError(null)}
+                onClick={() => {
+                  armActionErrorDismissFocus();
+                  setActionError(null);
+                }}
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Dismiss
