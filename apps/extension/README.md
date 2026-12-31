@@ -66,7 +66,7 @@ pnpm zip:all
 
 The extension bundles its shared brand logos and variable WOFF2 fonts from `@turq/wallet-ui` via WXT hooks in `apps/extension/wxt.config.ts` (see [`docs/ux-and-design-system.md`](../../docs/ux-and-design-system.md) for the canonical asset inventory, font weight ranges, and shared stylesheet contracts; edit source files in `packages/wallet-ui/assets/` rather than `.output/`):
 
-- **`build:publicAssets` & `prepare:publicPaths` Hooks (`apps/extension/wxt.config.ts`):** Read canonical brand logo and font paths from `@turq/wallet-ui/asset-manifest` — alongside `wasm/turq_crypto_bg.wasm` from `packages/wallet-core/wasm/` — to copy them into the extension build output and register them in WXT's public path types.
+- **`build:publicAssets` & `prepare:publicPaths` Hooks (`apps/extension/wxt.config.ts`):** Read canonical brand logo and font paths from `@turq/wallet-ui/asset-manifest` — alongside `wasm/turq_crypto_bg.wasm` from `packages/wallet-core/wasm/` and the generated `theme-init.js` script built via `buildThemeInitScript` from `@turq/wallet-ui/theme-bootstrap` — to emit/copy them into the extension build output and register them in WXT's public path types.
 - **Scoped `web_accessible_resources`:** `apps/extension/wxt.config.ts` exposes only `inpage.js` in `web_accessible_resources` (for `http://*/*` and `https://*/*`), keeping the bundled logos and fonts internal to extension pages.
 - **Shared Stylesheets (`apps/extension/assets/globals.css`):** Imports `@turq/wallet-ui/styles/base.css` and `@turq/wallet-ui/styles/fonts.css`.
 
