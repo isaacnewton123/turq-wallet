@@ -140,6 +140,17 @@ export function createTurqApiClient(getBaseUrl: () => string) {
     return (await resp.json()) as T;
   }
 
+  async function signedGetRequest<T>(
+    path: string,
+    signProof: AdminProofSigner,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    throwIfAborted(signal);
+    const adminProof = await signProof("GET", path, "");
+    throwIfAborted(signal);
+    return apiRequest<T>(path, signal ? { adminProof, signal } : { adminProof });
+  }
+
   return {
     getHealth(
       baseUrl?: string,
@@ -231,14 +242,8 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       signProof: AdminProofSigner,
       signal?: AbortSignal,
     ): Promise<ScopedTokenSummary[]> {
-      throwIfAborted(signal);
       const path = `/api/v1/tokens/${encodeURIComponent(cAddress)}`;
-      const adminProof = await signProof("GET", path, "");
-      throwIfAborted(signal);
-      const res = await apiRequest<{ tokens: ScopedTokenSummary[] }>(
-        path,
-        signal ? { adminProof, signal } : { adminProof },
-      );
+      const res = await signedGetRequest<{ tokens: ScopedTokenSummary[] }>(path, signProof, signal);
       return res.tokens;
     },
 
@@ -262,24 +267,17 @@ export function createTurqApiClient(getBaseUrl: () => string) {
     ): Promise<ApprovalSummary[]> {
       const query = status ? `?status=${encodeURIComponent(status)}` : "";
       const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`;
-      const adminProof = await signProof("GET", path, "");
-      const res = await apiRequest<{ approvals: ApprovalSummary[] }>(
-        path,
-        signal ? { adminProof, signal } : { adminProof },
-      );
+      const res = await signedGetRequest<{ approvals: ApprovalSummary[] }>(path, signProof, signal);
       return res.approvals;
     },
 
-    async getApprovalItem(
+    getApprovalItem(
       approvalId: string,
       signProof: AdminProofSigner,
       signal?: AbortSignal,
     ): Promise<ApprovalItemResponse> {
-      throwIfAborted(signal);
       const path = `/api/v1/approvals/item/${encodeURIComponent(approvalId)}`;
-      const adminProof = await signProof("GET", path, "");
-      throwIfAborted(signal);
-      return apiRequest(path, signal ? { adminProof, signal } : { adminProof });
+      return signedGetRequest<ApprovalItemResponse>(path, signProof, signal);
     },
 
     submitApproval(
