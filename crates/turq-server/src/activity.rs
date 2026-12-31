@@ -24,6 +24,7 @@ use crate::{
         contract_strkey, decode_scval_b64, sc_address_to_strkey, scval_to_i128,
         strkey_to_sc_address,
     },
+    xdr_guard::{CLIENT_XDR_LIMITS, RPC_XDR_LIMITS},
 };
 
 const RPC_EVENT_LOOKBACK_LEDGERS: u32 = 500;
@@ -437,7 +438,7 @@ pub fn parse_signed_tx_activity(
     factory_id: Option<&str>,
     pulse_id: Option<&str>,
 ) -> Option<ParsedTxActivity> {
-    let env = TransactionEnvelope::from_xdr_base64(signed_tx_xdr.trim(), Limits::none()).ok()?;
+    let env = TransactionEnvelope::from_xdr_base64(signed_tx_xdr.trim(), CLIENT_XDR_LIMITS).ok()?;
     extract_invoke_from_envelope(&env, c_address, relayer_g, factory_id, pulse_id)
 }
 
@@ -499,7 +500,7 @@ fn event_tx_succeeded(result_b64: Option<&str>) -> ApprovalStatus {
     let Some(raw) = result_b64 else {
         return ApprovalStatus::ApprovedSettled;
     };
-    let Ok(res) = TransactionResult::from_xdr_base64(raw.trim(), Limits::none()) else {
+    let Ok(res) = TransactionResult::from_xdr_base64(raw.trim(), RPC_XDR_LIMITS) else {
         return ApprovalStatus::ApprovedSettled;
     };
     match res.result {
@@ -738,7 +739,7 @@ async fn fetch_stellar_expert_items(
         let from_body = rec
             .body
             .as_deref()
-            .and_then(|b64| TransactionEnvelope::from_xdr_base64(b64.trim(), Limits::none()).ok())
+            .and_then(|b64| TransactionEnvelope::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
             .and_then(|env| {
                 extract_invoke_from_envelope(&env, c_address, relayer_g, factory_id, pulse_id)
             });
@@ -746,7 +747,7 @@ async fn fetch_stellar_expert_items(
         let from_meta = rec
             .meta
             .as_deref()
-            .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), Limits::none()).ok())
+            .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
             .and_then(|meta| {
                 let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
                     .into_iter()

@@ -8,6 +8,23 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="Unreleased"
+  description="Native Web Platform Controls, Nonce CSP Hardening & CI Maintenance"
+  tags={["Security", "Accessibility", "UI", "CI"]}
+  rss={{
+    title: "Unreleased: Native Web Platform Controls, Nonce CSP Hardening & CI Maintenance",
+    description: "Adopted native HTML dialog, Popover API, and form controls, enforced nonce CSP and declarative QR SVG, unified light-dark theming and forced-colors accessibility, added fetch timeout guards, and expanded CI caching, reusable workflows, and workflow linting.",
+    date: "2026-12-31"
+  }}
+>
+  Changes merged on `main` after `v0.1.4` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, and CI workflows (PRs `#86`, `#88`–`#107`, `#112`):
+
+  - **Security & Form Hardening:** Enforced nonce-based CSP via Next.js proxy and switched QR code rendering to declarative SVG (`#105`), added a `PasswordInput` primitive with hardened wallet forms (`#102`), and added a shared fetch timeout helper with vault and tour lifecycle guards (`#97`).
+  - **Native Web Platform, UI & Accessibility:** Migrated shared modals to native `<dialog>` and promoted toasts and tour overlays to the top layer (`#106`), adopted the native HTML Popover API for `AccountMenu` and TurqPulse (`#100`), adopted native HTML progress, disclosure, and search controls in `@turq/wallet-ui` (`#104`), unified theming with `color-scheme`, `light-dark()`, and system defaults (`#101`), gated motion per rule with shared `forced-colors` system rules (`#99`), and migrated legacy scrollbar and layout rules to Baseline CSS standards (`#96`).
+  - **CI, Testing & Maintenance:** Replaced wall-clock assertions in `turq-server` tests with deterministic concurrency gates (`#103`), added content-hashed Rust build artifact caching (`#92`), `actionlint` and `shellcheck` workflow linting in CI and Lefthook (`#91`), reusable CI verification workflows with `main` ancestry checks on release tags (`#94`), CI path-filter parity verification (`#95`), pinned Rust toolchain `1.101.0` via `rust-toolchain.toml` (`#98`), job timeouts and 7-day artifact retention (`#89`), aligned Lefthook globs with root script ESLint checks (`#93`), synced `AGENTS.md` and `CONTRIBUTING.md` with required CI checks (`#90`), added Dependabot rules for Cargo and pnpm (`#88`), and applied GitHub Actions (`#86`), Cargo (`#107`), and npm (`#112`) dependency updates.
+</Update>
+
+<Update
   label="2026-12-30"
   description="v0.1.4: Auth-Tree Security, Performance, Accessibility & Release Hardening"
   tags={["Security", "Performance", "Accessibility", "CI", "Extension"]}
@@ -123,10 +140,10 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 
 <Update
   label="2026-12-18"
-  description="v0.1.0: Protocol 30 Launch"
+  description="Protocol 30 Launch"
   tags={["Protocol 30", "ML-DSA-65", "MCP", "Testnet"]}
   rss={{
-    title: "v0.1.0: Live Stellar Protocol 30 Launch",
+    title: "Live Stellar Protocol 30 Launch",
     description: "Deployed TurqFactory, TurqAccount WASM, TurqPulse, one-line agent setup, and native Mintlify docs.",
     date: "2026-12-18"
   }}

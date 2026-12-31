@@ -462,7 +462,8 @@ impl EndpointRateLimiter {
     }
 
     /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
-    pub fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
+    #[cfg(test)]
+    fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
         let mut guard = self.lock_state()?;
         self.sweep_expired(&mut guard, now);
         let count = Self::total_map_keys(&guard)

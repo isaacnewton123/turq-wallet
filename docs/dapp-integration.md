@@ -30,7 +30,7 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 - `getNetwork()` -> `{ network, networkPassphrase }`
 - `signMessage(message, { appName?, summary? })` -> domain-separated `turq:message:v1` ML-DSA-65 proof (rejects any domain prefixed with `turq-admin:` in both TypeScript and Rust)
 - `signAuthEntry(preimageXdr, { appName?, summary? })` -> `{ cAddress, payloadHex, signatureHex }` (validates strict base64 without trailing bytes and accepts only `HashIdPreimage::SorobanAuthorization` or CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress`)
-- `signTransaction(unsignedXdr, { networkPassphrase?, appName?, summary? })` -> `{ cAddress, signedXdr, minResourceFeeStroops }`
+- `signTransaction(unsignedXdr, { networkPassphrase?, appName?, summary? })` -> `{ cAddress, signedXdr, minResourceFeeStroops }` (validates strict base64 without trailing bytes and accepts only a single-operation `invokeHostFunction` `TransactionV1Envelope`)
 - Events: `accountsChanged`, `disconnect`
 
 ### Connection Gate & Popup Lifecycle
@@ -52,6 +52,7 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 ### Signing Validation & Security Rules
 
 - **`signAuthEntry` preimage validation:** `inspectSorobanAuthPreimageXdr` rejects malformed base64 and unexpected trailing bytes after the decoded XDR payload, and accepts only `HashIdPreimage::SorobanAuthorization` or CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress`. Both the extension and web wallet approval views flag self-calls targeting the user's own Smart Account (`rotate_signer`, `upgrade`, `set_frozen`, `set_max_per_tx`, or other direct calls, including nested sub-invocations), network mismatches, and authorizing-address mismatches.
+- **`signTransaction` envelope validation:** `inspectSorobanTransactionEnvelopeXdr` (`packages/wallet-core/src/stellar-xdr.ts`) rejects malformed base64, unexpected trailing bytes after the decoded XDR payload, non-`TransactionV1Envelope` envelopes, zero-operation or multi-operation envelopes, and non-`invokeHostFunction` operations. It decodes the outer host function and every `SorobanAuthorizationEntry` invocation tree, runs `evaluateSorobanAuthRisks` across the outer call, matching wallet auth entries, and `networkPassphrase`, and flags network mismatches, unknown network IDs, and Smart Account self-calls (`rotate_signer`, `upgrade`, `set_frozen`, `set_max_per_tx`, or other direct and nested calls). Both the extension and web wallet approval views (`DappApprovalReview` in `packages/wallet-ui/src/components/dapp-approval-review.tsx`) render `SorobanAuthRiskBanners` and `SorobanTransactionReviewRows`, display `Invalid Soroban Transaction` and disable confirmation on decode failure, and block signing in `executeDappApproval` when inspection fails.
 - **Reserved admin domain blocking:** Off-chain message signing (`signMessage` / `turq:sign_message`) rejects any domain prefixed with `turq-admin:` in both TypeScript (`packages/wallet-core/src/turq-connect.ts`) and Rust (`crates/turq-crypto/src/signing.rs`).
 
 ---

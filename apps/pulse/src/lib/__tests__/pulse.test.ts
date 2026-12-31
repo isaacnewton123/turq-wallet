@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { formatBalanceDisplay, formatStroopsExact, parseUnits7ToStroops } from "../format";
 import {
   buildSimulatedCallXdr,
@@ -265,6 +265,162 @@ describe("TurqPulse savings helpers", () => {
       }),
     ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("buildSimulatedCallXdr preserves 180s timeout bounds, assembles auth and sorobanData, and clamps uint32 fees", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const authEntry = new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(DEFAULT_PULSE_CONTRACT_ID).toScAddress(),
+            functionName: "deposit",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    });
+    const authEntryB64 = authEntry.toXDR("base64");
+
+    const sorobanData = new xdr.SorobanTransactionData({
+      ext: xdr.SorobanTransactionDataExt.v0(),
+      resources: new xdr.SorobanResources({
+        footprint: new xdr.LedgerFootprint({ readOnly: [], readWrite: [] }),
+        instructions: 123_456,
+        diskReadBytes: 0,
+        writeBytes: 0,
+      }),
+      resourceFee: xdr.Int64.fromString("50000"),
+    });
+    const sorobanDataB64 = sorobanData.toXDR("base64");
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            latestLedger: 6500123,
+            minResourceFee: "5000000000",
+            transactionData: sorobanDataB64,
+            results: [{ auth: [authEntryB64] }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const simulatedXdr = await buildSimulatedCallXdr({
+      relayerAddress,
+      pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+      method: "deposit",
+      args: buildVaultArgs({
+        userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+        tokenSac: NATIVE_XLM_SAC_TESTNET,
+        amountStroops: 10_000_000n,
+      }),
+    });
+    const afterSec = Math.ceil(Date.now() / 1000);
+
+    const env = xdr.TransactionEnvelope.fromXDR(simulatedXdr, "base64");
+    expect(env.type).toBe("envelopeTypeTx");
+    if (env.type !== "envelopeTypeTx") {
+      throw new Error("Expected TransactionV1Envelope");
+    }
+
+    // 180-second timeout bounds preserved (not 0 / infinite)
+    expect(env.v1.tx.cond.type).toBe("precondTime");
+    if (env.v1.tx.cond.type !== "precondTime") {
+      throw new Error("Expected precondTime preconditions");
+    }
+    const maxTime = Number(env.v1.tx.cond.timeBounds.maxTime.toString());
+    expect(maxTime).toBeGreaterThanOrEqual(beforeSec + 175);
+    expect(maxTime).toBeLessThanOrEqual(afterSec + 185);
+
+    // Auth entries assembled
+    const op = env.v1.tx.operations[0];
+    expect(op?.body.type).toBe("invokeHostFunction");
+    if (!op || op.body.type !== "invokeHostFunction") {
+      throw new Error("Expected InvokeHostFunction operation");
+    }
+    expect(op.body.invokeHostFunctionOp.auth).toHaveLength(1);
+    expect(op.body.invokeHostFunctionOp.auth[0]?.toXDR("base64")).toBe(authEntryB64);
+
+    // sorobanData assembled
+    expect(env.v1.tx.ext.type).toBe("sorobanData");
+    if (env.v1.tx.ext.type !== "sorobanData") {
+      throw new Error("Expected sorobanData transaction extension");
+    }
+    expect(env.v1.tx.ext.sorobanData.toXDR("base64")).toBe(sorobanDataB64);
+
+    // Fee clamped to uint32 max
+    expect(env.v1.tx.fee).toBe(0xffffffff);
+  });
+
+  it("buildSimulatedCallXdr propagates HTTP, JSON-RPC, empty-result, and simulation errors", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const args = buildVaultArgs({
+      userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+      tokenSac: NATIVE_XLM_SAC_TESTNET,
+      amountStroops: 10_000_000n,
+    });
+    const callParams = {
+      relayerAddress,
+      pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+      method: "deposit" as const,
+      args,
+    };
+
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+
+    fetchMock.mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
+      "Soroban RPC simulateTransaction failed (HTTP 503)",
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32602, message: "Invalid params" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
+      "Soroban RPC error (-32602): Invalid params",
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
+      "Soroban RPC simulateTransaction returned an empty result",
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            latestLedger: 6500123,
+            error: "HostError: Error(Contract, #1)",
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    await expect(buildSimulatedCallXdr(callParams)).rejects.toThrow(
+      "Soroban simulation failed: HostError: Error(Contract, #1)",
+    );
   });
 
   it("fetchAllBalances issues exactly 4 simulateTransaction calls and zero getAccount calls", async () => {

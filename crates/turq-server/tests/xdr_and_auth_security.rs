@@ -2488,3 +2488,61 @@ async fn footprint_sponsorship_requires_ml_dsa_admin_proof_and_protects_wallet_q
         "WALLET_FROZEN"
     );
 }
+
+#[tokio::test]
+async fn sponsor_endpoint_rejects_deeply_nested_xdr_with_400_invalid_input() {
+    let harness = spawn_test_server(|_| {}).await;
+
+    let mut nested = ScVal::Void;
+    for _ in 0..128 {
+        nested = ScVal::Vec(Some(stellar_xdr::ScVec(
+            vec![nested].try_into().expect("scvec"),
+        )));
+    }
+
+    let env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([0u8; 32])),
+            fee: 100,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                        contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET)
+                            .expect("xlm sac"),
+                        function_name: ScSymbol("noop".try_into().expect("sym")),
+                        args: vec![nested].try_into().expect("args"),
+                    }),
+                    auth: vec![].try_into().expect("auth"),
+                }),
+            }]
+            .try_into()
+            .expect("ops"),
+            ext: TransactionExt::V0,
+        },
+        signatures: vec![].try_into().expect("sigs"),
+    });
+    let nested_xdr = env
+        .to_xdr_base64(Limits::none())
+        .expect("encode depth-128 envelope");
+
+    let res = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": nested_xdr }))
+        .send()
+        .await
+        .expect("sponsor deep xdr");
+
+    assert_eq!(res.status(), 400);
+    let body: Value = res.json().await.expect("json");
+    assert_eq!(body["error"]["code"], "INVALID_INPUT");
+    let msg = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        msg.to_lowercase().contains("depth"),
+        "expected depth limit error message, got: {msg}"
+    );
+}

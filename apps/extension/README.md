@@ -110,6 +110,6 @@ Supported methods: `connect`, `disconnect`, `isConnected`, `getAccount`, `getNet
 ## Security Notes
 
 - Your 24-word mnemonic and ML-DSA-65 signing key stay inside local browser storage encrypted with Argon2id + AES-256-GCM.
-- Unlocked session passphrases exist only in ephemeral `browser.storage.session` / background RAM and never persist to disk.
+- Unlocked sessions restrict `browser.storage.session` to `TRUSTED_CONTEXTS` (`entrypoints/background.ts`) and seal both the unlock passphrase and the 32-byte ML-DSA-65 seed (`ξ`) in a v2 AAD-bound AES-256-GCM envelope (`lib/session-seal.ts`) in ephemeral session RAM (never persisted to disk), allowing `WasmUnlockedSigner::from_seed()` to hydrate the unlocked signer without re-running Argon2id.
 - Every dApp request and AI assistant proposal requires explicit user confirmation.
 - Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Advanced network & key settings**.

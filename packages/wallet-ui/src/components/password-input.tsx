@@ -13,7 +13,6 @@ export interface PasswordInputProps extends Omit<
   enterKeyHint?: ComponentProps<"input">["enterKeyHint"];
   wrapperClassName?: string;
   showLabel?: string;
-  hideLabel?: string;
 }
 
 export function PasswordInput({
@@ -24,7 +23,6 @@ export function PasswordInput({
   className = "",
   wrapperClassName = "",
   showLabel = "Show password",
-  hideLabel = "Hide password",
   disabled,
   ...props
 }: PasswordInputProps) {
@@ -47,7 +45,7 @@ export function PasswordInput({
         onClick={() => setVisible((prev) => !prev)}
         disabled={disabled}
         aria-pressed={visible}
-        aria-label={visible ? hideLabel : showLabel}
+        aria-label={showLabel}
         className="absolute right-2 inline-flex h-8 w-8 items-center justify-center rounded-full touch-target-24 text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink disabled:opacity-40"
       >
         {visible ? (

@@ -8,6 +8,7 @@ import { useWallet } from "@turq/wallet-ui/context/wallet-context";
 import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
+import { ScrollableRegion } from "@turq/wallet-ui/scrollable-region";
 import { TechDetails } from "@turq/wallet-ui/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -289,9 +290,13 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 Approved &amp; Signed
               </div>
               <TechDetails label="View signed response">
-                <pre className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
+                <ScrollableRegion
+                  as="pre"
+                  label="Signed response JSON"
+                  className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
+                >
                   {JSON.stringify(signedOutput, null, 2)}
-                </pre>
+                </ScrollableRegion>
               </TechDetails>
               {redirectUrl && (
                 <a
