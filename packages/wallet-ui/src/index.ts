@@ -49,6 +49,12 @@ export {
 export { AccessibleDialog, type AccessibleDialogProps } from "./components/accessible-dialog";
 export { AccountMenu } from "./components/account-menu";
 export { AddressPill } from "./components/address-pill";
+export {
+  AgentPolicyFields,
+  type AgentPolicyDensity,
+  type AgentPolicyFieldsProps,
+  type AgentPolicySectionOrder,
+} from "./components/agent-policy-fields";
 export { BrandLogo } from "./components/brand-logo";
 export {
   COMPACT_TEXT_LINK_CLASS,
@@ -192,6 +198,20 @@ export {
   type RovingTabProps,
   type UseRovingTablistOptions,
 } from "./lib/a11y-controls";
+
+export {
+  ALL_SCOPES,
+  DEFAULT_EMPTY_SCOPES_ERROR,
+  EXPIRATION_OPTIONS,
+  PER_TX_EXCEEDS_DAILY_ERROR,
+  toggleAgentScope,
+  validateAgentPolicy,
+  type AgentExpirationOption,
+  type AgentPolicyField,
+  type AgentScopeOption,
+  type ValidateAgentPolicyInput,
+  type ValidateAgentPolicyResult,
+} from "./lib/agent-policy";
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
 
