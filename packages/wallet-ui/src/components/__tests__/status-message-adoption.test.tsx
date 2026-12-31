@@ -764,10 +764,12 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("approval-auth-decode-error");
     expect(alertNode.className).toContain("bg-danger-container");
-    expect(alertNode.textContent).toContain("Unable to decode transaction authorizations");
-    expect(alertNode.textContent).toContain(
-      "Signing is disabled until the transaction can be decoded.",
-    );
+    expect(alertNode.textContent).toContain("Could not read transaction details");
+    expect(alertNode.textContent).toContain("Signing is disabled until the request can be read.");
+    const techError = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approval-auth-decode-error-detail",
+    )[0];
+    expect(techError?.textContent).toBeTruthy();
   });
 
   it("keeps zero-balance StatusBanner mounted in SendSignView without rendering send-faucet-btn while inactive", async () => {
