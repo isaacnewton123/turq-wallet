@@ -5,7 +5,12 @@ import type { ComponentProps } from "react";
 export type FluidButtonSize = "sm" | "md" | "lg" | "xl";
 
 export type FluidButtonResponsiveSize =
-  FluidButtonSize | "sm-to-md" | "md-to-lg-wallet" | "lg-to-xl" | "lg-to-xl-wallet";
+  | FluidButtonSize
+  | "sm-to-md"
+  | "md-to-lg-wallet"
+  | "lg-to-xl"
+  | "lg-to-xl-wallet"
+  | "lg-to-xl-dialog";
 
 export const FLUID_BUTTON_BASE_CLASS = "inline-flex items-center justify-center";
 
@@ -28,6 +33,7 @@ export const FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES = {
   "md-to-lg-wallet": "min-h-9 py-1.5 leading-snug @sm/wallet:min-h-10 @sm/wallet:py-2",
   "lg-to-xl": "min-h-10 py-2 leading-snug sm:min-h-11",
   "lg-to-xl-wallet": "min-h-10 py-2 leading-snug @sm/wallet:min-h-11",
+  "lg-to-xl-dialog": "min-h-10 py-2 leading-snug @sm/dialog:min-h-11",
 } as const satisfies Record<FluidButtonResponsiveSize, string>;
 
 export function fluidButtonSizeClassName(size: FluidButtonResponsiveSize): string {
