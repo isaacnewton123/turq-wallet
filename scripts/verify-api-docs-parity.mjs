@@ -1,0 +1,576 @@
+#!/usr/bin/env node
+/**
+ * Read-only REST API documentation & OpenAPI parity check for Turq Wallet.
+ *
+ * Uses only Node.js built-in modules so it can run in lightweight CI jobs
+ * without `pnpm install` overhead.
+ *
+ * Verifies parity between Rust crates (`crates/turq-crypto`, `crates/turq-server`,
+ * `crates/turq-types`) and Mintlify API docs (`mintlify/openapi.yaml`,
+ * `mintlify/api-reference.mdx`):
+ * 1. Admin proof signing constants and two-step `compute_offchain_message_digest` flow.
+ * 2. `AccountInfoResponse` (`max_per_tx_stroops`) naming in docs and OpenAPI.
+ * 3. Live `AppError` code coverage across 400/401/403/404/409/422 responses.
+ * 4. `PollPairingResponse` omission semantics (no `nullable: true`, no `raw_token` null wording).
+ * 5. `ApprovalItemResponse` required non-null `ml_dsa_pk_hex` and `network_passphrase`.
+ * 6. `DappArgSpec` & `DappMethodSpec` schemas and `DappsResponse` reference.
+ * 7. `StartPairingRequest` `client_type` maxLength and `requested_ttl_seconds` bounds.
+ * 8. `ClassicAuditReport.assets[].flags` required keys from `AssetFlags`.
+ * 9. `GET /api/v1/approvals/{target}` `limit` default value.
+ *
+ * Usage:
+ *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
+const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+
+function parseArgs(argv) {
+  let openapiFile = path.join(REPO_ROOT, DEFAULT_OPENAPI_REL);
+  let apiRefFile = path.join(REPO_ROOT, DEFAULT_API_REF_REL);
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--openapi") {
+      if (i + 1 >= argv.length) {
+        throw new Error("Missing value for --openapi");
+      }
+      openapiFile = path.resolve(process.cwd(), argv[i + 1]);
+      i += 1;
+    } else if (arg === "--api-reference") {
+      if (i + 1 >= argv.length) {
+        throw new Error("Missing value for --api-reference");
+      }
+      apiRefFile = path.resolve(process.cwd(), argv[i + 1]);
+      i += 1;
+    } else if (arg === "--help" || arg === "-h") {
+      console.log(
+        "Usage: node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]",
+      );
+      process.exit(0);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+
+  return { openapiFile, apiRefFile };
+}
+
+function readRepoFile(relPath) {
+  return fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+}
+
+function stripTestModule(rustSource) {
+  const idx = rustSource.indexOf("#[cfg(test)]");
+  return idx === -1 ? rustSource : rustSource.slice(0, idx);
+}
+
+/**
+ * Extracts an indented YAML block starting at `<indent><key>:` until the next
+ * non-empty line with indentation <= `indent`.
+ */
+function extractYamlBlock(yamlText, indentSpaces, key) {
+  const lines = yamlText.split(/\r?\n/);
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const startRe = new RegExp(`^ {${indentSpaces}}${escapedKey}:(?:\\s|$)`);
+  const startIdx = lines.findIndex((line) => startRe.test(line));
+  if (startIdx === -1) return null;
+
+  const block = [lines[startIdx]];
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === "") {
+      block.push(line);
+      continue;
+    }
+    const leadingSpaces = line.match(/^ */)[0].length;
+    if (leadingSpaces <= indentSpaces) {
+      break;
+    }
+    block.push(line);
+  }
+  return block.join("\n");
+}
+
+/**
+ * Extracts required field names from a YAML block (supports inline `[a, b]` and
+ * block-list `- a` forms).
+ */
+function extractRequiredFields(yamlBlock) {
+  const required = new Set();
+  const lines = yamlBlock.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const inlineMatch = lines[i].match(/^(\s*)required:\s*\[([^\]]*)\]\s*$/);
+    if (inlineMatch) {
+      for (const item of inlineMatch[2].split(",")) {
+        const cleaned = item.trim().replace(/^["']|["']$/g, "");
+        if (cleaned) required.add(cleaned);
+      }
+      continue;
+    }
+    const listMatch = lines[i].match(/^(\s*)required:\s*$/);
+    if (listMatch) {
+      const baseIndent = listMatch[1].length;
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const line = lines[j];
+        if (line.trim() === "") continue;
+        const itemMatch = line.match(/^(\s*)-\s*([^\s#]+)\s*$/);
+        if (!itemMatch || itemMatch[1].length <= baseIndent) break;
+        required.add(itemMatch[2].replace(/^["']|["']$/g, ""));
+        i = j;
+      }
+    }
+  }
+  return required;
+}
+
+/**
+ * Extracts a Rust struct body between `struct <Name> {` and its matching `}`.
+ */
+function extractRustStructBody(rustSource, structName) {
+  const re = new RegExp(`(?:pub\\s+)?struct\\s+${structName}\\s*\\{([\\s\\S]*?)\\n\\}`, "m");
+  const match = rustSource.match(re);
+  return match ? match[1] : null;
+}
+
+/**
+ * Parses fields from a Rust struct body, tracking serde renames and
+ * `skip_serializing_if = "Option::is_none"`.
+ */
+function parseRustStructFields(structBody) {
+  const fields = [];
+  const lines = structBody.split(/\r?\n/);
+  let pendingRename = null;
+  let pendingSkipNone = false;
+  let pendingFlatten = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("//")) continue;
+
+    if (line.startsWith("#[")) {
+      const renameMatch = line.match(/rename\s*=\s*"([^"]+)"/);
+      if (renameMatch) pendingRename = renameMatch[1];
+      if (line.includes('skip_serializing_if = "Option::is_none"')) {
+        pendingSkipNone = true;
+      }
+      if (line.includes("flatten")) {
+        pendingFlatten = true;
+      }
+      continue;
+    }
+
+    const fieldMatch = line.match(/^(?:pub\s+)?([a-zA-Z0-9_]+)\s*:\s*([^,]+),?\s*$/);
+    if (fieldMatch) {
+      const rustName = fieldMatch[1];
+      const rustType = fieldMatch[2].trim();
+      fields.push({
+        rustName,
+        jsonName: pendingRename ?? rustName,
+        rustType,
+        isOption: rustType.startsWith("Option<"),
+        skipSerializingIfNone: pendingSkipNone,
+        flatten: pendingFlatten,
+      });
+      pendingRename = null;
+      pendingSkipNone = false;
+      pendingFlatten = false;
+    }
+  }
+
+  return fields;
+}
+
+function verifyAdminProofAndAccountSummary(signingRs, routesRs, apiRefMdx, openapiYaml, errors) {
+  const contextMatch = signingRs.match(/const\s+CONTEXT_ADMIN_PROOF:\s*&\[u8\]\s*=\s*b"([^"]+)"/);
+  const domainMatch = signingRs.match(/const\s+ADMIN_PROOF_DOMAIN:\s*&str\s*=\s*"([^"]+)"/);
+  const prefixMatch = signingRs.match(/const\s+OFFCHAIN_MSG_PREFIX:\s*&\[u8\]\s*=\s*b"([^"]+)"/);
+  const skewMatch = signingRs.match(/const\s+ADMIN_PROOF_MAX_SKEW_SECS:\s*u64\s*=\s*(\d+)/);
+
+  if (!contextMatch || !domainMatch || !prefixMatch || !skewMatch) {
+    errors.push(
+      "[signing] Could not extract admin proof constants from crates/turq-crypto/src/signing.rs.",
+    );
+    return;
+  }
+
+  const contextStr = contextMatch[1];
+  const domainStr = domainMatch[1];
+  const prefixStr = prefixMatch[1];
+  const skewSecs = skewMatch[1];
+
+  const requiredMdxTokens = [
+    ["CONTEXT_ADMIN_PROOF constant name", "CONTEXT_ADMIN_PROOF"],
+    ["CONTEXT_ADMIN_PROOF value", contextStr],
+    ["ADMIN_PROOF_DOMAIN constant name", "ADMIN_PROOF_DOMAIN"],
+    ["ADMIN_PROOF_DOMAIN value", domainStr],
+    ["OFFCHAIN_MSG_PREFIX constant name", "OFFCHAIN_MSG_PREFIX"],
+    ["OFFCHAIN_MSG_PREFIX value", prefixStr],
+    ["compute_offchain_message_digest function", "compute_offchain_message_digest"],
+    ["c_address digest input", "c_address"],
+    ["timestamp_unix_secs digest input", "timestamp_unix_secs"],
+    ["payload length digest input", "len(payload)"],
+    ["admin proof skew window", `±${skewSecs}s`],
+  ];
+
+  for (const [label, token] of requiredMdxTokens) {
+    if (!apiRefMdx.includes(token)) {
+      errors.push(`[api-reference.mdx] Missing ${label} (${JSON.stringify(token)}).`);
+    }
+  }
+
+  if (
+    /X-Turq-Signature[^\n]*over\s+`METHOD\\nPATH_AND_QUERY\\nSHA256\(BODY\)\\nNONCE`/.test(
+      apiRefMdx,
+    )
+  ) {
+    errors.push(
+      "[api-reference.mdx] X-Turq-Signature still documents direct payload signing instead of compute_offchain_message_digest.",
+    );
+  }
+
+  const turqSigBlock = extractYamlBlock(openapiYaml, 4, "TurqSignature");
+  if (!turqSigBlock) {
+    errors.push("[openapi.yaml] Missing components.securitySchemes.TurqSignature.");
+  } else {
+    for (const token of [contextStr, domainStr, "compute_offchain_message_digest"]) {
+      if (!turqSigBlock.includes(token)) {
+        errors.push(`[openapi.yaml] TurqSignature security scheme is missing "${token}".`);
+      }
+    }
+  }
+
+  // Verify AccountInfoResponse max_per_tx_stroops parity.
+  const accountStructBody = extractRustStructBody(routesRs, "AccountInfoResponse");
+  if (!accountStructBody) {
+    errors.push("[routes.rs] Could not locate struct AccountInfoResponse.");
+  } else {
+    const accountFields = parseRustStructFields(accountStructBody);
+    const hasMaxPerTxStroops = accountFields.some((f) => f.jsonName === "max_per_tx_stroops");
+    if (hasMaxPerTxStroops) {
+      if (!apiRefMdx.includes("`max_per_tx_stroops`")) {
+        errors.push(
+          "[api-reference.mdx] Missing `max_per_tx_stroops` in GET /api/v1/accounts/{c_address} summary.",
+        );
+      }
+      if (/`max_per_tx`(?!_stroops)/.test(apiRefMdx)) {
+        errors.push(
+          "[api-reference.mdx] Contains stale `max_per_tx` field name (expected `max_per_tx_stroops`).",
+        );
+      }
+      const accountSchema = extractYamlBlock(openapiYaml, 4, "AccountInfoResponse");
+      if (!accountSchema || !accountSchema.includes("max_per_tx_stroops:")) {
+        errors.push("[openapi.yaml] AccountInfoResponse schema is missing `max_per_tx_stroops`.");
+      }
+    }
+  }
+}
+
+function collectServerAppErrorCodes() {
+  const serverSrcDir = path.join(REPO_ROOT, "crates/turq-server/src");
+  const byResponse = {
+    BadRequest: new Set(["INVALID_INPUT"]),
+    Unauthorized: new Set(),
+    Forbidden: new Set(),
+    NotFound: new Set(),
+    Conflict: new Set(),
+    UnprocessableEntity: new Set(),
+  };
+
+  const kindToResponse = {
+    BadRequest: "BadRequest",
+    invalid_input: "BadRequest",
+    Unauthorized: "Unauthorized",
+    unauthorized: "Unauthorized",
+    Forbidden: "Forbidden",
+    forbidden: "Forbidden",
+    NotFound: "NotFound",
+    not_found: "NotFound",
+    Conflict: "Conflict",
+    conflict: "Conflict",
+    Unprocessable: "UnprocessableEntity",
+  };
+
+  for (const entry of fs.readdirSync(serverSrcDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".rs")) continue;
+    // `error.rs` defines the enum & `from_mcp` helper; live REST emissions come from handlers/modules.
+    if (entry.name === "error.rs") continue;
+
+    const src = stripTestModule(fs.readFileSync(path.join(serverSrcDir, entry.name), "utf8"));
+    const re =
+      /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Unprocessable|unauthorized|forbidden|not_found|conflict)\s*(?:\(\s*"([A-Z0-9_]+)"|\{\s*code:\s*"([A-Z0-9_]+)")/g;
+    for (const match of src.matchAll(re)) {
+      const respName = kindToResponse[match[1]];
+      const code = match[2] || match[3];
+      if (respName && code) {
+        byResponse[respName].add(code);
+      }
+    }
+  }
+
+  return byResponse;
+}
+
+function verifyErrorCodes(openapiYaml, errors) {
+  const serverCodes = collectServerAppErrorCodes();
+  let totalChecked = 0;
+
+  for (const [responseName, codes] of Object.entries(serverCodes)) {
+    const respBlock = extractYamlBlock(openapiYaml, 4, responseName);
+    if (!respBlock) {
+      errors.push(`[openapi.yaml] Missing components.responses.${responseName}.`);
+      continue;
+    }
+    for (const code of [...codes].sort()) {
+      totalChecked += 1;
+      if (!respBlock.includes(`\`${code}\``)) {
+        errors.push(
+          `[openapi.yaml] components.responses.${responseName} is missing live AppError code \`${code}\`.`,
+        );
+      }
+    }
+  }
+
+  return totalChecked;
+}
+
+function verifyPollPairingParity(routesRs, openapiYaml, errors) {
+  const structBody = extractRustStructBody(routesRs, "PollPairingResponse");
+  if (!structBody) {
+    errors.push("[routes.rs] Could not locate struct PollPairingResponse.");
+    return;
+  }
+
+  const fields = parseRustStructFields(structBody);
+  const pollSchema = extractYamlBlock(openapiYaml, 4, "PollPairingResponse");
+  if (!pollSchema) {
+    errors.push("[openapi.yaml] Missing components.schemas.PollPairingResponse.");
+    return;
+  }
+
+  for (const field of fields) {
+    if (!field.skipSerializingIfNone) continue;
+    const propBlock = extractYamlBlock(pollSchema, 8, field.jsonName);
+    if (!propBlock) {
+      errors.push(`[openapi.yaml] PollPairingResponse is missing property "${field.jsonName}".`);
+      continue;
+    }
+    if (/^\s+nullable:\s*true\s*$/m.test(propBlock)) {
+      errors.push(
+        `[openapi.yaml] PollPairingResponse.${field.jsonName} must not set nullable: true (uses skip_serializing_if = "Option::is_none").`,
+      );
+    }
+  }
+
+  if (/`raw_token`\s+null/i.test(pollSchema)) {
+    errors.push(
+      "[openapi.yaml] PollPairingResponse description still states `raw_token` is null instead of omitted.",
+    );
+  }
+
+  const pollPathBlock = extractYamlBlock(openapiYaml, 2, "/api/v1/pairing/{pairing_id}/poll");
+  if (!pollPathBlock) {
+    errors.push("[openapi.yaml] Missing path /api/v1/pairing/{pairing_id}/poll.");
+  } else if (/`raw_token`\s+null/i.test(pollPathBlock)) {
+    errors.push(
+      "[openapi.yaml] pollPairing operation description still states `raw_token` is null instead of omitted.",
+    );
+  }
+}
+
+function verifyApprovalItemParity(routesRs, openapiYaml, errors) {
+  const structBody = extractRustStructBody(routesRs, "ApprovalItemResponse");
+  if (!structBody) {
+    errors.push("[routes.rs] Could not locate struct ApprovalItemResponse.");
+    return;
+  }
+
+  const fields = parseRustStructFields(structBody).filter((f) => !f.flatten && !f.isOption);
+  const schemaBlock = extractYamlBlock(openapiYaml, 4, "ApprovalItemResponse");
+  if (!schemaBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.ApprovalItemResponse.");
+    return;
+  }
+
+  const requiredFields = extractRequiredFields(schemaBlock);
+  for (const field of fields) {
+    if (!requiredFields.has(field.jsonName)) {
+      errors.push(
+        `[openapi.yaml] ApprovalItemResponse must require non-null field "${field.jsonName}".`,
+      );
+    }
+    const propBlock = extractYamlBlock(schemaBlock, 12, field.jsonName);
+    if (!propBlock) {
+      errors.push(`[openapi.yaml] ApprovalItemResponse is missing property "${field.jsonName}".`);
+    } else if (/^\s+nullable:\s*true\s*$/m.test(propBlock)) {
+      errors.push(
+        `[openapi.yaml] ApprovalItemResponse.${field.jsonName} must not set nullable: true.`,
+      );
+    }
+  }
+}
+
+function verifyDappSchemasParity(dappsRs, openapiYaml, errors) {
+  for (const structName of ["DappArgSpec", "DappMethodSpec"]) {
+    const structBody = extractRustStructBody(dappsRs, structName);
+    if (!structBody) {
+      errors.push(`[dapps.rs] Could not locate struct ${structName}.`);
+      continue;
+    }
+    const fields = parseRustStructFields(structBody);
+    const schemaBlock = extractYamlBlock(openapiYaml, 4, structName);
+    if (!schemaBlock) {
+      errors.push(`[openapi.yaml] Missing components.schemas.${structName}.`);
+      continue;
+    }
+    const requiredFields = extractRequiredFields(schemaBlock);
+    for (const field of fields) {
+      const propBlock = extractYamlBlock(schemaBlock, 8, field.jsonName);
+      if (!propBlock) {
+        errors.push(`[openapi.yaml] ${structName} is missing property "${field.jsonName}".`);
+      }
+      if (!field.isOption && !requiredFields.has(field.jsonName)) {
+        errors.push(`[openapi.yaml] ${structName} must require field "${field.jsonName}".`);
+      }
+    }
+  }
+
+  const dappsRespBlock = extractYamlBlock(openapiYaml, 4, "DappsResponse");
+  if (!dappsRespBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.DappsResponse.");
+  } else if (!dappsRespBlock.includes('#/components/schemas/DappMethodSpec"')) {
+    errors.push(
+      '[openapi.yaml] DappsResponse methods items must reference "#/components/schemas/DappMethodSpec".',
+    );
+  }
+}
+
+function verifyStartPairingBounds(routesRs, openapiYaml, errors) {
+  const clientTypeMaxMatch = routesRs.match(/s\.len\(\)\s*>\s*(\d+)[\s\S]{0,120}client_type/);
+  const ttlRangeMatch = routesRs.match(/\((\d+)\.\.=([0-9_]+)\)\.contains\(&token_ttl\)/);
+
+  if (!clientTypeMaxMatch || !ttlRangeMatch) {
+    errors.push(
+      "[routes.rs] Could not extract StartPairingRequest client_type/requested_ttl_seconds bounds.",
+    );
+    return;
+  }
+
+  const expectedClientTypeMax = Number(clientTypeMaxMatch[1]);
+  const expectedTtlMin = Number(ttlRangeMatch[1]);
+  const expectedTtlMax = Number(ttlRangeMatch[2].replaceAll("_", ""));
+
+  const schemaBlock = extractYamlBlock(openapiYaml, 4, "StartPairingRequest");
+  if (!schemaBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.StartPairingRequest.");
+    return;
+  }
+
+  const clientTypeBlock = extractYamlBlock(schemaBlock, 8, "client_type");
+  if (
+    !clientTypeBlock ||
+    !new RegExp(`maxLength:\\s*${expectedClientTypeMax}\\b`).test(clientTypeBlock)
+  ) {
+    errors.push(
+      `[openapi.yaml] StartPairingRequest.client_type must declare maxLength: ${expectedClientTypeMax}.`,
+    );
+  }
+
+  const ttlBlock = extractYamlBlock(schemaBlock, 8, "requested_ttl_seconds");
+  if (!ttlBlock || !new RegExp(`minimum:\\s*${expectedTtlMin}\\b`).test(ttlBlock)) {
+    errors.push(
+      `[openapi.yaml] StartPairingRequest.requested_ttl_seconds must declare minimum: ${expectedTtlMin}.`,
+    );
+  }
+  if (!ttlBlock || !new RegExp(`maximum:\\s*${expectedTtlMax}\\b`).test(ttlBlock)) {
+    errors.push(
+      `[openapi.yaml] StartPairingRequest.requested_ttl_seconds must declare maximum: ${expectedTtlMax}.`,
+    );
+  }
+}
+
+function verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors) {
+  const flagsBody = extractRustStructBody(auditRs, "AssetFlags");
+  if (!flagsBody) {
+    errors.push("[audit.rs] Could not locate struct AssetFlags.");
+  } else {
+    const flagFields = parseRustStructFields(flagsBody).filter((f) => !f.isOption);
+    const auditSchema = extractYamlBlock(openapiYaml, 4, "ClassicAuditReport");
+    const flagsBlock = auditSchema ? extractYamlBlock(auditSchema, 14, "flags") : null;
+    if (!flagsBlock) {
+      errors.push("[openapi.yaml] Missing ClassicAuditReport.assets[].flags schema.");
+    } else {
+      const requiredFlags = extractRequiredFields(flagsBlock);
+      for (const field of flagFields) {
+        if (!requiredFlags.has(field.jsonName)) {
+          errors.push(
+            `[openapi.yaml] ClassicAuditReport.assets[].flags must require "${field.jsonName}".`,
+          );
+        }
+      }
+    }
+  }
+
+  const limitDefaultMatch = routesRs.match(
+    /async fn list_approvals_handler[\s\S]*?query\.limit\.unwrap_or\((\d+)\)/,
+  );
+  if (!limitDefaultMatch) {
+    errors.push("[routes.rs] Could not extract list_approvals_handler limit default.");
+  } else {
+    const expectedLimitDefault = Number(limitDefaultMatch[1]);
+    const approvalsPath = extractYamlBlock(openapiYaml, 2, "/api/v1/approvals/{target}");
+    if (!approvalsPath) {
+      errors.push("[openapi.yaml] Missing path /api/v1/approvals/{target}.");
+    } else if (
+      !new RegExp(`- name: limit[\\s\\S]{0,200}default:\\s*${expectedLimitDefault}\\b`).test(
+        approvalsPath,
+      )
+    ) {
+      errors.push(
+        `[openapi.yaml] GET /api/v1/approvals/{target} limit query parameter must declare default: ${expectedLimitDefault}.`,
+      );
+    }
+  }
+}
+
+function verify() {
+  const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
+  const openapiYaml = fs.readFileSync(openapiFile, "utf8");
+  const apiRefMdx = fs.readFileSync(apiRefFile, "utf8");
+
+  const signingRs = stripTestModule(readRepoFile("crates/turq-crypto/src/signing.rs"));
+  const routesRs = stripTestModule(readRepoFile("crates/turq-server/src/routes.rs"));
+  const dappsRs = stripTestModule(readRepoFile("crates/turq-types/src/dapps.rs"));
+  const auditRs = stripTestModule(readRepoFile("crates/turq-types/src/audit.rs"));
+
+  const errors = [];
+
+  verifyAdminProofAndAccountSummary(signingRs, routesRs, apiRefMdx, openapiYaml, errors);
+  const errorCodesChecked = verifyErrorCodes(openapiYaml, errors);
+  verifyPollPairingParity(routesRs, openapiYaml, errors);
+  verifyApprovalItemParity(routesRs, openapiYaml, errors);
+  verifyDappSchemasParity(dappsRs, openapiYaml, errors);
+  verifyStartPairingBounds(routesRs, openapiYaml, errors);
+  verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors);
+
+  if (errors.length > 0) {
+    console.error("API docs / OpenAPI parity check FAILED:");
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+
+  console.log(
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, and response/request schemas verified).`,
+  );
+}
+
+verify();
