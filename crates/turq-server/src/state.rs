@@ -28,7 +28,7 @@ use crate::{
     stellar_rpc::StellarRpcClient,
     tx_builder::{
         encode_contract_call_args, i128_to_scval, sc_address_to_strkey, scval_to_i128,
-        strkey_to_sc_address,
+        scval_to_recipient_strkey, strkey_to_sc_address,
     },
 };
 
@@ -532,12 +532,12 @@ impl AppState {
 
             let mut risk_flags = self
                 .db
-                .evaluate_transfer_under_lock(
-                    &token.token_id,
+                .evaluate_transfer_with_policy(
+                    &token.c_address,
+                    &policy,
                     &input.recipient,
                     input.amount_stroops,
                     is_regulated,
-                    check_now,
                 )
                 .await
                 .map_err(|code| (code, format_policy_rejection(code)))?;
@@ -627,8 +627,18 @@ impl AppState {
         let encoded_args = encode_contract_call_args(&input.args)
             .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
 
-        // Extract top-level amount for all SEP-41 value-moving methods and vault deposits.
+        // Extract top-level amount and recipient for SEP-41 value-moving methods and vault deposits.
         let top_level_amount = extract_sep41_amount(&input.method, &encoded_args)?.unwrap_or(0);
+        let top_level_recipient = extract_sep41_recipient(&input.method, &encoded_args)?;
+        if let Some(ref recipient) = top_level_recipient {
+            if !token.allowed_recipients.is_empty() && !token.allowed_recipients.contains(recipient)
+            {
+                return Err((
+                    McpErrorCode::RecipientNotAllowlisted,
+                    format_policy_rejection(McpErrorCode::RecipientNotAllowlisted),
+                ));
+            }
+        }
         let preliminary_value = StroopAmount(
             input
                 .estimated_value_stroops
@@ -639,8 +649,9 @@ impl AppState {
         let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
         let is_verified = is_verified_contract(pulse_id.as_deref(), &input.contract_id);
 
-        // Preliminary policy check (token access, freeze state, contract allowlist, and top-level
-        // budget) before invoking Soroban RPC simulation.
+        // Preliminary policy check (token access, freeze state, contract/recipient allowlists, and
+        // top-level budget) before invoking Soroban RPC simulation.
+        let top_level_recipients: Vec<String> = top_level_recipient.iter().cloned().collect();
         let _ = self
             .db
             .evaluate_contract_call_under_lock(
@@ -648,6 +659,8 @@ impl AppState {
                 &input.contract_id,
                 preliminary_value,
                 is_verified,
+                &top_level_recipients,
+                false,
                 now,
             )
             .await
@@ -665,6 +678,40 @@ impl AppState {
                     "Stellar RPC Recording Mode simulation failed".to_owned(),
                 )
             })?;
+
+        // Preliminary recorded auth tree inspection OUTSIDE wallet_lock to fail fast on
+        // disallowed nested contracts/recipients and discover non-native SEP-41 SAC contracts
+        // for regulated-asset checks before acquiring wallet_lock.
+        let pre_lock_inspection = inspect_recorded_auth_entries(
+            &recorded_auth,
+            &token.c_address,
+            &token.allowed_contracts,
+            &token.allowed_recipients,
+        )?;
+
+        let mut regulated_candidates = Vec::new();
+        if is_sep41_value_moving_method(&input.method)
+            && input.contract_id != NATIVE_XLM_SAC_TESTNET
+        {
+            push_unique(&mut regulated_candidates, input.contract_id.clone());
+        }
+        for contract_id in &pre_lock_inspection.sep41_value_contracts {
+            if contract_id != NATIVE_XLM_SAC_TESTNET {
+                push_unique(&mut regulated_candidates, contract_id.clone());
+            }
+        }
+
+        let mut is_regulated = false;
+        for contract_id in &regulated_candidates {
+            if self
+                .auditor
+                .is_sac_regulated_asset(self.relayer.g_address(), contract_id)
+                .await
+            {
+                is_regulated = true;
+                break;
+            }
+        }
 
         let summary = format!(
             "Invoke {}.{}() from {}{}",
@@ -693,22 +740,49 @@ impl AppState {
                 .await
                 .map_err(|code| (code, format_policy_rejection(code)))?;
 
-            let recorded_auth_total = inspect_recorded_auth_entries(
+            let recorded_inspection = inspect_recorded_auth_entries(
                 &recorded_auth,
                 &token.c_address,
                 &policy.allowed_contracts,
+                &policy.allowed_recipients,
             )?;
 
-            let effective_value =
-                StroopAmount(preliminary_value.as_i128().max(recorded_auth_total));
+            let mut unique_recipients = Vec::new();
+            if let Some(ref recipient) = top_level_recipient {
+                push_unique(&mut unique_recipients, recipient.clone());
+            }
+            for (_, recipient) in &recorded_inspection.sep41_recipients {
+                push_unique(&mut unique_recipients, recipient.clone());
+            }
+
+            let has_unknown_recipient = self
+                .db
+                .has_unknown_recipient(&token.c_address, &unique_recipients)
+                .await
+                .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            let effective_value = StroopAmount(
+                preliminary_value
+                    .as_i128()
+                    .max(recorded_inspection.total_amount),
+            );
 
             let risk_flags = TurqDb::evaluate_contract_call_with_policy(
                 &policy,
                 &input.contract_id,
                 effective_value,
                 is_verified,
+                &unique_recipients,
+                has_unknown_recipient,
+                is_regulated,
             )
             .map_err(|code| (code, format_policy_rejection(code)))?;
+
+            let approval_recipient = if unique_recipients.len() == 1 {
+                Some(unique_recipients[0].clone())
+            } else {
+                None
+            };
 
             let args_json = json!({
                 "contract_id": &input.contract_id,
@@ -725,7 +799,7 @@ impl AppState {
                     kind: ApprovalKind::ContractCall,
                     asset_or_contract: input.contract_id.clone(),
                     method: input.method.clone(),
-                    recipient: None,
+                    recipient: approval_recipient,
                     amount_stroops: effective_value,
                     args_json,
                     unsigned_xdr,
@@ -794,11 +868,32 @@ pub(crate) fn short_addr(addr: &str) -> String {
     }
 }
 
+fn push_unique(items: &mut Vec<String>, item: String) {
+    if !items.contains(&item) {
+        items.push(item);
+    }
+}
+
+fn is_sep41_value_moving_method(method: &str) -> bool {
+    matches!(
+        method,
+        "transfer" | "transfer_muxed" | "transfer_from" | "approve" | "burn" | "burn_from"
+    )
+}
+
 fn sep41_amount_arg_index(method: &str) -> Option<usize> {
     match method {
         "transfer" | "transfer_muxed" | "approve" | "deposit" | "burn_from" => Some(2),
         "transfer_from" => Some(3),
         "burn" => Some(1),
+        _ => None,
+    }
+}
+
+fn sep41_recipient_arg_index(method: &str) -> Option<usize> {
+    match method {
+        "transfer" | "transfer_muxed" | "approve" => Some(1),
+        "transfer_from" => Some(2),
         _ => None,
     }
 }
@@ -823,6 +918,22 @@ fn extract_sep41_amount(
         ));
     }
     Ok(Some(amount))
+}
+
+fn extract_sep41_recipient(
+    method: &str,
+    args: &[ScVal],
+) -> Result<Option<String>, (McpErrorCode, String)> {
+    let Some(idx) = sep41_recipient_arg_index(method) else {
+        return Ok(None);
+    };
+    let Some(recipient) = args.get(idx).and_then(scval_to_recipient_strkey) else {
+        return Err((
+            McpErrorCode::InvalidInput,
+            format!("token operation '{method}' requires a valid address argument at index {idx}"),
+        ));
+    };
+    Ok(Some(recipient))
 }
 
 fn validate_recorded_transfer_auth_entries(
@@ -850,7 +961,7 @@ fn validate_recorded_transfer_auth_entries(
 
     // First run the shared authorization tree inspector so any nested self-calls or
     // non-allowlisted contracts surface as CONTRACT_NOT_ALLOWLISTED.
-    let _ = inspect_recorded_auth_entries(entries, wallet_c_address, allowed_contracts)?;
+    let _ = inspect_recorded_auth_entries(entries, wallet_c_address, allowed_contracts, &[])?;
 
     if entries.len() != 1 {
         return Err((
@@ -927,15 +1038,23 @@ fn validate_recorded_transfer_auth_entries(
     Ok(())
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RecordedAuthInspection {
+    total_amount: i128,
+    sep41_recipients: Vec<(String, String)>,
+    sep41_value_contracts: Vec<String>,
+}
+
 fn inspect_recorded_auth_entries(
     entries: &[SorobanAuthorizationEntry],
     wallet_c_address: &str,
     allowed_contracts: &[String],
-) -> Result<i128, (McpErrorCode, String)> {
+    allowed_recipients: &[String],
+) -> Result<RecordedAuthInspection, (McpErrorCode, String)> {
     let wallet_sc = strkey_to_sc_address(wallet_c_address)
         .map_err(|e| (McpErrorCode::InvalidInput, e.to_string()))?;
 
-    let mut total: i128 = 0;
+    let mut result = RecordedAuthInspection::default();
     for entry in entries {
         if !credentials_reference_address(&entry.credentials, &wallet_sc)? {
             continue;
@@ -944,11 +1063,14 @@ fn inspect_recorded_auth_entries(
             &entry.root_invocation,
             wallet_c_address,
             allowed_contracts,
+            allowed_recipients,
             0,
+            &mut result.sep41_recipients,
+            &mut result.sep41_value_contracts,
         )?;
-        total = total.saturating_add(entry_total);
+        result.total_amount = result.total_amount.saturating_add(entry_total);
     }
-    Ok(total)
+    Ok(result)
 }
 
 fn credentials_reference_address(
@@ -1000,7 +1122,10 @@ fn inspect_authorized_invocation(
     invocation: &SorobanAuthorizedInvocation,
     wallet_c_address: &str,
     allowed_contracts: &[String],
+    allowed_recipients: &[String],
     depth: usize,
+    sep41_recipients: &mut Vec<(String, String)>,
+    sep41_value_contracts: &mut Vec<String>,
 ) -> Result<i128, (McpErrorCode, String)> {
     if depth >= MAX_AUTH_INVOCATION_DEPTH {
         return Err((
@@ -1011,8 +1136,15 @@ fn inspect_authorized_invocation(
 
     let mut sub_total: i128 = 0;
     for sub in invocation.sub_invocations.iter() {
-        let sub_amt =
-            inspect_authorized_invocation(sub, wallet_c_address, allowed_contracts, depth + 1)?;
+        let sub_amt = inspect_authorized_invocation(
+            sub,
+            wallet_c_address,
+            allowed_contracts,
+            allowed_recipients,
+            depth + 1,
+            sep41_recipients,
+            sep41_value_contracts,
+        )?;
         sub_total = sub_total.saturating_add(sub_amt);
     }
 
@@ -1045,6 +1177,18 @@ fn inspect_authorized_invocation(
                 })?;
             let self_amount =
                 extract_sep41_amount(method, invoke_args.args.as_slice())?.unwrap_or(0);
+            if let Some(recipient) = extract_sep41_recipient(method, invoke_args.args.as_slice())? {
+                if !allowed_recipients.is_empty() && !allowed_recipients.contains(&recipient) {
+                    return Err((
+                        McpErrorCode::RecipientNotAllowlisted,
+                        format_policy_rejection(McpErrorCode::RecipientNotAllowlisted),
+                    ));
+                }
+                sep41_recipients.push((contract_str.clone(), recipient));
+            }
+            if is_sep41_value_moving_method(method) {
+                push_unique(sep41_value_contracts, contract_str);
+            }
             if method == "deposit" {
                 Ok(self_amount.max(sub_total))
             } else {
@@ -1257,7 +1401,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[top_level], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[top_level], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             12_000_000
         );
 
@@ -1285,7 +1431,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[nested_router], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[nested_router], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             13_000_000
         );
 
@@ -1313,7 +1461,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[deceptive_deposit_muxed], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[deceptive_deposit_muxed], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             50_000_000
         );
 
@@ -1341,7 +1491,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[overflow_muxed], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[overflow_muxed], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             i128::MAX
         );
     }
@@ -1390,7 +1542,9 @@ mod tests {
             ),
         );
 
-        let total = inspect_recorded_auth_entries(&[entry, other_entry], &wallet, &[]).unwrap();
+        let total = inspect_recorded_auth_entries(&[entry, other_entry], &wallet, &[], &[])
+            .unwrap()
+            .total_amount;
         assert_eq!(total, 11_000_000);
 
         // Verify saturating addition prevents i128 overflow wrap-around.
@@ -1416,7 +1570,9 @@ mod tests {
                 ],
             ),
         );
-        let saturated = inspect_recorded_auth_entries(&[overflow_entry], &wallet, &[]).unwrap();
+        let saturated = inspect_recorded_auth_entries(&[overflow_entry], &wallet, &[], &[])
+            .unwrap()
+            .total_amount;
         assert_eq!(saturated, i128::MAX);
     }
 
@@ -1432,7 +1588,7 @@ mod tests {
             &wallet,
             make_invocation(&router, "wrapper", vec![], vec![self_sub]),
         );
-        let err = inspect_recorded_auth_entries(&[self_entry], &wallet, &[]).unwrap_err();
+        let err = inspect_recorded_auth_entries(&[self_entry], &wallet, &[], &[]).unwrap_err();
         assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
 
         // 2. Nested sub-invocation targeting a contract outside allowed_contracts must be rejected.
@@ -1450,6 +1606,7 @@ mod tests {
             std::slice::from_ref(&allowlist_entry),
             &wallet,
             std::slice::from_ref(&router),
+            &[],
         )
         .unwrap_err();
         assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
@@ -1459,8 +1616,10 @@ mod tests {
             &[allowlist_entry],
             &wallet,
             &[router.clone(), token.clone()],
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .total_amount;
         assert_eq!(ok, 1_000);
 
         // 3. Deeply nested invocation tree (> MAX_AUTH_INVOCATION_DEPTH) must be rejected.
@@ -1469,7 +1628,7 @@ mod tests {
             node = make_invocation(&router, "wrap", vec![], vec![node]);
         }
         let deep_entry = make_auth_entry(&wallet, node);
-        let err = inspect_recorded_auth_entries(&[deep_entry], &wallet, &[]).unwrap_err();
+        let err = inspect_recorded_auth_entries(&[deep_entry], &wallet, &[], &[]).unwrap_err();
         assert_eq!(err.0, McpErrorCode::InvalidInput);
     }
 
@@ -1497,7 +1656,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[legit_deposit], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[legit_deposit], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             10_000_000
         );
 
@@ -1517,7 +1678,9 @@ mod tests {
             ),
         );
         assert_eq!(
-            inspect_recorded_auth_entries(&[deceptive_deposit], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[deceptive_deposit], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             50_000_000
         );
 
@@ -1548,7 +1711,9 @@ mod tests {
             ),
         };
         assert_eq!(
-            inspect_recorded_auth_entries(&[delegated_entry], &wallet, &[]).unwrap(),
+            inspect_recorded_auth_entries(&[delegated_entry], &wallet, &[], &[])
+                .unwrap()
+                .total_amount,
             8_000_000
         );
     }
@@ -2011,5 +2176,928 @@ mod tests {
         assert_eq!(ev.tx_hash.as_deref(), Some("tx_rpc_err"));
 
         rpc_task.abort();
+    }
+
+    fn g_addr(seed: u8) -> String {
+        stellar_strkey::ed25519::PublicKey([seed; 32])
+            .to_string()
+            .as_str()
+            .to_owned()
+    }
+
+    #[test]
+    fn extract_sep41_recipient_covers_all_methods_muxed_and_invalid_args() {
+        use stellar_xdr::{
+            ClaimableBalanceId, ContractId, Hash, MuxedContract, MuxedEd25519Account, PoolId,
+            Uint256,
+        };
+
+        let wallet = c_addr(60);
+        let recip_g = g_addr(61);
+        let recip_c = c_addr(62);
+        let spender = c_addr(63);
+
+        // transfer: index 1 (G... and C...)
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer",
+                &[sc_addr(&wallet), sc_addr(&recip_g), i128_to_scval(100)]
+            )
+            .unwrap(),
+            Some(recip_g.clone())
+        );
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer",
+                &[sc_addr(&wallet), sc_addr(&recip_c), i128_to_scval(100)]
+            )
+            .unwrap(),
+            Some(recip_c.clone())
+        );
+
+        // transfer_muxed: index 1, normalizes MuxedAccount -> G... and MuxedContract -> C...
+        let muxed_g = ScVal::Address(ScAddress::MuxedAccount(MuxedEd25519Account {
+            id: 42,
+            ed25519: Uint256([61; 32]),
+        }));
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer_muxed",
+                &[sc_addr(&wallet), muxed_g, i128_to_scval(150)]
+            )
+            .unwrap(),
+            Some(recip_g.clone())
+        );
+        let muxed_c = ScVal::Address(ScAddress::MuxedContract(MuxedContract {
+            id: 99,
+            contract_id: ContractId(Hash([62; 32])),
+        }));
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer_muxed",
+                &[sc_addr(&wallet), muxed_c, i128_to_scval(150)]
+            )
+            .unwrap(),
+            Some(recip_c.clone())
+        );
+
+        // approve: index 1 (spender)
+        assert_eq!(
+            extract_sep41_recipient(
+                "approve",
+                &[
+                    sc_addr(&wallet),
+                    sc_addr(&spender),
+                    i128_to_scval(200),
+                    ScVal::U32(999)
+                ]
+            )
+            .unwrap(),
+            Some(spender.clone())
+        );
+
+        // transfer_from: index 2 (to)
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer_from",
+                &[
+                    sc_addr(&spender),
+                    sc_addr(&wallet),
+                    sc_addr(&recip_g),
+                    i128_to_scval(300)
+                ]
+            )
+            .unwrap(),
+            Some(recip_g.clone())
+        );
+
+        // Non-recipient methods return Ok(None).
+        for method in ["burn", "burn_from", "deposit", "attest"] {
+            assert_eq!(
+                extract_sep41_recipient(method, &[sc_addr(&wallet)]).unwrap(),
+                None
+            );
+        }
+
+        // Fail closed on missing or non-address recipient argument.
+        assert_eq!(
+            extract_sep41_recipient("transfer", &[sc_addr(&wallet)])
+                .unwrap_err()
+                .0,
+            McpErrorCode::InvalidInput
+        );
+        assert_eq!(
+            extract_sep41_recipient(
+                "transfer",
+                &[sc_addr(&wallet), ScVal::U64(1), i128_to_scval(10)]
+            )
+            .unwrap_err()
+            .0,
+            McpErrorCode::InvalidInput
+        );
+        assert_eq!(
+            extract_sep41_recipient("transfer_from", &[sc_addr(&spender), sc_addr(&wallet)])
+                .unwrap_err()
+                .0,
+            McpErrorCode::InvalidInput
+        );
+
+        // Fail closed on unsupported ScAddress variants (ClaimableBalance, LiquidityPool).
+        let cb = ScVal::Address(ScAddress::ClaimableBalance(
+            ClaimableBalanceId::ClaimableBalanceIdTypeV0(Hash([7; 32])),
+        ));
+        assert_eq!(
+            extract_sep41_recipient("transfer", &[sc_addr(&wallet), cb, i128_to_scval(10)])
+                .unwrap_err()
+                .0,
+            McpErrorCode::InvalidInput
+        );
+        let lp = ScVal::Address(ScAddress::LiquidityPool(PoolId(Hash([8; 32]))));
+        assert_eq!(
+            extract_sep41_recipient("approve", &[sc_addr(&wallet), lp, i128_to_scval(10)])
+                .unwrap_err()
+                .0,
+            McpErrorCode::InvalidInput
+        );
+    }
+
+    #[test]
+    fn inspect_recorded_auth_enforces_allowed_recipients_on_top_level_and_nested_sep41() {
+        use stellar_xdr::{MuxedEd25519Account, Uint256};
+
+        let wallet = c_addr(70);
+        let router = c_addr(71);
+        let token = c_addr(72);
+        let allowed_g = g_addr(73);
+        let disallowed_g = g_addr(74);
+        let allowlist = vec![allowed_g.clone()];
+
+        let muxed_disallowed = ScVal::Address(ScAddress::MuxedAccount(MuxedEd25519Account {
+            id: 7,
+            ed25519: Uint256([74; 32]),
+        }));
+        let muxed_allowed = ScVal::Address(ScAddress::MuxedAccount(MuxedEd25519Account {
+            id: 7,
+            ed25519: Uint256([73; 32]),
+        }));
+
+        // 1. Top-level transfer, transfer_muxed (muxed), transfer_from, and approve to disallowed
+        //    recipient/spender must be rejected with RecipientNotAllowlisted.
+        for (method, args) in [
+            (
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(1_000),
+                ],
+            ),
+            (
+                "transfer_muxed",
+                vec![
+                    sc_addr(&wallet),
+                    muxed_disallowed.clone(),
+                    i128_to_scval(1_000),
+                ],
+            ),
+            (
+                "transfer_from",
+                vec![
+                    sc_addr(&router),
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(1_000),
+                ],
+            ),
+            (
+                "approve",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(1_000),
+                    ScVal::U32(500),
+                ],
+            ),
+        ] {
+            let entry = make_auth_entry(&wallet, make_invocation(&token, method, args, vec![]));
+            let err =
+                inspect_recorded_auth_entries(&[entry], &wallet, &[], &allowlist).unwrap_err();
+            assert_eq!(
+                err.0,
+                McpErrorCode::RecipientNotAllowlisted,
+                "top-level {method} must reject disallowed recipient"
+            );
+        }
+
+        // 2. Nested SEP-41 sub-invocations under a router must also enforce allowed_recipients.
+        for (method, args) in [
+            (
+                "transfer",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(2_000),
+                ],
+            ),
+            (
+                "transfer_muxed",
+                vec![sc_addr(&wallet), muxed_disallowed, i128_to_scval(2_000)],
+            ),
+            (
+                "transfer_from",
+                vec![
+                    sc_addr(&router),
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(2_000),
+                ],
+            ),
+            (
+                "approve",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&disallowed_g),
+                    i128_to_scval(2_000),
+                    ScVal::U32(500),
+                ],
+            ),
+        ] {
+            let entry = make_auth_entry(
+                &wallet,
+                make_invocation(
+                    &router,
+                    "route",
+                    vec![sc_addr(&wallet)],
+                    vec![make_invocation(&token, method, args, vec![])],
+                ),
+            );
+            let err =
+                inspect_recorded_auth_entries(&[entry], &wallet, &[], &allowlist).unwrap_err();
+            assert_eq!(
+                err.0,
+                McpErrorCode::RecipientNotAllowlisted,
+                "nested {method} must reject disallowed recipient"
+            );
+        }
+
+        // 3. Nested allowlisted muxed transfer succeeds and records normalized G... recipient.
+        let allowed_entry = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &router,
+                "route",
+                vec![sc_addr(&wallet)],
+                vec![make_invocation(
+                    &token,
+                    "transfer_muxed",
+                    vec![sc_addr(&wallet), muxed_allowed, i128_to_scval(5_000)],
+                    vec![],
+                )],
+            ),
+        );
+        let inspected =
+            inspect_recorded_auth_entries(&[allowed_entry], &wallet, &[], &allowlist).unwrap();
+        assert_eq!(inspected.total_amount, 5_000);
+        assert_eq!(
+            inspected.sep41_recipients,
+            vec![(token.clone(), allowed_g.clone())]
+        );
+        assert_eq!(inspected.sep41_value_contracts, vec![token]);
+
+        // 4. Non-SEP-41 contract call without nested SEP-41 calls succeeds with non-empty allowlist.
+        let non_sep41 = make_auth_entry(
+            &wallet,
+            make_invocation(&router, "attest", vec![sc_addr(&wallet)], vec![]),
+        );
+        let non_sep41_res =
+            inspect_recorded_auth_entries(&[non_sep41], &wallet, &[], &allowlist).unwrap();
+        assert_eq!(non_sep41_res.total_amount, 0);
+        assert!(non_sep41_res.sep41_recipients.is_empty());
+        assert!(non_sep41_res.sep41_value_contracts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn propose_contract_call_enforces_recipient_allowlist_and_risk_flags() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use axum::{
+            extract::Path,
+            routing::{get, post},
+            Json, Router,
+        };
+        use stellar_xdr::{
+            AccountEntry, AccountEntryExt, HostFunction, LedgerEntryData, Limits,
+            MuxedEd25519Account, OperationBody, ReadXdr, SequenceNumber, SorobanTransactionData,
+            Thresholds, TransactionEnvelope, Uint256, WriteXdr,
+        };
+        use turq_types::{ContractCallArg, TokenScope};
+
+        use crate::db::NewScopedTokenParams;
+
+        let wallet = c_addr(80);
+        let router_c = c_addr(81);
+        let regulated_sac = c_addr(82);
+        let regulated_issuer_g = g_addr(83);
+        let allowed_g = g_addr(84);
+        let allowed_c = c_addr(85);
+        let disallowed_g = g_addr(86);
+
+        let wallet_for_rpc = wallet.clone();
+        let router_for_rpc = router_c.clone();
+        let regulated_sac_for_rpc = regulated_sac.clone();
+        let regulated_issuer_for_rpc = regulated_issuer_g.clone();
+        let allowed_g_for_rpc = allowed_g.clone();
+        let allowed_c_for_rpc = allowed_c.clone();
+        let disallowed_g_for_rpc = disallowed_g.clone();
+        let sim_calls = Arc::new(AtomicUsize::new(0));
+        let sim_calls_for_rpc = Arc::clone(&sim_calls);
+
+        // Mock Soroban RPC supporting getLatestLedger, getLedgerEntries (relayer account),
+        // and simulateTransaction (Recording Mode + SAC admin() lookup).
+        let rpc_app = Router::new().route(
+            "/",
+            post(move |Json(req): Json<serde_json::Value>| {
+                let wallet = wallet_for_rpc.clone();
+                let router_c = router_for_rpc.clone();
+                let regulated_sac = regulated_sac_for_rpc.clone();
+                let regulated_issuer_g = regulated_issuer_for_rpc.clone();
+                let allowed_g = allowed_g_for_rpc.clone();
+                let allowed_c = allowed_c_for_rpc.clone();
+                let disallowed_g = disallowed_g_for_rpc.clone();
+                let sim_calls = Arc::clone(&sim_calls_for_rpc);
+                async move {
+                    let id = req["id"].clone();
+                    let method = req["method"].as_str().unwrap_or_default();
+                    match method {
+                        "getLatestLedger" => Json(json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "sequence": 1000 }
+                        })),
+                        "getLedgerEntries" => {
+                            let key_b64 = req["params"]["keys"][0].as_str().unwrap_or_default();
+                            let key = stellar_xdr::LedgerKey::from_xdr_base64(
+                                key_b64,
+                                Limits::none(),
+                            )
+                            .expect("ledger key");
+                            let stellar_xdr::LedgerKey::Account(acct_key) = key else {
+                                return Json(json!({
+                                    "jsonrpc": "2.0",
+                                    "id": id,
+                                    "result": { "entries": [], "latestLedger": 1000 }
+                                }));
+                            };
+                            let entry = LedgerEntryData::Account(AccountEntry {
+                                account_id: acct_key.account_id,
+                                balance: 100_000_000_000,
+                                seq_num: SequenceNumber(10),
+                                num_sub_entries: 0,
+                                inflation_dest: None,
+                                flags: 0,
+                                home_domain: Default::default(),
+                                thresholds: Thresholds([1, 0, 0, 0]),
+                                signers: Default::default(),
+                                ext: AccountEntryExt::V0,
+                            });
+                            Json(json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "entries": [{
+                                        "key": key_b64,
+                                        "xdr": entry.to_xdr_base64(Limits::none()).unwrap(),
+                                        "lastModifiedLedgerSeq": 999
+                                    }],
+                                    "latestLedger": 1000
+                                }
+                            }))
+                        }
+                        "simulateTransaction" => {
+                            sim_calls.fetch_add(1, Ordering::SeqCst);
+                            let tx_b64 = req["params"]["transaction"].as_str().unwrap();
+                            let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
+                                .expect("tx env");
+                            let TransactionEnvelope::Tx(v1) = env else {
+                                panic!("expected v1 tx");
+                            };
+                            let OperationBody::InvokeHostFunction(ref ihf) =
+                                v1.tx.operations[0].body
+                            else {
+                                panic!("expected InvokeHostFunction");
+                            };
+                            let HostFunction::InvokeContract(ref invoke) = ihf.host_function else {
+                                panic!("expected InvokeContract");
+                            };
+                            let contract = sc_address_to_strkey(&invoke.contract_address).unwrap();
+                            let fn_name =
+                                std::str::from_utf8(invoke.function_name.0.as_slice()).unwrap();
+
+                            // SAC admin() query from ClassicAuditor::is_sac_regulated_asset
+                            if fn_name == "admin" {
+                                let res_xdr = if contract == regulated_sac {
+                                    sc_addr(&regulated_issuer_g)
+                                        .to_xdr_base64(Limits::none())
+                                        .unwrap()
+                                } else {
+                                    ScVal::Void.to_xdr_base64(Limits::none()).unwrap()
+                                };
+                                return Json(json!({
+                                    "jsonrpc": "2.0",
+                                    "id": id,
+                                    "result": {
+                                        "results": [{ "xdr": res_xdr, "auth": [] }],
+                                        "transactionData": SorobanTransactionData::default().to_xdr_base64(Limits::none()).unwrap(),
+                                        "minResourceFee": "1000",
+                                        "latestLedger": 1000
+                                    }
+                                }));
+                            }
+
+                            let auth_entries: Vec<SorobanAuthorizationEntry> = match fn_name {
+                                "route_disallowed_transfer" => vec![make_auth_entry(
+                                    &wallet,
+                                    make_invocation(
+                                        &router_c,
+                                        "route_disallowed_transfer",
+                                        vec![sc_addr(&wallet)],
+                                        vec![make_invocation(
+                                            NATIVE_XLM_SAC_TESTNET,
+                                            "transfer",
+                                            vec![
+                                                sc_addr(&wallet),
+                                                sc_addr(&disallowed_g),
+                                                i128_to_scval(1_000_000),
+                                            ],
+                                            vec![],
+                                        )],
+                                    ),
+                                )],
+                                "route_disallowed_muxed" => vec![make_auth_entry(
+                                    &wallet,
+                                    make_invocation(
+                                        &router_c,
+                                        "route_disallowed_muxed",
+                                        vec![sc_addr(&wallet)],
+                                        vec![make_invocation(
+                                            NATIVE_XLM_SAC_TESTNET,
+                                            "transfer_muxed",
+                                            vec![
+                                                sc_addr(&wallet),
+                                                ScVal::Address(ScAddress::MuxedAccount(
+                                                    MuxedEd25519Account {
+                                                        id: 9,
+                                                        ed25519: Uint256([86; 32]),
+                                                    },
+                                                )),
+                                                i128_to_scval(1_000_000),
+                                            ],
+                                            vec![],
+                                        )],
+                                    ),
+                                )],
+                                "route_two_allowed" => vec![make_auth_entry(
+                                    &wallet,
+                                    make_invocation(
+                                        &router_c,
+                                        "route_two_allowed",
+                                        vec![sc_addr(&wallet)],
+                                        vec![
+                                            make_invocation(
+                                                NATIVE_XLM_SAC_TESTNET,
+                                                "transfer",
+                                                vec![
+                                                    sc_addr(&wallet),
+                                                    sc_addr(&allowed_g),
+                                                    i128_to_scval(1_000_000),
+                                                ],
+                                                vec![],
+                                            ),
+                                            make_invocation(
+                                                NATIVE_XLM_SAC_TESTNET,
+                                                "transfer",
+                                                vec![
+                                                    sc_addr(&wallet),
+                                                    sc_addr(&allowed_c),
+                                                    i128_to_scval(1_000_000),
+                                                ],
+                                                vec![],
+                                            ),
+                                        ],
+                                    ),
+                                )],
+                                _ => vec![make_auth_entry(
+                                    &wallet,
+                                    SorobanAuthorizedInvocation {
+                                        function: SorobanAuthorizedFunction::ContractFn(
+                                            invoke.clone(),
+                                        ),
+                                        sub_invocations: Vec::new().try_into().unwrap(),
+                                    },
+                                )],
+                            };
+
+                            let auth_b64: Vec<String> = auth_entries
+                                .iter()
+                                .map(|e| e.to_xdr_base64(Limits::none()).unwrap())
+                                .collect();
+                            Json(json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "results": [{
+                                        "xdr": ScVal::Void.to_xdr_base64(Limits::none()).unwrap(),
+                                        "auth": auth_b64
+                                    }],
+                                    "transactionData": SorobanTransactionData::default().to_xdr_base64(Limits::none()).unwrap(),
+                                    "minResourceFee": "1000",
+                                    "latestLedger": 1000
+                                }
+                            }))
+                        }
+                        other => panic!("unexpected RPC method: {other}"),
+                    }
+                }
+            }),
+        );
+        let rpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock rpc");
+        let rpc_addr = rpc_listener.local_addr().unwrap();
+        let rpc_task = tokio::spawn(async move {
+            axum::serve(rpc_listener, rpc_app).await.unwrap();
+        });
+
+        // Mock Horizon server returning regulated issuer flags for `regulated_issuer_g`.
+        let regulated_issuer_for_horizon = regulated_issuer_g.clone();
+        let horizon_app = Router::new().route(
+            "/accounts/{id}",
+            get(move |Path(acct): Path<String>| {
+                let regulated_issuer = regulated_issuer_for_horizon.clone();
+                async move {
+                    let flags = if acct == regulated_issuer {
+                        json!({
+                            "auth_required": false,
+                            "auth_revocable": true,
+                            "auth_immutable": false,
+                            "auth_clawback_enabled": false
+                        })
+                    } else {
+                        json!({})
+                    };
+                    Json(json!({
+                        "subentry_count": 0,
+                        "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                        "flags": flags,
+                        "signers": [],
+                        "balances": []
+                    }))
+                }
+            }),
+        );
+        let horizon_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock horizon");
+        let horizon_addr = horizon_listener.local_addr().unwrap();
+        let horizon_task = tokio::spawn(async move {
+            axum::serve(horizon_listener, horizon_app).await.unwrap();
+        });
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = ServerConfig {
+            db_path: ":memory:".to_owned(),
+            relayer_key_path: dir.path().join("relayer.key"),
+            stellar_rpc_url: format!("http://{rpc_addr}"),
+            stellar_horizon_url: format!("http://{horizon_addr}"),
+            friendbot_url: None,
+            ..ServerConfig::default()
+        };
+        let state = AppState::initialize(config).await.expect("init state");
+        state
+            .db
+            .upsert_wallet(&wallet, &"cd".repeat(turq_crypto::ML_DSA_65_PK_LEN))
+            .await
+            .expect("upsert wallet");
+
+        let raw_token = "turq_tok_sep41_recipient_allowlist_test_token_0001";
+        let token_hash = hex::encode(turq_crypto::hash_scoped_token(raw_token));
+        let _summary = state
+            .db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: wallet.clone(),
+                    label: "sep41-allowlist-test".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer, TokenScope::ProposeContractCall],
+                    per_tx_limit_stroops: StroopAmount(100_000_000),
+                    daily_limit_stroops: StroopAmount(500_000_000),
+                    allowed_recipients: vec![allowed_g.clone(), allowed_c.clone()],
+                    allowed_contracts: Vec::new(),
+                    ttl_seconds: 3600,
+                },
+                &token_hash,
+            )
+            .await
+            .expect("create token");
+        let auth_token = state
+            .db
+            .authenticate_bearer_token(raw_token)
+            .await
+            .expect("authenticate bearer token");
+
+        // 1. Baseline: propose_transfer_action rejects disallowed_g with RECIPIENT_NOT_ALLOWLISTED.
+        let transfer_err = state
+            .propose_transfer_action(
+                &auth_token,
+                &ProposeTransferInput {
+                    recipient: disallowed_g.clone(),
+                    asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                    amount_stroops: StroopAmount(10_000_000),
+                    memo: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(transfer_err.0, McpErrorCode::RecipientNotAllowlisted);
+
+        // 2. Top-level SEP-41 contract calls (transfer, transfer_muxed, transfer_from, approve)
+        //    to disallowed_g must all be rejected BEFORE Soroban RPC simulation.
+        let calls_before = sim_calls.load(Ordering::SeqCst);
+        let disallowed_cases: Vec<(&str, Vec<ContractCallArg>)> = vec![
+            (
+                "transfer",
+                vec![
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    },
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&disallowed_g),
+                    },
+                    ContractCallArg {
+                        arg_type: "i128".to_owned(),
+                        value: json!("10000000"),
+                    },
+                ],
+            ),
+            (
+                "transfer_muxed",
+                vec![
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    },
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&disallowed_g),
+                    },
+                    ContractCallArg {
+                        arg_type: "i128".to_owned(),
+                        value: json!("10000000"),
+                    },
+                ],
+            ),
+            (
+                "transfer_from",
+                vec![
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&router_c),
+                    },
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    },
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&disallowed_g),
+                    },
+                    ContractCallArg {
+                        arg_type: "i128".to_owned(),
+                        value: json!("10000000"),
+                    },
+                ],
+            ),
+            (
+                "approve",
+                vec![
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    },
+                    ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&disallowed_g),
+                    },
+                    ContractCallArg {
+                        arg_type: "i128".to_owned(),
+                        value: json!("10000000"),
+                    },
+                    ContractCallArg {
+                        arg_type: "u32".to_owned(),
+                        value: json!(5000),
+                    },
+                ],
+            ),
+        ];
+        for (method, args) in disallowed_cases {
+            let err = state
+                .propose_contract_call_action(
+                    &auth_token,
+                    &ProposeContractCallInput {
+                        contract_id: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                        method: method.to_owned(),
+                        args,
+                        estimated_value_stroops: StroopAmount(10_000_000),
+                        reason: None,
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(
+                err.0,
+                McpErrorCode::RecipientNotAllowlisted,
+                "top-level {method} must reject disallowed recipient"
+            );
+        }
+        assert_eq!(
+            sim_calls.load(Ordering::SeqCst),
+            calls_before,
+            "preflight allowlist rejection must happen before RPC simulation"
+        );
+
+        // 3. Nested SEP-41 transfer and muxed transfer to disallowed_g under a router must be rejected.
+        for route_method in ["route_disallowed_transfer", "route_disallowed_muxed"] {
+            let err = state
+                .propose_contract_call_action(
+                    &auth_token,
+                    &ProposeContractCallInput {
+                        contract_id: router_c.clone(),
+                        method: route_method.to_owned(),
+                        args: vec![ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(&wallet),
+                        }],
+                        estimated_value_stroops: StroopAmount::ZERO,
+                        reason: None,
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(
+                err.0,
+                McpErrorCode::RecipientNotAllowlisted,
+                "nested {route_method} must reject disallowed recipient"
+            );
+        }
+
+        // 4. Non-SEP-41 contract method (`attest`) succeeds even with non-empty allowed_recipients.
+        let attest_out = state
+            .propose_contract_call_action(
+                &auth_token,
+                &ProposeContractCallInput {
+                    contract_id: router_c.clone(),
+                    method: "attest".to_owned(),
+                    args: vec![ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    }],
+                    estimated_value_stroops: StroopAmount::ZERO,
+                    reason: None,
+                },
+            )
+            .await
+            .expect("non-SEP-41 attest must be allowed");
+        assert!(!attest_out.risk_flags.contains(&RiskFlag::NewRecipient));
+        assert!(!attest_out
+            .risk_flags
+            .contains(&RiskFlag::RegulatedAssetFlag));
+        let attest_rec = state
+            .db
+            .get_approval(&attest_out.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(attest_rec.recipient, None);
+
+        // 5. Allowlisted top-level XLM SAC transfer emits NEW_RECIPIENT and populates recipient.
+        let first_ok = state
+            .propose_contract_call_action(
+                &auth_token,
+                &ProposeContractCallInput {
+                    contract_id: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                    method: "transfer".to_owned(),
+                    args: vec![
+                        ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(&wallet),
+                        },
+                        ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(&allowed_g),
+                        },
+                        ContractCallArg {
+                            arg_type: "i128".to_owned(),
+                            value: json!("10000000"),
+                        },
+                    ],
+                    estimated_value_stroops: StroopAmount(10_000_000),
+                    reason: None,
+                },
+            )
+            .await
+            .expect("allowlisted transfer must succeed");
+        assert!(first_ok.risk_flags.contains(&RiskFlag::NewRecipient));
+        assert!(!first_ok.risk_flags.contains(&RiskFlag::RegulatedAssetFlag));
+        let first_rec = state
+            .db
+            .get_approval(&first_ok.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_rec.recipient.as_deref(), Some(allowed_g.as_str()));
+
+        // Settle the first approval so `allowed_g` becomes a known recipient.
+        state
+            .db
+            .transition_approval(
+                &first_ok.approval_id,
+                ApprovalStatus::ApprovedSettled,
+                Some("tx_settled_1".to_owned()),
+                None,
+                "owner",
+            )
+            .await
+            .expect("settle first approval");
+
+        // 6. Second transfer to now-known `allowed_g` on a regulated non-native SAC:
+        //    no NEW_RECIPIENT, but emits REGULATED_ASSET_FLAG.
+        let regulated_out = state
+            .propose_contract_call_action(
+                &auth_token,
+                &ProposeContractCallInput {
+                    contract_id: regulated_sac.clone(),
+                    method: "transfer".to_owned(),
+                    args: vec![
+                        ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(&wallet),
+                        },
+                        ContractCallArg {
+                            arg_type: "address".to_owned(),
+                            value: json!(&allowed_g),
+                        },
+                        ContractCallArg {
+                            arg_type: "i128".to_owned(),
+                            value: json!("10000000"),
+                        },
+                    ],
+                    estimated_value_stroops: StroopAmount(10_000_000),
+                    reason: None,
+                },
+            )
+            .await
+            .expect("regulated SAC transfer to known allowlisted recipient must succeed");
+        assert!(!regulated_out.risk_flags.contains(&RiskFlag::NewRecipient));
+        assert!(regulated_out
+            .risk_flags
+            .contains(&RiskFlag::RegulatedAssetFlag));
+        let regulated_rec = state
+            .db
+            .get_approval(&regulated_out.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(regulated_rec.recipient.as_deref(), Some(allowed_g.as_str()));
+
+        // 7. Router with two distinct allowlisted nested recipients (one known, one unknown):
+        //    emits NEW_RECIPIENT and leaves approval.recipient = None.
+        let multi_out = state
+            .propose_contract_call_action(
+                &auth_token,
+                &ProposeContractCallInput {
+                    contract_id: router_c.clone(),
+                    method: "route_two_allowed".to_owned(),
+                    args: vec![ContractCallArg {
+                        arg_type: "address".to_owned(),
+                        value: json!(&wallet),
+                    }],
+                    estimated_value_stroops: StroopAmount::ZERO,
+                    reason: None,
+                },
+            )
+            .await
+            .expect("multi-recipient allowlisted route must succeed");
+        assert!(multi_out.risk_flags.contains(&RiskFlag::NewRecipient));
+        let multi_rec = state
+            .db
+            .get_approval(&multi_out.approval_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(multi_rec.recipient, None);
+
+        rpc_task.abort();
+        horizon_task.abort();
     }
 }

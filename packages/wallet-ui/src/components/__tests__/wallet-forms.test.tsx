@@ -7,10 +7,12 @@ import {
   AgentsView,
   AuditView,
   ExploreView,
+  FullReviewScaffold,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
   PasswordInput,
   PlatformAdapterProvider,
+  ReviewCard,
   ReviewInlineGateCard,
   ReviewTwoButtonFooter,
   SendSignView,
@@ -391,6 +393,70 @@ describe("Wallet form hardening", () => {
     );
 
     expect(footerWithoutFormHtml).not.toContain('type="submit"');
+  });
+
+  it("ReviewCard renders h1 by default and h2 when headingLevel='h2' is passed", () => {
+    const adapter = makeAdapter();
+
+    const defaultHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <ReviewCard title="Standalone Review">
+          <p>Body content</p>
+        </ReviewCard>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(defaultHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(defaultHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(defaultHtml).toMatch(/<h1\b[^>]*>Standalone Review<\/h1>/);
+
+    const nestedHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <ReviewCard title="Nested Review" headingLevel="h2">
+          <p>Body content</p>
+        </ReviewCard>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(nestedHtml.match(/<h1\b/g) ?? []).toHaveLength(0);
+    expect(nestedHtml.match(/<h2\b/g) ?? []).toHaveLength(1);
+    expect(nestedHtml).toMatch(/<h2\b[^>]*>Nested Review<\/h2>/);
+  });
+
+  it("FullReviewScaffold with nested ReviewInlineGateCard renders one h1 and one h2 in locked and no_vault states", () => {
+    const adapter = makeAdapter();
+
+    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletContext.Provider value={lockedWallet}>
+          <FullReviewScaffold headerLabel="Wallet Review" title="Unlock to review">
+            <ReviewInlineGateCard status="locked" />
+          </FullReviewScaffold>
+        </WalletContext.Provider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(lockedHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(lockedHtml.match(/<h2\b/g) ?? []).toHaveLength(1);
+    expect(lockedHtml).toMatch(/<h1\b[^>]*>Unlock to review<\/h1>/);
+    expect(lockedHtml).toMatch(/<h2\b[^>]*>Unlock your wallet<\/h2>/);
+
+    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletContext.Provider value={noVaultWallet}>
+          <FullReviewScaffold headerLabel="Wallet Review" title="Unlock to review">
+            <ReviewInlineGateCard status="no_vault" />
+          </FullReviewScaffold>
+        </WalletContext.Provider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(noVaultHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(noVaultHtml.match(/<h2\b/g) ?? []).toHaveLength(1);
+    expect(noVaultHtml).toMatch(/<h1\b[^>]*>Unlock to review<\/h1>/);
+    expect(noVaultHtml).toMatch(/<h2\b[^>]*>Set up your wallet first<\/h2>/);
   });
 
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {

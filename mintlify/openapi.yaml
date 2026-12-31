@@ -637,6 +637,62 @@ components:
         raw_token:
           type: string
           description: Plaintext bearer secret (`turq_tok_...`) returned once; SQLite stores only `SHA-256(raw_token)`.
+    ApprovalSummary:
+      type: object
+      description: Projected approval queue summary row returned by `GET /api/v1/approvals/{target}` (omits detail-only `args_json` and `unsigned_xdr`).
+      required:
+        - approval_id
+        - c_address
+        - token_id
+        - kind
+        - status
+        - asset_or_contract
+        - method
+        - amount_stroops
+        - risk_flags
+        - summary
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        approval_id:
+          type: string
+          example: apr_...
+        c_address:
+          type: string
+        token_id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ApprovalKind"
+        status:
+          $ref: "#/components/schemas/ApprovalStatus"
+        asset_or_contract:
+          type: string
+        method:
+          type: string
+        recipient:
+          type: string
+          nullable: true
+        amount_stroops:
+          $ref: "#/components/schemas/StroopAmount"
+        risk_flags:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskFlag"
+        summary:
+          type: string
+        tx_hash:
+          type: string
+          nullable: true
+        error_message:
+          type: string
+          nullable: true
+        expires_at:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
     ApprovalRecord:
       type: object
       required:
@@ -1116,7 +1172,7 @@ paths:
       tags: [Transactions]
       summary: Sponsor & Submit Signed Soroban XDR
       description: |
-        Validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
+        Decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), validates single-operation Soroban XDR bounds (`InvokeHostFunction` `InvokeContract`, `ExtendFootprintTtl`, or `RestoreFootprint`), confirms zero auth spoofing against the fee-payer `G...`, runs Enforcing mode simulation, and submits on Stellar Testnet.
 
         - **`InvokeContract`:** Authenticated by an in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`ctx = b"turq:soroban-auth:v1"`) from a registered Turq Smart Account (frozen wallets only allow self-targeted `set_frozen` or `rotate_signer` calls).
         - **`ExtendFootprintTtl` / `RestoreFootprint`:** Footprint-only operations carry no Soroban authorization entry, must touch exclusively `LedgerKey::ContractData` belonging to a single registered Smart Account, require the four single-use replay-protected HTTP ML-DSA-65 admin proof headers (`X-Turq-Address`, `X-Turq-Timestamp`, `X-Turq-Nonce`, `X-Turq-Signature` under `ctx = b"turq:admin-proof:v1"`) bound to the target `C...` Smart Account, and are rejected with HTTP `403` (`WALLET_FROZEN`) if Emergency Freeze is active.
@@ -1478,7 +1534,7 @@ paths:
       operationId: listApprovals
       tags: [Approvals]
       summary: List Approval Queue Requests
-      description: Lists pending and historical approval items for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
+      description: Lists pending and historical approval summaries (omitting `unsigned_xdr` and `args_json`) for Smart Account `target` (`c_address`), authenticated by ML-DSA-65 admin proof.
       security:
         - TurqAddress: []
           TurqTimestamp: []
@@ -1516,7 +1572,7 @@ paths:
                   approvals:
                     type: array
                     items:
-                      $ref: "#/components/schemas/ApprovalRecord"
+                      $ref: "#/components/schemas/ApprovalSummary"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1601,7 +1657,8 @@ paths:
       operationId: submitApproval
       tags: [Approvals]
       summary: Submit Signed Approval Transaction
-      description: Claims an approval item (`target` = `apr_...`), verifies single-operation relayer XDR rules (`UNSUPPORTED_ENVELOPE_TYPE`, `RELAYER_SINGLE_OP_REQUIRED`, `RELAYER_OP_SOURCE_FORBIDDEN`, `RELAYER_HOST_FN_FORBIDDEN`, `RELAYER_OPERATION_FORBIDDEN`, `RELAYER_AUTH_FORBIDDEN`), proposal match (`APPROVAL_XDR_MISMATCH`), on-chain wallet deployment and ML-DSA-65 auth payload (`WALLET_NOT_DEPLOYED`, `MISSING_WALLET_SIGNATURE`, `INVALID_ML_DSA_SIGNATURE`), and approval state transitions (`APPROVAL_SUBMISSION_IN_PROGRESS`, `APPROVAL_NOT_PENDING`, `INVALID_APPROVAL_STATE`, `APPROVAL_ALREADY_FINALIZED`), then Enforcing-simulates and broadcasts on Stellar Testnet.
+      description: |
+        Claims an approval item (`target` = `apr_...`), decodes the client-supplied `TransactionV1Envelope` under bounded XDR limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`), verifies single-operation relayer XDR rules (`UNSUPPORTED_ENVELOPE_TYPE`, `RELAYER_SINGLE_OP_REQUIRED`, `RELAYER_OP_SOURCE_FORBIDDEN`, `RELAYER_HOST_FN_FORBIDDEN`, `RELAYER_OPERATION_FORBIDDEN`, `RELAYER_AUTH_FORBIDDEN`), proposal match (`APPROVAL_XDR_MISMATCH`), on-chain wallet deployment and ML-DSA-65 auth payload (`WALLET_NOT_DEPLOYED`, `MISSING_WALLET_SIGNATURE`, `INVALID_ML_DSA_SIGNATURE`), and approval state transitions (`APPROVAL_SUBMISSION_IN_PROGRESS`, `APPROVAL_NOT_PENDING`, `INVALID_APPROVAL_STATE`, `APPROVAL_ALREADY_FINALIZED`), then Enforcing-simulates and broadcasts on Stellar Testnet.
       parameters:
         - name: target
           in: path

@@ -287,18 +287,19 @@ struct HealthResponse {
 }
 
 async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
-    let rpc_health = state.rpc.get_health().await.ok();
-    let latest = state.rpc.get_latest_ledger().await.ok();
-    let relayer_bal = state
-        .relayer
-        .relayer_status()
-        .await
-        .ok()
-        .flatten()
-        .map(|(_, bal)| bal);
+    let (rpc_health_res, latest_res, relayer_status_res, factory_id_res, pulse_id_res) = tokio::join!(
+        state.rpc.get_health(),
+        state.rpc.get_latest_ledger(),
+        state.relayer.relayer_status(),
+        state.relayer.current_factory_id(),
+        state.relayer.current_pulse_id(),
+    );
 
-    let factory_contract_id = state.relayer.current_factory_id().await.ok().flatten();
-    let pulse_contract_id = state.relayer.current_pulse_id().await.ok().flatten();
+    let rpc_health = rpc_health_res.ok();
+    let latest = latest_res.ok();
+    let relayer_bal = relayer_status_res.ok().flatten().map(|(_, bal)| bal);
+    let factory_contract_id = factory_id_res.ok().flatten();
+    let pulse_contract_id = pulse_id_res.ok().flatten();
 
     Json(HealthResponse {
         status: "ok",
