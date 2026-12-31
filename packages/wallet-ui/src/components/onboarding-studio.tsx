@@ -596,7 +596,7 @@ export function OnboardingStudio() {
                         setErrorTarget(null);
                       }
                     }}
-                    className="h-4 w-4 accent-[var(--primary)]"
+                    className="h-4 w-4"
                   />
                   <span>I saved my 24-word recovery phrase in a safe place</span>
                 </label>

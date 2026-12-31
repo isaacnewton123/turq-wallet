@@ -911,7 +911,7 @@ export function AgentsView() {
                             type="checkbox"
                             checked={scopes.includes(item.scope)}
                             onChange={() => toggleScope(item.scope)}
-                            className="h-3.5 w-3.5 accent-[var(--primary)]"
+                            className="h-3.5 w-3.5"
                           />
                           {item.label}
                         </label>

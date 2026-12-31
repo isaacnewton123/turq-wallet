@@ -553,7 +553,7 @@ function FullPauseApprovalInner({
           type="checkbox"
           checked={syncOnChain}
           onChange={(e) => setSyncOnChain(e.target.checked)}
-          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+          className="mt-0.5 h-4 w-4"
         />
         <span>Also enforce this pause directly on the Stellar network (recommended).</span>
       </label>

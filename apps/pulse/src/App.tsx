@@ -417,6 +417,9 @@ export default function App() {
             <img
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
               alt="TurqPulse"
+              width={28}
+              height={28}
+              fetchPriority="high"
               className="h-7 w-7 shrink-0 object-contain"
             />
             <span className="truncate text-sm font-semibold text-ink">TurqPulse</span>
