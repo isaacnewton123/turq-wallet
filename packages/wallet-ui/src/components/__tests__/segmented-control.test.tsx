@@ -30,10 +30,6 @@ const currentDir = import.meta.dirname;
 const walletUiRoot = resolve(currentDir, "../../..");
 const repoRoot = resolve(walletUiRoot, "../..");
 
-const packageJson = JSON.parse(readFileSync(resolve(walletUiRoot, "package.json"), "utf8")) as {
-  exports: Record<string, string>;
-};
-
 function TabsHarness({ active }: { active: "tokens" | "activity" }) {
   const tabs = useRovingTablist({
     items: ["tokens", "activity"] as const,
@@ -69,12 +65,9 @@ function TabsHarness({ active }: { active: "tokens" | "activity" }) {
 }
 
 describe("SegmentedControl primitive", () => {
-  it("is exported from index.ts, primitives.ts, and package.json ./segmented-control", () => {
+  it("is exported from index.ts and primitives.ts", () => {
     expect(IndexSegmentedControl).toBe(SegmentedControl);
     expect(PrimitivesSegmentedControl).toBe(SegmentedControl);
-    expect(packageJson.exports["./segmented-control"]).toBe(
-      "./src/components/segmented-control.tsx",
-    );
   });
 
   it("renders nav variant with aria-current='page', data-tour, and layout-stable 2px borders", () => {

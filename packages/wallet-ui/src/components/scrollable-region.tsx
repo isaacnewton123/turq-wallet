@@ -2,8 +2,6 @@
 
 import type { HTMLAttributes, ReactNode } from "react";
 
-export type ScrollableRegionElement = "div" | "pre";
-
 type ScrollableRegionBaseProps = Omit<
   HTMLAttributes<HTMLElement>,
   "role" | "tabIndex" | "aria-label" | "aria-labelledby"
