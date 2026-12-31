@@ -9,7 +9,15 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   usePlatformNavigation,
   usePlatformServices,
@@ -25,6 +33,8 @@ import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
+
+const EAGER_ASSET_ROW_COUNT = 8;
 
 function tierSummary(tier: ExposureTier): { title: string; style: string } {
   switch (tier) {
@@ -601,62 +611,72 @@ export function AuditView() {
                 <p className="text-xs text-muted">Only XLM is held on this classic account.</p>
               ) : (
                 <div className="divide-y divide-hairline">
-                  {report.assets.map((asset) => (
-                    <div
-                      key={`${asset.code}-${asset.issuer}`}
-                      data-testid={`audit-asset-${asset.code}`}
-                      className="space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 @sm/wallet:space-y-2.5 @sm/wallet:py-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <span className="text-sm font-semibold text-ink">{asset.code}</span>
-                          <span className="ml-2 text-muted" translate="no">
-                            Issued by {services.stroops.truncateStrKey(asset.issuer, 5, 5)}
+                  {report.assets.map((asset, idx) => {
+                    const isDeferred = idx >= EAGER_ASSET_ROW_COUNT;
+                    return (
+                      <div
+                        key={`${asset.code}-${asset.issuer}`}
+                        data-testid={`audit-asset-${asset.code}`}
+                        className={`space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 @sm/wallet:space-y-2.5 @sm/wallet:py-4${
+                          isDeferred ? " turq-deferred-row" : ""
+                        }`}
+                        style={
+                          isDeferred
+                            ? ({ "--turq-row-intrinsic-height": "112px" } as CSSProperties)
+                            : undefined
+                        }
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="text-sm font-semibold text-ink">{asset.code}</span>
+                            <span className="ml-2 text-muted" translate="no">
+                              Issued by {services.stroops.truncateStrKey(asset.issuer, 5, 5)}
+                            </span>
+                          </div>
+                          <span className="text-sm font-semibold tabular-nums text-ink">
+                            {services.stroops.formatFriendlyAmount(asset.balance_stroops)}{" "}
+                            {asset.code}
                           </span>
                         </div>
-                        <span className="text-sm font-semibold tabular-nums text-ink">
-                          {services.stroops.formatFriendlyAmount(asset.balance_stroops)}{" "}
-                          {asset.code}
-                        </span>
-                      </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {asset.flags.auth_clawback_enabled && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
-                            Issuer can reclaim tokens (Clawback enabled)
-                          </span>
-                        )}
-                        {asset.flags.auth_required && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
-                            Issuer approval required
-                          </span>
-                        )}
-                        {asset.flags.auth_revocable && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
-                            Issuer can freeze transfers
-                          </span>
-                        )}
-                      </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {asset.flags.auth_clawback_enabled && (
+                            <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
+                              Issuer can reclaim tokens (Clawback enabled)
+                            </span>
+                          )}
+                          {asset.flags.auth_required && (
+                            <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
+                              Issuer approval required
+                            </span>
+                          )}
+                          {asset.flags.auth_revocable && (
+                            <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
+                              Issuer can freeze transfers
+                            </span>
+                          )}
+                        </div>
 
-                      {(() => {
-                        const blockerMessages = resolveBlockingReasonMessages(asset);
-                        if (blockerMessages.length === 0) return null;
-                        return (
-                          <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
-                            <AlertTriangle
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
-                              {blockerMessages.map((reason, idx) => (
-                                <li key={idx}>{reason}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  ))}
+                        {(() => {
+                          const blockerMessages = resolveBlockingReasonMessages(asset);
+                          if (blockerMessages.length === 0) return null;
+                          return (
+                            <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
+                              <AlertTriangle
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
+                                {blockerMessages.map((reason, idx) => (
+                                  <li key={idx}>{reason}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -722,7 +742,7 @@ export function AuditView() {
                     </legend>
                     <div className="flex flex-wrap gap-2">
                       <label
-                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
+                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
                           selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
@@ -752,7 +772,7 @@ export function AuditView() {
                         return (
                           <label
                             key={a.sac_address}
-                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
+                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary @sm/wallet:px-3.5 ${
                               active
                                 ? "border-primary bg-secondary-container text-on-secondary-container"
                                 : "border-hairline bg-well text-ink hover:bg-container-high"
@@ -802,6 +822,7 @@ export function AuditView() {
                         ? migrationAmountError
                         : null
                     }
+                    required
                   >
                     {(fieldProps) => (
                       <input

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTurqApiClient, type AdminProofSigner } from "../api-client";
+import { isAbortError } from "../fetch-with-timeout";
 import type {
   AccountInfoResponse,
   ApprovalRecord,
@@ -9,6 +10,7 @@ import type {
 } from "../types";
 import {
   SSE_REFRESH_DEBOUNCE_MS,
+  createLatestRequestController,
   createSseRefreshScheduler,
   createWalletDataRefresher,
   type VisibilityDocument,
@@ -237,6 +239,95 @@ describe("turqApi AbortSignal forwarding", () => {
     for (const signal of defaultSignals) {
       expect(signal?.aborted).toBe(false);
     }
+  });
+
+  it("skips signProof and fetch when signal is pre-aborted for listApprovals, listTokens, and getApprovalItem", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const signProof = vi.fn(makeTestAdminProofSigner());
+
+    const controller = new AbortController();
+    controller.abort();
+
+    for (const run of [
+      () => turqApi.listApprovals(TEST_C_ADDRESS, signProof, "PENDING_APPROVAL", controller.signal),
+      () => turqApi.listTokens(TEST_C_ADDRESS, signProof, controller.signal),
+      () => turqApi.getApprovalItem("apr_1", signProof, controller.signal),
+    ]) {
+      let caught: unknown;
+      try {
+        await run();
+      } catch (err) {
+        caught = err;
+      }
+      expect(isAbortError(caught)).toBe(true);
+    }
+
+    expect(signProof).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("skips fetch when signal aborts while signProof is pending in listApprovals, listTokens, and getApprovalItem", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const invoke of [
+      (signProof: AdminProofSigner, signal: AbortSignal) =>
+        turqApi.listApprovals(TEST_C_ADDRESS, signProof, undefined, signal),
+      (signProof: AdminProofSigner, signal: AbortSignal) =>
+        turqApi.listTokens(TEST_C_ADDRESS, signProof, signal),
+      (signProof: AdminProofSigner, signal: AbortSignal) =>
+        turqApi.getApprovalItem("apr_2", signProof, signal),
+    ]) {
+      const controller = new AbortController();
+      const deferred = createDeferred<Awaited<ReturnType<AdminProofSigner>>>();
+      const signProof = vi.fn(() => deferred.promise);
+
+      const pending = invoke(signProof, controller.signal);
+      controller.abort();
+      deferred.resolve({
+        address: TEST_C_ADDRESS,
+        timestamp: 1_700_000_001,
+        nonce: "nonce_after_abort",
+        signatureHex: "bb".repeat(16),
+      });
+
+      let caught: unknown;
+      try {
+        await pending;
+      } catch (err) {
+        caught = err;
+      }
+      expect(isAbortError(caught)).toBe(true);
+      expect(signProof).toHaveBeenCalledTimes(1);
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("createLatestRequestController", () => {
+  it("aborts superseded requests, tracks currency, and protects newer handles from stale finish()", () => {
+    const controller = createLatestRequestController();
+
+    const first = controller.start();
+    expect(first.signal.aborted).toBe(false);
+    expect(first.isCurrent()).toBe(true);
+
+    const second = controller.start();
+    expect(first.signal.aborted).toBe(true);
+    expect(first.isCurrent()).toBe(false);
+    expect(second.signal.aborted).toBe(false);
+    expect(second.isCurrent()).toBe(true);
+
+    // Stale finish() must not clear the newer active AbortController
+    first.finish();
+    expect(second.signal.aborted).toBe(false);
+    expect(second.isCurrent()).toBe(true);
+
+    controller.cancel();
+    expect(second.signal.aborted).toBe(true);
+    expect(second.isCurrent()).toBe(false);
   });
 });
 

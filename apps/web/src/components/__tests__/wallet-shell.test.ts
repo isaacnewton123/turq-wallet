@@ -57,7 +57,6 @@ function renderShell(children: React.ReactNode): string {
         formatAddressPillLabel: (a: string) => a,
         formatAddressPillActionText: () => "Copy",
         ACCOUNT_MENU_SR_LABEL: "Account menu",
-        formatAccountMenuLabel: (a: string) => a,
         truncateStrKey: (a: string) => a,
         stellarExpertContractUrl: (a: string) => a,
       },

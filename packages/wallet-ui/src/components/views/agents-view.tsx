@@ -1,5 +1,6 @@
 "use client";
 
+import { buildOneLineAgentPrompt } from "@turq/wallet-core/agent-setup-prompt";
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import {
   AlertTriangle,
@@ -26,6 +27,7 @@ import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../
 import { AccessibleDialog } from "../accessible-dialog";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AgentSetupCard } from "../agent-setup-card";
+import { isZeroValueContractCall, resolveAssistantRequesterLabel } from "../approval-review-shell";
 import { AssistantPolicySummary } from "../assistant-policy-summary";
 import { CopyButton } from "../copy-button";
 import { fluidButtonClassName } from "../fluid-button";
@@ -154,9 +156,7 @@ export function AgentsView() {
     switchTab("new");
   }, [armNewTabFocus, switchTab]);
 
-  const oneLinePrompt = services.agentPrompt.buildOneLineAgentPrompt(
-    services.runtime.getWebAppUrl(),
-  );
+  const oneLinePrompt = buildOneLineAgentPrompt(services.runtime.getWebAppUrl());
 
   // Connected assistants list state
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
@@ -213,6 +213,7 @@ export function AgentsView() {
     [approvals],
   );
   const activeTokens = useMemo(() => tokens.filter((t) => !t.revoked_at), [tokens]);
+  const tokenLabelById = useMemo(() => new Map(tokens.map((t) => [t.token_id, t.label])), [tokens]);
   const disconnectedTokens = useMemo(() => {
     const list: ScopedTokenSummary[] = [];
     for (const t of tokens) {
@@ -578,6 +579,15 @@ export function AgentsView() {
                 <div className="space-y-3" data-testid="pending-approvals-list">
                   {pendingApprovals.map((item) => {
                     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+                    const assistantLabel = resolveAssistantRequesterLabel(
+                      item.token_label,
+                      item.token_id,
+                      tokenLabelById.get(item.token_id),
+                    );
+                    const zeroValueContractCall = isZeroValueContractCall(
+                      item.kind,
+                      item.amount_stroops,
+                    );
                     return (
                       <div
                         key={item.approval_id}
@@ -586,13 +596,31 @@ export function AgentsView() {
                       >
                         <div className="flex min-w-0 flex-col gap-3 @sm/wallet:flex-row @sm/wallet:items-start @sm/wallet:justify-between">
                           <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold text-ink wrap-anywhere">
+                            <p
+                              data-testid={`pending-approval-assistant-${item.approval_id}`}
+                              className="text-caption font-medium text-primary wrap-anywhere"
+                            >
+                              {assistantLabel}
+                            </p>
+                            <p className="mt-0.5 text-sm font-semibold text-ink wrap-anywhere">
                               {item.summary}
                             </p>
-                            <p className="mt-1 text-xs tabular-nums text-muted">
-                              Amount: {services.stroops.formatFriendlyAmount(item.amount_stroops)}{" "}
-                              {assetMeta.symbol}
-                            </p>
+                            {zeroValueContractCall ? (
+                              <p
+                                data-testid={`pending-approval-amount-${item.approval_id}`}
+                                className="mt-1 text-xs text-muted"
+                              >
+                                App contract call · No direct transfer
+                              </p>
+                            ) : (
+                              <p
+                                data-testid={`pending-approval-amount-${item.approval_id}`}
+                                className="mt-1 text-xs tabular-nums text-muted"
+                              >
+                                Amount: {services.stroops.formatFriendlyAmount(item.amount_stroops)}{" "}
+                                {assetMeta.symbol}
+                              </p>
+                            )}
                           </div>
 
                           <div className="flex shrink-0 flex-wrap items-center gap-2">

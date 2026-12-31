@@ -192,6 +192,7 @@ export interface ApprovalSummary {
   approval_id: string;
   c_address: string;
   token_id: string;
+  token_label?: string | null;
   kind: ApprovalKind;
   status: ApprovalStatus;
   asset_or_contract: string;

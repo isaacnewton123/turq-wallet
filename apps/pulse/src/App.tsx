@@ -28,8 +28,10 @@ import {
   showNativePopover,
   useFocusTransition,
 } from "@turq/wallet-ui/primitives";
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
+import { createLatestRequestController } from "@turq/wallet-core/wallet-refresh";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -63,6 +65,7 @@ import {
 } from "./lib/turq-wallet-client";
 import { getBalanceDisplayMode, usePulseState } from "./lib/use-pulse-state";
 
+const EAGER_RECEIPT_ROW_COUNT = 8;
 const loadPulseChain = () => import("./lib/pulse-chain");
 
 export default function App() {
@@ -104,6 +107,7 @@ export default function App() {
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const accountPopoverRef = useRef<HTMLDivElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [balanceController] = useState(() => createLatestRequestController());
   const isDisconnected = !account;
   const { arm: armDisconnectFocus } = useFocusTransition({
     transitionKey: isDisconnected,
@@ -265,51 +269,42 @@ export default function App() {
     async (cAddress?: string, infoOverride?: PulseHealthInfo | null) => {
       const targetAddr = cAddress ?? account?.cAddress;
       if (!targetAddr) return;
-      const activeHealth = infoOverride ?? health ?? (await loadHealth());
-      if (!activeHealth) return;
-      dispatch({ type: "BALANCE_LOAD_START" });
+      const req = balanceController.start();
       try {
+        const activeHealth = infoOverride ?? health ?? (await loadHealth());
+        if (!activeHealth || !req.isCurrent()) return;
+        dispatch({ type: "BALANCE_LOAD_START" });
         const { fetchAllBalances } = await loadPulseChain();
+        if (!req.isCurrent()) return;
         const nextBalances = await fetchAllBalances({
           userCAddress: targetAddr,
           pulseContractId: activeHealth.pulseContractId,
           relayerAddress: activeHealth.relayerAddress,
+          signal: req.signal,
         });
+        if (!req.isCurrent()) return;
         dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
       } catch (err) {
+        if (!req.isCurrent() || isAbortError(err)) return;
         dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
+      } finally {
+        req.finish();
       }
     },
-    [account?.cAddress, dispatch, health, loadHealth],
+    [account?.cAddress, balanceController, dispatch, health, loadHealth],
   );
 
   useEffect(() => {
     const cAddress = account?.cAddress;
-    if (!cAddress || !health) return;
-    let active = true;
-    dispatch({ type: "BALANCE_LOAD_START" });
-    void loadPulseChain()
-      .then(({ fetchAllBalances }) =>
-        fetchAllBalances({
-          userCAddress: cAddress,
-          pulseContractId: health.pulseContractId,
-          relayerAddress: health.relayerAddress,
-        }),
-      )
-      .then((nextBalances) => {
-        if (active) {
-          dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
-        }
-      });
+    if (!cAddress || !health) {
+      balanceController.cancel();
+      return;
+    }
+    void refreshBalances(cAddress, health);
     return () => {
-      active = false;
+      balanceController.cancel();
     };
-  }, [account?.cAddress, dispatch, health]);
+  }, [account?.cAddress, balanceController, health, refreshBalances]);
 
   const handleConnect = async (mode: WalletConnectionMode) => {
     dispatch({ type: "CONNECT_START", mode });
@@ -328,6 +323,7 @@ export default function App() {
   };
 
   const handleDisconnect = async () => {
+    balanceController.cancel();
     armDisconnectFocus();
     if (walletMode === "extension" && window.turq) {
       await window.turq.disconnect().catch(() => {});
@@ -1100,27 +1096,37 @@ export default function App() {
           <section className="surface-sheet space-y-3 p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-ink">Confirmed transactions</h2>
             <ul className="list-none m-0 p-0 divide-y divide-hairline">
-              {receipts.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                    <span className="truncate font-medium text-ink">{item.label}</span>
-                  </div>
-                  <a
-                    href={item.explorerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+              {receipts.map((item, idx) => {
+                const isDeferred = idx >= EAGER_RECEIPT_ROW_COUNT;
+                return (
+                  <li
+                    key={item.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0${
+                      isDeferred ? " turq-deferred-row" : ""
+                    }`}
+                    style={
+                      isDeferred
+                        ? ({ "--turq-row-intrinsic-height": "44px" } as CSSProperties)
+                        : undefined
+                    }
                   >
-                    View on StellarExpert
-                    <span className="sr-only"> for {item.label}</span>{" "}
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </li>
-              ))}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                      <span className="truncate font-medium text-ink">{item.label}</span>
+                    </div>
+                    <a
+                      href={item.explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      View on StellarExpert
+                      <span className="sr-only"> for {item.label}</span>{" "}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

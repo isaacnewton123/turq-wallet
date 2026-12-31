@@ -243,13 +243,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
   });
 
   it("AgentSetupCard and AgentsView keep prompt.md, MCP, and pair_… out of primary copy and inside TechDetails", async () => {
-    const adapter = createMockPlatformAdapter({
-      services: {
-        agentPrompt: {
-          buildOneLineAgentPrompt: () => "Set up my AI Assistant with Turq",
-        },
-      },
-    });
+    const adapter = createMockPlatformAdapter();
 
     mount(
       React.createElement(

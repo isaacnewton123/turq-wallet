@@ -261,21 +261,6 @@ export function createIndexedDbSessionKeyStore(): SessionKeyStore {
   };
 }
 
-export function createMemorySessionKeyStore(): SessionKeyStore {
-  let currentKey: CryptoKey | null = null;
-  return {
-    async get(): Promise<CryptoKey | null> {
-      return currentKey;
-    },
-    async set(key: CryptoKey): Promise<void> {
-      currentKey = key;
-    },
-    async clear(): Promise<void> {
-      currentKey = null;
-    },
-  };
-}
-
 const defaultSessionKeyStore: SessionKeyStore = createIndexedDbSessionKeyStore();
 
 function bytesToBase64(bytes: Uint8Array): string {

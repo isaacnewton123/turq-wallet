@@ -8,7 +8,11 @@ import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
-import { ApprovalReviewShell } from "../approval-review-shell";
+import {
+  ApprovalReviewShell,
+  isZeroValueContractCall,
+  resolveAssistantRequesterLabel,
+} from "../approval-review-shell";
 import { fluidButtonClassName } from "../fluid-button";
 import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
 import { ReviewErrorBox } from "../review-card";
@@ -305,6 +309,12 @@ export function ApproveDetailView() {
     const addressMismatch = item.c_address !== identity.c_address;
     const isPending = item.status === "PENDING_APPROVAL";
     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+    const assistantLabel = resolveAssistantRequesterLabel(
+      item.token_label,
+      item.token_id,
+      matchingApproval?.token_label,
+    );
+    const hideZeroAmountHero = isZeroValueContractCall(item.kind, item.amount_stroops);
     const inspectedTxAuth =
       inspectedAuthState &&
       inspectedAuthState.xdr === item.unsigned_xdr &&
@@ -401,11 +411,18 @@ export function ApproveDetailView() {
           text: inspectingAuth ? "Decoding transaction authorizations…" : null,
         }}
         review={{
-          hero: {
-            label: "Requested amount",
-            value: `${services.stroops.formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`,
-            valueClassName:
-              "mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl",
+          hero: hideZeroAmountHero
+            ? null
+            : {
+                label: "Requested amount",
+                value: `${services.stroops.formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`,
+                valueClassName:
+                  "mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl",
+              },
+          origin: {
+            label: "AI Assistant",
+            value: assistantLabel,
+            testId: "approval-detail-origin",
           },
           summaryHeader: (
             <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
@@ -415,6 +432,8 @@ export function ApproveDetailView() {
           actionLabel: plainSummary?.actionLabel ?? null,
           actionLabelText: "Verified action",
           actionTestId: "approval-detail-verified-action",
+          balanceImpactLabel: plainSummary?.balanceImpactLabel ?? null,
+          balanceImpactTestId: "approval-detail-balance-impact",
           verifiedRecipient: plainSummary?.recipientAddress ?? null,
           verifiedRecipientTestId: "approval-detail-verified-recipient",
           unverifiedRecipient: item.recipient ?? null,

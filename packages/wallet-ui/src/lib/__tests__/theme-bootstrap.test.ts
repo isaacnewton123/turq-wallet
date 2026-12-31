@@ -212,14 +212,16 @@ describe("theme-bootstrap shared constants and script builder", () => {
     const a = buildThemeInitScript({ createMissingColorSchemeMeta: true });
     const b = buildThemeInitScript({ createMissingColorSchemeMeta: true });
     expect(a).toBe(b);
-    expect(a.startsWith("(function(){")).toBe(true);
+    expect(a.startsWith("(()=>{")).toBe(true);
     expect(a.endsWith("})();")).toBe(true);
     expect(a).not.toMatch(/\bimport\b|\brequire\s*\(/);
+    expect(a).not.toMatch(/\bvar\b|Array\.prototype\.slice\.call/);
 
     const extScript = buildThemeInitScript({ includeExtensionStorage: true });
-    expect(extScript.startsWith("(function(){")).toBe(true);
+    expect(extScript.startsWith("(()=>{")).toBe(true);
     expect(extScript.endsWith("})();")).toBe(true);
     expect(extScript).not.toMatch(/\bimport\b|\brequire\s*\(/);
+    expect(extScript).not.toMatch(/\bvar\b|Array\.prototype\.slice\.call/);
   });
 
   it("matches applyColorScheme parity for web bootstrap including missing meta creation", () => {
@@ -402,7 +404,7 @@ describe("theme-bootstrap shared constants and script builder", () => {
     expect(env3.dispatchedEvents).toEqual([]);
   });
 
-  it("reconciles callback-based chrome.storage.local with custom changeEvent and tolerates localStorage write errors", () => {
+  it("reconciles Promise-based chrome.storage.local with custom changeEvent and tolerates localStorage write errors", async () => {
     const customEvent = "custom-theme-change";
     const extScript = buildThemeInitScript({
       storageKey: THEME_STORAGE_KEY,
@@ -414,18 +416,21 @@ describe("theme-bootstrap shared constants and script builder", () => {
       initialStorage: { [THEME_STORAGE_KEY]: "light" },
       throwOnStorageWrite: true,
     });
+    const chromeGet = vi.fn(async (key: string) => ({ [key]: "dark" }));
     vi.stubGlobal("browser", undefined);
     vi.stubGlobal("chrome", {
       storage: {
         local: {
-          get: (key: string, cb: (res: Record<string, unknown>) => void) => {
-            cb({ [key]: "dark" });
-          },
+          get: chromeGet,
         },
       },
     });
 
     executeBootstrapScript(extScript);
+    expect(chromeGet).toHaveBeenCalledWith(THEME_STORAGE_KEY);
+    expect(env.snapshot().colorScheme).toBe("light");
+
+    await Promise.resolve();
     expect(env.snapshot()).toEqual({
       colorScheme: "dark",
       themeColors: [
