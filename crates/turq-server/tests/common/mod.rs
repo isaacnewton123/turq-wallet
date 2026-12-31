@@ -30,8 +30,8 @@ use stellar_xdr::{
     AccountEntry, AccountEntryExt, AccountId, ContractDataDurability, ContractDataEntry,
     ContractExecutable, ExtensionPoint, Hash, HostFunction, LedgerEntryData, LedgerKey, Limits,
     OperationBody, PublicKey, ReadXdr, ScVal, SequenceNumber, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanCredentials, SorobanTransactionData, String32, Thresholds,
-    TransactionEnvelope, Uint256, WriteXdr,
+    SorobanCredentials, SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256,
+    WriteXdr,
 };
 use tempfile::TempDir;
 use tokio::sync::{Barrier, Mutex, Notify};
@@ -42,6 +42,7 @@ use turq_crypto::{
 use turq_server::{
     build_router,
     config::ServerConfig,
+    test_fixtures::{invocation_from_args, source_account_auth_entry, AuthEntryBuilder},
     tx_builder::{i128_to_scval, sc_address_to_strkey, scval_to_i128, strkey_to_sc_address},
     xdr_guard::{compute_soroban_auth_payload, sha256_bytes},
     AppState,
@@ -1569,36 +1570,23 @@ fn handle_authorizer(
     transfer_amount: Option<i128>,
 ) -> Result<Vec<SorobanAuthorizationEntry>, String> {
     if authorizer == source_g {
-        let entry = SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::SourceAccount,
-            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(invoke.clone()),
-                sub_invocations: Default::default(),
-            },
-        };
+        let entry = source_account_auth_entry(invocation_from_args(invoke.clone(), vec![]));
         return Ok(vec![entry]);
     }
 
     if matches!(auth_mode, Some("record")) || auth.is_empty() {
         state.next_nonce += 1;
-        let addr_creds = stellar_xdr::SorobanAddressCredentials {
-            address: strkey_to_sc_address(authorizer).map_err(|e| e.to_string())?,
-            nonce: state.next_nonce,
-            signature_expiration_ledger: state.ledger_seq + 200,
-            signature: ScVal::Void,
-        };
-        let credentials = if use_upgraded {
-            SorobanCredentials::AddressV2(addr_creds)
+        let address = strkey_to_sc_address(authorizer).map_err(|e| e.to_string())?;
+        let root_invocation = invocation_from_args(invoke.clone(), vec![]);
+        let builder = if use_upgraded {
+            AuthEntryBuilder::address_v2_sc(address, root_invocation)
         } else {
-            SorobanCredentials::Address(addr_creds)
+            AuthEntryBuilder::address_sc(address, root_invocation)
         };
-        let entry = SorobanAuthorizationEntry {
-            credentials,
-            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(invoke.clone()),
-                sub_invocations: Default::default(),
-            },
-        };
+        let entry = builder
+            .with_nonce(state.next_nonce)
+            .with_expiration_ledger(state.ledger_seq + 200)
+            .build();
         return Ok(vec![entry]);
     }
 

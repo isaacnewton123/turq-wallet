@@ -12,14 +12,12 @@ use rmcp::{
     ServiceExt,
 };
 use serde_json::{json, Value};
-use stellar_xdr::{
-    InvokeContractArgs, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
-};
+use stellar_xdr::ScVal;
 use turq_agent_demo::{run_demo_flow, DemoConfig};
 use turq_server::{
     mcp::TurqMcpServer,
-    tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
+    test_fixtures::{contract_invocation, sc_addr, AuthEntryBuilder},
+    tx_builder::{i128_to_scval, sign_soroban_auth_entries},
 };
 use turq_types::{
     ApprovalStatus, GetWalletOverviewOutput, McpErrorCode, McpErrorPayload, ProposeActionOutput,
@@ -845,61 +843,41 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .unwrap();
     assert_eq!(muxed_rec.amount_stroops, StroopAmount(6_000_000));
 
-    // Helper to build a recorded SorobanAuthorizationEntry for `c_address`.
-    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
-    let other_sc = strkey_to_sc_address(&other_addr).unwrap();
-    let make_sub = |contract: &str, method: &str, args: Vec<ScVal>| SorobanAuthorizedInvocation {
-        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-            contract_address: strkey_to_sc_address(contract).unwrap(),
-            function_name: ScSymbol(method.try_into().unwrap()),
-            args: args.try_into().unwrap(),
-        }),
-        sub_invocations: Vec::new().try_into().unwrap(),
-    };
-    let make_wrapper_auth = |method: &str, subs: Vec<SorobanAuthorizedInvocation>| {
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: wallet_sc.clone(),
-                nonce: 101,
-                signature_expiration_ledger: 60_000,
-                signature: ScVal::Void,
-            }),
-            root_invocation: SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                    contract_address: strkey_to_sc_address(&router_contract).unwrap(),
-                    function_name: ScSymbol(method.try_into().unwrap()),
-                    args: vec![ScVal::Address(wallet_sc.clone())].try_into().unwrap(),
-                }),
-                sub_invocations: subs.try_into().unwrap(),
-            },
-        }]
-    };
-
     // 4. Nested sub-invocations exceeding cap (7M transfer + 4M burn = 11M > 10M) must fail.
     harness
         .stellar
         .set_custom_recorded_auth(
             &router_contract,
             "swap_over_cap",
-            make_wrapper_auth(
-                "swap_over_cap",
-                vec![
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "transfer",
-                        vec![
-                            ScVal::Address(wallet_sc.clone()),
-                            ScVal::Address(other_sc.clone()),
-                            i128_to_scval(7_000_000),
-                        ],
-                    ),
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "burn",
-                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(4_000_000)],
-                    ),
-                ],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_over_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "transfer",
+                            vec![
+                                sc_addr(&c_address),
+                                sc_addr(&other_addr),
+                                i128_to_scval(7_000_000),
+                            ],
+                            vec![],
+                        ),
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "burn",
+                            vec![sc_addr(&c_address), i128_to_scval(4_000_000)],
+                            vec![],
+                        ),
+                    ],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_over = client
@@ -929,18 +907,27 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "muxed_over_cap",
-            make_wrapper_auth(
-                "muxed_over_cap",
-                vec![make_sub(
-                    NATIVE_XLM_SAC_TESTNET,
-                    "transfer_muxed",
-                    vec![
-                        ScVal::Address(wallet_sc.clone()),
-                        ScVal::Address(other_sc.clone()),
-                        i128_to_scval(11_000_000),
-                    ],
-                )],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "muxed_over_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer_muxed",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&other_addr),
+                            i128_to_scval(11_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_muxed_over = client
@@ -971,25 +958,35 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "swap_within_cap",
-            make_wrapper_auth(
-                "swap_within_cap",
-                vec![
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "transfer",
-                        vec![
-                            ScVal::Address(wallet_sc.clone()),
-                            ScVal::Address(other_sc.clone()),
-                            i128_to_scval(3_000_000),
-                        ],
-                    ),
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "burn",
-                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(3_000_000)],
-                    ),
-                ],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_within_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "transfer",
+                            vec![
+                                sc_addr(&c_address),
+                                sc_addr(&other_addr),
+                                i128_to_scval(3_000_000),
+                            ],
+                            vec![],
+                        ),
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "burn",
+                            vec![sc_addr(&c_address), i128_to_scval(3_000_000)],
+                            vec![],
+                        ),
+                    ],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_ok = client
@@ -1025,10 +1022,23 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "evil_self_sub",
-            make_wrapper_auth(
-                "evil_self_sub",
-                vec![make_sub(&c_address, "set_frozen", vec![ScVal::Bool(false)])],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "evil_self_sub",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        &c_address,
+                        "set_frozen",
+                        vec![ScVal::Bool(false)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let self_sub_res = client
@@ -1078,14 +1088,23 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "unlisted_sub",
-            make_wrapper_auth(
-                "unlisted_sub",
-                vec![make_sub(
-                    &unlisted_token,
-                    "burn",
-                    vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(1_000_000)],
-                )],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "unlisted_sub",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        &unlisted_token,
+                        "burn",
+                        vec![sc_addr(&c_address), i128_to_scval(1_000_000)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
 
@@ -1177,29 +1196,6 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
     let recipient_g = dummy_g_address(77);
     let malicious_contract = dummy_c_address(78);
     let custom_sac = dummy_c_address(79);
-    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
-    let recipient_sc = strkey_to_sc_address(&recipient_g).unwrap();
-
-    let make_inv =
-        |contract: &str, method: &str, args: Vec<ScVal>, subs: Vec<SorobanAuthorizedInvocation>| {
-            SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                    contract_address: strkey_to_sc_address(contract).unwrap(),
-                    function_name: ScSymbol(method.try_into().unwrap()),
-                    args: args.try_into().unwrap(),
-                }),
-                sub_invocations: subs.try_into().unwrap(),
-            }
-        };
-    let make_entry = |root: SorobanAuthorizedInvocation| SorobanAuthorizationEntry {
-        credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-            address: wallet_sc.clone(),
-            nonce: 202,
-            signature_expiration_ledger: 60_000,
-            signature: ScVal::Void,
-        }),
-        root_invocation: root,
-    };
 
     // 1. Transfer targeting the bound wallet Smart Account itself must be rejected.
     let self_target_res = client
@@ -1223,21 +1219,27 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(10_000_000),
-                ],
-                vec![make_inv(
-                    &c_address,
-                    "set_frozen",
-                    vec![ScVal::Bool(false)],
-                    vec![],
-                )],
-            ))],
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
+                    "transfer",
+                    vec![
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(10_000_000),
+                    ],
+                    vec![contract_invocation(
+                        &c_address,
+                        "set_frozen",
+                        vec![ScVal::Bool(false)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_self_res = client
@@ -1264,25 +1266,31 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(10_000_000),
-                ],
-                vec![make_inv(
-                    NATIVE_XLM_SAC_TESTNET,
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
                     "transfer",
                     vec![
-                        ScVal::Address(wallet_sc.clone()),
-                        ScVal::Address(recipient_sc.clone()),
-                        i128_to_scval(1_000_000),
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(10_000_000),
                     ],
-                    vec![],
-                )],
-            ))],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&recipient_g),
+                            i128_to_scval(1_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_drain_res = client
@@ -1306,16 +1314,22 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(40_000_000),
-                ],
-                vec![],
-            ))],
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
+                    "transfer",
+                    vec![
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(40_000_000),
+                    ],
+                    vec![],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let mismatch_res = client
