@@ -491,18 +491,19 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
     const links = inspectLinks(cardMatch?.[1] ?? "");
     expect(links).toHaveLength(2);
 
-    const [detailsLink, openLink] = links;
-    expect(detailsLink).toBeDefined();
+    const [openLink, explorerLink] = links;
     expect(openLink).toBeDefined();
-    expect(detailsLink?.ariaLabel).toBeNull();
-    expect(detailsLink?.visibleLabel).toBe("Details");
-    expect(detailsLink?.accessibleName).toBe("Details for TurqPulse on StellarExpert");
-    expect(detailsLink?.accessibleName.startsWith(detailsLink.visibleLabel)).toBe(true);
+    expect(explorerLink).toBeDefined();
 
     expect(openLink?.ariaLabel).toBeNull();
     expect(openLink?.visibleLabel).toBe("Open");
     expect(openLink?.accessibleName).toBe("Open TurqPulse");
     expect(openLink?.accessibleName.startsWith(openLink.visibleLabel)).toBe(true);
+
+    expect(explorerLink?.ariaLabel).toBeNull();
+    expect(explorerLink?.visibleLabel).toBe("View on StellarExpert");
+    expect(explorerLink?.accessibleName).toBe("View on StellarExpert for TurqPulse");
+    expect(explorerLink?.accessibleName.startsWith(explorerLink.visibleLabel)).toBe(true);
   });
 
   it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
@@ -748,9 +749,9 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
     expect(pairDlMatch).not.toBeNull();
     expect(pairDlMatch?.[1]).toMatch(/\bm-0\b/);
     const pairDlInner = pairDlMatch?.[2] ?? "";
-    expect(getDirectChildTags(pairDlInner)).toEqual(["div", "div", "div"]);
-    expect(pairDlInner).toContain('<dt className="text-muted">Daily limit</dt>');
-    expect(pairDlInner).toContain('<dt className="text-muted">Max per request</dt>');
+    expect(getDirectChildTags(pairDlInner)).toEqual(["div"]);
+    expect(pairDlInner).not.toContain("Daily limit");
+    expect(pairDlInner).not.toContain("Max per request");
     expect(pairDlInner).toContain('<dt className="text-muted">Network</dt>');
     expect(pairDlInner).toMatch(/<dd\b[^>]*\bm-0\b/);
   });

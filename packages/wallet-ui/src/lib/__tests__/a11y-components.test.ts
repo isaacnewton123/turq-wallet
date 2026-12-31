@@ -187,8 +187,8 @@ describe("wallet-ui accessibility semantics", () => {
     expect(sendHtml).toMatch(/<input\b[^>]*id="send-token-search"[^>]*type="search"/);
 
     const exploreHtml = renderWithWallet(React.createElement(ExploreView));
-    expect(exploreHtml).toMatch(/<search\b[^>]*aria-label="Search and open dApp site"/);
-    expect(exploreHtml).not.toMatch(/<section\b[^>]*aria-label="Search and open dApp site"/);
+    expect(exploreHtml).toMatch(/<search\b[^>]*aria-label="Search apps"/);
+    expect(exploreHtml).not.toMatch(/<section\b[^>]*aria-label="Search apps"/);
     expect(exploreHtml).toMatch(/<input\b[^>]*id="dapp-search-input"[^>]*type="search"/);
   });
 
