@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   DecodedSorobanAuthReviewEntry,
   DecodedSorobanInvocation,
@@ -18,6 +18,7 @@ import {
   isValidRecipientAddress,
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { CopyButton } from "./copy-button";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
@@ -548,7 +549,7 @@ export function extractBundledActionsFromTxAuth(
   return items;
 }
 
-function RiskBannerList({
+export function RiskBannerList({
   warnings,
   containerTestId,
   itemTestIdPrefix,
@@ -559,6 +560,30 @@ function RiskBannerList({
   itemTestIdPrefix: string;
   compact?: boolean;
 }) {
+  const { announceLive } = useLiveAnnouncer();
+  const lastAnnouncedDangerKeyRef = useRef<string | null>(null);
+  const dangerWarnings = warnings.filter((warning) => warning.severity === "danger");
+  const dangerKey =
+    dangerWarnings.length > 0
+      ? dangerWarnings
+          .map((warning) => `${warning.code}:${warning.title}:${warning.description}`)
+          .join("|")
+      : null;
+  const dangerAnnouncement =
+    dangerWarnings.length > 0
+      ? dangerWarnings.map((warning) => `${warning.title}. ${warning.description}`).join(" ")
+      : "";
+
+  useEffect(() => {
+    if (!dangerKey || !dangerAnnouncement) {
+      lastAnnouncedDangerKeyRef.current = null;
+      return;
+    }
+    if (lastAnnouncedDangerKeyRef.current === dangerKey) return;
+    lastAnnouncedDangerKeyRef.current = dangerKey;
+    announceLive("assertive", dangerAnnouncement);
+  }, [announceLive, dangerAnnouncement, dangerKey]);
+
   if (warnings.length === 0) {
     return null;
   }
@@ -574,6 +599,7 @@ function RiskBannerList({
             key={`${warning.code}-${warning.title}`}
             title={warning.title}
             compact={compact}
+            live={false}
             testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
           >
             {warning.description}

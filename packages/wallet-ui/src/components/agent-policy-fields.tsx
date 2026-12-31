@@ -81,16 +81,6 @@ export interface AgentPolicyFieldsProps {
   perTxRef?: RefObject<HTMLInputElement | null>;
   dailyRef?: RefObject<HTMLInputElement | null>;
   firstScopeRef?: RefObject<HTMLInputElement | null>;
-  limitsGridClassName?: string;
-  labelClassName?: string;
-  inputClassName?: string;
-  expirationLegendClassName?: string;
-  expirationClassName?: string;
-  expirationItemClassName?: string;
-  scopesLegendClassName?: string;
-  scopesContentClassName?: string;
-  scopeLabelClassName?: string;
-  scopeCheckboxClassName?: string;
 }
 
 export function AgentPolicyFields({
@@ -119,33 +109,20 @@ export function AgentPolicyFields({
   perTxRef,
   dailyRef,
   firstScopeRef,
-  limitsGridClassName,
-  labelClassName,
-  inputClassName,
-  expirationLegendClassName,
-  expirationClassName,
-  expirationItemClassName,
-  scopesLegendClassName,
-  scopesContentClassName,
-  scopeLabelClassName,
-  scopeCheckboxClassName,
 }: AgentPolicyFieldsProps) {
   const expirationGroupName = useId();
   const generatedScopePrefix = useId();
   const effectiveScopePrefix = scopeIdPrefix ?? `${generatedScopePrefix}-scope`;
   const styles = DENSITY_STYLES[density];
 
-  const resolvedLabelClassName = labelClassName ?? styles.labelClassName;
-  const resolvedInputClassName = inputClassName ?? styles.inputClassName;
-
   const expirationSection = (
     <SegmentedControl
       variant="radio"
       name={expirationGroupName}
       legend={expirationLegend}
-      legendClassName={expirationLegendClassName ?? styles.expirationLegendClassName}
-      className={expirationClassName ?? styles.expirationClassName}
-      itemClassName={expirationItemClassName ?? styles.expirationItemClassName}
+      legendClassName={styles.expirationLegendClassName}
+      className={styles.expirationClassName}
+      itemClassName={styles.expirationItemClassName}
       items={EXPIRATION_OPTIONS.map((opt) => ({
         value: opt.seconds,
         label: opt.label,
@@ -158,18 +135,14 @@ export function AgentPolicyFields({
   const scopesSection = (
     <FieldsetGroup
       legend={scopesLegend}
-      legendClassName={scopesLegendClassName ?? styles.scopesLegendClassName}
-      contentClassName={scopesContentClassName ?? styles.scopesContentClassName}
+      legendClassName={styles.scopesLegendClassName}
+      contentClassName={styles.scopesContentClassName}
       error={errors.scopes}
     >
       {ALL_SCOPES.map((item, idx) => {
         const checkboxId = `${effectiveScopePrefix}-${item.scope}`;
         return (
-          <label
-            key={item.scope}
-            htmlFor={checkboxId}
-            className={scopeLabelClassName ?? styles.scopeLabelClassName}
-          >
+          <label key={item.scope} htmlFor={checkboxId} className={styles.scopeLabelClassName}>
             <input
               ref={idx === 0 ? firstScopeRef : undefined}
               id={checkboxId}
@@ -178,7 +151,7 @@ export function AgentPolicyFields({
               type="checkbox"
               checked={scopes.includes(item.scope)}
               onChange={() => onToggleScope(item.scope)}
-              className={scopeCheckboxClassName ?? styles.scopeCheckboxClassName}
+              className={styles.scopeCheckboxClassName}
             />
             {item.label}
           </label>
@@ -189,13 +162,13 @@ export function AgentPolicyFields({
 
   return (
     <>
-      <div className={limitsGridClassName ?? styles.limitsGridClassName}>
+      <div className={styles.limitsGridClassName}>
         {leadingLimitsSlot}
 
         <FormField
           id={perTxId}
           label={perTxLabel}
-          labelClassName={resolvedLabelClassName}
+          labelClassName={styles.labelClassName}
           error={errors.perTx}
         >
           {(fieldProps) => (
@@ -210,7 +183,7 @@ export function AgentPolicyFields({
               value={perTxXlm}
               onChange={(e) => onPerTxXlmChange(e.target.value)}
               onBlur={onPerTxXlmBlur}
-              className={`${resolvedInputClassName} ${
+              className={`${styles.inputClassName} ${
                 errors.perTx ? "border-danger" : "border-input-border"
               }`}
             />
@@ -220,7 +193,7 @@ export function AgentPolicyFields({
         <FormField
           id={dailyId}
           label={dailyLabel}
-          labelClassName={resolvedLabelClassName}
+          labelClassName={styles.labelClassName}
           error={errors.daily}
         >
           {(fieldProps) => (
@@ -235,7 +208,7 @@ export function AgentPolicyFields({
               value={dailyXlm}
               onChange={(e) => onDailyXlmChange(e.target.value)}
               onBlur={onDailyXlmBlur}
-              className={`${resolvedInputClassName} ${
+              className={`${styles.inputClassName} ${
                 errors.daily ? "border-danger" : "border-input-border"
               }`}
             />

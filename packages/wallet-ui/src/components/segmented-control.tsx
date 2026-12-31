@@ -137,7 +137,6 @@ export interface SegmentedControlRadioProps<T extends string | number = string> 
   name: string;
   legend: string;
   legendClassName?: string;
-  fieldsetClassName?: string;
   items: readonly SegmentedRadioItem<T>[];
   className?: string;
   itemClassName?: string;
@@ -240,7 +239,7 @@ export function SegmentedControl<
   }
 
   return (
-    <fieldset className={props.fieldsetClassName ?? "min-w-0 border-0 p-0"}>
+    <fieldset className="min-w-0 border-0 p-0">
       <legend className={props.legendClassName ?? "sr-only"}>{props.legend}</legend>
       <div className={trackClass}>
         {props.items.map((item) => (
