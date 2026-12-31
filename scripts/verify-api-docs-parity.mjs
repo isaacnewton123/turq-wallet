@@ -38,12 +38,27 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const EXTENSION_PACKAGE_JSON_REL = "apps/extension/package.json";
+const SKILL_MD_REL = "mintlify/skill.md";
+const PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
 const MCP_SEP41_DOC_PATHS = [
   "docs/mcp-protocol.md",
   "mintlify/mcp-tools-reference.mdx",
   "mintlify/wallet-review-and-approvals.mdx",
   "mintlify/agent-mcp-setup.mdx",
 ];
+export const API_DOCS_PARITY_PATHS = Object.freeze([
+  DEFAULT_OPENAPI_REL,
+  DEFAULT_API_REF_REL,
+  ...MCP_SEP41_DOC_PATHS,
+  EXTENSION_PACKAGE_JSON_REL,
+  SKILL_MD_REL,
+  PARITY_SCRIPT_REL,
+  "crates/turq-crypto/src/signing.rs",
+  "crates/turq-server/src/*.rs",
+  "crates/turq-types/src/dapps.rs",
+  "crates/turq-types/src/audit.rs",
+]);
 const NUMBER_WORDS = [
   "zero",
   "one",
@@ -845,7 +860,7 @@ function verifySep41DocsParity(stateRs, errors) {
 }
 
 function verifySkillVersionParity(errors) {
-  const extensionPkg = JSON.parse(readRepoFile("apps/extension/package.json"));
+  const extensionPkg = JSON.parse(readRepoFile(EXTENSION_PACKAGE_JSON_REL));
   const expectedVersion =
     typeof extensionPkg.version === "string" ? extensionPkg.version.trim() : "";
   if (!expectedVersion) {
@@ -853,7 +868,7 @@ function verifySkillVersionParity(errors) {
     return null;
   }
 
-  const skillMd = readRepoFile("mintlify/skill.md");
+  const skillMd = readRepoFile(SKILL_MD_REL);
   const frontmatterMatch = skillMd.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!frontmatterMatch) {
     errors.push("[mintlify/skill.md] Missing YAML frontmatter block.");
@@ -925,4 +940,15 @@ function verify() {
   );
 }
 
-verify();
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
+  verify();
+}

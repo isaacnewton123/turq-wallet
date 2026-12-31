@@ -9,15 +9,26 @@ const WALLET_CORE_WASM_PATH = path.resolve(
 
 const WALLET_UI_ASSETS_DIR = path.resolve(__dirname, "../../packages/wallet-ui/assets");
 
+const BRAND_LOGO_FILES = [
+  "brand/dark-mode-logo.png",
+  "brand/dark-mode-logo-64.png",
+  "brand/dark-mode-logo-64.avif",
+  "brand/dark-mode-logo-128.avif",
+  "brand/dark-mode-logo-64.webp",
+  "brand/dark-mode-logo-128.webp",
+  "brand/light-mode-logo.png",
+  "brand/light-mode-logo-64.png",
+  "brand/light-mode-logo-64.avif",
+  "brand/light-mode-logo-128.avif",
+  "brand/light-mode-logo-64.webp",
+  "brand/light-mode-logo-128.webp",
+] as const;
+
 const WALLET_UI_PUBLIC_ASSETS = [
-  {
-    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "brand/dark-mode-logo.png"),
-    relativeDest: "brand/dark-mode-logo.png",
-  },
-  {
-    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "brand/light-mode-logo.png"),
-    relativeDest: "brand/light-mode-logo.png",
-  },
+  ...BRAND_LOGO_FILES.map((relativeDest) => ({
+    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, relativeDest),
+    relativeDest,
+  })),
   {
     absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "fonts/plus-jakarta-sans-400-normal.woff2"),
     relativeDest: "fonts/plus-jakarta-sans-400-normal.woff2",
@@ -69,8 +80,7 @@ export default defineConfig({
         "inpage.js",
         "theme-init.js",
         "wasm/turq_crypto_bg.wasm",
-        "brand/dark-mode-logo.png",
-        "brand/light-mode-logo.png",
+        ...BRAND_LOGO_FILES,
         "fonts/plus-jakarta-sans-400-normal.woff2",
         "fonts/jetbrains-mono-400-normal.woff2",
       );

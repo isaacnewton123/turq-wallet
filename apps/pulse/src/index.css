@@ -43,6 +43,13 @@
   color-scheme: light;
 }
 
+@media (prefers-contrast: more) {
+  :root {
+    --hairline: light-dark(#516173, #8fa3b8);
+    --muted: light-dark(#334155, #cbd5e1);
+  }
+}
+
 @theme inline {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;

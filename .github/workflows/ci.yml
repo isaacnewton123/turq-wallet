@@ -63,6 +63,7 @@ jobs:
       extension: ${{ steps.filter.outputs.extension }}
       pulse: ${{ steps.filter.outputs.pulse }}
       docs: ${{ steps.filter.outputs.docs }}
+      api_docs_parity: ${{ steps.filter.outputs.api_docs_parity }}
       workflow_files: ${{ steps.filter.outputs.workflow_files }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
       rust_artifacts_cache_key: ${{ steps.rust-cache-key.outputs.key }}
@@ -95,6 +96,7 @@ jobs:
           extension=false
           pulse=false
           docs=false
+          api_docs_parity=false
           workflow_files=false
           ci_config=false
           fallback=false
@@ -151,6 +153,7 @@ jobs:
             extension=true
             pulse=true
             docs=true
+            api_docs_parity=true
             workflow_files=true
             ci_config=true
           else
@@ -179,11 +182,18 @@ jobs:
                 apps/web/*)
                   web=true
                   ;;
+                apps/extension/package.json)
+                  extension=true
+                  api_docs_parity=true
+                  ;;
                 apps/extension/*)
                   extension=true
                   ;;
                 apps/pulse/*)
                   pulse=true
+                  ;;
+                docs/mcp-protocol.md)
+                  api_docs_parity=true
                   ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
@@ -209,6 +219,7 @@ jobs:
             echo "extension=${extension}"
             echo "pulse=${pulse}"
             echo "docs=${docs}"
+            echo "api_docs_parity=${api_docs_parity}"
             echo "workflow_files=${workflow_files}"
             echo "ci_config=${ci_config}"
           } | tee -a "${GITHUB_OUTPUT}"
@@ -578,6 +589,7 @@ jobs:
     if: >-
       needs.changes.outputs.rust == 'true' ||
       needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.api_docs_parity == 'true' ||
       needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
