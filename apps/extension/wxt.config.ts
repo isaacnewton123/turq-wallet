@@ -7,6 +7,27 @@ const WALLET_CORE_WASM_PATH = path.resolve(
   "../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
 );
 
+const WALLET_UI_ASSETS_DIR = path.resolve(__dirname, "../../packages/wallet-ui/assets");
+
+const WALLET_UI_PUBLIC_ASSETS = [
+  {
+    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "brand/dark-mode-logo.png"),
+    relativeDest: "brand/dark-mode-logo.png",
+  },
+  {
+    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "brand/light-mode-logo.png"),
+    relativeDest: "brand/light-mode-logo.png",
+  },
+  {
+    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "fonts/plus-jakarta-sans-400-normal.woff2"),
+    relativeDest: "fonts/plus-jakarta-sans-400-normal.woff2",
+  },
+  {
+    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "fonts/jetbrains-mono-400-normal.woff2"),
+    relativeDest: "fonts/jetbrains-mono-400-normal.woff2",
+  },
+] as const;
+
 const turqWasmViteIgnorePlugin = {
   name: "turq-wasm-vite-ignore",
   enforce: "pre" as const,
@@ -33,10 +54,13 @@ export default defineConfig({
   }),
   hooks: {
     "build:publicAssets": (_wxt, assets) => {
-      assets.push({
-        absoluteSrc: WALLET_CORE_WASM_PATH,
-        relativeDest: "wasm/turq_crypto_bg.wasm",
-      });
+      assets.push(
+        {
+          absoluteSrc: WALLET_CORE_WASM_PATH,
+          relativeDest: "wasm/turq_crypto_bg.wasm",
+        },
+        ...WALLET_UI_PUBLIC_ASSETS,
+      );
     },
     "prepare:publicPaths": (_wxt, paths) => {
       paths.push(
@@ -48,7 +72,6 @@ export default defineConfig({
         "brand/dark-mode-logo.png",
         "brand/light-mode-logo.png",
         "fonts/plus-jakarta-sans-400-normal.woff2",
-        "fonts/plus-jakarta-sans-600-normal.woff2",
         "fonts/jetbrains-mono-400-normal.woff2",
       );
     },

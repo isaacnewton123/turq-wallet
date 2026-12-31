@@ -12,7 +12,8 @@
  *    for all direct and transitive `workspace:*` dependencies declared in
  *    `apps/* /package.json` and `packages/* /package.json`.
  * 3. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
- *    for all relative cross-workspace imports found in `apps/* /scripts/**`.
+ *    for all relative cross-workspace and shared `scripts/` imports found in
+ *    `apps/* /scripts/**` and `apps/* /tests/**`.
  * 4. Ensures workspaces exporting generated Rust WASM bindings trigger on `rust`
  *    changes and depend on `rust-build-artifacts`.
  *
@@ -83,13 +84,15 @@ function globToRegExp(pattern) {
 
 function hasWasmExports(exportsField) {
   if (typeof exportsField === "string") {
-    return exportsField.endsWith(".wasm");
+    return exportsField.endsWith(".wasm") || exportsField.startsWith("./wasm/");
   }
   if (Array.isArray(exportsField)) {
     return exportsField.some((entry) => hasWasmExports(entry));
   }
   if (exportsField && typeof exportsField === "object") {
-    return Object.values(exportsField).some((entry) => hasWasmExports(entry));
+    return Object.entries(exportsField).some(
+      ([key, entry]) => key === "./wasm" || key.startsWith("./wasm/") || hasWasmExports(entry),
+    );
   }
   return false;
 }
@@ -217,32 +220,36 @@ function discoverCrossWorkspaceScriptImports(workspaces) {
   const edges = [];
   for (const wsDir of workspaces.keys()) {
     if (!wsDir.startsWith("apps/")) continue;
-    const scriptsDir = path.join(REPO_ROOT, wsDir, "scripts");
-    if (!fs.existsSync(scriptsDir)) continue;
-    for (const fileAbs of walkFiles(scriptsDir)) {
-      if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
-      const source = fs.readFileSync(fileAbs, "utf8");
-      for (const specifier of extractRelativeImportSpecifiers(source)) {
-        const targetAbs = resolveImportTarget(fileAbs, specifier);
-        const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
-        const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
-        if (targetWorkspace && targetWorkspace !== wsDir) {
-          edges.push({
-            consumerWorkspace: wsDir,
-            importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-            targetRel,
-            targetWorkspace,
-          });
-          const ext = path.extname(targetRel);
-          if (ext && ext !== ".ts") {
-            const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
-            if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
-              edges.push({
-                consumerWorkspace: wsDir,
-                importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-                targetRel: dtsRel,
-                targetWorkspace,
-              });
+    for (const subDir of ["scripts", "tests"]) {
+      const scanDir = path.join(REPO_ROOT, wsDir, subDir);
+      if (!fs.existsSync(scanDir)) continue;
+      for (const fileAbs of walkFiles(scanDir)) {
+        if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
+        const source = fs.readFileSync(fileAbs, "utf8");
+        for (const specifier of extractRelativeImportSpecifiers(source)) {
+          const targetAbs = resolveImportTarget(fileAbs, specifier);
+          const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
+          const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
+          const isExternalWorkspace = Boolean(targetWorkspace && targetWorkspace !== wsDir);
+          const isSharedRootScript = targetRel.startsWith("scripts/");
+          if (isExternalWorkspace || isSharedRootScript) {
+            edges.push({
+              consumerWorkspace: wsDir,
+              importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+              targetRel,
+              targetWorkspace: targetWorkspace ?? "scripts",
+            });
+            const ext = path.extname(targetRel);
+            if (ext && ext !== ".ts") {
+              const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
+              if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
+                edges.push({
+                  consumerWorkspace: wsDir,
+                  importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+                  targetRel: dtsRel,
+                  targetWorkspace: targetWorkspace ?? "scripts",
+                });
+              }
             }
           }
         }
@@ -250,6 +257,109 @@ function discoverCrossWorkspaceScriptImports(workspaces) {
     }
   }
   return edges;
+}
+
+function tokenizeShellArgs(argString) {
+  const tokens = [];
+  const tokenRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (const match of argString.matchAll(tokenRe)) {
+    tokens.push(match[1] ?? match[2] ?? match[3]);
+  }
+  return tokens;
+}
+
+const WASM_PACK_VALUE_FLAGS = new Set([
+  "-t",
+  "--target",
+  "--out-name",
+  "-s",
+  "--scope",
+  "-m",
+  "--mode",
+  "--profile",
+  "--features",
+  "--manifest-path",
+  "--log-level",
+  "--color",
+]);
+
+function discoverWasmPackOutputWorkspaces(workflow, workspaces) {
+  const rustBuildJob = workflow.jobs.get("rust-build-artifacts");
+  if (!rustBuildJob) return [];
+
+  // Join shell backslash line continuations within the job block.
+  const logicalLines = [];
+  let buffer = "";
+  for (const rawLine of rustBuildJob.lines) {
+    const trimmed = rawLine.trim();
+    if (!buffer && trimmed.startsWith("#")) continue;
+    if (trimmed.endsWith("\\")) {
+      buffer += `${trimmed.slice(0, -1)} `;
+    } else {
+      buffer += trimmed;
+      if (buffer.trim()) {
+        logicalLines.push(buffer.trim());
+      }
+      buffer = "";
+    }
+  }
+  if (buffer.trim()) {
+    logicalLines.push(buffer.trim());
+  }
+
+  const matchedWorkspaces = new Set();
+  for (const line of logicalLines) {
+    const commandLine = line.replace(/^run:\s*/, "");
+    const segments = commandLine.split(/\s*(?:&&|;)\s*/);
+    let currentDir = ".";
+
+    for (const segment of segments) {
+      const cdMatch = segment.match(/^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
+      if (cdMatch) {
+        currentDir = path.join(currentDir, cdMatch[1] ?? cdMatch[2] ?? cdMatch[3]);
+        continue;
+      }
+
+      const wasmPackMatch = segment.match(/\bwasm-pack\s+build\b(.*)$/);
+      if (!wasmPackMatch) continue;
+
+      const tokens = tokenizeShellArgs(wasmPackMatch[1]);
+      let crateDir = ".";
+      let crateDirSet = false;
+      let outDir = null;
+
+      for (let i = 0; i < tokens.length; i += 1) {
+        const token = tokens[i];
+        if (token === "--") break;
+        if (token === "--out-dir" || token === "-d") {
+          if (i + 1 < tokens.length) {
+            outDir = tokens[i + 1];
+            i += 1;
+          }
+        } else if (token.startsWith("--out-dir=")) {
+          outDir = token.slice("--out-dir=".length);
+        } else if (token.startsWith("-d=")) {
+          outDir = token.slice("-d=".length);
+        } else if (WASM_PACK_VALUE_FLAGS.has(token)) {
+          i += 1;
+        } else if (!token.startsWith("-") && !crateDirSet) {
+          crateDir = token;
+          crateDirSet = true;
+        }
+      }
+
+      if (!outDir) continue;
+      const baseDirAbs = path.resolve(REPO_ROOT, currentDir, crateDir);
+      const resolvedOutAbs = path.resolve(baseDirAbs, outDir);
+      const relOutDir = toPosix(path.relative(REPO_ROOT, resolvedOutAbs));
+      const ownerWorkspace = findOwnerWorkspace(relOutDir, workspaces);
+      if (ownerWorkspace) {
+        matchedWorkspaces.add(ownerWorkspace);
+      }
+    }
+  }
+
+  return [...matchedWorkspaces].sort();
 }
 
 function parseCiWorkflow(ciContent) {
@@ -481,12 +591,26 @@ function verify() {
     }
   }
 
-  // 2. Verify CI workflow and parity script itself trigger `ci_config`.
+  // 2. Verify CI workflow, local composite actions, and parity script itself trigger `ci_config`.
   for (const requiredCiPath of [CI_WORKFLOW_REL, PARITY_SCRIPT_REL]) {
     const flags = classifyPath(requiredCiPath, workflow.changes.caseRules);
     if (!flags.includes("ci_config")) {
       errors.push(
         `[changes] Path '${requiredCiPath}' must match 'ci_config=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
+      );
+    }
+  }
+
+  const actionFiles = walkFiles(path.join(REPO_ROOT, ".github", "actions")).map((fileAbs) =>
+    toPosix(path.relative(REPO_ROOT, fileAbs)),
+  );
+  const requiredActionPaths =
+    actionFiles.length > 0 ? actionFiles : [".github/actions/example/action.yml"];
+  for (const actionPath of requiredActionPaths) {
+    const flags = classifyPath(actionPath, workflow.changes.caseRules);
+    if (!flags.includes("ci_config") || !flags.includes("workflow_files")) {
+      errors.push(
+        `[changes] Path '${actionPath}' must match both 'ci_config=true' and 'workflow_files=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
       );
     }
   }
@@ -586,9 +710,25 @@ function verify() {
     }
   }
 
-  // 7. Verify workspaces exporting generated Rust WASM bindings trigger on `rust`
+  // 7. Verify workspaces exporting or receiving generated Rust WASM bindings trigger on `rust`
   //    and depend on `rust-build-artifacts`.
-  const wasmBindingWorkspaces = [...workspaces.values()].filter((ws) => ws.exportsWasmBindings);
+  const wasmWorkspaceDirs = new Set(
+    [...workspaces.values()].filter((ws) => ws.exportsWasmBindings).map((ws) => ws.dir),
+  );
+  for (const wsDir of discoverWasmPackOutputWorkspaces(workflow, workspaces)) {
+    wasmWorkspaceDirs.add(wsDir);
+  }
+  const wasmBindingWorkspaces = [...wasmWorkspaceDirs]
+    .sort()
+    .map((dir) => workspaces.get(dir))
+    .filter(Boolean);
+
+  if (workflow.jobs.has("rust-build-artifacts") && wasmBindingWorkspaces.length === 0) {
+    errors.push(
+      "[wasm] Workflow defines 'rust-build-artifacts' but no workspace was detected as exporting or receiving generated Rust WASM bindings.",
+    );
+  }
+
   for (const ws of wasmBindingWorkspaces) {
     const ciJobName = WORKSPACE_TO_CI_JOB[ws.dir];
     const ciJob = ciJobName ? workflow.jobs.get(ciJobName) : null;

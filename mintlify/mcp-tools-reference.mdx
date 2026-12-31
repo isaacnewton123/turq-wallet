@@ -152,13 +152,14 @@ Server-side policy enforcement on `turq_propose_transfer`:
 
 <Badge color="orange">propose:contract_call</Badge>
 
-Validates contract allowlists and estimated spend, simulates any Soroban contract invocation in Recording Mode, and queues it for human ML-DSA-65 approval.
+Validates contract and SEP-41 recipient allowlists and estimated spend, simulates any Soroban contract invocation in Recording Mode, and queues it for human ML-DSA-65 approval.
 
 Server-side policy enforcement on `turq_propose_contract_call`:
 - Blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`).
 - Extracts `i128` amounts from seven SEP-41 methods (`transfer`, `transfer_muxed`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), rejecting missing or negative amounts with `INVALID_INPUT`.
-- Walks Recording Mode `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) up to depth `16`, blocking self-calls to `wallet_c_address` and unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`) and rejecting deeper nesting or malformed entries (`INVALID_INPUT`).
-- Enforces `per_tx_limit_stroops` and rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows) against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`).
+- Extracts recipient/spender addresses from four SEP-41 recipient methods (`transfer`, `transfer_muxed`, `approve`, `transfer_from`), normalizing `ScAddress::MuxedAccount` to `G...` and `ScAddress::MuxedContract` to `C...`, rejecting missing or invalid recipient arguments with `INVALID_INPUT`, and enforcing `allowed_recipients` (`RECIPIENT_NOT_ALLOWLISTED`) on top-level and nested calls.
+- Walks Recording Mode `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) up to depth `16`, blocking self-calls to `wallet_c_address`, unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`), and unlisted nested SEP-41 recipients (`RECIPIENT_NOT_ALLOWLISTED`), and rejecting deeper nesting or malformed entries/recipient arguments (`INVALID_INPUT`).
+- Enforces `per_tx_limit_stroops` and rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows) against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`), and evaluates `NEW_RECIPIENT` across extracted top-level and nested SEP-41 recipients plus `REGULATED_ASSET_FLAG` across non-native top-level and nested value-moving SEP-41 contracts (`transfer`, `transfer_muxed`, `transfer_from`, `approve`, `burn`, `burn_from`).
 
 <ParamField body="contract_id" type="string" required>
   Target Soroban `C...` contract address.
