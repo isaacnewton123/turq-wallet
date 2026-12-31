@@ -16,7 +16,6 @@ import {
   disconnectAllSites,
   disconnectSite,
   getConnectedSites,
-  openExtensionSidePanel,
   openWalletInFullTab,
   readOnboardingDraft,
   saveOnboardingDraft,
@@ -133,7 +132,6 @@ const EXTENSION_BRIDGE: NonNullable<PlatformAdapter["extension"]> = {
   },
   openFullTab: openWalletInFullTab,
   canOpenSidePanel,
-  openSidePanel: openExtensionSidePanel,
 };
 
 export function ExtensionPlatformProvider({
