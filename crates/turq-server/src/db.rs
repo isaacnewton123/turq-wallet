@@ -1628,6 +1628,7 @@ impl TurqDb {
     }
 
     /// Lists approval requests for `c_address`, optionally filtered by status.
+    #[cfg(any(test, feature = "test-utils"))]
     pub async fn list_approvals_for_wallet(
         &self,
         c_address: &str,
