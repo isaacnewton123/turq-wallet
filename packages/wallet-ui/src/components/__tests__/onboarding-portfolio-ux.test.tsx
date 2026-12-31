@@ -11,7 +11,8 @@ import {
   type PlatformAdapter,
   type WalletActivityItem,
 } from "../../index";
-import { FakeEvent, findElement, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
+import { FakeEvent, findElement } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   createMockPlatformAdapter,
   makeAccountInfo,
@@ -24,37 +25,6 @@ import {
 } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-
-function makeAdapter(overrides?: {
-  openFullTab?: (path?: string) => Promise<void>;
-  onboardingDraft?: NonNullable<PlatformAdapter["extension"]>["onboardingDraft"];
-}): PlatformAdapter {
-  const hasExtension = Boolean(overrides?.openFullTab || overrides?.onboardingDraft);
-  return createMockPlatformAdapter({
-    navigation: {
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    extension: hasExtension
-      ? {
-          openFullTab: overrides?.openFullTab,
-          onboardingDraft: overrides?.onboardingDraft,
-        }
-      : undefined,
-    services: {
-      cryptoWorker: {
-        generateMnemonic: vi.fn(
-          async () =>
-            "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual",
-        ),
-      },
-      runtime: {
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-    },
-  });
-}
 
 const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
   identity: makeIdentity(TEST_C_ADDRESS, { factory_contract_id: "CFACTORY_CURRENT" }),
@@ -75,12 +45,12 @@ const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
 function renderHtml(
   node: React.ReactNode,
   walletOverrides?: WalletTestSlices,
-  adapterOverrides?: { openFullTab?: (path?: string) => Promise<void> },
+  extension?: PlatformAdapter["extension"],
 ): string {
   return renderToStaticMarkup(
     React.createElement(
       PlatformAdapterProvider,
-      { adapter: makeAdapter(adapterOverrides) },
+      { adapter: createMockPlatformAdapter(extension ? { extension } : undefined) },
       React.createElement(
         WalletTestProvider,
         { value: createWalletTestSlices({ ...DEFAULT_WALLET_OVERRIDES, ...walletOverrides }) },
@@ -91,18 +61,13 @@ function renderHtml(
 }
 
 describe("PortfolioView activation split, plain copy, and controls", () => {
-  let dom: FakeDomEnv | null = null;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root> | null = null;
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
+    if (dom) {
+      await dom.cleanup();
+      dom = null;
     }
-    dom?.cleanup();
-    dom = null;
   });
 
   it("shows Update wallet banner with recovery phrase reassurance on factoryMismatch without Smart Account jargon", () => {
@@ -156,14 +121,13 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
     );
     const announceNotice = vi.fn();
 
-    dom = setupFakeDom();
-    root = createRoot(dom.container as unknown as Element);
+    dom = createFakeDomMount({ createRoot, act });
 
     await act(async () => {
-      root?.render(
+      dom?.root.render(
         React.createElement(
           PlatformAdapterProvider,
-          { adapter: makeAdapter() },
+          { adapter: createMockPlatformAdapter() },
           React.createElement(
             WalletTestProvider,
             {
@@ -290,14 +254,13 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
   });
 
   it("allows the faucet button label to wrap cleanly with fluid min-h-10 sizing and no truncation", () => {
-    dom = setupFakeDom();
-    root = createRoot(dom.container as unknown as Element);
+    dom = createFakeDomMount({ createRoot, act });
 
     act(() => {
-      root?.render(
+      dom?.root.render(
         React.createElement(
           PlatformAdapterProvider,
-          { adapter: makeAdapter() },
+          { adapter: createMockPlatformAdapter() },
           React.createElement(
             WalletTestProvider,
             { value: createWalletTestSlices(DEFAULT_WALLET_OVERRIDES) },
@@ -338,18 +301,13 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
 });
 
 describe("OnboardingStudio and UnlockScreen deduplication and validation copy", () => {
-  let dom: FakeDomEnv | null = null;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root> | null = null;
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
+    if (dom) {
+      await dom.cleanup();
+      dom = null;
     }
-    dom?.cleanup();
-    dom = null;
   });
 
   it("renders a single BrandLogo and single Open in full tab button in OnboardingStudio popup mode", () => {
@@ -410,25 +368,26 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
     ];
 
     for (const testCase of cases) {
-      dom = setupFakeDom();
-      root = createRoot(dom.container as unknown as Element);
+      dom = createFakeDomMount({ createRoot, act });
 
-      const adapter = makeAdapter({
-        onboardingDraft: {
-          read: vi.fn(async () => ({
-            step: 2 as const,
-            flow: "import" as const,
-            generatedMnemonic: "",
-            restorePhrase: testCase.phrase,
-            backedUp: false,
-          })),
-          save: vi.fn(async () => {}),
-          clear: vi.fn(async () => {}),
+      const adapter = createMockPlatformAdapter({
+        extension: {
+          onboardingDraft: {
+            read: vi.fn(async () => ({
+              step: 2 as const,
+              flow: "import" as const,
+              generatedMnemonic: "",
+              restorePhrase: testCase.phrase,
+              backedUp: false,
+            })),
+            save: vi.fn(async () => {}),
+            clear: vi.fn(async () => {}),
+          },
         },
       });
 
       await act(async () => {
-        root?.render(
+        dom?.root.render(
           React.createElement(
             PlatformAdapterProvider,
             { adapter },
@@ -462,11 +421,7 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
       expect(alertText).toContain(testCase.expected);
       expect(alertText).not.toContain("Expected 24 recovery words");
 
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-      dom.cleanup();
+      await dom.cleanup();
       dom = null;
     }
   });
