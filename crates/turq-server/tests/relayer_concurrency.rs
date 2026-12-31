@@ -22,12 +22,9 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
-    AccountEntry, AccountEntryExt, LedgerEntryData, LedgerKey, Limits, ReadXdr, ScVal,
-    SequenceNumber, SorobanTransactionData, String32, Thresholds, TransactionEnvelope, WriteXdr,
+    LedgerKey, Limits, ReadXdr, ScVal, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
-use tempfile::TempDir;
 use tokio::sync::{Barrier, RwLock};
-use turq_server::{config::ServerConfig, AppState};
 
 #[derive(Clone, Debug)]
 struct MockRelayerRpcBehavior {
@@ -96,14 +93,6 @@ impl MockRelayerRpcState {
 }
 
 #[derive(Deserialize)]
-struct RpcReq {
-    id: Value,
-    method: String,
-    #[serde(default)]
-    params: Value,
-}
-
-#[derive(Deserialize)]
 struct FriendbotQuery {
     addr: String,
 }
@@ -124,7 +113,7 @@ async fn mock_friendbot_handler(
 
 async fn mock_relayer_rpc_handler(
     State(rpc_state): State<Arc<MockRelayerRpcState>>,
-    Json(req): Json<RpcReq>,
+    Json(req): Json<common::RpcReq>,
 ) -> impl IntoResponse {
     let cfg = rpc_state.behavior.read().await.clone();
 
@@ -160,19 +149,12 @@ async fn mock_relayer_rpc_handler(
                 {
                     let g_addr = common::account_id_to_g(&acct_key.account_id);
                     if let Some(&seq) = accounts.get(&g_addr) {
-                        let entry = LedgerEntryData::Account(AccountEntry {
-                            account_id: acct_key.account_id,
-                            balance: 100_000_000_000,
-                            seq_num: SequenceNumber(seq),
-                            num_sub_entries: 0,
-                            inflation_dest: None,
-                            flags: 0,
-                            home_domain: String32::default(),
-                            thresholds: Thresholds([1, 0, 0, 0]),
-                            signers: Vec::new().try_into().expect("signers"),
-                            ext: AccountEntryExt::V0,
-                        });
-                        let xdr = entry.to_xdr_base64(Limits::none()).expect("entry xdr");
+                        let xdr = common::encode_account_entry_xdr(
+                            acct_key.account_id,
+                            100_000_000_000,
+                            seq,
+                        )
+                        .expect("entry xdr");
                         entries.push(json!({
                             "key": key_b64,
                             "xdr": xdr,
@@ -274,71 +256,30 @@ async fn mock_relayer_rpc_handler(
         other => Err((-32601, format!("unknown RPC method {other}"))),
     };
 
-    match result {
-        Ok(res) => Json(json!({ "jsonrpc": "2.0", "id": req.id, "result": res })),
-        Err((code, message)) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": req.id,
-            "error": { "code": code, "message": message }
-        })),
-    }
+    common::json_rpc_response(req.id, result)
 }
 
-struct RelayerHarness {
-    state: Arc<AppState>,
-    rpc_state: Arc<MockRelayerRpcState>,
-    _tmp: TempDir,
-}
-
-async fn spawn_relayer_harness(behavior: MockRelayerRpcBehavior) -> RelayerHarness {
+async fn spawn_relayer_harness(
+    behavior: MockRelayerRpcBehavior,
+) -> common::CustomMockHarness<Arc<MockRelayerRpcState>> {
     let rpc_state = Arc::new(MockRelayerRpcState::new(behavior));
     let rpc_app = Router::new()
         .route("/rpc", post(mock_relayer_rpc_handler))
         .route("/friendbot", get(mock_friendbot_handler))
         .with_state(rpc_state.clone());
 
-    let rpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    common::CustomMockHarnessBuilder::new(rpc_app, rpc_state)
+        .db_filename("turq-relayer-concurrency.db")
+        .with_friendbot(true)
+        .with_http_server(false)
+        .spawn()
         .await
-        .expect("bind mock rpc");
-    let rpc_addr = rpc_listener.local_addr().expect("mock rpc addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(rpc_listener, rpc_app).await;
-    });
-
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cfg = ServerConfig {
-        db_path: tmp
-            .path()
-            .join("turq-relayer-concurrency.db")
-            .to_string_lossy()
-            .into_owned(),
-        relayer_key_path: tmp.path().join("relayer.key"),
-        stellar_rpc_url: format!("http://127.0.0.1:{}/rpc", rpc_addr.port()),
-        stellar_horizon_url: format!("http://127.0.0.1:{}", rpc_addr.port()),
-        friendbot_url: Some(format!("http://127.0.0.1:{}/friendbot", rpc_addr.port())),
-        wallet_web_url: "http://localhost:3000".to_owned(),
-        ..ServerConfig::default()
-    };
-
-    let state = AppState::initialize(cfg).await.expect("AppState init");
-    RelayerHarness {
-        state,
-        rpc_state,
-        _tmp: tmp,
-    }
-}
-
-fn test_c_address(seed: u8) -> String {
-    stellar_strkey::Contract([seed; 32])
-        .to_string()
-        .as_str()
-        .to_owned()
 }
 
 #[tokio::test]
 async fn steady_state_overlaps_sequence_lookup_and_simulation_with_barrier() {
     let harness = spawn_relayer_harness(MockRelayerRpcBehavior::default()).await;
-    let c_addr = test_c_address(0x11);
+    let c_addr = common::dummy_c_address(0x11);
 
     // 1. Cold start: relayer funds via Friendbot and marks `funded = true`.
     let (receipt1, _) = harness
@@ -389,7 +330,7 @@ async fn cold_start_funds_relayer_before_simulation() {
         ..MockRelayerRpcBehavior::default()
     })
     .await;
-    let c_addr = test_c_address(0x22);
+    let c_addr = common::dummy_c_address(0x22);
 
     let (receipt, _) = harness
         .state
@@ -414,7 +355,7 @@ async fn ledger_reset_retries_simulation_once_after_friendbot_recovery() {
         ..MockRelayerRpcBehavior::default()
     })
     .await;
-    let c_addr = test_c_address(0x33);
+    let c_addr = common::dummy_c_address(0x33);
 
     // 1. Warm up so `relayer.funded == true`.
     harness
@@ -471,7 +412,7 @@ async fn ledger_reset_retries_simulation_once_after_friendbot_recovery() {
 #[tokio::test]
 async fn steady_state_simulation_error_does_not_retry_when_account_is_funded() {
     let harness = spawn_relayer_harness(MockRelayerRpcBehavior::default()).await;
-    let c_addr = test_c_address(0x44);
+    let c_addr = common::dummy_c_address(0x44);
 
     // Warm up so `relayer.funded == true`.
     harness
@@ -514,7 +455,7 @@ async fn bench_relayer_phase1_latency_40ms_mock_rtt() {
         ..MockRelayerRpcBehavior::default()
     })
     .await;
-    let c_addr = test_c_address(0x55);
+    let c_addr = common::dummy_c_address(0x55);
 
     // Warm up cold start so `relayer.funded == true`.
     harness

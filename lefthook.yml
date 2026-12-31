@@ -10,8 +10,6 @@ pre-commit:
         - "packages/wallet-core/wasm/**"
         - "pnpm-lock.yaml"
         - "mintlify/**"
-        - "SUBMISSION.md"
-        - "VIDEO_SCRIPT.md"
         - ".stitch/**"
       run: pnpm exec prettier --check {staged_files}
     wallet-core-lint:
