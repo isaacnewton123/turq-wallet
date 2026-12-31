@@ -168,6 +168,13 @@ export function AuditView() {
     return report.assets.find((a) => a.sac_address === selectedAssetSac)?.migratable_stroops ?? "0";
   }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
 
+  const selectedAssetCode = useMemo(() => {
+    if (!report || selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET) {
+      return "XLM";
+    }
+    return report.assets.find((a) => a.sac_address === selectedAssetSac)?.code ?? "tokens";
+  }, [report, selectedAssetSac, services.stroops.NATIVE_XLM_SAC_TESTNET]);
+
   const [stellarXdrMod, setStellarXdrMod] = useState<PlatformStellarXdr | null>(null);
 
   useEffect(() => {
@@ -186,21 +193,60 @@ export function AuditView() {
     };
   }, [report, services, stellarXdrMod]);
 
-  const migrationPlan = useMemo(() => {
-    if (!report || !identity?.c_address || !stellarXdrMod) return null;
+  const { migrationAmountStroops, migrationAmountError } = useMemo(() => {
+    if (!report) {
+      return {
+        migrationAmountStroops: null as bigint | null,
+        migrationAmountError: null as string | null,
+      };
+    }
+    const trimmed = migrationUnitsInput.trim();
+    if (!trimmed) {
+      return { migrationAmountStroops: null, migrationAmountError: "Enter an amount to move." };
+    }
+    let amt: bigint;
     try {
-      const amt = services.stroops.parseUnits7ToStroops(migrationUnitsInput);
+      amt = services.stroops.parseUnits7ToStroops(trimmed);
+    } catch (err) {
+      return {
+        migrationAmountStroops: null,
+        migrationAmountError: services.formatActionableError(err),
+      };
+    }
+    let maxStroops = 0n;
+    try {
+      maxStroops = BigInt(selectedMaxStroops || "0");
+    } catch {
+      maxStroops = 0n;
+    }
+    if (amt > maxStroops) {
+      return {
+        migrationAmountStroops: null,
+        migrationAmountError:
+          maxStroops <= 0n
+            ? `No migratable ${selectedAssetCode} balance is available on this account.`
+            : `Amount exceeds the migratable balance of ${services.stroops.formatFriendlyAmount(selectedMaxStroops)} ${selectedAssetCode}.`,
+      };
+    }
+    return { migrationAmountStroops: amt, migrationAmountError: null };
+  }, [migrationUnitsInput, report, selectedAssetCode, selectedMaxStroops, services]);
+
+  const migrationPlan = useMemo(() => {
+    if (!report || !identity?.c_address || !stellarXdrMod || migrationAmountStroops === null) {
+      return null;
+    }
+    try {
       return stellarXdrMod.buildClassicMigrationXdrAndCli({
         fromGAddress: report.g_address,
         toCAddress: identity.c_address,
         sacAddress: selectedAssetSac,
-        amountStroops: amt,
+        amountStroops: migrationAmountStroops,
         networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
       });
     } catch {
       return null;
     }
-  }, [identity, migrationUnitsInput, report, selectedAssetSac, services, stellarXdrMod]);
+  }, [identity, migrationAmountStroops, report, selectedAssetSac, services, stellarXdrMod]);
 
   if (!identity) return null;
 
@@ -525,11 +571,11 @@ export function AuditView() {
                 </div>
               </fieldset>
 
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="migrate-amount-units" className="text-xs font-medium text-ink">
-                    2. Amount to move to {services.stroops.truncateStrKey(identity.c_address, 5, 5)}
-                  </label>
+              <FormField
+                id="migrate-amount-units"
+                label={`2. Amount to move to ${services.stroops.truncateStrKey(identity.c_address, 5, 5)}`}
+                labelClassName="text-xs font-medium text-ink"
+                labelTrailing={
                   <CompactTextButton
                     onClick={() =>
                       setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
@@ -538,16 +584,25 @@ export function AuditView() {
                   >
                     Max
                   </CompactTextButton>
-                </div>
-                <input
-                  id="migrate-amount-units"
-                  type="text"
-                  inputMode="decimal"
-                  value={migrationUnitsInput}
-                  onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4"
-                />
-              </div>
+                }
+                error={migrationAmountError}
+              >
+                {(fieldProps) => (
+                  <input
+                    {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
+                    name="migrationAmount"
+                    type="text"
+                    inputMode="decimal"
+                    enterKeyHint="done"
+                    value={migrationUnitsInput}
+                    onChange={(e) => setMigrationUnitsInput(e.target.value)}
+                    className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4 ${
+                      migrationAmountError ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                )}
+              </FormField>
             </div>
 
             {migrationPlan ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertCircle } from "lucide-react";
 import { useCallback, useId, useState, type ReactNode, type RefObject } from "react";
 
 export type FieldErrors<TField extends string> = Partial<Record<TField, string>>;
@@ -77,8 +78,9 @@ export function FormField({
       )}
 
       {error && (
-        <p id={errorId} className={errorClassName}>
-          {error}
+        <p id={errorId} className={`flex items-start gap-1.5 ${errorClassName}`}>
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </p>
       )}
     </div>
@@ -133,8 +135,9 @@ export function FieldsetGroup({
       <div className={contentClassName}>{children}</div>
 
       {error && (
-        <p id={errorId} className={errorClassName}>
-          {error}
+        <p id={errorId} className={`flex items-start gap-1.5 ${errorClassName}`}>
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </p>
       )}
     </fieldset>

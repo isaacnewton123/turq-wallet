@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "luc
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { PairingSessionPublic, TokenScope } from "../../types";
 import {
   FieldsetGroup,
@@ -409,8 +410,7 @@ export function AgentPairView() {
                     type="text"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
-                    autoCapitalize="none"
-                    spellCheck={false}
+                    {...NON_PROSE_INPUT_PROPS}
                     enterKeyHint="next"
                     className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                   />
@@ -430,8 +430,7 @@ export function AgentPairView() {
                         name="perTxXlm"
                         type="text"
                         inputMode="decimal"
-                        autoCapitalize="none"
-                        spellCheck={false}
+                        {...NON_PROSE_INPUT_PROPS}
                         enterKeyHint="next"
                         value={perTxXlm}
                         onChange={(e) => {
@@ -457,8 +456,7 @@ export function AgentPairView() {
                         name="dailyXlm"
                         type="text"
                         inputMode="decimal"
-                        autoCapitalize="none"
-                        spellCheck={false}
+                        {...NON_PROSE_INPUT_PROPS}
                         enterKeyHint="done"
                         value={dailyXlm}
                         onChange={(e) => {

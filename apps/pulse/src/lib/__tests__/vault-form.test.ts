@@ -22,6 +22,7 @@ describe("TurqPulse vault form hardening", () => {
     expect(html).toContain('inputMode="decimal"');
     expect(html).toContain('autoCapitalize="none"');
     expect(html).toContain('spellCheck="false"');
+    expect(html).toContain('autoCorrect="off"');
     expect(html).toContain('enterKeyHint="done"');
     expect(html).toContain("required");
     expect(html).toContain("<form noValidate");
@@ -38,12 +39,19 @@ describe("TurqPulse vault form hardening", () => {
     expect(buttonTag).not.toContain("!amountInput.trim()");
   });
 
-  it("defines :user-invalid danger borders and coarse-pointer 1rem input font floor in index.css", async () => {
+  it('defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor in index.css', async () => {
     const css = await readCssFile("../../index.css");
 
-    expect(css).toContain("input:user-invalid");
+    expect(css).toContain('input[aria-invalid="true"]');
+    expect(css).toContain('textarea[aria-invalid="true"]');
+    expect(css).toContain('select[aria-invalid="true"]');
     expect(css).toContain("border-color: var(--danger)");
-    expect(css).not.toMatch(/(?<!user-):invalid\b/);
+    expect(css).not.toContain(":user-invalid");
+    expect(css).not.toMatch(/:invalid\b/);
+    expect(css).toContain("input:is(:autofill, :-webkit-autofill)");
+    expect(css).toContain("var(--well)");
+    expect(css).toContain("-webkit-text-fill-color: var(--ink)");
+    expect(css).toContain("-webkit-text-fill-color: FieldText");
     expect(css).toContain("@media (pointer: coarse)");
     expect(css).toContain("font-size: max(1rem, 1em)");
   });

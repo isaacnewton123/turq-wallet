@@ -162,10 +162,18 @@
   color: var(--ink);
 }
 
-input:user-invalid,
-textarea:user-invalid,
-select:user-invalid {
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
   border-color: var(--danger);
+}
+
+input:is(:autofill, :-webkit-autofill),
+textarea:is(:autofill, :-webkit-autofill),
+select:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax var(--well);
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
 }
 
 @media (pointer: coarse) {
@@ -187,5 +195,13 @@ select:user-invalid {
   .pulse-sheet {
     background-color: Canvas;
     border: 1px solid ButtonBorder;
+  }
+
+  input:is(:autofill, :-webkit-autofill),
+  textarea:is(:autofill, :-webkit-autofill),
+  select:is(:autofill, :-webkit-autofill) {
+    box-shadow: none;
+    -webkit-text-fill-color: FieldText;
+    caret-color: FieldText;
   }
 }

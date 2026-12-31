@@ -48,6 +48,7 @@ describe("FormField", () => {
     expect(html).toContain('aria-describedby="amount-input-hint amount-input-error"');
     expect(html).toContain('id="amount-input-error"');
     expect(html).toContain("Enter an amount greater than 0 XLM.");
+    expect(html).toMatch(/<p id="amount-input-error"[^>]*>[\s\S]*<svg[^>]*aria-hidden="true"/);
     expect(html).not.toContain('role="alert"');
   });
 
@@ -122,6 +123,7 @@ describe("FieldsetGroup", () => {
     expect(html).toContain('<div class="mt-2 flex flex-wrap gap-2">');
     expect(html).toContain('id="agent-scopes-error"');
     expect(html).toContain("Select at least one permission before creating an agent key.");
+    expect(html).toMatch(/<p id="agent-scopes-error"[^>]*>[\s\S]*<svg[^>]*aria-hidden="true"/);
     expect(html).not.toContain('role="alert"');
 
     const errorOnlyHtml = renderFieldsetGroup({
