@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
-use stellar_xdr::{LedgerEntryData, Limits, ReadXdr, ScMapEntry, ScVal};
+use stellar_xdr::{LedgerEntryData, ReadXdr, ScMapEntry, ScVal};
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_types::StroopAmount;
 
@@ -14,6 +14,7 @@ use crate::{
         account_ledger_key_b64, build_invoke_contract_envelope_b64,
         contract_instance_ledger_key_b64, decode_scval_b64, scval_to_i128, strkey_to_sc_address,
     },
+    xdr_guard::RPC_XDR_LIMITS,
 };
 
 /// Maximum number of ledger keys sent in a single `getLedgerEntries` RPC call.
@@ -326,7 +327,7 @@ impl StellarRpcClient {
         let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
             return Ok(None);
         };
-        let data = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+        let data = LedgerEntryData::from_xdr_base64(&first.xdr, RPC_XDR_LIMITS)
             .map_err(|e| AppError::UpstreamRpc(format!("invalid AccountEntry XDR: {e}")))?;
         match data {
             LedgerEntryData::Account(acct) => Ok(Some((
@@ -359,7 +360,7 @@ impl StellarRpcClient {
         let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
             return Ok(ContractInstanceInspection::default());
         };
-        let (owner_pk, policy) = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+        let (owner_pk, policy) = LedgerEntryData::from_xdr_base64(&first.xdr, RPC_XDR_LIMITS)
             .ok()
             .map(|data| decode_contract_instance_from_ledger_entry(&data))
             .unwrap_or((None, None));
@@ -385,7 +386,7 @@ impl StellarRpcClient {
         let Some(first) = res.entries.as_deref().and_then(|e| e.first()) else {
             return Ok(None);
         };
-        let data = LedgerEntryData::from_xdr_base64(&first.xdr, Limits::none())
+        let data = LedgerEntryData::from_xdr_base64(&first.xdr, RPC_XDR_LIMITS)
             .map_err(|e| AppError::UpstreamRpc(format!("invalid ContractDataEntry XDR: {e}")))?;
         let pk = extract_owner_pk_from_ledger_entry(&data)?;
         Ok(Some(pk))
