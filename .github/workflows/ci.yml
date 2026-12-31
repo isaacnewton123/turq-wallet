@@ -195,7 +195,7 @@ jobs:
                 apps/pulse/*)
                   pulse=true
                   ;;
-                docs/mcp-protocol.md)
+                docs/mcp-protocol.md|.env.example)
                   api_docs_parity=true
                   ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
