@@ -32,7 +32,7 @@ use crate::{
         build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, contract_strkey,
         ed25519_strkey, i128_to_scval, strkey_to_sc_address,
     },
-    xdr_guard::{parse_v1_envelope, sha256_bytes, validate_sponsored_xdr},
+    xdr_guard::{parse_v1_envelope, sha256_bytes, validate_sponsored_xdr, RPC_XDR_LIMITS},
 };
 
 /// Receipt returned after a Testnet transaction reaches `SUCCESS`.
@@ -413,7 +413,7 @@ impl Relayer {
         };
 
         if let Some(tx_data_b64) = sim.transaction_data {
-            let data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
+            let data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, RPC_XDR_LIMITS)
                 .map_err(|_| McpErrorCode::SimulationFailed)?;
             env.tx.ext = TransactionExt::V1(data);
         }
@@ -733,7 +733,7 @@ impl Relayer {
         }
 
         if let Some(tx_data_b64) = sim.transaction_data {
-            let tx_data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, Limits::none())
+            let tx_data = SorobanTransactionData::from_xdr_base64(&tx_data_b64, RPC_XDR_LIMITS)
                 .map_err(|e| {
                     AppError::UpstreamRpc(format!("invalid SorobanTransactionData: {e}"))
                 })?;
@@ -914,7 +914,7 @@ fn is_tx_bad_seq_error(err_xdr: &str) -> bool {
         return true;
     }
     matches!(
-        TransactionResult::from_xdr_base64(err_xdr, Limits::none()).map(|r| r.result),
+        TransactionResult::from_xdr_base64(err_xdr, RPC_XDR_LIMITS).map(|r| r.result),
         Ok(TransactionResultResult::TxBadSeq)
     )
 }
@@ -924,7 +924,7 @@ fn is_tx_no_account_error(err_xdr: &str) -> bool {
         return true;
     }
     matches!(
-        TransactionResult::from_xdr_base64(err_xdr, Limits::none()).map(|r| r.result),
+        TransactionResult::from_xdr_base64(err_xdr, RPC_XDR_LIMITS).map(|r| r.result),
         Ok(TransactionResultResult::TxNoAccount)
     )
 }
@@ -935,7 +935,7 @@ fn attach_recorded_auth(
 ) -> Result<Vec<SorobanAuthorizationEntry>, AppError> {
     let mut auths = Vec::with_capacity(recorded_auth.len());
     for auth_b64 in recorded_auth {
-        let entry = SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, Limits::none())
+        let entry = SorobanAuthorizationEntry::from_xdr_base64(&auth_b64, RPC_XDR_LIMITS)
             .map_err(|e| AppError::UpstreamRpc(format!("invalid auth XDR from RPC: {e}")))?;
         auths.push(entry);
     }
