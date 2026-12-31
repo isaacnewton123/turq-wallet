@@ -104,6 +104,10 @@ export class CryptoWorkerClient {
     return this.call({ type: "GENERATE_MNEMONIC" });
   }
 
+  validateMnemonic(mnemonicPhrase: string): Promise<boolean> {
+    return this.call({ type: "VALIDATE_MNEMONIC", mnemonicPhrase });
+  }
+
   previewIdentity(
     mnemonicPhrase: string,
     factoryCAddress: string,
@@ -124,6 +128,10 @@ export class CryptoWorkerClient {
     networkPassphrase: string;
   }): Promise<VaultStatusSnapshot> {
     return this.call({ type: "CREATE_OR_IMPORT_VAULT", ...params });
+  }
+
+  rekeyVault(mnemonicPhrase: string, passphrase?: string): Promise<VaultStatusSnapshot> {
+    return this.call({ type: "REKEY_VAULT", mnemonicPhrase, passphrase });
   }
 
   rebindFactory(factoryCAddress: string, networkPassphrase: string): Promise<VaultStatusSnapshot> {

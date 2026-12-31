@@ -86,5 +86,9 @@ describe("integer stroop math and StrKey helpers", () => {
     expect(friendlyRiskMeta("LARGE_AMOUNT").title).toContain("Large");
     expect(friendlyRiskMeta("HIGH_DAILY_UTILIZATION").title).toContain("daily");
     expect(friendlyRiskMeta("REGULATED_ASSET_FLAG").title).toContain("compliance");
+    expect(friendlyRiskMeta("SIGNER_ROTATION").title).toContain("Signing key rotation");
+    expect(friendlyRiskMeta("SIGNER_ROTATION").description).toContain(
+      "permanently replaces the ML-DSA-65 key",
+    );
   });
 });

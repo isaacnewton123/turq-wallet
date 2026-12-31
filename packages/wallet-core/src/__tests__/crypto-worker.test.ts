@@ -565,4 +565,140 @@ describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     await retryHandler({ id: "retry-3", type: "GET_STATUS" });
     expect(autoInitWasm).toHaveBeenCalledTimes(2);
   });
+
+  it("validates 24-word BIP-39 mnemonics via VALIDATE_MNEMONIC without requiring a factory", async () => {
+    const validMnemonic = (await handleRequest({
+      id: "val-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    const ok = await handleRequest({
+      id: "val-2",
+      type: "VALIDATE_MNEMONIC",
+      mnemonicPhrase: `  ${validMnemonic.toUpperCase()}  `,
+    });
+    expect(ok).toBe(true);
+
+    // Invalid word in BIP-39 wordlist
+    const badWordWords = validMnemonic.split(" ");
+    badWordWords[0] = "notabip39word";
+    await expect(
+      handleRequest({
+        id: "val-3",
+        type: "VALIDATE_MNEMONIC",
+        mnemonicPhrase: badWordWords.join(" "),
+      }),
+    ).rejects.toThrow();
+
+    // Bad checksum (24 valid BIP-39 words with invalid checksum)
+    await expect(
+      handleRequest({
+        id: "val-4",
+        type: "VALIDATE_MNEMONIC",
+        mnemonicPhrase: Array(24).fill("abandon").join(" "),
+      }),
+    ).rejects.toThrow();
+
+    // Wrong word count
+    await expect(
+      handleRequest({
+        id: "val-5",
+        type: "VALIDATE_MNEMONIC",
+        mnemonicPhrase: validMnemonic.split(" ").slice(0, 12).join(" "),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("re-keys the encrypted vault via REKEY_VAULT preserving c_address, zeroizing old signer, and rolling back on storage failure", async () => {
+    const originalMnemonic = (await handleRequest({
+      id: "rk-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+    const replacementMnemonic = (await handleRequest({
+      id: "rk-2",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+    expect(replacementMnemonic).not.toBe(originalMnemonic);
+
+    const created = (await handleRequest({
+      id: "rk-3",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: originalMnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(created.status).toBe("unlocked");
+    const originalCAddress = created.identity!.c_address;
+    const originalPkHex = created.identity!.public_key_hex;
+
+    const lockSpy = vi.spyOn(WasmUnlockedSigner.prototype, "lock");
+    const freeSpy = vi.spyOn(WasmUnlockedSigner.prototype, "free");
+    const writeMock = vi.mocked(writeStoredVault);
+
+    // 1. Storage failure preserves the existing unlocked session and frees the candidate signer
+    writeMock.mockRejectedValueOnce(new Error("IndexedDB write failed during rekey"));
+    await expect(
+      handleRequest({
+        id: "rk-4",
+        type: "REKEY_VAULT",
+        mnemonicPhrase: replacementMnemonic,
+      }),
+    ).rejects.toThrow("IndexedDB write failed during rekey");
+
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(freeSpy).toHaveBeenCalledTimes(1);
+    const statusAfterFail = (await handleRequest({
+      id: "rk-5",
+      type: "GET_STATUS",
+    })) as VaultStatusSnapshot;
+    expect(statusAfterFail.status).toBe("unlocked");
+    expect(statusAfterFail.identity?.c_address).toBe(originalCAddress);
+    expect(statusAfterFail.identity?.public_key_hex).toBe(originalPkHex);
+
+    // 2. Successful REKEY_VAULT preserves c_address, updates public_key_hex, and locks/frees old signer
+    const rekeyed = (await handleRequest({
+      id: "rk-6",
+      type: "REKEY_VAULT",
+      mnemonicPhrase: replacementMnemonic,
+      includeSigningSeed: true,
+    })) as VaultStatusWithSeed;
+    expect(rekeyed.status).toBe("unlocked");
+    expect(rekeyed.identity?.c_address).toBe(originalCAddress);
+    expect(rekeyed.identity?.factory_contract_id).toBe(TEST_FACTORY);
+    expect(rekeyed.identity?.public_key_hex).not.toBe(originalPkHex);
+    expect(rekeyed.signingSeed).toBeInstanceOf(Uint8Array);
+    expect(rekeyed.signingSeed?.length).toBe(32);
+    expect(lockSpy).toHaveBeenCalledTimes(2);
+    expect(freeSpy).toHaveBeenCalledTimes(2);
+
+    // 3. Signing now uses the new keypair and verifies against the new public key
+    const signed = (await handleRequest({
+      id: "rk-7",
+      type: "SIGN_OFFCHAIN_MESSAGE",
+      domain: "https://example.org",
+      message: "post-rotation signature",
+      timestamp: 1_790_000_123,
+    })) as SignedOffchainMessageResult;
+    expect(signed.cAddress).toBe(originalCAddress);
+    expect(signed.publicKeyHex).toBe(rekeyed.identity?.public_key_hex);
+    expect(
+      wasm_verify_offchain_message(
+        rekeyed.identity!.public_key_hex,
+        signed.domain,
+        signed.cAddress,
+        BigInt(signed.timestamp),
+        signed.message,
+        signed.signatureHex,
+      ),
+    ).toBe(true);
+
+    // 4. Exported mnemonic matches the replacement phrase with the same vault passphrase
+    const exported = (await handleRequest({
+      id: "rk-8",
+      type: "EXPORT_MNEMONIC",
+      passphrase: PASSPHRASE,
+    })) as string;
+    expect(exported).toBe(replacementMnemonic);
+  }, 20_000);
 });

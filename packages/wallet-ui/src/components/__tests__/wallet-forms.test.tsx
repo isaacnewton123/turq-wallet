@@ -526,7 +526,7 @@ describe("Wallet form hardening", () => {
     expect(checkbox?.focused).toBe(true);
   });
 
-  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", () => {
+  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", async () => {
     const requestTxApproval = vi.fn(async () => null);
     const adapter = makeAdapter({
       extension: {
@@ -600,7 +600,6 @@ describe("Wallet form hardening", () => {
     // Endpoint URL inputs
     const apiUrl = findElement(container, (el) => el.id === "settings-api-url");
     const rpcUrl = findElement(container, (el) => el.id === "settings-rpc-url");
-    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
     expect(maxPerTxInput?.getAttribute("autocapitalize")).toBe("none");
     expect(maxPerTxInput?.getAttribute("spellcheck")).toBe("false");
     expect(maxPerTxInput?.getAttribute("autocorrect")).toBe("off");
@@ -614,19 +613,38 @@ describe("Wallet form hardening", () => {
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
     expect(rpcUrl?.getAttribute("autocorrect")).toBe("off");
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
-    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
-    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
-    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
 
-    // All four forms have aria-labelledby pointing to visible headings
+    // All three inline SettingsView forms have aria-labelledby pointing to visible headings
     const forms = findElements(container, (el) => el.tagName === "FORM");
-    expect(forms.length).toBe(4);
+    expect(forms.length).toBe(3);
     for (const formEl of forms) {
       const labelledBy = formEl.getAttribute("aria-labelledby");
       expect(labelledBy).toBeTruthy();
       const heading = findElement(container, (el) => el.id === labelledBy);
       expect(heading?.textContent.trim().length).toBeGreaterThan(0);
     }
+
+    // Key rotation modal Advanced tab still enforces non-prose attributes on #rotate-pk-hex
+    const openRotateBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "open-key-rotation-btn",
+    );
+    expect(openRotateBtn).not.toBeNull();
+    await act(async () => {
+      openRotateBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    const advancedTab = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "rotate-tab-advanced",
+    );
+    expect(advancedTab).not.toBeNull();
+    await act(async () => {
+      advancedTab?.dispatchEvent(new FakeEvent("click"));
+    });
+    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
+    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
+    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
   });
 
   const setInputValue = (input: FakeElement, nextValue: string) => {

@@ -23,7 +23,8 @@ export type RiskFlag =
   | "UNVERIFIED_CONTRACT"
   | "LARGE_AMOUNT"
   | "HIGH_DAILY_UTILIZATION"
-  | "REGULATED_ASSET_FLAG";
+  | "REGULATED_ASSET_FLAG"
+  | "SIGNER_ROTATION";
 
 export type ExposureTier =
   | "EXPOSED_ACTIVE_ED25519"
