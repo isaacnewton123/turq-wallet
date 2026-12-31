@@ -439,9 +439,8 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("SettingsView Remove wallet opens shared ResetWalletModal, validates checkbox, resets state on close, and locks controls while wiping", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     let resolveWipe: (() => void) | null = null;
     const wipeVault = vi.fn(
       () =>
@@ -449,11 +448,14 @@ describe("Modal safety flows & guided key rotation", () => {
           resolveWipe = resolve;
         }),
     );
-    const wallet = makeWalletContext({ status: "unlocked", wipeVault });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+      wipeVault,
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <SettingsView />
@@ -587,14 +589,15 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("SettingsView ResetWalletModal 'View recovery phrase' shortcut closes modal, scrolls to heading, and focuses password input", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "unlocked" });
+    const dom = mountDom();
+    const adapter = createModalAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <SettingsView />
