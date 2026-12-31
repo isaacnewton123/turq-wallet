@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix } from "@turq/wallet-core/qr";
+import { FullReviewScaffold } from "../../components/full-approval-screen";
 import { ReceiveModal } from "../../components/receive-modal";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { AgentsView } from "../../components/views/agents-view";
@@ -101,7 +102,7 @@ describe("wallet-ui accessibility semantics", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes stable label and aria-pressed state on ThemeToggle across system, dark, and light color-scheme states", () => {
+  it("exposes explicit 3-way System, Light, and Dark radio options on ThemeToggle across color-scheme states", () => {
     const stubColorScheme = (metaContent: string, prefersDark: boolean) => {
       vi.stubGlobal("window", {
         matchMedia: () => ({
@@ -120,25 +121,45 @@ describe("wallet-ui accessibility semantics", () => {
 
     stubColorScheme("light dark", true);
     const systemDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(systemDarkHtml).toContain('aria-label="Dark mode"');
-    expect(systemDarkHtml).toContain('aria-pressed="true"');
-    expect(systemDarkHtml).toContain('title="Switch to light mode"');
+    expect(systemDarkHtml).toContain('data-testid="theme-toggle-system"');
+    expect(systemDarkHtml).toContain('data-testid="theme-toggle-light"');
+    expect(systemDarkHtml).toContain('data-testid="theme-toggle-dark"');
+    expect(systemDarkHtml).toContain('aria-label="System (Currently dark)"');
+    expect(systemDarkHtml).toMatch(/checked=""[^>]*value="system"/);
 
     stubColorScheme("light dark", false);
     const systemLightHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(systemLightHtml).toContain('aria-label="Dark mode"');
-    expect(systemLightHtml).toContain('aria-pressed="false"');
-    expect(systemLightHtml).toContain('title="Switch to dark mode"');
+    expect(systemLightHtml).toContain('aria-label="System (Currently light)"');
+    expect(systemLightHtml).toMatch(/checked=""[^>]*value="system"/);
 
     stubColorScheme("dark", false);
     const pinnedDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(pinnedDarkHtml).toContain('aria-pressed="true"');
-    expect(pinnedDarkHtml).toContain('title="Switch to light mode"');
+    expect(pinnedDarkHtml).toMatch(/checked=""[^>]*value="dark"/);
 
     stubColorScheme("light", true);
     const pinnedLightHtml = renderWithWallet(React.createElement(ThemeToggle));
-    expect(pinnedLightHtml).toContain('aria-pressed="false"');
-    expect(pinnedLightHtml).toContain('title="Switch to dark mode"');
+    expect(pinnedLightHtml).toMatch(/checked=""[^>]*value="light"/);
+  });
+
+  it("omits ThemeToggle from FullReviewScaffold headers by default", () => {
+    const defaultHtml = renderWithWallet(
+      React.createElement(FullReviewScaffold, {
+        headerLabel: "Transaction Review",
+        title: "Confirm transaction",
+        children: React.createElement("div", null, "Body"),
+      }),
+    );
+    expect(defaultHtml).not.toContain('data-testid="theme-toggle-system"');
+
+    const optInHtml = renderWithWallet(
+      React.createElement(FullReviewScaffold, {
+        headerLabel: "Transaction Review",
+        title: "Confirm transaction",
+        showThemeToggle: true,
+        children: React.createElement("div", null, "Body"),
+      }),
+    );
+    expect(optInHtml).toContain('data-testid="theme-toggle-system"');
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {
@@ -160,6 +181,8 @@ describe("wallet-ui accessibility semantics", () => {
     expect(html).toContain('data-testid="theme-option-system"');
     expect(html).toContain('data-testid="theme-option-light"');
     expect(html).toContain('data-testid="theme-option-dark"');
+    expect(html).toContain('data-testid="settings-upgrade-link"');
+    expect(html).toContain('href="/audit"');
 
     expect(html).not.toContain('aria-controls="full-public-key-hex"');
     expect(html).toMatch(

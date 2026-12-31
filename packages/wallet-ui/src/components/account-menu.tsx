@@ -8,17 +8,17 @@ import {
   HelpCircle,
   Lock,
   Maximize2,
-  Moon,
   QrCode,
   Settings,
-  Sun,
+  ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../context/wallet-context";
 import { bindPopoverFallbackPositioning, hideNativePopover } from "../lib/popover-position";
 import { CopyButton } from "./copy-button";
-import { useTurqTheme } from "./theme-toggle";
+import { SegmentedControl } from "./segmented-control";
+import { THEME_OPTIONS, useTurqTheme } from "./theme-toggle";
 
 export function AccountMenu() {
   const navigation = usePlatformNavigation();
@@ -27,10 +27,11 @@ export function AccountMenu() {
   const { surface, isCompact, identity } = useWalletAuth();
   const { accountInfo } = useWalletData();
   const { openReceiveModal, openFreezeModal, startTour, lock, announceNotice } = useWalletActions();
-  const { theme, preference, toggleTheme } = useTurqTheme();
+  const { theme, preference, systemTheme, setTheme } = useTurqTheme();
   const { stroops } = services;
 
   const popoverBaseId = useId();
+  const themeGroupName = useId();
   const triggerId = `${popoverBaseId}-trigger`;
   const popoverId = `${popoverBaseId}-popover`;
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -99,10 +100,9 @@ export function AccountMenu() {
           />
         </span>
         <span
-          className={`min-w-0 truncate font-mono text-ink ${isCompact ? "text-caption" : "text-xs"}`}
-          translate="no"
+          className={`min-w-0 truncate font-medium text-ink ${isCompact ? "text-caption" : "text-xs"}`}
         >
-          {stroops.formatAccountMenuLabel(identity.c_address)}
+          Main Wallet
         </span>
         <span className="sr-only">{` ${stroops.ACCOUNT_MENU_SR_LABEL}`}</span>
         <ChevronDown
@@ -120,7 +120,7 @@ export function AccountMenu() {
         role="region"
         aria-labelledby={triggerId}
         data-testid="account-menu-dropdown"
-        className={`turq-disclosure-popover turq-account-menu-popover surface-sheet p-2 text-ink ${
+        className={`turq-disclosure-popover turq-account-menu-popover turq-scroll surface-sheet max-h-[calc(100dvh-4.5rem)] overflow-y-auto p-2 text-ink ${
           isCompact
             ? "w-64 max-w-[calc(100dvw-1.5rem)] shadow-none"
             : "w-72 max-w-[calc(100dvw-2rem)]"
@@ -230,24 +230,40 @@ export function AccountMenu() {
           </button>
         )}
 
-        <button
-          type="button"
-          data-testid="menu-theme-toggle"
-          onClick={toggleTheme}
-          className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
-        >
-          <span className="inline-flex items-center gap-2.5">
-            {isDark ? (
-              <Sun className="h-4 w-4 text-primary" aria-hidden="true" />
-            ) : (
-              <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
-            )}
+        <div className="space-y-1.5 rounded-xl px-3 py-2">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink">
             <span>Appearance</span>
-          </span>
-          <span className="rounded-full bg-well px-2 py-0.5 text-caption text-muted">
-            {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
-          </span>
-        </button>
+            <span className="text-caption text-muted">
+              {preference === "system" ? `Auto (${systemTheme})` : isDark ? "Dark" : "Light"}
+            </span>
+          </div>
+          <SegmentedControl
+            variant="radio"
+            name={themeGroupName}
+            legend="Appearance theme"
+            className="grid w-full grid-cols-3 gap-0.5 rounded-full p-0.5"
+            itemClassName="flex items-center justify-center px-2 py-1 text-caption font-semibold"
+            items={THEME_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+              checked: preference === opt.value,
+              dataTestId: `menu-theme-option-${opt.value}`,
+              inputAriaLabel:
+                opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label,
+              onChange: () => setTheme(opt.value),
+            }))}
+          />
+        </div>
+
+        <Link
+          href="/audit"
+          data-testid="menu-upgrade-link"
+          onClick={() => close({ restoreFocus: true })}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
+        >
+          <ShieldCheck className="h-4 w-4 text-muted" aria-hidden="true" />
+          <span>Upgrade</span>
+        </Link>
 
         <button
           type="button"

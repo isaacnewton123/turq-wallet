@@ -50,7 +50,7 @@ export function FullReviewScaffold({
   onBack,
   backLabel = "Back",
   backDisabled = false,
-  showThemeToggle = true,
+  showThemeToggle = false,
   footer,
   testId = "full-approval-screen",
   children,

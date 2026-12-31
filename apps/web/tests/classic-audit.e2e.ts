@@ -1,4 +1,4 @@
-import { createWallet, describe, expect, navigatePrimary, test } from "./support/fixtures";
+import { createWallet, describe, expect, navigateToUpgrade, test } from "./support/fixtures";
 
 describe("classic account quantum audit", { tags: ["audit"] }, () => {
   test("rejects a non-G address input with a persistent inline field error", async ({
@@ -6,7 +6,7 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
     screen,
   }) => {
     await createWallet(app, screen);
-    await navigatePrimary(screen, "Upgrade");
+    await navigateToUpgrade(screen);
 
     const addressInput = screen.getByLabel("Classic Stellar address (G…)");
     await addressInput.fill("not-a-g-address");
@@ -26,7 +26,7 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
     services,
   }) => {
     await createWallet(app, screen);
-    await navigatePrimary(screen, "Upgrade");
+    await navigateToUpgrade(screen);
 
     await screen.getByLabel("Classic Stellar address (G…)").fill(services.turq.exposedClassicG);
     await screen.getByRole("button", "Check account").tap();

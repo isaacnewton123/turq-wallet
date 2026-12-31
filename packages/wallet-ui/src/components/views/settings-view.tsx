@@ -27,13 +27,7 @@ import { PasswordInput } from "../password-input";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
-import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
-
-const THEME_OPTIONS: ReadonlyArray<{ value: TurqThemePreference; label: string }> = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+import { THEME_OPTIONS, useTurqTheme } from "../theme-toggle";
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 5, label: "5m" },
@@ -55,6 +49,7 @@ function isValidHttpUrl(raw: string): boolean {
 
 export function SettingsView() {
   const navigation = usePlatformNavigation();
+  const { Link } = navigation;
   const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
@@ -383,6 +378,23 @@ export function SettingsView() {
               onChange: () => setTheme(opt.value),
             }))}
           />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-ink">Classic account upgrade</h2>
+            <p className="text-xs text-muted">
+              Check a classic Stellar G… account for Ed25519 exposure and migration steps.
+            </p>
+          </div>
+          <Link
+            href="/audit"
+            data-testid="settings-upgrade-link"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Upgrade
+          </Link>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">

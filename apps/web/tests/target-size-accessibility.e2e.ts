@@ -2,7 +2,7 @@ import {
   createWallet,
   describe,
   expect,
-  navigatePrimary,
+  navigateToUpgrade,
   openAccountMenu,
   test,
 } from "./support/fixtures";
@@ -221,7 +221,7 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
 
     // 1. /audit — verify quick-check preset buttons and full-page controls on desktop and mobile
     await browser.setViewport({ width: 1280, height: 800 });
-    await navigatePrimary(screen, "Upgrade");
+    await navigateToUpgrade(screen);
     await screen.getByRole("button", "Check account").waitFor();
     await screen.getByRole("button", /USDC Issuer/i).waitFor();
 

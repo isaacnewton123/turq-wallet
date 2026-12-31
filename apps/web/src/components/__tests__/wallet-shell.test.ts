@@ -197,4 +197,26 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     expect(reviewHtml).toContain("mock-full-pause-approval");
     expect(reviewHtml).toContain('hidden=""');
   });
+
+  it("renders four everyday navigation tabs at md breakpoint, grid-cols-4 bottom nav, and prominent Receive action", () => {
+    mockPathname = "/explore";
+    mockWalletState = baseWalletState({ status: "unlocked" });
+
+    const html = renderShell(React.createElement("div", null, "APPS_CONTENT"));
+
+    expect(html).toContain("Wallet");
+    expect(html).toContain("Send");
+    expect(html).toContain("Apps");
+    expect(html).toContain("Assistants");
+    expect(html).toContain('data-tour="nav-explore"');
+    expect(html).toContain('data-tour="nav-agents"');
+    expect(html).toContain('data-testid="shell-receive-btn"');
+    expect(html).toContain("Receive");
+    expect(html).toContain("grid-cols-4");
+    expect(html).not.toContain("grid-cols-5");
+    expect(html).toContain("md:flex");
+    expect(html).toContain("md:hidden");
+    expect(html).toContain("md:pb-14");
+    expect(html).toContain('data-testid="menu-upgrade-link"');
+  });
 });

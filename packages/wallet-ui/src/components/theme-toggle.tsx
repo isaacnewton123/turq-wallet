@@ -1,10 +1,16 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
+import { SegmentedControl } from "./segmented-control";
 
 export type TurqTheme = "dark" | "light";
 export type TurqThemePreference = "system" | "light" | "dark";
+
+export const THEME_OPTIONS: ReadonlyArray<{ value: TurqThemePreference; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 export interface TurqThemeStoreOptions {
   storageKey?: string;
@@ -243,25 +249,31 @@ export function useTurqTheme(options?: TurqThemeStoreOptions): {
   return { theme, preference, systemTheme, toggleTheme, setTheme };
 }
 
-export function ThemeToggle({ className = "" }: { className?: string }) {
-  const { theme, toggleTheme } = useTurqTheme();
-  const isDark = theme === "dark";
+export function ThemeToggle({
+  className = "",
+  testIdPrefix = "theme-toggle",
+}: {
+  className?: string;
+  testIdPrefix?: string;
+}) {
+  const { preference, systemTheme, setTheme } = useTurqTheme();
+  const groupName = useId();
 
   return (
-    <button
-      id="theme-toggle"
-      type="button"
-      onClick={toggleTheme}
-      aria-label="Dark mode"
-      aria-pressed={isDark}
-      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 ease-out hover:bg-container-high hover:text-ink sm:h-9 sm:w-9 ${className}`}
-    >
-      {isDark ? (
-        <Sun className="h-4 w-4" aria-hidden="true" />
-      ) : (
-        <Moon className="h-4 w-4" aria-hidden="true" />
-      )}
-    </button>
+    <SegmentedControl
+      variant="radio"
+      name={groupName}
+      legend="Appearance theme"
+      className={`inline-flex gap-0.5 rounded-full p-0.5 ${className}`.trim()}
+      itemClassName="px-2 py-1 text-caption font-semibold sm:px-2.5 sm:text-xs"
+      items={THEME_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        checked: preference === opt.value,
+        dataTestId: `${testIdPrefix}-${opt.value}`,
+        inputAriaLabel: opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label,
+        onChange: () => setTheme(opt.value),
+      }))}
+    />
   );
 }

@@ -59,6 +59,12 @@
     overscroll-behavior: contain;
   }
 
+  [popover].turq-account-menu-popover {
+    max-height: calc(100dvh - 4.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   @supports (position-area: block-end) {
     .turq-account-menu-trigger {
       anchor-name: --turq-account-menu-trigger;
