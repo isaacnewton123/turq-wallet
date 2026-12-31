@@ -233,10 +233,10 @@ export function ReviewTwoButtonFooter({
         disabled={cancelDisabled}
         className={fluidButtonClassName(
           "lg-to-xl-wallet",
-          "rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40",
+          "min-w-0 rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40",
         )}
       >
-        {cancelLabel}
+        <span className="min-w-0 whitespace-normal break-words text-center">{cancelLabel}</span>
       </button>
       <button
         type={confirmForm ? "submit" : "button"}
@@ -246,7 +246,7 @@ export function ReviewTwoButtonFooter({
         disabled={confirmDisabled}
         className={fluidButtonClassName(
           "lg-to-xl-wallet",
-          `gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+          `min-w-0 gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
             confirmDanger
               ? "bg-danger-container text-on-danger-container"
               : "bg-primary text-on-primary"
@@ -257,7 +257,7 @@ export function ReviewTwoButtonFooter({
           className="h-3.5 w-3.5 shrink-0 @sm/wallet:h-4 @sm/wallet:w-4"
           aria-hidden="true"
         />
-        <span className="truncate">{confirmLabel}</span>
+        <span className="min-w-0 whitespace-normal break-words text-center">{confirmLabel}</span>
       </button>
     </div>
   );

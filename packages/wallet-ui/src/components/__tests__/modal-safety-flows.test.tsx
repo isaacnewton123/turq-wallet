@@ -858,10 +858,7 @@ describe("Modal safety flows & guided key rotation", () => {
   it("SettingsView ResetWalletModal 'View recovery phrase' shortcut closes modal, scrolls to heading, and focuses password input", async () => {
     const dom = mountDom();
     const adapter = createModalAdapter();
-    const wallet = createWalletTestSlices({
-      ...BASE_WALLET_OVERRIDES,
-      status: "unlocked",
-    });
+    const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, status: "unlocked" });
 
     await act(async () => {
       dom.root.render(

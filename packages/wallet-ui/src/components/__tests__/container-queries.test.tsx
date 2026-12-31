@@ -329,7 +329,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     expect(recoveryDialogTag).not.toContain("@sm/dialog:");
     expect(recoveryDialogTag).not.toContain("p-5");
     expect(recoveryHtml).toContain("p-5 @sm/dialog:p-7");
-    expect(recoveryHtml).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(recoveryHtml).toContain("grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]");
     expect(recoveryHtml).toContain("@sm/dialog:px-2.5");
     const recoveryInnerHtml = recoveryHtml.replace(recoveryDialogTag, "");
     expect(recoveryInnerHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
@@ -348,7 +348,10 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       "utf8",
     );
 
-    expect(recoveryPhraseGridSource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(recoveryPhraseGridSource).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]",
+    );
+    expect(recoveryPhraseGridSource).toContain("@sm/dialog:px-2.5");
 
     expect(keyRotationSource).toContain("sm:w-[calc(100dvw-2rem)]");
     expect(keyRotationSource).toContain('responsiveMode="dialog"');

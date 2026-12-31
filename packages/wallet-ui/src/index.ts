@@ -150,6 +150,11 @@ export { OnboardingStudio } from "./components/onboarding-studio";
 export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
 export {
+  RecoveryPhraseGrid,
+  type RecoveryPhraseGridProps,
+  type RecoveryPhraseGridResponsiveMode,
+} from "./components/recovery-phrase-grid";
+export {
   DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS,
   RecoveryPhraseModal,
   type RecoveryPhraseModalProps,
