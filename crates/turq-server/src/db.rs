@@ -1407,28 +1407,6 @@ impl TurqDb {
         validate_transfer_policy(policy, &input)
     }
 
-    /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
-    pub async fn evaluate_transfer_under_lock(
-        &self,
-        token_id: &str,
-        recipient: &str,
-        amount_stroops: StroopAmount,
-        is_regulated_asset: bool,
-        now: DateTime<Utc>,
-    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
-        let (c_address, policy) = self
-            .load_policy_guardrails_with_wallet(token_id, now)
-            .await?;
-        self.evaluate_transfer_with_policy(
-            &c_address,
-            &policy,
-            recipient,
-            amount_stroops,
-            is_regulated_asset,
-        )
-        .await
-    }
-
     /// Evaluates contract-call guardrails against an already-loaded `PolicyGuardrails` snapshot.
     pub fn evaluate_contract_call_with_policy(
         policy: &PolicyGuardrails,
@@ -3047,21 +3025,25 @@ mod tests {
 
         let now = Utc::now();
         let amount = StroopAmount(100_000);
+        let policy = db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .expect("load policy");
 
         let known_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, known_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, known_recipient, amount, false)
             .await
             .expect("evaluate known recipient");
         assert!(!known_flags.contains(&RiskFlag::NewRecipient));
 
         let unsettled_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, unsettled_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, unsettled_recipient, amount, false)
             .await
             .expect("evaluate unsettled recipient");
         assert!(unsettled_flags.contains(&RiskFlag::NewRecipient));
 
         let unknown_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, unknown_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, unknown_recipient, amount, false)
             .await
             .expect("evaluate unknown recipient");
         assert!(unknown_flags.contains(&RiskFlag::NewRecipient));
@@ -3230,7 +3212,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluate_transfer_with_policy_matches_under_lock_for_all_states() {
+    async fn evaluate_transfer_with_policy_covers_all_states() {
         let db = TurqDb::connect(":memory:").await.expect("connect memory");
         let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
         let known_recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -3287,15 +3269,6 @@ mod tests {
             .expect("load policy");
 
         // 1. Known recipient, non-regulated asset
-        let expected_known = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_known = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3305,19 +3278,9 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_known, expected_known);
         assert_eq!(actual_known, Ok(vec![]));
 
         // 2. Unknown recipient, non-regulated asset
-        let expected_unknown = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                unknown_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_unknown = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3327,19 +3290,9 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_unknown, expected_unknown);
         assert_eq!(actual_unknown, Ok(vec![RiskFlag::NewRecipient]));
 
         // 3. Regulated asset (both known and unknown recipients)
-        let expected_regulated_known = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                true,
-                now,
-            )
-            .await;
         let actual_regulated_known = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3349,21 +3302,11 @@ mod tests {
                 true,
             )
             .await;
-        assert_eq!(actual_regulated_known, expected_regulated_known);
         assert_eq!(
             actual_regulated_known,
             Ok(vec![RiskFlag::RegulatedAssetFlag])
         );
 
-        let expected_regulated_unknown = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                unknown_recipient,
-                StroopAmount(10_000_000),
-                true,
-                now,
-            )
-            .await;
         let actual_regulated_unknown = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3373,7 +3316,6 @@ mod tests {
                 true,
             )
             .await;
-        assert_eq!(actual_regulated_unknown, expected_regulated_unknown);
         assert_eq!(
             actual_regulated_unknown,
             Ok(vec![RiskFlag::NewRecipient, RiskFlag::RegulatedAssetFlag])
@@ -3404,15 +3346,6 @@ mod tests {
             .load_policy_guardrails(&token.token_id, now)
             .await
             .expect("load policy after pending approval");
-        let expected_daily_exceeded = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(50_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_daily_exceeded = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3422,7 +3355,6 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_daily_exceeded, expected_daily_exceeded);
         assert_eq!(
             actual_daily_exceeded,
             Err(McpErrorCode::PolicyLimitExceeded)
@@ -3436,15 +3368,6 @@ mod tests {
             .load_policy_guardrails(&token.token_id, now)
             .await
             .expect("load frozen policy");
-        let expected_frozen = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_frozen = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3454,7 +3377,6 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_frozen, expected_frozen);
         assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
     }
 }
