@@ -109,20 +109,16 @@ pub async fn resolve_active_wallet_pk(
     }
 }
 
-/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
-/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
-/// caller-supplied public key to overwrite existing state.
-pub async fn sync_deployed_wallet_pk(
+/// Syncs a deployed Smart Account's SQLite row from a pre-fetched authoritative on-chain
+/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), guarded by the caller's
+/// pre-RPC `pk_sync_generation` snapshot so stale reads never overwrite a concurrently
+/// rotated key.
+pub async fn sync_deployed_wallet_pk_from_onchain(
     db: &TurqDb,
-    rpc: &StellarRpcClient,
     c_address: &str,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    let start_gen = db.pk_sync_generation(c_address);
-    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
-        AppError::UpstreamRpc(format!(
-            "deployed smart account {c_address} is missing on-chain OwnerPk"
-        ))
-    })?;
+    onchain_pk: &[u8; ML_DSA_65_PK_LEN],
+    start_gen: u64,
+) -> Result<(), AppError> {
     let onchain_pk_hex = hex::encode(onchain_pk);
 
     let sync_lock = db.pk_sync_lock(c_address).await;
@@ -137,6 +133,25 @@ pub async fn sync_deployed_wallet_pk(
             db.upsert_wallet(c_address, &onchain_pk_hex).await?;
         }
     }
+
+    Ok(())
+}
+
+/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
+/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
+/// caller-supplied public key to overwrite existing state.
+pub async fn sync_deployed_wallet_pk(
+    db: &TurqDb,
+    rpc: &StellarRpcClient,
+    c_address: &str,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let start_gen = db.pk_sync_generation(c_address);
+    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
+        AppError::UpstreamRpc(format!(
+            "deployed smart account {c_address} is missing on-chain OwnerPk"
+        ))
+    })?;
+    sync_deployed_wallet_pk_from_onchain(db, c_address, &onchain_pk, start_gen).await?;
 
     Ok(onchain_pk)
 }
@@ -277,66 +292,28 @@ fn decode_ml_dsa_signature(encoded: &str) -> Result<[u8; ML_DSA_65_SIG_LEN], App
     })
 }
 
-enum MlDsaPkDecodeError {
-    InvalidHex,
-    InvalidLength,
-    AllZeros,
-}
-
-fn decode_ml_dsa_pk_hex_inner(
-    hex_str: &str,
-    reject_all_zeros: bool,
-) -> Result<[u8; ML_DSA_65_PK_LEN], MlDsaPkDecodeError> {
-    let bytes = hex::decode(hex_str.trim()).map_err(|_| MlDsaPkDecodeError::InvalidHex)?;
-    let arr: [u8; ML_DSA_65_PK_LEN] = bytes
-        .try_into()
-        .map_err(|_| MlDsaPkDecodeError::InvalidLength)?;
-    if reject_all_zeros && arr.iter().all(|&b| b == 0) {
-        return Err(MlDsaPkDecodeError::AllZeros);
-    }
-    Ok(arr)
-}
-
 /// Decodes a user-supplied hex ML-DSA-65 public key for `field_name`, rejecting all-zero keys
 /// with HTTP 400.
 pub(crate) fn decode_user_ml_dsa_pk_hex_for_field(
     hex_str: &str,
     field_name: &str,
 ) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    decode_ml_dsa_pk_hex_inner(hex_str, true).map_err(|err| match err {
-        MlDsaPkDecodeError::InvalidHex => {
-            AppError::invalid_input(format!("{field_name} must be valid hex"))
-        }
-        MlDsaPkDecodeError::InvalidLength => {
-            AppError::invalid_input(format!("{field_name} must decode to exactly 1,952 bytes"))
-        }
-        MlDsaPkDecodeError::AllZeros => {
-            AppError::invalid_input("ML-DSA-65 public key must not be all zeros")
-        }
-    })
+    let bytes = hex::decode(hex_str.trim())
+        .map_err(|_| AppError::invalid_input(format!("{field_name} must be valid hex")))?;
+    let arr: [u8; ML_DSA_65_PK_LEN] = bytes.try_into().map_err(|_| {
+        AppError::invalid_input(format!("{field_name} must decode to exactly 1,952 bytes"))
+    })?;
+    if arr.iter().all(|&b| b == 0) {
+        return Err(AppError::invalid_input(
+            "ML-DSA-65 public key must not be all zeros",
+        ));
+    }
+    Ok(arr)
 }
 
 /// Decodes a user-supplied hex ML-DSA-65 public key, rejecting all-zero keys with HTTP 400.
 pub(crate) fn decode_user_ml_dsa_pk_hex(hex_str: &str) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
     decode_user_ml_dsa_pk_hex_for_field(hex_str, "ml_dsa_public_key_hex")
-}
-
-/// Decodes a persisted hex ML-DSA-65 public key from SQLite, mapping corruption to HTTP 500.
-#[cfg(test)]
-pub(crate) fn decode_stored_ml_dsa_pk_hex(
-    hex_str: &str,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    decode_ml_dsa_pk_hex_inner(hex_str, false).map_err(|err| match err {
-        MlDsaPkDecodeError::InvalidHex => {
-            AppError::Internal("corrupt stored ml_dsa_pk_hex".to_owned())
-        }
-        MlDsaPkDecodeError::InvalidLength => {
-            AppError::Internal("corrupt stored ml_dsa_pk length".to_owned())
-        }
-        MlDsaPkDecodeError::AllZeros => {
-            AppError::Internal("corrupt stored ml_dsa_pk (all zeros)".to_owned())
-        }
-    })
 }
 
 #[cfg(test)]
@@ -370,27 +347,6 @@ mod tests {
                 "expected INVALID_INPUT BadRequest, got {err:?}"
             );
             assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
-        }
-    }
-
-    #[test]
-    fn decode_stored_ml_dsa_pk_hex_maps_corruption_to_internal_error() {
-        let raw = [0xABu8; ML_DSA_65_PK_LEN];
-        assert_eq!(decode_stored_ml_dsa_pk_hex(&hex::encode(raw)).unwrap(), raw);
-
-        for corrupt in [
-            "zzzz".to_owned(),
-            hex::encode([0xABu8; ML_DSA_65_PK_LEN - 1]),
-        ] {
-            let err = decode_stored_ml_dsa_pk_hex(&corrupt).unwrap_err();
-            assert!(
-                matches!(err, AppError::Internal(_)),
-                "expected Internal error, got {err:?}"
-            );
-            assert_eq!(
-                err.into_response().status(),
-                StatusCode::INTERNAL_SERVER_ERROR
-            );
         }
     }
 }

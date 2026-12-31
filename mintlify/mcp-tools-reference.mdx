@@ -106,6 +106,12 @@ Lists curated Stellar ecosystem and live Testnet Soroban applications with execu
 
 Validates token policy caps, runs **Recording Mode** simulation on Soroban RPC for SEP-41 `transfer`, attaches deterministic `risk_flags`, queues a `PENDING_APPROVAL` item, and returns an `approval_url`. Never broadcasts autonomously.
 
+Server-side policy enforcement on `turq_propose_transfer`:
+- Blocks self-calls targeting the bound `wallet_c_address` (`asset_sac == wallet_c_address`, returning `CONTRACT_NOT_ALLOWLISTED`).
+- Enforces `allowed_contracts` on `asset_sac` (`CONTRACT_NOT_ALLOWLISTED`), `allowed_recipients` (`RECIPIENT_NOT_ALLOWLISTED`), and `per_tx_limit_stroops` / rolling 24h `daily_limit_stroops` (`POLICY_LIMIT_EXCEEDED`).
+- Runs strict leaf-SAC validation (`validate_recorded_transfer_auth_entries`) on Recording Mode output, requiring exactly one direct address `SorobanAuthorizationEntry` for `wallet_c_address`, zero `sub_invocations`, matching `asset_sac`, method `transfer`, and exact `(wallet, recipient, amount)` arguments (`CONTRACT_NOT_ALLOWLISTED` / `INVALID_INPUT`).
+- Attaches `UNVERIFIED_CONTRACT` when `asset_sac` is not in Turq's verified contract directory (alongside `NEW_RECIPIENT`, `LARGE_AMOUNT`, `HIGH_DAILY_UTILIZATION`, and `REGULATED_ASSET_FLAG`).
+
 <ParamField body="recipient" type="string" required>
   Destination `G...` classic account or `C...` contract address.
 </ParamField>
@@ -135,7 +141,7 @@ Validates token policy caps, runs **Recording Mode** simulation on Soroban RPC f
   "approval_url": "https://app.turqwallet.xyz/approve/apr_01JY...",
   "risk_flags": ["NEW_RECIPIENT"],
   "expires_at": "2026-12-18T11:30:00Z",
-  "summary": "Transfer 2.5000000 XLM to G..."
+  "summary": "Transfer 2.5000000 XLM from C... to G..."
 }
 ```
 </CodeGroup>
@@ -158,7 +164,7 @@ Server-side policy enforcement on `turq_propose_contract_call`:
   Target Soroban `C...` contract address.
 </ParamField>
 <ParamField body="method" type="string" required>
-  Exported Soroban contract function name (e.g., `attest`, `deposit`, `withdraw`).
+  Exported Soroban contract function name (e.g., `deposit`, `withdraw`, `attest`).
 </ParamField>
 <ParamField body="args" type="object[]">
   Ordered typed arguments (`{"type": "address" | "i128" | "u128" | "i64" | "u64" | "i32" | "u32" | "bool" | "symbol" | "string" | "bytesN32" | "bytes_n_32" | "bytes" | "void" | "vec", "value": ...}`). Enforces ScVal bounds: up to `16` top-level arguments, max nesting depth `8`, max `vec` length `128`, and `256` total encoded argument nodes.
@@ -222,7 +228,7 @@ Returns recent queued proposals, owner approvals, rejections, and settled Testne
 | `WALLET_FROZEN` | Emergency pause is active; all proposals are blocked |
 | `INSUFFICIENT_SCOPE` | Token lacks the permission scope required by the invoked tool |
 | `POLICY_LIMIT_EXCEEDED` | Amount exceeds `per_tx_limit_stroops` or remaining `daily_limit_stroops` |
-| `RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED` | Destination or target contract is absent from non-empty allowlists |
+| `RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED` | Destination or target/nested contract (`asset_sac` or `contract_id`) is absent from non-empty allowlists, mismatches `asset_sac`, or targets the bound `wallet_c_address` (self-call) |
 | `SIMULATION_FAILED` | Stellar Soroban RPC Recording Mode simulation rejected the transaction |
 | `NOT_FOUND` | Requested `approval_id` does not exist for this wallet |
 | `ADMIN_PROOF_REPLAYED` | Single-use administrative proof nonce was already used |

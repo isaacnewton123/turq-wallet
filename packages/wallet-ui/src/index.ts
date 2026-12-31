@@ -102,6 +102,11 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
+export {
+  ScrollableRegion,
+  type ScrollableRegionElement,
+  type ScrollableRegionProps,
+} from "./components/scrollable-region";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   SorobanAuthReviewRows,
@@ -125,6 +130,7 @@ export {
   useTurqTheme,
   type TurqTheme,
   type TurqThemePreference,
+  type TurqThemeStoreOptions,
 } from "./components/theme-toggle";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
@@ -165,6 +171,8 @@ export {
   type UseRovingTablistOptions,
 } from "./lib/a11y-controls";
 
+export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
+
 export {
   DEFAULT_POPOVER_GAP_PX,
   DEFAULT_POPOVER_VIEWPORT_PADDING_PX,
@@ -183,6 +191,7 @@ export {
   type FallbackWindowLike,
   type PopoverRectLike,
   type PopoverViewportLike,
+  type ShowNativePopoverOptions,
 } from "./lib/popover-position";
 
 export {

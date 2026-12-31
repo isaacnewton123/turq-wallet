@@ -154,17 +154,8 @@ impl AppState {
                                 .result_xdr
                                 .unwrap_or_else(|| "no resultXdr".to_owned())
                         );
-                        let updated = self
-                            .db
-                            .transition_approval(
-                                &current.approval_id,
-                                ApprovalStatus::FailedOnchain,
-                                Some(tx_hash.clone()),
-                                Some(msg),
-                                "system",
-                            )
+                        self.mark_recovery_failed_onchain(&current.approval_id, &tx_hash, msg)
                             .await?;
-                        self.emit_approval_event(&updated);
                         tracing::warn!(
                             approval_id = %current.approval_id,
                             tx_hash = %tx_hash,
@@ -178,17 +169,8 @@ impl AppState {
                             "submission interrupted by server restart; transaction {tx_hash} status was {}",
                             tx_res.status
                         );
-                        let updated = self
-                            .db
-                            .transition_approval(
-                                &current.approval_id,
-                                ApprovalStatus::FailedOnchain,
-                                Some(tx_hash.clone()),
-                                Some(msg),
-                                "system",
-                            )
+                        self.mark_recovery_failed_onchain(&current.approval_id, &tx_hash, msg)
                             .await?;
-                        self.emit_approval_event(&updated);
                         tracing::warn!(
                             approval_id = %current.approval_id,
                             tx_hash = %tx_hash,
@@ -200,17 +182,8 @@ impl AppState {
                         let msg = format!(
                             "submission interrupted by server restart; unable to verify transaction {tx_hash} ({err})"
                         );
-                        let updated = self
-                            .db
-                            .transition_approval(
-                                &current.approval_id,
-                                ApprovalStatus::FailedOnchain,
-                                Some(tx_hash.clone()),
-                                Some(msg),
-                                "system",
-                            )
+                        self.mark_recovery_failed_onchain(&current.approval_id, &tx_hash, msg)
                             .await?;
-                        self.emit_approval_event(&updated);
                         tracing::warn!(
                             approval_id = %current.approval_id,
                             tx_hash = %tx_hash,
@@ -282,6 +255,26 @@ impl AppState {
             recovered += 1;
         }
         Ok(recovered)
+    }
+
+    async fn mark_recovery_failed_onchain(
+        &self,
+        approval_id: &str,
+        tx_hash: &str,
+        error_message: String,
+    ) -> Result<(), AppError> {
+        let updated = self
+            .db
+            .transition_approval(
+                approval_id,
+                ApprovalStatus::FailedOnchain,
+                Some(tx_hash.to_owned()),
+                Some(error_message),
+                "system",
+            )
+            .await?;
+        self.emit_approval_event(&updated);
+        Ok(())
     }
 
     /// Emits a real-time SSE approval lifecycle event to subscribed browser tabs.
@@ -1777,5 +1770,246 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.0, McpErrorCode::InvalidInput);
+    }
+
+    async fn spawn_mock_get_tx_rpc(
+        handler: impl Fn(String) -> serde_json::Value + Send + Sync + 'static,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use axum::{routing::post, Json, Router};
+
+        let handler = Arc::new(handler);
+        let app = Router::new().route(
+            "/",
+            post(move |Json(req): Json<serde_json::Value>| {
+                let handler = Arc::clone(&handler);
+                async move {
+                    let hash = req["params"]["hash"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    Json(handler(hash))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock rpc");
+        let addr = listener.local_addr().expect("mock rpc addr");
+        let task = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve mock rpc");
+        });
+        (format!("http://{addr}"), task)
+    }
+
+    async fn make_recovery_test_state(rpc_url: String) -> (Arc<AppState>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = ServerConfig {
+            db_path: ":memory:".to_owned(),
+            relayer_key_path: dir.path().join("relayer.key"),
+            stellar_rpc_url: rpc_url,
+            friendbot_url: None,
+            ..ServerConfig::default()
+        };
+        let state = AppState::initialize(config)
+            .await
+            .expect("init test AppState");
+        (state, dir)
+    }
+
+    async fn seed_submitting_approval(
+        state: &AppState,
+        wallet: &str,
+        token_id: &str,
+        tx_hash: &str,
+    ) -> String {
+        let rec = state
+            .db
+            .insert_approval(NewApprovalParams {
+                c_address: wallet.to_owned(),
+                token_id: token_id.to_owned(),
+                kind: ApprovalKind::Transfer,
+                asset_or_contract: NATIVE_XLM_SAC_TESTNET.to_owned(),
+                method: "transfer".to_owned(),
+                recipient: Some(c_addr(99)),
+                amount_stroops: StroopAmount(10_000_000),
+                args_json: json!({}),
+                unsigned_xdr: "AAAA".to_owned(),
+                risk_flags: Vec::new(),
+                summary: "Transfer 1 XLM".to_owned(),
+                ttl_secs: 600,
+            })
+            .await
+            .expect("insert approval");
+        state
+            .db
+            .transition_approval(
+                &rec.approval_id,
+                ApprovalStatus::Submitting,
+                Some(tx_hash.to_owned()),
+                None,
+                "owner",
+            )
+            .await
+            .expect("transition to submitting");
+        rec.approval_id
+    }
+
+    #[tokio::test]
+    async fn recover_submitting_approvals_handles_all_failed_onchain_branches() {
+        use std::collections::HashMap;
+        use turq_types::TokenScope;
+
+        use crate::db::NewScopedTokenParams;
+
+        let (rpc_url, rpc_task) = spawn_mock_get_tx_rpc(|hash| match hash.as_str() {
+            "tx_failed_with_xdr" => json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "status": "FAILED",
+                    "resultXdr": "AAAA/////w=="
+                }
+            }),
+            "tx_failed_no_xdr" => json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "status": "FAILED"
+                }
+            }),
+            "tx_not_found" => json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "status": "NOT_FOUND"
+                }
+            }),
+            "tx_rpc_err" => json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {
+                    "code": -32000,
+                    "message": "rpc backend unavailable"
+                }
+            }),
+            other => panic!("unexpected tx hash queried: {other}"),
+        })
+        .await;
+
+        let (state, _dir) = make_recovery_test_state(rpc_url).await;
+        let wallet = c_addr(55);
+        state
+            .db
+            .upsert_wallet(&wallet, &"ab".repeat(turq_crypto::ML_DSA_65_PK_LEN))
+            .await
+            .expect("upsert wallet");
+        let token = state
+            .db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: wallet.clone(),
+                    label: "recovery-test".to_owned(),
+                    scopes: vec![TokenScope::ProposeTransfer],
+                    per_tx_limit_stroops: StroopAmount(50_000_000),
+                    daily_limit_stroops: StroopAmount(100_000_000),
+                    allowed_recipients: Vec::new(),
+                    allowed_contracts: Vec::new(),
+                    ttl_seconds: 3600,
+                },
+                &"11".repeat(32),
+            )
+            .await
+            .expect("create scoped token");
+
+        let id_failed_xdr =
+            seed_submitting_approval(&state, &wallet, &token.token_id, "tx_failed_with_xdr").await;
+        let id_failed_no_xdr =
+            seed_submitting_approval(&state, &wallet, &token.token_id, "tx_failed_no_xdr").await;
+        let id_not_found =
+            seed_submitting_approval(&state, &wallet, &token.token_id, "tx_not_found").await;
+        let id_rpc_err =
+            seed_submitting_approval(&state, &wallet, &token.token_id, "tx_rpc_err").await;
+
+        let mut sse_rx = state.sse_tx.subscribe();
+        let recovered = state
+            .recover_submitting_approvals()
+            .await
+            .expect("recover submitting approvals");
+        assert_eq!(recovered, 4);
+
+        let mut events = HashMap::new();
+        for _ in 0..4 {
+            let ev = sse_rx.try_recv().expect("expected SSE event");
+            events.insert(ev.approval_id.clone(), ev);
+        }
+
+        // 1a. FAILED with resultXdr
+        let rec = state
+            .db
+            .get_approval(&id_failed_xdr)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(rec.tx_hash.as_deref(), Some("tx_failed_with_xdr"));
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("recovered failed on-chain transaction tx_failed_with_xdr (AAAA/////w==)")
+        );
+        let ev = events.get(&id_failed_xdr).expect("sse for failed_xdr");
+        assert_eq!(ev.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(ev.tx_hash.as_deref(), Some("tx_failed_with_xdr"));
+
+        // 1b. FAILED without resultXdr
+        let rec = state
+            .db
+            .get_approval(&id_failed_no_xdr)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(rec.tx_hash.as_deref(), Some("tx_failed_no_xdr"));
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("recovered failed on-chain transaction tx_failed_no_xdr (no resultXdr)")
+        );
+        let ev = events
+            .get(&id_failed_no_xdr)
+            .expect("sse for failed_no_xdr");
+        assert_eq!(ev.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(ev.tx_hash.as_deref(), Some("tx_failed_no_xdr"));
+
+        // 2. Non-terminal status (NOT_FOUND)
+        let rec = state.db.get_approval(&id_not_found).await.unwrap().unwrap();
+        assert_eq!(rec.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(rec.tx_hash.as_deref(), Some("tx_not_found"));
+        assert_eq!(
+            rec.error_message.as_deref(),
+            Some("submission interrupted by server restart; transaction tx_not_found status was NOT_FOUND")
+        );
+        let ev = events.get(&id_not_found).expect("sse for not_found");
+        assert_eq!(ev.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(ev.tx_hash.as_deref(), Some("tx_not_found"));
+
+        // 3. RPC error
+        let rec = state.db.get_approval(&id_rpc_err).await.unwrap().unwrap();
+        assert_eq!(rec.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(rec.tx_hash.as_deref(), Some("tx_rpc_err"));
+        let err_msg = rec.error_message.as_deref().expect("rpc error message");
+        assert!(
+            err_msg.starts_with(
+                "submission interrupted by server restart; unable to verify transaction tx_rpc_err ("
+            ),
+            "unexpected error_message: {err_msg}"
+        );
+        assert!(
+            err_msg.contains("rpc backend unavailable"),
+            "unexpected error_message: {err_msg}"
+        );
+        let ev = events.get(&id_rpc_err).expect("sse for rpc_err");
+        assert_eq!(ev.status, ApprovalStatus::FailedOnchain);
+        assert_eq!(ev.tx_hash.as_deref(), Some("tx_rpc_err"));
+
+        rpc_task.abort();
     }
 }

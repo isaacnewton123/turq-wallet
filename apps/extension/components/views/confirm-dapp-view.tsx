@@ -1,5 +1,5 @@
 import { CheckCircle2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useWallet } from "@turq/wallet-ui/context/wallet-context";
 import {
   DappApprovalReview,
@@ -8,6 +8,7 @@ import {
 } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
+import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getPendingDappRequest, resolvePendingDappRequest } from "@/lib/extension-bridge";
@@ -123,18 +124,21 @@ export function ConfirmDappView({
       ? errorMsg
       : "Missing approval request identifier.";
 
+  let view: ReactNode;
+
   if (effectiveLoading) {
-    return (
+    view = (
       <FullReviewScaffold headerLabel="Wallet Review" title="Loading request…">
-        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted">
+        <div
+          aria-hidden="true"
+          className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted"
+        >
           Preparing approval details…
         </div>
       </FullReviewScaffold>
     );
-  }
-
-  if (effectiveErrorMsg || !request || !normalizedRequest) {
-    return (
+  } else if (effectiveErrorMsg || !request || !normalizedRequest) {
+    view = (
       <FullReviewScaffold
         headerLabel="Wallet Review"
         title="Request unavailable"
@@ -151,10 +155,8 @@ export function ConfirmDappView({
         <ReviewErrorBox>{effectiveErrorMsg ?? "Approval request not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
-  }
-
-  if (status !== "unlocked" || !identity) {
-    return (
+  } else if (status !== "unlocked" || !identity) {
+    view = (
       <FullReviewScaffold headerLabel="Wallet Review" title="Unlock your wallet">
         <ReviewInlineGateCard
           status={status}
@@ -163,10 +165,8 @@ export function ConfirmDappView({
         />
       </FullReviewScaffold>
     );
-  }
-
-  if (doneText) {
-    return (
+  } else if (doneText) {
+    view = (
       <FullReviewScaffold
         headerLabel="Wallet Review"
         title={doneText}
@@ -179,19 +179,28 @@ export function ConfirmDappView({
         </div>
       </FullReviewScaffold>
     );
+  } else {
+    view = (
+      <DappApprovalReview
+        request={normalizedRequest}
+        requestingOrigin={request.origin}
+        walletCAddress={identity.c_address}
+        busy={busy}
+        onApprove={() => void handleApprove()}
+        onReject={() => void handleReject()}
+        approveTestId="dapp-confirm-approve-btn"
+        originTestId="dapp-confirm-origin"
+        compact
+      />
+    );
   }
 
   return (
-    <DappApprovalReview
-      request={normalizedRequest}
-      requestingOrigin={request.origin}
-      walletCAddress={identity.c_address}
-      busy={busy}
-      onApprove={() => void handleApprove()}
-      onReject={() => void handleReject()}
-      approveTestId="dapp-confirm-approve-btn"
-      originTestId="dapp-confirm-origin"
-      compact
-    />
+    <>
+      <StatusMessage className="sr-only">
+        {effectiveLoading ? "Preparing approval details…" : null}
+      </StatusMessage>
+      {view}
+    </>
   );
 }

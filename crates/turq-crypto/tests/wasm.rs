@@ -158,4 +158,105 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
             "nonce_wasm_test",
         )
         .is_err());
+
+    // Combined import_and_unlock + single-pass rebind_factory lifecycle.
+    let mut imported = turq_crypto::wasm::WasmUnlockedSigner::import_and_unlock(
+        m.phrase(),
+        "browser-pass",
+        factory,
+        net,
+    )
+    .expect("import_and_unlock");
+    let imported_meta: serde_json::Value =
+        serde_json::from_str(&imported.metadata_json()).expect("parse imported metadata");
+    let imported_vault_json = imported_meta["vault_json"]
+        .as_str()
+        .expect("imported vault_json");
+    assert_eq!(imported_meta["c_address"].as_str(), Some(c_addr.as_str()));
+    assert_eq!(
+        imported_meta["public_key_hex"].as_str(),
+        Some(kp.public_key_hex().as_str())
+    );
+    assert!(imported_meta.get("mnemonic_phrase").is_none());
+
+    let mut imported_signer = imported.take_signer().expect("take_signer once");
+    assert!(imported.take_signer().is_err());
+    assert_eq!(
+        imported_signer
+            .sign_soroban_auth(&payload_hex)
+            .expect("imported sign_soroban_auth"),
+        hex::encode(soroban_sig)
+    );
+    assert_eq!(imported_signer.take_seed().expect("take_seed").len(), 32);
+
+    // Vault produced by import_and_unlock is decryptable by WasmUnlockedSigner::unlock.
+    let mut unlocked_imported =
+        turq_crypto::wasm::WasmUnlockedSigner::unlock(imported_vault_json, "browser-pass")
+            .expect("unlock imported vault");
+    assert_eq!(
+        unlocked_imported
+            .sign_soroban_auth(&payload_hex)
+            .expect("unlocked imported sign_soroban_auth"),
+        hex::encode(soroban_sig)
+    );
+    unlocked_imported.lock();
+
+    // Single-pass factory rebind: abort preserves old c_address, commit updates c_address.
+    let factory_b = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+    let expected_c_addr_b =
+        derive_smart_account_address(factory_b, net, kp.public_key_bytes()).expect("c_address_b");
+    assert!(imported_signer
+        .rebind_factory(imported_vault_json, "wrong-pass", factory_b, net)
+        .is_err());
+
+    let rebound_json = imported_signer
+        .rebind_factory(imported_vault_json, "browser-pass", factory_b, net)
+        .expect("rebind_factory");
+    let rebound_meta: serde_json::Value =
+        serde_json::from_str(&rebound_json).expect("parse rebound metadata");
+    assert_eq!(
+        rebound_meta["c_address"].as_str(),
+        Some(expected_c_addr_b.as_str())
+    );
+    assert!(rebound_meta.get("mnemonic_phrase").is_none());
+
+    // Abort discards staged c_address.
+    imported_signer.abort_rebind();
+    assert!(imported_signer.commit_rebind().is_err());
+    let still_old: serde_json::Value = serde_json::from_str(
+        &imported_signer
+            .public_identity_json()
+            .expect("still old identity"),
+    )
+    .expect("parse still old");
+    assert_eq!(still_old["c_address"].as_str(), Some(c_addr.as_str()));
+
+    // Rebind again and commit.
+    let rebound_json_2 = imported_signer
+        .rebind_factory(imported_vault_json, "browser-pass", factory_b, net)
+        .expect("rebind_factory 2");
+    let rebound_meta_2: serde_json::Value =
+        serde_json::from_str(&rebound_json_2).expect("parse rebound metadata 2");
+    let rebound_vault_json = rebound_meta_2["vault_json"]
+        .as_str()
+        .expect("rebound vault_json");
+    imported_signer.commit_rebind().expect("commit_rebind");
+
+    let updated_id: serde_json::Value = serde_json::from_str(
+        &imported_signer
+            .public_identity_json()
+            .expect("updated identity"),
+    )
+    .expect("parse updated identity");
+    assert_eq!(
+        updated_id["c_address"].as_str(),
+        Some(expected_c_addr_b.as_str())
+    );
+
+    // Rebound vault is decryptable with the same passphrase.
+    let mut unlocked_rebound =
+        turq_crypto::wasm::WasmUnlockedSigner::unlock(rebound_vault_json, "browser-pass")
+            .expect("unlock rebound vault");
+    unlocked_rebound.lock();
+    imported_signer.lock();
 }

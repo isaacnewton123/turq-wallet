@@ -18,6 +18,7 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
+import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -205,150 +206,8 @@ describe("extension accessibility semantics", () => {
   });
 
   it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
-    class FakeNode {
-      nodeType: number;
-      nodeName: string;
-      parentNode: FakeNode | null = null;
-      childNodes: FakeNode[] = [];
-      ownerDocument: FakeDocument;
-      constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-        this.nodeType = nodeType;
-        this.nodeName = nodeName;
-        this.ownerDocument = ownerDocument;
-      }
-      get firstChild(): FakeNode | null {
-        return this.childNodes[0] ?? null;
-      }
-      get lastChild(): FakeNode | null {
-        return this.childNodes[this.childNodes.length - 1] ?? null;
-      }
-      get nextSibling(): FakeNode | null {
-        if (!this.parentNode) return null;
-        const idx = this.parentNode.childNodes.indexOf(this);
-        return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-      }
-      appendChild<T extends FakeNode>(child: T): T {
-        if (child.parentNode) child.parentNode.removeChild(child);
-        child.parentNode = this;
-        this.childNodes.push(child);
-        return child;
-      }
-      removeChild<T extends FakeNode>(child: T): T {
-        const idx = this.childNodes.indexOf(child);
-        if (idx >= 0) {
-          this.childNodes.splice(idx, 1);
-          child.parentNode = null;
-        }
-        return child;
-      }
-      insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-        if (!refNode) return this.appendChild(newNode);
-        if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-        const idx = this.childNodes.indexOf(refNode);
-        if (idx < 0) return this.appendChild(newNode);
-        newNode.parentNode = this;
-        this.childNodes.splice(idx, 0, newNode);
-        return newNode;
-      }
-      addEventListener() {}
-      removeEventListener() {}
-    }
-
-    class FakeText extends FakeNode {
-      nodeValue: string;
-      constructor(value: string, ownerDocument: FakeDocument) {
-        super(3, "#text", ownerDocument);
-        this.nodeValue = value;
-      }
-      get data() {
-        return this.nodeValue;
-      }
-      set data(val: string) {
-        this.nodeValue = String(val);
-      }
-    }
-
-    class FakeElement extends FakeNode {
-      tagName: string;
-      namespaceURI = "http://www.w3.org/1999/xhtml";
-      style: Record<string, string> = {};
-      attributes = new Map<string, string>();
-      constructor(tagName: string, ownerDocument: FakeDocument) {
-        super(1, tagName.toUpperCase(), ownerDocument);
-        this.tagName = tagName.toUpperCase();
-      }
-      setAttribute(name: string, value: string) {
-        this.attributes.set(name, String(value));
-      }
-      getAttribute(name: string) {
-        return this.attributes.get(name) ?? null;
-      }
-      removeAttribute(name: string) {
-        this.attributes.delete(name);
-      }
-      findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
-        const matches: FakeElement[] = [];
-        const walk = (node: FakeNode) => {
-          if (node instanceof FakeElement && predicate(node)) matches.push(node);
-          for (const child of node.childNodes) walk(child);
-        };
-        walk(this);
-        return matches;
-      }
-    }
-
-    class FakeDocument extends FakeNode {
-      documentElement: FakeElement;
-      body: FakeElement;
-      head: FakeElement;
-      defaultView: Record<string, unknown>;
-      constructor(win: Record<string, unknown>) {
-        super(9, "#document", null as unknown as FakeDocument);
-        this.ownerDocument = this;
-        this.defaultView = win;
-        this.documentElement = new FakeElement("html", this);
-        this.head = new FakeElement("head", this);
-        this.body = new FakeElement("body", this);
-        this.documentElement.appendChild(this.head);
-        this.documentElement.appendChild(this.body);
-        this.appendChild(this.documentElement);
-      }
-      createElement(tagName: string) {
-        return new FakeElement(tagName, this);
-      }
-      createElementNS(_ns: string, tagName: string) {
-        return new FakeElement(tagName, this);
-      }
-      createTextNode(text: string) {
-        return new FakeText(text, this);
-      }
-      createComment(text: string) {
-        const node = new FakeText(text, this);
-        node.nodeType = 8;
-        node.nodeName = "#comment";
-        return node;
-      }
-    }
-
-    const win: Record<string, unknown> = {
-      HTMLElement: FakeElement,
-      HTMLIFrameElement: FakeElement,
-      Node: FakeNode,
-      Element: FakeElement,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    const doc = new FakeDocument(win);
-    win.document = doc;
-    const container = doc.createElement("div");
-    doc.body.appendChild(container);
-
-    vi.stubGlobal("window", win);
-    vi.stubGlobal("document", doc);
-    vi.stubGlobal("Node", FakeNode);
-    vi.stubGlobal("Element", FakeElement);
-    vi.stubGlobal("HTMLElement", FakeElement);
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const dom = setupFakeDom();
+    const { container } = dom;
 
     const agentsAdapter = {
       ...mockAdapter,
@@ -403,6 +262,7 @@ describe("extension accessibility semantics", () => {
       await act(async () => {
         root.unmount();
       });
+      dom.cleanup();
     }
   });
 });
