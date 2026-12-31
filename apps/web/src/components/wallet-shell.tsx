@@ -48,7 +48,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-dvh flex-col bg-surface text-ink">
         <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
-          <div className="mx-auto flex h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="mx-auto flex min-h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 py-2 sm:px-6">
             <Link href="/" className="shrink-0">
               <BrandLogo size={28} subtitle="Agent Setup" />
             </Link>

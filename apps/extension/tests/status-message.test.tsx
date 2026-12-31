@@ -391,10 +391,13 @@ describe("StatusMessage", () => {
         el.getAttribute("aria-live") === "polite" &&
         el.getAttribute("aria-atomic") === "true",
     );
-    expect(statusNodes).toHaveLength(1);
+    expect(statusNodes.length).toBe(2);
     const liveNode = statusNodes[0]!;
+    const rejectedStatusNode = statusNodes[1]!;
     expect(liveNode.textContent).toBe("Checking transaction details on Stellar Testnet…");
     expect(liveNode.className).toBe("text-center text-xs text-muted");
+    expect(rejectedStatusNode.className).toBe("sr-only");
+    expect(rejectedStatusNode.textContent).toBe("");
 
     await act(async () => {
       resolveSim({
@@ -407,8 +410,7 @@ describe("StatusMessage", () => {
     });
 
     const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
-    expect(afterNodes).toHaveLength(1);
-    expect(afterNodes[0]).toBe(liveNode);
+    expect(afterNodes).toEqual([liveNode, rejectedStatusNode]);
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
   });
@@ -701,10 +703,13 @@ describe("StatusMessage", () => {
     });
 
     const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
-    expect(afterNodes).toHaveLength(1);
     expect(afterNodes[0]).toBe(liveNode);
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
+    for (const node of afterNodes.slice(1)) {
+      expect(node.className).toBe("sr-only");
+      expect(node.textContent).toBe("");
+    }
     expect(
       env.container.findAll((el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn"),
     ).toHaveLength(1);

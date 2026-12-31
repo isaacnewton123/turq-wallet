@@ -64,11 +64,11 @@ pnpm zip:all
 
 ### Shared Assets & Fonts
 
-The extension bundles its canonical brand logos and variable WOFF2 fonts directly from `packages/wallet-ui/assets/` via WXT hooks in `apps/extension/wxt.config.ts` (edit source files in `packages/wallet-ui/assets/` rather than `.output/`):
+The extension bundles its shared brand logos and variable WOFF2 fonts from `@turq/wallet-ui` via WXT hooks in `apps/extension/wxt.config.ts` (see [`docs/ux-and-design-system.md`](../../docs/ux-and-design-system.md) for the canonical asset inventory, font weight ranges, and shared stylesheet contracts; edit source files in `packages/wallet-ui/assets/` rather than `.output/`):
 
-- **`build:publicAssets` & `prepare:publicPaths` Hooks (`apps/extension/wxt.config.ts`):** Copy the 12 canonical AVIF/WebP/PNG brand logos (`brand/{dark,light}-mode-logo.png`, `-64.png`, `-64.avif`, `-128.avif`, `-64.webp`, `-128.webp`) and 2 variable WOFF2 fonts (`fonts/plus-jakarta-sans-400-normal.woff2` and `fonts/jetbrains-mono-400-normal.woff2`) from `packages/wallet-ui/assets/` — alongside `wasm/turq_crypto_bg.wasm` from `packages/wallet-core/wasm/` — into the extension build output and register them in WXT's public path types.
+- **`build:publicAssets` & `prepare:publicPaths` Hooks (`apps/extension/wxt.config.ts`):** Read canonical brand logo and font paths from `@turq/wallet-ui/asset-manifest` — alongside `wasm/turq_crypto_bg.wasm` from `packages/wallet-core/wasm/` — to copy them into the extension build output and register them in WXT's public path types.
 - **Scoped `web_accessible_resources`:** `apps/extension/wxt.config.ts` exposes only `inpage.js` in `web_accessible_resources` (for `http://*/*` and `https://*/*`), keeping the bundled logos and fonts internal to extension pages.
-- **Shared Font Stylesheet (`apps/extension/assets/globals.css`):** Imports `@turq/wallet-ui/styles/fonts.css` (declaring `@font-face` rules for `Plus Jakarta Sans` `400 700` and `JetBrains Mono` `400 600` served from `/fonts/`) alongside `@turq/wallet-ui/styles/base.css`.
+- **Shared Stylesheets (`apps/extension/assets/globals.css`):** Imports `@turq/wallet-ui/styles/base.css` and `@turq/wallet-ui/styles/fonts.css`.
 
 ### Cutting a Release
 
@@ -120,7 +120,8 @@ Requests from subframes (`frameId !== 0`), opaque `"null"` origins, or mismatche
 ## Security Notes
 
 - Your 24-word mnemonic and ML-DSA-65 signing key stay inside local browser storage encrypted with Argon2id + AES-256-GCM.
-- Unlocked sessions restrict `browser.storage.session` to `TRUSTED_CONTEXTS` (`entrypoints/background.ts`) and seal both the unlock passphrase and the 32-byte ML-DSA-65 seed (`ξ`) in a v2 AAD-bound AES-256-GCM envelope (`lib/session-seal.ts`) in ephemeral session RAM (never persisted to disk), allowing `WasmUnlockedSigner::from_seed()` to hydrate the unlocked signer without re-running Argon2id.
+- Unlocked sessions restrict `browser.storage.session` to `TRUSTED_CONTEXTS` (`entrypoints/background.ts`) and seal both the unlock passphrase and the 32-byte ML-DSA-65 seed (`ξ`) in a v3 AAD-bound AES-256-GCM envelope (`SEALED_SESSION_ENVELOPE_VERSION = 3`, AAD prefix `turq-session:v3|`, rejecting envelopes containing `keyB64`) in `lib/session-seal.ts`. The non-extractable AES-256-GCM `CryptoKey` is persisted in IndexedDB (`turq_session_seal_v1`, store `session_keys`, record `active`) via `createIndexedDbSessionKeyStore()` and cleared via `clearSessionKey()` inside `clearSessionEnvelope()` on explicit lock, auto-lock alarm expiry (`onAlarm`), extension install (`onInstalled`), and browser startup (`onStartup`), allowing `WasmUnlockedSigner::from_seed()` to hydrate the unlocked signer without re-running Argon2id.
+- Extension pages enforce a hardened manifest `content_security_policy.extension_pages` policy (`wxt.config.ts`): `script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none';`.
 - The dApp provider bridge enforces strict `window.postMessage` `event.origin` and `targetOrigin` checks with no `"*"` wildcard fallback (`entrypoints/content.ts`, `entrypoints/inpage.ts`), validates every `TURQ_DAPP_RPC` sender in the background via `resolveValidatedDappSenderOrigin` (`lib/dapp-origin.ts`, `entrypoints/background.ts`, requiring `frameId === 0` and exact `sender.origin === tabOrigin` parity, or returning error `4100`), and scopes `TURQ_DAPP_EVENT` broadcasts exclusively to `{ frameId: 0 }`.
 - Every dApp request and AI assistant proposal requires explicit user confirmation.
 - Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Advanced network & key settings**.

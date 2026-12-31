@@ -614,17 +614,20 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts).toHaveLength(1);
+    expect(initialAlerts.length).toBe(2);
     const alertNode = initialAlerts[0]!;
+    const riskAlertNode = initialAlerts[1]!;
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.textContent).toBe("");
+    expect(riskAlertNode.className).toBe("sr-only");
+    expect(riskAlertNode.textContent).toBe("");
 
     await act(async () => {
       simDeferred.reject(new Error("RPC simulation host error"));
       await simDeferred.promise.catch(() => {});
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode, riskAlertNode]);
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Transaction check failed");
     expect(alertNode.textContent).toContain("RPC simulation host error");
@@ -760,16 +763,16 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts).toHaveLength(3);
+    expect(initialAlerts.length).toBe(3);
     const mismatchAlertNode = initialAlerts[0]!;
-    const riskAlertNode = initialAlerts[1]!;
-    const alertNode = initialAlerts[2]!;
+    const alertNode = initialAlerts[1]!;
+    const riskAlertNode = initialAlerts[2]!;
     expect(mismatchAlertNode.className).toBe("sr-only");
     expect(mismatchAlertNode.textContent).toBe("");
-    expect(riskAlertNode.className).toBe("sr-only");
-    expect(riskAlertNode.textContent).toBe("");
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.textContent).toBe("");
+    expect(riskAlertNode.className).toBe("sr-only");
+    expect(riskAlertNode.textContent).toBe("");
     expect(
       dom.container.findAll(
         (el) => el.getAttribute("data-testid") === "approval-auth-decode-error",
@@ -781,7 +784,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await xdrDeferred.promise;
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([mismatchAlertNode, riskAlertNode, alertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([mismatchAlertNode, alertNode, riskAlertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("approval-auth-decode-error");
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Unable to decode transaction authorizations");
@@ -923,11 +926,12 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts).toHaveLength(3);
+    expect(initialAlerts.length).toBe(3);
     const mismatchNode = initialAlerts[0]!;
-    const riskDangerNode = initialAlerts[1]!;
-    const decodeErrorNode = initialAlerts[2]!;
+    const decodeErrorNode = initialAlerts[1]!;
+    const riskDangerNode = initialAlerts[2]!;
     expect(mismatchNode.className).toBe("sr-only");
+    expect(decodeErrorNode.className).toBe("sr-only");
     expect(riskDangerNode.className).toBe("sr-only");
     expect(
       dom.container.findAll(
@@ -941,7 +945,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await xdrDeferred.promise;
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([mismatchNode, riskDangerNode, decodeErrorNode]);
+    expect(findAlertNodes(dom.container)).toEqual([mismatchNode, decodeErrorNode, riskDangerNode]);
     expect(riskDangerNode.className).not.toBe("sr-only");
     expect(riskDangerNode.textContent).toContain("Critical risk");
     expect(

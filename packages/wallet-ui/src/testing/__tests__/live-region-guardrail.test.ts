@@ -36,12 +36,9 @@ const ALLOWED_RAW_LIVE_REGION_FILES = new Set([
  * Static-prop-gated live-region mounts (not tied to dynamic async/validation state):
  * - `copy-button.tsx`: `liveStatus ? <span role="status">` opts into a sibling live region for the
  *   button's lifetime based on a static caller configuration prop.
- * - `dapp-approval-review.tsx`: `isSorobanInspectionMethod && <StatusMessage>` is gated on the
- *   request method type (`turq:sign_auth_entry` / `turq:sign_transaction`), not loading state.
  */
 const ALLOWED_STATIC_CONDITIONAL_FILES = new Set([
   "packages/wallet-ui/src/components/copy-button.tsx",
-  "packages/wallet-ui/src/components/dapp-approval-review.tsx",
 ]);
 
 interface LiveRegionViolation {
