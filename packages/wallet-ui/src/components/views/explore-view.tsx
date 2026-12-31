@@ -5,6 +5,7 @@ import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { DappEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
 import { StatusMessage } from "../status-message";
@@ -130,8 +131,7 @@ export function ExploreView() {
                   if (searchError) setSearchError(null);
                 }}
                 placeholder="Search apps or paste a URL"
-                autoCapitalize="none"
-                spellCheck={false}
+                {...NON_PROSE_INPUT_PROPS}
                 enterKeyHint="search"
                 required
                 aria-invalid={Boolean(searchError)}

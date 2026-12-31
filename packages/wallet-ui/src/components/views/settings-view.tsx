@@ -16,6 +16,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
@@ -509,7 +510,10 @@ export function SettingsView() {
       <section className="surface-sheet space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+            <h2
+              id="settings-spending-limit-heading"
+              className="text-sm font-semibold text-ink @sm/wallet:text-base"
+            >
               Per-transaction spending limit
             </h2>
             <p className="mt-0.5 text-xs text-muted">
@@ -524,6 +528,7 @@ export function SettingsView() {
         </div>
 
         <form
+          aria-labelledby="settings-spending-limit-heading"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -541,6 +546,7 @@ export function SettingsView() {
             {(props) => (
               <input
                 {...props}
+                {...NON_PROSE_INPUT_PROPS}
                 ref={maxPerTxRef}
                 name="maxPerTx"
                 type="text"
@@ -577,7 +583,10 @@ export function SettingsView() {
       <section className="surface-sheet space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+          <h2
+            id="settings-recovery-phrase-heading"
+            className="text-sm font-semibold text-ink @sm/wallet:text-base"
+          >
             View recovery phrase
           </h2>
         </div>
@@ -601,7 +610,11 @@ export function SettingsView() {
             </button>
           </div>
         ) : (
-          <form noValidate onSubmit={(e) => void handleExportMnemonic(e)}>
+          <form
+            aria-labelledby="settings-recovery-phrase-heading"
+            noValidate
+            onSubmit={(e) => void handleExportMnemonic(e)}
+          >
             <FormField
               id="reveal-passphrase"
               label="Wallet password"
@@ -653,7 +666,9 @@ export function SettingsView() {
             <div className="space-y-3 rounded-2xl bg-card p-3.5">
               <div className="flex items-center gap-2">
                 <Server className="h-4 w-4 text-primary" aria-hidden="true" />
-                <p className="font-semibold text-ink">Network endpoints</p>
+                <p id="settings-network-endpoints-heading" className="font-semibold text-ink">
+                  Network endpoints
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -680,6 +695,7 @@ export function SettingsView() {
                 </button>
               </div>
               <form
+                aria-labelledby="settings-network-endpoints-heading"
                 noValidate
                 onSubmit={(e) => void handleSaveEndpoints(e)}
                 className="space-y-2.5"
@@ -693,6 +709,7 @@ export function SettingsView() {
                   {(props) => (
                     <input
                       {...props}
+                      {...NON_PROSE_INPUT_PROPS}
                       ref={apiUrlRef}
                       name="apiUrl"
                       type="url"
@@ -701,8 +718,6 @@ export function SettingsView() {
                         setApiUrlInput(e.target.value);
                         endpointsForm.clearError("apiUrl");
                       }}
-                      autoCapitalize="none"
-                      spellCheck={false}
                       enterKeyHint="next"
                       required
                       className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink ${
@@ -720,6 +735,7 @@ export function SettingsView() {
                   {(props) => (
                     <input
                       {...props}
+                      {...NON_PROSE_INPUT_PROPS}
                       ref={rpcUrlRef}
                       name="rpcUrl"
                       type="url"
@@ -728,8 +744,6 @@ export function SettingsView() {
                         setRpcUrlInput(e.target.value);
                         endpointsForm.clearError("rpcUrl");
                       }}
-                      autoCapitalize="none"
-                      spellCheck={false}
                       enterKeyHint="done"
                       required
                       className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink ${
@@ -818,11 +832,14 @@ export function SettingsView() {
           </div>
 
           <form
+            aria-labelledby="settings-rotate-signer-heading"
             noValidate
             onSubmit={(e) => void handleRotateSigner(e)}
             className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4"
           >
-            <p className="font-semibold text-ink">Rotate ML-DSA-65 signing key</p>
+            <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
+              Rotate ML-DSA-65 signing key
+            </p>
             <FormField
               id="rotate-pk-hex"
               label="Replacement 1952-byte ML-DSA-65 public key hex"
@@ -832,6 +849,7 @@ export function SettingsView() {
               {(props) => (
                 <input
                   {...props}
+                  {...NON_PROSE_INPUT_PROPS}
                   ref={rotatePkHexRef}
                   name="rotatePkHex"
                   type="text"
@@ -841,8 +859,6 @@ export function SettingsView() {
                     clearError("rotatePkHex");
                   }}
                   placeholder="3,904 hex chars (1,952 bytes)"
-                  autoCapitalize="none"
-                  spellCheck={false}
                   enterKeyHint="done"
                   className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-3.5 ${
                     errors.rotatePkHex ? "border-danger" : "border-input-border"

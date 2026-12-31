@@ -10,6 +10,7 @@ import {
   validateAgentPolicy,
   type AgentPolicyField,
 } from "../../lib/agent-policy";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { PairingSessionPublic, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { fluidButtonClassName } from "../fluid-button";
@@ -383,8 +384,7 @@ export function AgentPairView() {
                     type="text"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
-                    autoCapitalize="none"
-                    spellCheck={false}
+                    {...NON_PROSE_INPUT_PROPS}
                     enterKeyHint="next"
                     className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
                   />

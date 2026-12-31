@@ -12,6 +12,7 @@ import {
   CompactTextButton,
   CompactTextLink,
   CopyButton,
+  NON_PROSE_INPUT_PROPS,
   SegmentedControl,
   SkipLink,
   StatusMessage,
@@ -784,8 +785,7 @@ export default function App() {
                 name="amount"
                 type="text"
                 inputMode="decimal"
-                autoCapitalize="none"
-                spellCheck={false}
+                {...NON_PROSE_INPUT_PROPS}
                 enterKeyHint="done"
                 required
                 value={amountInput}

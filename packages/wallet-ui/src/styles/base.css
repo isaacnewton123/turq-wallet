@@ -185,10 +185,28 @@ html[data-turq-surface="popup"] {
     color: var(--on-surface);
   }
 
-  input:user-invalid,
-  textarea:user-invalid,
-  select:user-invalid {
+  input[aria-invalid="true"],
+  textarea[aria-invalid="true"],
+  select[aria-invalid="true"] {
     border-color: var(--error);
+  }
+
+  input:is(:autofill, :-webkit-autofill),
+  textarea:is(:autofill, :-webkit-autofill),
+  select:is(:autofill, :-webkit-autofill) {
+    box-shadow: inset 0 0 0 100vmax var(--surface-well);
+    -webkit-text-fill-color: var(--on-surface);
+    caret-color: var(--on-surface);
+  }
+
+  @media (forced-colors: active) {
+    input:is(:autofill, :-webkit-autofill),
+    textarea:is(:autofill, :-webkit-autofill),
+    select:is(:autofill, :-webkit-autofill) {
+      box-shadow: none;
+      -webkit-text-fill-color: FieldText;
+      caret-color: FieldText;
+    }
   }
 
   @media (pointer: coarse) {

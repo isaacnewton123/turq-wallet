@@ -120,9 +120,10 @@ export function AgentsView() {
   });
 
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
-    "pairingInput" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+    "pairingInput" | "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
   >();
   const pairingInputRef = useRef<HTMLInputElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
@@ -227,9 +228,16 @@ export function AgentsView() {
       emptyScopesError: "Select at least one permission for this assistant.",
     });
 
-    const nextErrors: FieldErrors<"perTx" | "daily" | "scopes" | "recipients" | "contracts"> = {
+    const nextErrors: FieldErrors<
+      "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+    > = {
       ...policy.errors,
     };
+
+    const cleanLabel = label.trim();
+    if (!cleanLabel) {
+      nextErrors.label = "Enter a name for this assistant.";
+    }
 
     const recipients = allowedRecipientsText
       .split(/[\s,]+/)
@@ -258,13 +266,18 @@ export function AgentsView() {
       if ((nextErrors.recipients || nextErrors.contracts) && restrictionsDetailsRef.current) {
         restrictionsDetailsRef.current.open = true;
       }
-      focusFirstInvalidField(["perTx", "daily", "scopes", "recipients", "contracts"], nextErrors, {
-        perTx: perTxRef,
-        daily: dailyRef,
-        scopes: firstScopeRef,
-        recipients: recipientsRef,
-        contracts: contractsRef,
-      });
+      focusFirstInvalidField(
+        ["label", "perTx", "daily", "scopes", "recipients", "contracts"],
+        nextErrors,
+        {
+          label: labelRef,
+          perTx: perTxRef,
+          daily: dailyRef,
+          scopes: firstScopeRef,
+          recipients: recipientsRef,
+          contracts: contractsRef,
+        },
+      );
       return;
     }
 
@@ -277,7 +290,7 @@ export function AgentsView() {
       const created = await services.api.createScopedToken(
         {
           c_address: identity.c_address,
-          label: label.trim() || "AI Assistant",
+          label: cleanLabel,
           scopes,
           per_tx_limit_stroops: perTxStroops.toString(),
           daily_limit_stroops: dailyStroops.toString(),
@@ -710,7 +723,10 @@ export function AgentsView() {
                     <Bot className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
+                    <h2
+                      id="agents-one-line-setup-heading"
+                      className="text-base font-semibold text-ink @sm/wallet:text-lg"
+                    >
                       One-line AI setup
                     </h2>
                     <p className="text-xs text-muted">
@@ -764,6 +780,7 @@ export function AgentsView() {
 
                 {extension && (
                   <form
+                    aria-labelledby="agents-one-line-setup-heading"
                     onSubmit={handleOpenPairing}
                     noValidate
                     className="border-t border-hairline pt-3.5"
@@ -813,27 +830,45 @@ export function AgentsView() {
 
             <TechDetails
               label="Manual setup (API key & JSON config)"
+              labelId="agents-manual-setup-heading"
               testId="manual-agent-setup-details"
             >
               <div className="space-y-5">
-                <form onSubmit={(e) => void handleCreateToken(e)} noValidate className="space-y-4">
+                <form
+                  aria-labelledby="agents-manual-setup-heading"
+                  onSubmit={(e) => void handleCreateToken(e)}
+                  noValidate
+                  className="space-y-4"
+                >
                   <AgentPolicyFields
                     density="comfortable"
                     sectionOrder="scopes-first"
                     leadingLimitsSlot={
-                      <div className="@lg/wallet:col-span-2">
-                        <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
-                          Assistant name
-                        </label>
-                        <input
-                          id="agent-label"
-                          type="text"
-                          value={label}
-                          onChange={(e) => setLabel(e.target.value)}
-                          required
-                          className="mt-1.5 w-full rounded-2xl border border-input-border bg-card px-4 py-2.5 text-xs text-ink"
-                        />
-                      </div>
+                      <FormField
+                        id="agent-label"
+                        label="Assistant name"
+                        error={errors.label}
+                        className="min-w-0 @lg/wallet:col-span-2"
+                      >
+                        {(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            ref={labelRef}
+                            name="label"
+                            type="text"
+                            enterKeyHint="next"
+                            value={label}
+                            onChange={(e) => {
+                              setLabel(e.target.value);
+                              clearError("label");
+                            }}
+                            required
+                            className={`mt-1.5 w-full rounded-2xl border bg-card px-4 py-2.5 text-xs text-ink ${
+                              errors.label ? "border-danger" : "border-input-border"
+                            }`}
+                          />
+                        )}
+                      </FormField>
                     }
                     perTxId="agent-pertx"
                     dailyId="agent-daily"

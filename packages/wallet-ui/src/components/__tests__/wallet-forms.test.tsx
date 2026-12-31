@@ -598,14 +598,33 @@ describe("Wallet form hardening", () => {
     // Endpoint URL inputs
     const apiUrl = findElement(container, (el) => el.id === "settings-api-url");
     const rpcUrl = findElement(container, (el) => el.id === "settings-rpc-url");
+    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    expect(maxPerTxInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(maxPerTxInput?.getAttribute("spellcheck")).toBe("false");
+    expect(maxPerTxInput?.getAttribute("autocorrect")).toBe("off");
     expect(apiUrl?.getAttribute("name")).toBe("apiUrl");
     expect(apiUrl?.getAttribute("autocapitalize")).toBe("none");
     expect(apiUrl?.getAttribute("spellcheck")).toBe("false");
+    expect(apiUrl?.getAttribute("autocorrect")).toBe("off");
     expect(apiUrl?.getAttribute("enterkeyhint")).toBe("next");
     expect(rpcUrl?.getAttribute("name")).toBe("rpcUrl");
     expect(rpcUrl?.getAttribute("autocapitalize")).toBe("none");
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
+    expect(rpcUrl?.getAttribute("autocorrect")).toBe("off");
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
+    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
+    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
+    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
+
+    // All four forms have aria-labelledby pointing to visible headings
+    const forms = findElements(container, (el) => el.tagName === "FORM");
+    expect(forms.length).toBe(4);
+    for (const formEl of forms) {
+      const labelledBy = formEl.getAttribute("aria-labelledby");
+      expect(labelledBy).toBeTruthy();
+      const heading = findElement(container, (el) => el.id === labelledBy);
+      expect(heading?.textContent.trim().length).toBeGreaterThan(0);
+    }
   });
 
   const setInputValue = (input: FakeElement, nextValue: string) => {
@@ -918,10 +937,17 @@ describe("Wallet form hardening", () => {
     expect(labelInput?.getAttribute("name")).toBe("label");
     expect(labelInput?.getAttribute("autocapitalize")).toBe("none");
     expect(labelInput?.getAttribute("spellcheck")).toBe("false");
+    expect(labelInput?.getAttribute("autocorrect")).toBe("off");
     expect(labelInput?.getAttribute("enterkeyhint")).toBe("next");
     expect(perTxInput?.getAttribute("name")).toBe("perTxXlm");
+    expect(perTxInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(perTxInput?.getAttribute("spellcheck")).toBe("false");
+    expect(perTxInput?.getAttribute("autocorrect")).toBe("off");
     expect(perTxInput?.getAttribute("enterkeyhint")).toBe("next");
     expect(dailyInput?.getAttribute("name")).toBe("dailyXlm");
+    expect(dailyInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(dailyInput?.getAttribute("spellcheck")).toBe("false");
+    expect(dailyInput?.getAttribute("autocorrect")).toBe("off");
     expect(dailyInput?.getAttribute("enterkeyhint")).toBe("done");
 
     await act(async () => {
@@ -962,6 +988,7 @@ describe("Wallet form hardening", () => {
     expect(input?.getAttribute("name")).toBe("query");
     expect(input?.getAttribute("autocapitalize")).toBe("none");
     expect(input?.getAttribute("spellcheck")).toBe("false");
+    expect(input?.getAttribute("autocorrect")).toBe("off");
     expect(input?.getAttribute("enterkeyhint")).toBe("search");
     expect(submitBtn?.disabled).toBe(false);
 
@@ -1170,10 +1197,154 @@ describe("Wallet form hardening", () => {
     expect(contractsInput?.getAttribute("autocapitalize")).toBe("none");
     expect(contractsInput?.getAttribute("autocorrect")).toBe("off");
 
-    // Assistant display name remains a prose field
+    // Assistant display name remains a prose field wrapped in FormField
     expect(labelInput).not.toBeNull();
+    expect(labelInput?.getAttribute("name")).toBe("label");
+    expect(labelInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(labelInput?.hasAttribute("required")).toBe(true);
+    expect(labelInput?.getAttribute("aria-invalid")).toBe("false");
     expect(labelInput?.getAttribute("spellcheck")).toBeNull();
     expect(labelInput?.getAttribute("autocorrect")).toBeNull();
+
+    // Both forms have aria-labelledby pointing to visible headings
+    const forms = findElements(container, (el) => el.tagName === "FORM");
+    expect(forms.length).toBe(2);
+    for (const formEl of forms) {
+      const labelledBy = formEl.getAttribute("aria-labelledby");
+      expect(labelledBy).toBeTruthy();
+      const heading = findElement(container, (el) => el.id === labelledBy);
+      expect(heading?.textContent.trim().length).toBeGreaterThan(0);
+    }
+
+    // Empty assistant name fails submit validation with inline error and focus routing
+    const manualForm = findParentForm(labelInput);
+    act(() => {
+      setInputValue(labelInput!, "   ");
+    });
+    await act(async () => {
+      manualForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(labelInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(labelInput?.getAttribute("aria-describedby")).toBe("agent-label-error");
+    expect(findElement(container, (el) => el.id === "agent-label-error")?.textContent).toContain(
+      "Enter a name for this assistant.",
+    );
+    expect(labelInput?.focused).toBe(true);
+  });
+
+  it("AuditView validates #migrate-amount-units inline for empty, unparseable, zero, and over-balance amounts", async () => {
+    const testG = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const adapter = makeAdapter({
+      searchParams: new URLSearchParams(`g=${testG}`),
+      api: {
+        auditClassicAccount: vi.fn(async () => ({
+          g_address: testG,
+          network: "testnet",
+          exposure_tier: "EXPOSED_ACTIVE_ED25519" as const,
+          quantum_vulnerable: true,
+          master_key_weight: 1,
+          thresholds: { low: 0, med: 0, high: 0 },
+          ed25519_signers_count: 1,
+          outbound_tx_count_sampled: 3,
+          xlm_balance_stroops: "600000000",
+          xlm_reserve_stroops: "100000000",
+          xlm_migratable_stroops: "500000000",
+          assets: [],
+          recommended_action: "Migrate to Turq.",
+        })),
+      },
+    });
+    adapter.services.loadStellarXdr = vi.fn(async () => ({
+      buildClassicMigrationXdrAndCli: () => ({
+        unsignedXdrB64: "AAAA",
+        cliCommand: "stellar tx ...",
+        amountStroops: "500000000",
+      }),
+      decodeAuthEntrySummary: () => ({
+        contractId: WALLET_C,
+        functionName: "transfer",
+        args: [],
+        subInvocationCount: 0,
+      }),
+    })) as unknown as PlatformAdapter["services"]["loadStellarXdr"];
+
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AuditView)),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const migrateInput = findElement(container, (el) => el.id === "migrate-amount-units");
+    expect(migrateInput).not.toBeNull();
+    expect(migrateInput?.getAttribute("name")).toBe("migrationAmount");
+    expect(migrateInput?.getAttribute("enterkeyhint")).toBe("done");
+    expect(migrateInput?.getAttribute("spellcheck")).toBe("false");
+    expect(migrateInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(migrateInput?.getAttribute("autocorrect")).toBe("off");
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
+    ).not.toBeNull();
+
+    // Empty amount shows inline error and hides migration plan
+    act(() => {
+      setInputValue(migrateInput!, "");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(migrateInput?.getAttribute("aria-describedby")).toBe("migrate-amount-units-error");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("Enter an amount to move.");
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
+    ).toBeNull();
+
+    // Unparseable amount shows inline error
+    act(() => {
+      setInputValue(migrateInput!, "abc");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("decimal number");
+
+    // Zero amount shows inline error
+    act(() => {
+      setInputValue(migrateInput!, "0");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("greater than zero");
+
+    // Over-balance amount shows inline error
+    act(() => {
+      setInputValue(migrateInput!, "51");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("exceeds the migratable balance");
+
+    // Valid amount clears inline error and restores migration plan
+    act(() => {
+      setInputValue(migrateInput!, "25");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findElement(container, (el) => el.id === "migrate-amount-units-error")).toBeNull();
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
+    ).not.toBeNull();
   });
 
   it("SendSignView mounts non-prose attributes on token search, custom contract, and recipient while keeping memo prose", () => {
@@ -1241,12 +1412,19 @@ describe("Wallet form hardening", () => {
     expect(memoInput?.getAttribute("autocorrect")).toBeNull();
   });
 
-  it("base.css defines :user-invalid danger borders and coarse-pointer 1rem input font floor without raw :invalid", () => {
+  it('base.css defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor', () => {
     const css = readFileSync(new URL("../../styles/base.css", import.meta.url), "utf8");
 
-    expect(css).toContain("input:user-invalid");
+    expect(css).toContain('input[aria-invalid="true"]');
+    expect(css).toContain('textarea[aria-invalid="true"]');
+    expect(css).toContain('select[aria-invalid="true"]');
     expect(css).toContain("border-color: var(--error)");
-    expect(css).not.toMatch(/(?<!user-):invalid\b/);
+    expect(css).not.toContain(":user-invalid");
+    expect(css).not.toMatch(/:invalid\b/);
+    expect(css).toContain("input:is(:autofill, :-webkit-autofill)");
+    expect(css).toContain("var(--surface-well)");
+    expect(css).toContain("-webkit-text-fill-color: var(--on-surface)");
+    expect(css).toContain("-webkit-text-fill-color: FieldText");
     expect(css).toContain("@media (pointer: coarse)");
     expect(css).toContain("font-size: max(1rem, 1em)");
   });
