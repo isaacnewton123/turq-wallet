@@ -1496,4 +1496,429 @@ describe("Wallet form hardening", () => {
       findElement(container, (el) => el.id === "pair-pertx-input-error")?.textContent,
     ).toContain(PER_TX_EXCEEDS_DAILY_ERROR);
   });
+
+  it("OnboardingStudio renders semantic progress bar, skips mount focus, and moves focus across create flow steps", async () => {
+    const adapter = makeAdapter();
+    let setReadyState: (() => void) | null = null;
+
+    function StatefulOnboarding() {
+      const [ready, setReady] = React.useState(false);
+      setReadyState = () => setReady(true);
+      const wallet = makeWalletContext({
+        status: ready ? "unlocked" : "no_vault",
+        identity: ready
+          ? {
+              c_address: WALLET_C,
+              public_key_hex: "aa".repeat(32),
+              public_key_sha256_hex: "bb".repeat(32),
+              deploy_salt_hex: "cc".repeat(32),
+            }
+          : null,
+        onboardingCompletePending: ready,
+        createOrRestoreAndDeploy: vi.fn(async () => {
+          setReadyState?.();
+          return {
+            c_address: WALLET_C,
+            factory_contract_id: "CFACTORY",
+            deployed: true,
+            tx_hash: null,
+            already_deployed: false,
+          };
+        }),
+      });
+      return React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      );
+    }
+
+    mount(React.createElement(StatefulOnboarding));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Initial mount must not steal focus
+    expect(dom.doc.activeElement).toBeNull();
+
+    const getProgressAndLabel = () => {
+      const progress = findElement(container, (el) => el.tagName === "PROGRESS");
+      const labelledBy = progress?.getAttribute("aria-labelledby") ?? "";
+      const labelEl = labelledBy ? findElement(container, (el) => el.id === labelledBy) : null;
+      return { progress, labelEl };
+    };
+
+    const step1 = getProgressAndLabel();
+    expect(step1.progress).not.toBeNull();
+    expect(step1.progress?.getAttribute("value")).toBe("1");
+    expect(step1.progress?.getAttribute("max")).toBe("4");
+    expect(step1.progress?.className).toContain("turq-progress");
+    expect(step1.labelEl?.textContent.trim()).toBe("Step 1 of 4");
+
+    // Step 1 -> Step 2 (Create password)
+    const createBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "onboard-create-btn",
+    );
+    await act(async () => {
+      createBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const step2Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(step2Heading?.textContent.trim()).toBe("Create a password");
+    expect(step2Heading?.getAttribute("tabindex")).toBe("-1");
+    expect(dom.doc.activeElement).toBe(step2Heading);
+    const step2 = getProgressAndLabel();
+    expect(step2.progress?.getAttribute("value")).toBe("2");
+    expect(step2.labelEl?.textContent.trim()).toBe("Step 2 of 4");
+
+    // Validation error focus still routes to invalid field
+    const pwForm = findElement(container, (el) => el.tagName === "FORM");
+    act(() => {
+      pwForm?.dispatchEvent(new FakeEvent("submit"));
+    });
+    expect(dom.doc.activeElement?.id).toBe("onboard-password");
+
+    // Step 2 -> Step 3 (Save recovery phrase)
+    const pwInput = findElement(container, (el) => el.id === "onboard-password");
+    const confirmInput = findElement(container, (el) => el.id === "onboard-password-confirm");
+    act(() => {
+      setInputValue(pwInput!, "strongpass123");
+      setInputValue(confirmInput!, "strongpass123");
+    });
+    await act(async () => {
+      pwForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    const step3Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(step3Heading?.textContent.trim()).toBe("Save your recovery phrase");
+    expect(step3Heading?.getAttribute("tabindex")).toBe("-1");
+    expect(dom.doc.activeElement).toBe(step3Heading);
+    const step3 = getProgressAndLabel();
+    expect(step3.progress?.getAttribute("value")).toBe("3");
+    expect(step3.labelEl?.textContent.trim()).toBe("Step 3 of 4");
+
+    // Step 3 -> Back -> Step 2
+    const backBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Back",
+    );
+    await act(async () => {
+      backBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const backStep2Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(backStep2Heading?.textContent.trim()).toBe("Create a password");
+    expect(dom.doc.activeElement).toBe(backStep2Heading);
+
+    // Step 2 -> Step 3 -> Step 4 (Final deploy)
+    const pwFormAgain = findElement(container, (el) => el.tagName === "FORM");
+    await act(async () => {
+      pwFormAgain?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    const checkbox = findElement(container, (el) => el.id === "confirm-mnemonic-backup");
+    expect(checkbox).not.toBeNull();
+    act(() => {
+      checkbox!.checked = true;
+      const reactPropsKey = Object.keys(checkbox!).find((key) => key.startsWith("__reactProps$"));
+      const onChange = (
+        checkbox as unknown as Record<
+          string,
+          { onChange?: (e: { target: { checked: boolean } }) => void }
+        >
+      )[reactPropsKey!]?.onChange;
+      onChange?.({ target: { checked: true } });
+    });
+
+    const step3Form = findElement(container, (el) => el.tagName === "FORM");
+    await act(async () => {
+      step3Form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const step4Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(step4Heading?.textContent.trim()).toBe("Your wallet is ready");
+    expect(step4Heading?.getAttribute("tabindex")).toBe("-1");
+    expect(dom.doc.activeElement).toBe(step4Heading);
+    const step4 = getProgressAndLabel();
+    expect(step4.progress?.getAttribute("value")).toBe("4");
+    expect(step4.labelEl?.textContent.trim()).toBe("Step 4 of 4");
+  });
+
+  it("OnboardingStudio moves focus across import flow steps and skips focus during initial draft hydration", async () => {
+    const adapter = makeAdapter();
+    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    // Step 1 -> Import Step 2
+    const importBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "onboard-import-btn",
+    );
+    await act(async () => {
+      importBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const importStep2Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(importStep2Heading?.textContent.trim()).toBe("Import your wallet");
+    expect(dom.doc.activeElement).toBe(importStep2Heading);
+
+    // Fill 24 words and continue to Step 3
+    const textarea = findElement(container, (el) => el.id === "restore-mnemonic-input");
+    const phrase24 =
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+    act(() => {
+      setInputValue(textarea!, phrase24);
+    });
+    const importForm = findElement(container, (el) => el.tagName === "FORM");
+    await act(async () => {
+      importForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    const importStep3Heading = findElement(container, (el) => el.tagName === "H1");
+    expect(importStep3Heading?.textContent.trim()).toBe("Create a password for this device");
+    expect(dom.doc.activeElement).toBe(importStep3Heading);
+
+    // Back -> Step 2 -> Back -> Step 1
+    const backToStep2 = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Back",
+    );
+    await act(async () => {
+      backToStep2?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement?.tagName).toBe("H1");
+    expect(dom.doc.activeElement?.textContent.trim()).toBe("Import your wallet");
+
+    const backToStep1 = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Back",
+    );
+    await act(async () => {
+      backToStep1?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement?.tagName).toBe("H1");
+    expect(dom.doc.activeElement?.textContent.trim()).toBe("Your quantum-safe Stellar wallet");
+
+    // Unmount and verify initial draft hydration does NOT steal focus
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    dom.doc.activeElement = null;
+
+    const hydratedAdapter = makeAdapter({
+      extension: {
+        onboardingDraft: {
+          read: vi.fn(async () => ({
+            step: 3 as const,
+            flow: "create" as const,
+            generatedMnemonic: phrase24,
+            restorePhrase: "",
+            backedUp: false,
+          })),
+          save: vi.fn(async () => {}),
+          clear: vi.fn(async () => {}),
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: hydratedAdapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const hydratedHeading = findElement(container, (el) => el.tagName === "H1");
+    expect(hydratedHeading?.textContent.trim()).toBe("Save your recovery phrase");
+    expect(dom.doc.activeElement).toBeNull();
+
+    // Subsequent user-initiated Back DOES move focus
+    const hydratedBack = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Back",
+    );
+    await act(async () => {
+      hydratedBack?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    const activeAfterBack = (): FakeElement | null => dom.doc.activeElement;
+    expect(activeAfterBack()?.tagName).toBe("H1");
+    expect(activeAfterBack()?.textContent.trim()).toBe("Create a password");
+  });
+
+  it("SendSignView moves focus across token picker and transfer form transitions without stealing mount focus", async () => {
+    const adapter = makeAdapter();
+    const xlmSac = adapter.services.stroops.NATIVE_XLM_SAC_TESTNET;
+    const getActive = (): FakeElement | null => dom.doc.activeElement;
+    const wallet = makeWalletContext({
+      accountInfo: {
+        c_address: WALLET_C,
+        deployed: true,
+        is_frozen: false,
+        balances: [
+          {
+            asset: "XLM",
+            sac_address: xlmSac,
+            amount_stroops: "100000000",
+            display: "10 XLM",
+          },
+        ],
+        network: "testnet",
+        ml_dsa_public_key_hex: "aa".repeat(32),
+        max_per_tx_stroops: null,
+      },
+    });
+
+    // Initial mount without ?asset= does not steal focus
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+    expect(getActive()).toBeNull();
+
+    // Select known token -> focuses #transfer-recipient
+    const knownTokenBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === `select-token-${xlmSac}`,
+    );
+    expect(knownTokenBtn).not.toBeNull();
+    act(() => {
+      knownTokenBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(getActive()?.id).toBe("transfer-recipient");
+
+    // Validation error focus handling still works on invalid submit
+    const transferForm = findElement(container, (el) => el.tagName === "FORM");
+    dom.doc.activeElement = null;
+    await act(async () => {
+      transferForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(getActive()?.id).toBe("transfer-recipient");
+
+    // Click "Choose another token" -> focuses #send-token-search
+    const backToTokensBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-back-to-tokens",
+    );
+    act(() => {
+      backToTokensBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(getActive()?.id).toBe("send-token-search");
+
+    // Select custom token -> focuses #custom-sac-input
+    const customTokenBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "select-token-custom",
+    );
+    act(() => {
+      customTokenBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(getActive()?.id).toBe("custom-sac-input");
+
+    // Click "Change" -> focuses #send-token-search
+    const changeBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Change",
+    );
+    expect(changeBtn).not.toBeNull();
+    act(() => {
+      changeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(getActive()?.id).toBe("send-token-search");
+
+    // Initial mount WITH ?asset=<known> does not steal focus
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    dom.doc.activeElement = null;
+
+    const adapterWithKnownAsset = makeAdapter({
+      searchParams: new URLSearchParams(`asset=${xlmSac}`),
+    });
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: adapterWithKnownAsset },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+    expect(findElement(container, (el) => el.id === "transfer-recipient")).not.toBeNull();
+    expect(dom.doc.activeElement).toBeNull();
+
+    // Initial mount WITH ?asset=<custom> does not steal focus
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    dom.doc.activeElement = null;
+
+    const adapterWithCustomAsset = makeAdapter({
+      searchParams: new URLSearchParams(`asset=${WALLET_C}`),
+    });
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: adapterWithCustomAsset },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+    expect(findElement(container, (el) => el.id === "custom-sac-input")).not.toBeNull();
+    expect(dom.doc.activeElement).toBeNull();
+  });
 });

@@ -47,6 +47,7 @@ export function OnboardingStudio() {
     "password" | "confirm" | "backup" | "restore" | null
   >(null);
 
+  const stepLabelId = useId();
   const passwordHintId = useId();
   const passwordErrorId = useId();
   const backupErrorId = useId();
@@ -307,7 +308,10 @@ export function OnboardingStudio() {
       <header className="mx-auto flex h-14 w-full min-w-0 max-w-[1040px] shrink-0 items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
         <BrandLogo size={isCompact ? 24 : 26} />
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          <span className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-medium text-muted sm:px-3 sm:py-1 sm:text-xs">
+          <span
+            id={stepLabelId}
+            className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-medium text-muted sm:px-3 sm:py-1 sm:text-xs"
+          >
             Step {effectiveStep} of 4
           </span>
           {showOpenFullTab && (
@@ -331,16 +335,12 @@ export function OnboardingStudio() {
         className="@container/wallet flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8"
       >
         <div className="w-full min-w-0 max-w-[500px] space-y-4 @sm/wallet:space-y-5">
-          <div aria-hidden="true" className="grid grid-cols-4 gap-1.5 px-1 @sm/wallet:gap-2">
-            {[1, 2, 3, 4].map((idx) => (
-              <div
-                key={idx}
-                className={`h-1 rounded-full transition-colors duration-150 ${
-                  idx <= effectiveStep ? "bg-primary" : "bg-hairline"
-                }`}
-              />
-            ))}
-          </div>
+          <progress
+            value={effectiveStep}
+            max={4}
+            aria-labelledby={stepLabelId}
+            className="turq-progress block h-1.5 w-full"
+          />
 
           <article className="surface-sheet min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
             {effectiveStep === 1 && (
