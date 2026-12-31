@@ -16,7 +16,7 @@ use reqwest::StatusCode;
 use serde_json::{json, Value};
 use stellar_xdr::{
     AccountId, ContractEvent, ContractEventBody, ContractEventType, ContractEventV0, ContractId,
-    ExtensionPoint, Hash, HostFunction, Int128Parts, InvokeContractArgs, InvokeHostFunctionOp,
+    ExtensionPoint, Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp,
     LedgerEntryChanges, Limits, Memo, MuxedAccount, Operation, OperationBody, OperationMetaV2,
     Preconditions, PublicKey, ScMap, ScMapEntry, ScString, ScSymbol, ScVal, SequenceNumber,
     Transaction, TransactionEnvelope, TransactionExt, TransactionMeta, TransactionMetaV4,
@@ -26,7 +26,7 @@ use stellar_xdr::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use turq_server::{
     db::{NewApprovalParams, NewScopedTokenParams},
-    tx_builder::strkey_to_sc_address,
+    tx_builder::{i128_to_scval, strkey_to_sc_address},
 };
 use turq_types::{ApprovalKind, ApprovalStatus, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET};
 
@@ -38,13 +38,6 @@ fn addr_scval(addr: &str) -> ScVal {
 
 fn sym_scval(name: &str) -> ScVal {
     ScVal::Symbol(ScSymbol(name.try_into().expect("valid symbol")))
-}
-
-fn i128_scval(v: i128) -> ScVal {
-    ScVal::I128(Int128Parts {
-        hi: (v >> 64) as i64,
-        lo: v as u64,
-    })
 }
 
 fn make_transfer_tx_xdr(source_g: &str, sac: &str, from: &str, to: &str, amount: i128) -> String {
@@ -61,7 +54,7 @@ fn make_transfer_tx_xdr(source_g: &str, sac: &str, from: &str, to: &str, amount:
                 host_function: HostFunction::InvokeContract(InvokeContractArgs {
                     contract_address: strkey_to_sc_address(sac).unwrap(),
                     function_name: "transfer".try_into().unwrap(),
-                    args: vec![addr_scval(from), addr_scval(to), i128_scval(amount)]
+                    args: vec![addr_scval(from), addr_scval(to), i128_to_scval(amount)]
                         .try_into()
                         .unwrap(),
                 }),
@@ -175,7 +168,7 @@ async fn merges_indexer_rpc_events_activity_log_and_ai_approvals_without_duplica
                             addr_scval(&acct),
                             ScVal::String(ScString("native".try_into().unwrap())),
                         ],
-                        i128_scval(25_000_000),
+                        i128_to_scval(25_000_000),
                     );
                     Json(json!({
                         "_embedded": {
@@ -512,11 +505,11 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
                             vec![
                                 ScMapEntry {
                                     key: sym_scval("amount"),
-                                    val: i128_scval(100_000_000),
+                                    val: i128_to_scval(100_000_000),
                                 },
                                 ScMapEntry {
                                     key: sym_scval("new_balance"),
-                                    val: i128_scval(100_000_000),
+                                    val: i128_to_scval(100_000_000),
                                 },
                             ]
                             .try_into()
@@ -540,7 +533,7 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
                                         addr_scval(&pulse_id).to_xdr_base64(Limits::none()).unwrap(),
                                         ScVal::String(ScString("native".try_into().unwrap())).to_xdr_base64(Limits::none()).unwrap(),
                                     ],
-                                    "value": i128_scval(100_000_000).to_xdr_base64(Limits::none()).unwrap(),
+                                    "value": i128_to_scval(100_000_000).to_xdr_base64(Limits::none()).unwrap(),
                                 },
                                 {
                                     "type": "contract",

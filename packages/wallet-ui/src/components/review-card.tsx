@@ -10,6 +10,7 @@ import { StatusMessage } from "./status-message";
 
 interface ReviewCardProps {
   title: string;
+  headingLevel?: "h1" | "h2";
   subtitle?: string;
   accountAddress?: string | null;
   accountLabel?: string;
@@ -23,6 +24,7 @@ interface ReviewCardProps {
 
 export function ReviewCard({
   title,
+  headingLevel = "h1",
   subtitle,
   accountAddress,
   accountLabel = "Main Wallet",
@@ -34,6 +36,7 @@ export function ReviewCard({
   children,
 }: ReviewCardProps) {
   const { services } = usePlatformServices();
+  const HeadingTag = headingLevel;
 
   return (
     <article
@@ -53,9 +56,9 @@ export function ReviewCard({
 
       <header className="flex flex-col items-center text-center">
         <BrandLogo size={32} showWordmark={false} />
-        <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
+        <HeadingTag className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
           {title}
-        </h1>
+        </HeadingTag>
         {subtitle && (
           <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
             {subtitle}
@@ -275,7 +278,7 @@ export function ReviewInlineGateCard({
 
   if (status === "no_vault") {
     gateCard = (
-      <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle}>
+      <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle} headingLevel="h2">
         {extension?.openFullTab ? (
           <button
             type="button"
@@ -296,7 +299,7 @@ export function ReviewInlineGateCard({
     );
   } else if (status === "locked") {
     gateCard = (
-      <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle}>
+      <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle} headingLevel="h2">
         <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
             <label
