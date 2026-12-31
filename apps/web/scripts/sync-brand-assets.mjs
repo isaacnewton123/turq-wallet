@@ -22,10 +22,6 @@ const ASSET_MAPPINGS = [
     dest: path.join(webDir, "public/brand/light-mode-logo.png"),
   },
   {
-    src: path.join(walletUiAssetsDir, "icons/icon0.svg"),
-    dest: path.join(webDir, "src/app/icon0.svg"),
-  },
-  {
     src: path.join(walletUiAssetsDir, "icons/apple-icon.png"),
     dest: path.join(webDir, "src/app/apple-icon.png"),
   },

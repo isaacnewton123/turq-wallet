@@ -60,5 +60,4 @@ landing-turqwallet/
 
 # Staged brand & icon assets (canonical source: packages/wallet-ui/assets/)
 apps/web/public/brand/
-apps/web/src/app/icon0.svg
 apps/web/src/app/apple-icon.png
