@@ -899,23 +899,6 @@ function TruncatedValuesNotice({
   );
 }
 
-export function SorobanAuthRiskBanners({
-  inspected,
-  compact = false,
-}: {
-  inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
-  compact?: boolean;
-}) {
-  return (
-    <RiskBannerList
-      warnings={inspected.risks.warnings}
-      containerTestId="soroban-auth-risk-banners"
-      itemTestIdPrefix="soroban-auth-risk"
-      compact={compact}
-    />
-  );
-}
-
 export function SorobanTxAuthRiskBanners({
   inspected,
   compact = false,
