@@ -8,20 +8,23 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
-  label="Unreleased"
-  description="Native Web Platform Controls, Nonce CSP Hardening & CI Maintenance"
-  tags={["Security", "Accessibility", "UI", "CI"]}
+  label="2026-12-31"
+  description="v0.1.5: Fail-Closed Security, Relayer & WASM Performance, Native Controls & CI Hardening"
+  tags={["Security", "Performance", "Accessibility", "UI", "CI", "Extension"]}
   rss={{
-    title: "Unreleased: Native Web Platform Controls, Nonce CSP Hardening & CI Maintenance",
-    description: "Adopted native HTML dialog, Popover API, and form controls, enforced nonce CSP and declarative QR SVG, unified light-dark theming and forced-colors accessibility, added fetch timeout guards, and expanded CI caching, reusable workflows, and workflow linting.",
+    title: "v0.1.5: Fail-Closed Security, Relayer & WASM Performance, Native Controls & CI Hardening",
+    description: "Added fail-closed 256-node Soroban risk scanning, transfer_muxed spend-limit extraction, bounded XDR decode limits, nonce CSP and declarative QR SVG, single-pass WASM vault creation, throttled session resealing, concurrent relayer submission, native dialog/Popover controls, and reusable SHA-pinned CI workflows.",
     date: "2026-12-31"
   }}
 >
-  Changes merged on `main` after `v0.1.4` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, and CI workflows (PRs `#86`, `#88`–`#107`, `#112`):
+  Shipped Turq Wallet `v0.1.5` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, and CI/release workflows (PRs `#86`, `#88`–`#107`, `#112`, `#117`–`#149`, and `a7f03d7`):
 
-  - **Security & Form Hardening:** Enforced nonce-based CSP via Next.js proxy and switched QR code rendering to declarative SVG (`#105`), added a `PasswordInput` primitive with hardened wallet forms (`#102`), and added a shared fetch timeout helper with vault and tour lifecycle guards (`#97`).
-  - **Native Web Platform, UI & Accessibility:** Migrated shared modals to native `<dialog>` and promoted toasts and tour overlays to the top layer (`#106`), adopted the native HTML Popover API for `AccountMenu` and TurqPulse (`#100`), adopted native HTML progress, disclosure, and search controls in `@turq/wallet-ui` (`#104`), unified theming with `color-scheme`, `light-dark()`, and system defaults (`#101`), gated motion per rule with shared `forced-colors` system rules (`#99`), and migrated legacy scrollbar and layout rules to Baseline CSS standards (`#96`).
-  - **CI, Testing & Maintenance:** Replaced wall-clock assertions in `turq-server` tests with deterministic concurrency gates (`#103`), added content-hashed Rust build artifact caching (`#92`), `actionlint` and `shellcheck` workflow linting in CI and Lefthook (`#91`), reusable CI verification workflows with `main` ancestry checks on release tags (`#94`), CI path-filter parity verification (`#95`), pinned Rust toolchain `1.101.0` via `rust-toolchain.toml` (`#98`), job timeouts and 7-day artifact retention (`#89`), aligned Lefthook globs with root script ESLint checks (`#93`), synced `AGENTS.md` and `CONTRIBUTING.md` with required CI checks (`#90`), added Dependabot rules for Cargo and pnpm (`#88`), and applied GitHub Actions (`#86`), Cargo (`#107`), and npm (`#112`) dependency updates.
+  - **Security & XDR Hardening:** Fail-closed 256-node Soroban risk scan (`#126`), `transfer_muxed` SEP-41 spend-limit extraction (`#136`), bounded XDR decode limits across client and RPC paths (`#137`), nonce-based CSP via Next.js proxy with declarative QR SVG (`#105`), shared `PasswordInput` and wallet form hardening (`#102`), and fetch timeout with vault and tour lifecycle guards (`#97`).
+  - **Relayer, Crypto & Client Performance:** Single-pass WASM vault creation and factory rebind (`#142`), throttled and serialized extension session-touch resealing (`#140`), concurrent relayer sequence lookup and simulation (`#145`, `a7f03d7`) with retry sleeps outside `submit_mutex` (`#147`), batched deploy preflight RPC (`#146`), guarded stale approval expiry checks (`#144`), projected approval list summaries (`#148`), skipped `TransactionMeta` decoding when semantic summary exists (`#143`), split context hooks and memoized hot views (`#141`), and split TurqPulse health check with lazy-loaded Stellar XDR in dApp reviews (`#149`, `#122`).
+  - **Native Web Platform & Accessibility:** Native `<dialog>` modals and top-layer toasts/tour (`#106`, `#131`), native HTML Popover API with focus management (`#100`, `#128`), native progress, disclosure, and search controls (`#104`), `color-scheme` and `light-dark()` unified theme store (`#101`, `#129`), `ScrollableRegion` keyboard scrolling (`#133`), `FormField` settings forms (`#132`), hoisted `ToastViewport` live regions and `StatusMessage` (`#138`), static `PasswordInput` toggle label with `aria-pressed` (`#124`), per-rule motion gating and `forced-colors` (`#99`), Baseline CSS cleanup and dead-export removal (`#96`, `#127`).
+  - **Docs, Testing & CI Hardening:** Synced OpenAPI spec with CI API-docs parity gate (`#125`) and architecture, MCP, UX, dApp, and contributor docs (`#90`, `#117`–`#121`, `#123`), consolidated shared DOM test shims and unit tests (`#134`, `#139`) with deterministic Rust concurrency gates (`#103`) and server helper cleanup (`#130`, `#135`), content-hashed Rust artifact caching (`#92`), `actionlint`/`shellcheck` workflow linting (`#91`), reusable CI verification workflows and `main` ancestry check on release tags (`#94`), path-filter parity check (`#95`), pinned Rust `1.101.0` (`#98`), job timeouts and retention (`#89`), root script ESLint (`#93`), and Dependabot rules and updates (`#86`, `#88`, `#107`, `#112`).
+  - **Extension `v0.1.5`:** Bumped extension version to `0.1.5` across Chrome, Brave, Edge, Opera, and Firefox with `SHA256SUMS.txt` and SLSA build provenance attestations.
+
 </Update>
 
 <Update
