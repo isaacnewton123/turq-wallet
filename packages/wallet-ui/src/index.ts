@@ -57,6 +57,10 @@ export {
 } from "./components/agent-policy-fields";
 export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
 export {
+  AssistantPolicySummary,
+  type AssistantPolicySummaryProps,
+} from "./components/assistant-policy-summary";
+export {
   BrandLogo,
   BrandLogoPicture,
   resolveBrandLogoPictureSources,
@@ -243,11 +247,14 @@ export {
   DEFAULT_EMPTY_SCOPES_ERROR,
   EXPIRATION_OPTIONS,
   PER_TX_EXCEEDS_DAILY_ERROR,
+  formatExpirationLabel,
+  parsePairingInput,
   toggleAgentScope,
   validateAgentPolicy,
   type AgentExpirationOption,
   type AgentPolicyField,
   type AgentScopeOption,
+  type ParsedPairingInput,
   type ValidateAgentPolicyInput,
   type ValidateAgentPolicyResult,
 } from "./lib/agent-policy";

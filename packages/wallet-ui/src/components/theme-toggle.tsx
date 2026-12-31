@@ -325,7 +325,7 @@ export function ThemeToggle({
       name={groupName}
       legend="Appearance theme"
       className={`inline-flex gap-0.5 rounded-full p-0.5 ${className}`.trim()}
-      itemClassName="px-2 py-1 text-caption font-semibold sm:px-2.5 sm:text-xs"
+      itemClassName="px-1.5 py-1 text-caption font-semibold sm:px-2.5 sm:text-xs"
       items={THEME_OPTIONS.map((opt) => ({
         value: opt.value,
         label: opt.label,
