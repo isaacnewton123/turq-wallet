@@ -1,6 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useWallet } from "@turq/wallet-ui/context/wallet-context";
+import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import {
   DappApprovalReview,
   executeDappApproval,
@@ -20,7 +20,8 @@ export function ConfirmDappView({
 }: {
   initialRequest?: PendingDappApproval;
 } = {}) {
-  const { status, identity, announceNotice } = useWallet();
+  const { status, identity } = useWalletAuth();
+  const { announceNotice } = useWalletActions();
   const [request, setRequest] = useState<PendingDappApproval | null>(initialRequest ?? null);
   const [loading, setLoading] = useState(!initialRequest);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

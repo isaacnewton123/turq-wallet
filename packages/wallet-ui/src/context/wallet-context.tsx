@@ -995,6 +995,10 @@ export function useWalletActions(): WalletActionsContextValue {
   throw new Error("useWalletActions must be used inside <WalletProvider>");
 }
 
+/**
+ * @deprecated Subscribe to minimal domain slices via `useWalletAuth`, `useWalletData`,
+ * `useWalletUi`, or `useWalletActions` instead to avoid unnecessary re-renders.
+ */
 export function useWallet(): WalletContextValue {
   const ctx = useContext(WalletContext);
   if (!ctx) {

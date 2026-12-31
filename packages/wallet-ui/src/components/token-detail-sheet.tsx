@@ -2,8 +2,8 @@
 
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { usePlatformAdapter } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
+import { useWalletActions, useWalletData } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactActionLink } from "./compact-target";
@@ -30,10 +30,12 @@ function statusColor(status: ApprovalStatus): string {
 }
 
 function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: () => void }) {
-  const { navigation, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
   const LinkComponent = navigation.Link;
   const { stroops } = services;
-  const { activity, openReceiveModal, announceNotice } = useWallet();
+  const { activity } = useWalletData();
+  const { openReceiveModal, announceNotice } = useWalletActions();
   const [copiedContract, setCopiedContract] = useState(false);
 
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
