@@ -16,7 +16,11 @@ import {
   ReviewWarningBox,
 } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
-import { formatNetworkStatus, type ApprovalBundledActionItem } from "./soroban-auth-review";
+import {
+  RiskBannerList,
+  formatNetworkStatus,
+  type ApprovalBundledActionItem,
+} from "./soroban-auth-review";
 import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
 
@@ -467,32 +471,12 @@ export function ApprovalReviewShell({
               {!hasVisibleError &&
                 !review.hideWarningBanner &&
                 (riskWarnings.length > 0 ? (
-                  <div
-                    className={compact ? "space-y-1.5" : "space-y-2 @sm/wallet:space-y-2.5"}
-                    data-testid={review.riskBannersContainerTestId ?? "approval-risk-banners"}
-                  >
-                    {riskWarnings.map((warning) =>
-                      warning.severity === "danger" ? (
-                        <ReviewErrorBox
-                          key={`${warning.code}-${warning.title}`}
-                          title={warning.title}
-                          compact={compact}
-                          testId={`${review.riskBannersItemTestIdPrefix ?? "approval-risk"}-${warning.code.toLowerCase()}`}
-                        >
-                          {warning.description}
-                        </ReviewErrorBox>
-                      ) : (
-                        <ReviewWarningBox
-                          key={`${warning.code}-${warning.title}`}
-                          title={warning.title}
-                          compact={compact}
-                          testId={`${review.riskBannersItemTestIdPrefix ?? "approval-risk"}-${warning.code.toLowerCase()}`}
-                        >
-                          {warning.description}
-                        </ReviewWarningBox>
-                      ),
-                    )}
-                  </div>
+                  <RiskBannerList
+                    warnings={riskWarnings}
+                    containerTestId={review.riskBannersContainerTestId ?? "approval-risk-banners"}
+                    itemTestIdPrefix={review.riskBannersItemTestIdPrefix ?? "approval-risk"}
+                    compact={compact}
+                  />
                 ) : review.defaultWarning ? (
                   <ReviewWarningBox title={review.defaultWarning.title} compact={compact}>
                     {review.defaultWarning.body}
