@@ -316,6 +316,46 @@ pub struct NewScopedTokenParams {
     pub ttl_seconds: u64,
 }
 
+/// Projected approval queue summary row returned by `GET /api/v1/approvals/{c_address}`.
+///
+/// Selects all scalar metadata columns plus `risk_flags_json` while omitting
+/// large or detail-only columns (`unsigned_xdr`, `args_json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalSummary {
+    /// Unique approval ID (`apr_...`).
+    pub approval_id: String,
+    /// Bound `C...` Smart Account address.
+    pub c_address: String,
+    /// Originating public token ID (`tok_...`).
+    pub token_id: String,
+    /// Action kind (`transfer` or `contract_call`).
+    pub kind: ApprovalKind,
+    /// Current lifecycle state.
+    pub status: ApprovalStatus,
+    /// Target SAC address or contract ID.
+    pub asset_or_contract: String,
+    /// Soroban method name (`transfer` or custom symbol).
+    pub method: String,
+    /// Transfer destination (`G...` or `C...`), if applicable.
+    pub recipient: Option<String>,
+    /// Amount or estimated value in stroops.
+    pub amount_stroops: StroopAmount,
+    /// Deterministic risk flags triggered by this proposal.
+    pub risk_flags: Vec<RiskFlag>,
+    /// Human-readable action summary.
+    pub summary: String,
+    /// Confirmed Testnet transaction hash, if settled.
+    pub tx_hash: Option<String>,
+    /// Diagnostic message if rejected/expired/failed.
+    pub error_message: Option<String>,
+    /// RFC-3339 expiry timestamp.
+    pub expires_at: String,
+    /// RFC-3339 creation timestamp.
+    pub created_at: String,
+    /// RFC-3339 last-update timestamp.
+    pub updated_at: String,
+}
+
 /// Approval queue row returned by REST & internal handlers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApprovalRecord {
@@ -1557,6 +1597,56 @@ impl TurqDb {
         rows.into_iter().map(Self::row_to_approval).collect()
     }
 
+    /// Lists projected approval summaries for `c_address`, optionally filtered by
+    /// status, without reading `unsigned_xdr` or parsing `args_json`.
+    pub async fn list_approval_summaries_for_wallet(
+        &self,
+        c_address: &str,
+        status_filter: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> Result<Vec<ApprovalSummary>, AppError> {
+        let now = Utc::now();
+        self.expire_stale_approvals_for_wallet(c_address, now)
+            .await?;
+        let bounded_limit = i64::from(limit.clamp(1, 100));
+
+        let rows = match status_filter {
+            Some(status) => {
+                sqlx::query(
+                    "SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
+                            method, recipient, amount_stroops, risk_flags_json, summary,
+                            tx_hash, error_message, expires_at, created_at, updated_at
+                     FROM approval_requests
+                     WHERE c_address = ? AND status = ?
+                     ORDER BY created_at DESC LIMIT ?",
+                )
+                .bind(c_address)
+                .bind(status.as_str())
+                .bind(bounded_limit)
+                .fetch_all(&self.pool)
+                .await?
+            }
+            None => {
+                sqlx::query(
+                    "SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
+                            method, recipient, amount_stroops, risk_flags_json, summary,
+                            tx_hash, error_message, expires_at, created_at, updated_at
+                     FROM approval_requests
+                     WHERE c_address = ?
+                     ORDER BY created_at DESC LIMIT ?",
+                )
+                .bind(c_address)
+                .bind(bounded_limit)
+                .fetch_all(&self.pool)
+                .await?
+            }
+        };
+
+        rows.into_iter()
+            .map(Self::row_to_approval_summary)
+            .collect()
+    }
+
     /// Lists projected approval activity rows for `c_address` without reading
     /// `unsigned_xdr` or parsing `args_json` / `risk_flags_json`.
     pub async fn list_approval_activity_for_wallet(
@@ -2400,6 +2490,33 @@ impl TurqDb {
         })
     }
 
+    fn row_to_approval_summary(row: sqlx::sqlite::SqliteRow) -> Result<ApprovalSummary, AppError> {
+        let kind_str: String = row.try_get("kind")?;
+        let status_str: String = row.try_get("status")?;
+        let flags_str: String = row.try_get("risk_flags_json")?;
+        let amount_str: String = row.try_get("amount_stroops")?;
+
+        Ok(ApprovalSummary {
+            approval_id: row.try_get("approval_id")?,
+            c_address: row.try_get("c_address")?,
+            token_id: row.try_get("token_id")?,
+            kind: str_to_approval_kind(&kind_str)?,
+            status: str_to_approval_status(&status_str)?,
+            asset_or_contract: row.try_get("asset_or_contract")?,
+            method: row.try_get("method")?,
+            recipient: row.try_get("recipient")?,
+            amount_stroops: amount_str.parse()?,
+            risk_flags: serde_json::from_str(&flags_str)
+                .map_err(|e| AppError::Internal(format!("corrupt risk_flags_json: {e}")))?,
+            summary: row.try_get("summary")?,
+            tx_hash: row.try_get("tx_hash")?,
+            error_message: row.try_get("error_message")?,
+            expires_at: row.try_get("expires_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+
     fn row_to_approval_activity(
         row: sqlx::sqlite::SqliteRow,
     ) -> Result<ApprovalActivityRow, AppError> {
@@ -2768,6 +2885,59 @@ mod tests {
         assert!(
             !filtered_plan.contains("TEMP B-TREE"),
             "unexpected TEMP B-TREE in filtered plan:\n{filtered_plan}"
+        );
+
+        // 2b. Unfiltered and status-filtered list_approval_summaries_for_wallet queries
+        // use idx_approvals_wallet_created and idx_approvals_wallet_status without TEMP B-TREE.
+        let summary_unfiltered_plan = explain_details(
+            sqlx::query(
+                "EXPLAIN QUERY PLAN
+                 SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
+                        method, recipient, amount_stroops, risk_flags_json, summary,
+                        tx_hash, error_message, expires_at, created_at, updated_at
+                 FROM approval_requests
+                 WHERE c_address = ?
+                 ORDER BY created_at DESC LIMIT ?",
+            )
+            .bind(c_address)
+            .bind(25i64)
+            .fetch_all(db.pool())
+            .await
+            .expect("explain summary unfiltered"),
+        );
+        assert!(
+            summary_unfiltered_plan.contains("idx_approvals_wallet_created"),
+            "expected idx_approvals_wallet_created in summary unfiltered plan, got:\n{summary_unfiltered_plan}"
+        );
+        assert!(
+            !summary_unfiltered_plan.contains("TEMP B-TREE"),
+            "unexpected TEMP B-TREE in summary unfiltered plan:\n{summary_unfiltered_plan}"
+        );
+
+        let summary_filtered_plan = explain_details(
+            sqlx::query(
+                "EXPLAIN QUERY PLAN
+                 SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
+                        method, recipient, amount_stroops, risk_flags_json, summary,
+                        tx_hash, error_message, expires_at, created_at, updated_at
+                 FROM approval_requests
+                 WHERE c_address = ? AND status = ?
+                 ORDER BY created_at DESC LIMIT ?",
+            )
+            .bind(c_address)
+            .bind(ApprovalStatus::ApprovedSettled.as_str())
+            .bind(25i64)
+            .fetch_all(db.pool())
+            .await
+            .expect("explain summary filtered"),
+        );
+        assert!(
+            summary_filtered_plan.contains("idx_approvals_wallet_status"),
+            "expected idx_approvals_wallet_status in summary filtered plan, got:\n{summary_filtered_plan}"
+        );
+        assert!(
+            !summary_filtered_plan.contains("TEMP B-TREE"),
+            "unexpected TEMP B-TREE in summary filtered plan:\n{summary_filtered_plan}"
         );
 
         // 3. Recipient EXISTS query uses COVERING INDEX idx_approvals_wallet_recipient_settled.

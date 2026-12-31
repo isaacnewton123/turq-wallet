@@ -40,8 +40,9 @@ use crate::{
     config::{ProxyHeaderMode, ServerConfig},
     dapps::filter_dapps,
     db::{
-        str_to_approval_status, ApprovalRecord, NewPairingSessionParams, NewScopedTokenParams,
-        PairingClaimOutcome, PairingSessionPublic, PairingStatus, ScopedTokenSummary, TurqDb,
+        str_to_approval_status, ApprovalRecord, ApprovalSummary, NewPairingSessionParams,
+        NewScopedTokenParams, PairingClaimOutcome, PairingSessionPublic, PairingStatus,
+        ScopedTokenSummary, TurqDb,
     },
     error::AppError,
     mcp::build_mcp_http_service,
@@ -826,7 +827,7 @@ struct ApprovalsQuery {
 
 #[derive(Serialize)]
 struct ListApprovalsResponse {
-    approvals: Vec<ApprovalRecord>,
+    approvals: Vec<ApprovalSummary>,
 }
 
 async fn list_approvals_handler(
@@ -855,7 +856,7 @@ async fn list_approvals_handler(
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let approvals = state
         .db
-        .list_approvals_for_wallet(&c_address, status_filter, limit)
+        .list_approval_summaries_for_wallet(&c_address, status_filter, limit)
         .await?;
     Ok(Json(ListApprovalsResponse { approvals }))
 }
