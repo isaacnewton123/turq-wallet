@@ -28,6 +28,8 @@ import {
   showNativePopover,
   useFocusTransition,
 } from "@turq/wallet-ui/primitives";
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
+import { createLatestRequestController } from "@turq/wallet-core/wallet-refresh";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -104,6 +106,7 @@ export default function App() {
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const accountPopoverRef = useRef<HTMLDivElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [balanceController] = useState(() => createLatestRequestController());
   const isDisconnected = !account;
   const { arm: armDisconnectFocus } = useFocusTransition({
     transitionKey: isDisconnected,
@@ -265,51 +268,42 @@ export default function App() {
     async (cAddress?: string, infoOverride?: PulseHealthInfo | null) => {
       const targetAddr = cAddress ?? account?.cAddress;
       if (!targetAddr) return;
-      const activeHealth = infoOverride ?? health ?? (await loadHealth());
-      if (!activeHealth) return;
-      dispatch({ type: "BALANCE_LOAD_START" });
+      const req = balanceController.start();
       try {
+        const activeHealth = infoOverride ?? health ?? (await loadHealth());
+        if (!activeHealth || !req.isCurrent()) return;
+        dispatch({ type: "BALANCE_LOAD_START" });
         const { fetchAllBalances } = await loadPulseChain();
+        if (!req.isCurrent()) return;
         const nextBalances = await fetchAllBalances({
           userCAddress: targetAddr,
           pulseContractId: activeHealth.pulseContractId,
           relayerAddress: activeHealth.relayerAddress,
+          signal: req.signal,
         });
+        if (!req.isCurrent()) return;
         dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
       } catch (err) {
+        if (!req.isCurrent() || isAbortError(err)) return;
         dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
+      } finally {
+        req.finish();
       }
     },
-    [account?.cAddress, dispatch, health, loadHealth],
+    [account?.cAddress, balanceController, dispatch, health, loadHealth],
   );
 
   useEffect(() => {
     const cAddress = account?.cAddress;
-    if (!cAddress || !health) return;
-    let active = true;
-    dispatch({ type: "BALANCE_LOAD_START" });
-    void loadPulseChain()
-      .then(({ fetchAllBalances }) =>
-        fetchAllBalances({
-          userCAddress: cAddress,
-          pulseContractId: health.pulseContractId,
-          relayerAddress: health.relayerAddress,
-        }),
-      )
-      .then((nextBalances) => {
-        if (active) {
-          dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
-        }
-      });
+    if (!cAddress || !health) {
+      balanceController.cancel();
+      return;
+    }
+    void refreshBalances(cAddress, health);
     return () => {
-      active = false;
+      balanceController.cancel();
     };
-  }, [account?.cAddress, dispatch, health]);
+  }, [account?.cAddress, balanceController, health, refreshBalances]);
 
   const handleConnect = async (mode: WalletConnectionMode) => {
     dispatch({ type: "CONNECT_START", mode });
@@ -328,6 +322,7 @@ export default function App() {
   };
 
   const handleDisconnect = async () => {
+    balanceController.cancel();
     armDisconnectFocus();
     if (walletMode === "extension" && window.turq) {
       await window.turq.disconnect().catch(() => {});
