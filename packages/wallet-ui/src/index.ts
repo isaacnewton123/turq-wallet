@@ -61,6 +61,11 @@ export {
   type CompactCheckboxProps,
 } from "./components/compact-target";
 export {
+  CopyButton,
+  type CopyButtonLiveStatus,
+  type CopyButtonProps,
+} from "./components/copy-button";
+export {
   DappApprovalReview,
   executeDappApproval,
   getDappReviewCopy,
@@ -198,5 +203,13 @@ export {
   type SyncStickyFooterScrollPaddingOptions,
   type UseStickyFooterScrollPaddingOptions,
 } from "./lib/use-scroll-padding";
+
+export {
+  DEFAULT_COPY_RESET_MS,
+  useCopyToClipboard,
+  type CopyStatus,
+  type UseCopyToClipboardOptions,
+  type UseCopyToClipboardResult,
+} from "./lib/use-copy-to-clipboard";
 
 export type * from "./types";

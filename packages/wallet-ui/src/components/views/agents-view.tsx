@@ -3,8 +3,6 @@
 import {
   AlertTriangle,
   Bot,
-  Check,
-  Copy,
   ExternalLink,
   KeyRound,
   Link2,
@@ -13,7 +11,15 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import {
@@ -21,7 +27,9 @@ import {
   getToggleGroupProps,
   useRovingTablist,
 } from "../../lib/a11y-controls";
+import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import { CopyButton } from "../copy-button";
 import {
   FieldsetGroup,
   FormField,
@@ -31,6 +39,8 @@ import {
 } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
+
+const EAGER_LIST_ROW_COUNT = 8;
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "read:balances", label: "View balances" },
@@ -111,8 +121,30 @@ export function AgentsView() {
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const [createBusy, setCreateBusy] = useState(false);
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
+  const copyState = useCopyToClipboard<"one_line_prompt" | "raw_token" | "snippet">({
+    onSuccess: (tag) => {
+      announceNotice(
+        "success",
+        tag === "raw_token"
+          ? "Connection key copied."
+          : tag === "one_line_prompt"
+            ? "One-line AI setup prompt copied."
+            : "Configuration snippet copied.",
+        { durationMs: 2400 },
+      );
+    },
+    onError: (_error, tag) => {
+      announceNotice(
+        "error",
+        tag === "raw_token"
+          ? "Could not copy connection key. Select and copy it manually."
+          : tag === "one_line_prompt"
+            ? "Could not copy setup prompt. Select and copy it manually."
+            : "Could not copy configuration snippet. Select and copy it manually.",
+      );
+    },
+  });
 
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "pairingInput" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
@@ -187,25 +219,6 @@ export function AgentsView() {
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
-  };
-
-  const handleCopy = async (text: string, tag: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(tag);
-      setTimeout(() => setCopiedKey(null), 1800);
-      announceNotice(
-        "success",
-        tag === "raw_token"
-          ? "Connection key copied."
-          : tag === "one_line_prompt"
-            ? "One-line AI setup prompt copied."
-            : "Configuration snippet copied.",
-        { durationMs: 2400 },
-      );
-    } catch {
-      // Ignore clipboard failure
-    }
   };
 
   const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -548,11 +561,13 @@ export function AgentsView() {
                 >
                   <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
                   <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
-                    {historyApprovals.map((item) => (
+                    {historyApprovals.map((item, idx) => (
                       <li
                         key={item.approval_id}
                         data-testid={`history-approval-${item.approval_id}`}
-                        className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                        className={`flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between${
+                          idx >= EAGER_LIST_ROW_COUNT ? " turq-deferred-row" : ""
+                        }`}
                       >
                         <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
                           {item.summary}
@@ -619,18 +634,26 @@ export function AgentsView() {
                 </div>
               ) : (
                 <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
-                  {tokens.map((tok) => {
+                  {tokens.map((tok, idx) => {
                     const dailyMax = BigInt(tok.daily_limit_stroops || "0");
                     const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
                     const pct =
                       dailyMax > 0n
                         ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
                         : 0;
+                    const isDeferred = idx >= EAGER_LIST_ROW_COUNT;
                     return (
                       <div
                         key={tok.token_id}
                         data-testid={`token-row-${tok.token_id}`}
-                        className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
+                        className={`space-y-2.5 py-4 text-xs first:pt-1 last:pb-1${
+                          isDeferred ? " turq-deferred-row" : ""
+                        }`}
+                        style={
+                          isDeferred
+                            ? ({ "--turq-row-intrinsic-height": "104px" } as CSSProperties)
+                            : undefined
+                        }
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
@@ -742,19 +765,16 @@ export function AgentsView() {
                     >
                       {oneLinePrompt}
                     </code>
-                    <button
-                      type="button"
+                    <CopyButton
                       data-testid="copy-agent-setup-prompt-btn"
-                      onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
+                      status={copyState.getStatus("one_line_prompt")}
+                      onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
+                      label="Copy prompt"
+                      copiedLabel="Copied prompt"
+                      errorLabel="Copy failed"
+                      iconClassName="h-3.5 w-3.5"
                       className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                    >
-                      {copiedKey === "one_line_prompt" ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
-                    </button>
+                    />
                   </div>
 
                   {extension && (
@@ -1000,18 +1020,15 @@ export function AgentsView() {
                             disconnect it anytime under Connected.
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                        <CopyButton
+                          status={copyState.getStatus("raw_token")}
+                          onCopy={() => copyState.copy(issuedToken.raw_token, "raw_token")}
+                          label="Copy key"
+                          copiedLabel="Copied key"
+                          errorLabel="Copy failed"
+                          iconClassName="h-3.5 w-3.5"
                           className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
-                        >
-                          {copiedKey === "raw_token" ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
-                        </button>
+                        />
                       </div>
 
                       <code
@@ -1050,10 +1067,10 @@ export function AgentsView() {
                               </button>
                             ))}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopy(
+                          <CopyButton
+                            status={copyState.getStatus("snippet")}
+                            onCopy={() =>
+                              copyState.copy(
                                 snippetTab === "http"
                                   ? httpConfigJson
                                   : snippetTab === "stdio"
@@ -1062,15 +1079,15 @@ export function AgentsView() {
                                 "snippet",
                               )
                             }
+                            label="Copy snippet"
+                            copiedLabel="Copied snippet"
+                            errorLabel="Copy failed"
+                            iconClassName="h-3 w-3"
+                            copiedIconClassName="text-success"
+                            errorIconClassName="text-danger"
+                            errorClassName="text-danger"
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
-                          >
-                            {copiedKey === "snippet" ? (
-                              <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            Copy snippet
-                          </button>
+                          />
                         </div>
                         <ScrollableRegion
                           as="pre"
