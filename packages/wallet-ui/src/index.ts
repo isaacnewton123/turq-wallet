@@ -166,6 +166,8 @@ export {
   type UseRovingTablistOptions,
 } from "./lib/a11y-controls";
 
+export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
+
 export {
   DEFAULT_POPOVER_GAP_PX,
   DEFAULT_POPOVER_VIEWPORT_PADDING_PX,
@@ -184,6 +186,7 @@ export {
   type FallbackWindowLike,
   type PopoverRectLike,
   type PopoverViewportLike,
+  type ShowNativePopoverOptions,
 } from "./lib/popover-position";
 
 export {

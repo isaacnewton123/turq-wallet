@@ -1,5 +1,7 @@
 "use client";
 
+import { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./dialog-focus";
+
 export interface PopoverRectLike {
   top: number;
   right: number;
@@ -40,6 +42,14 @@ export interface FallbackPopoverElement {
   matches?(selector: string): boolean;
   showPopover?(): void;
   hidePopover?(): void;
+  contains?(target: unknown): boolean;
+  focus?(options?: FocusOptions): void;
+  ownerDocument?: Document | null;
+}
+
+export interface ShowNativePopoverOptions {
+  focusOnOpen?: boolean;
+  initialFocusEl?: HTMLElement | null;
 }
 
 export interface FallbackTriggerElement {
@@ -70,6 +80,7 @@ export interface BindPopoverFallbackPositioningOptions extends AnchoredPopoverPo
   win?: FallbackWindowLike | null;
   supportsAnchorPositioning?: () => boolean;
   onOpenChange?: (open: boolean) => void;
+  getRestoreFocusTarget?: () => FallbackTriggerElement | Element | null;
 }
 
 export const DEFAULT_POPOVER_GAP_PX = 8;
@@ -171,23 +182,77 @@ function readToggleNewState(event: Event): "open" | "closed" | null {
   return null;
 }
 
-export function showNativePopover(popover: FallbackPopoverElement | null | undefined): void {
-  if (!popover || typeof popover.showPopover !== "function") return;
+function restorePopoverFocus(
+  popover: FallbackPopoverElement | null | undefined,
+  restoreFocusTarget: FallbackTriggerElement | Element,
+): void {
+  const doc =
+    (restoreFocusTarget as { ownerDocument?: Document | null }).ownerDocument ??
+    popover?.ownerDocument ??
+    (typeof document !== "undefined" ? document : null);
+  if (doc && "isConnected" in restoreFocusTarget) {
+    restoreFocus(restoreFocusTarget as Element, doc);
+    return;
+  }
+  (restoreFocusTarget as FallbackTriggerElement).focus?.();
+}
+
+function restorePopoverFocusIfNeeded(
+  popover: FallbackPopoverElement,
+  restoreFocusTarget: FallbackTriggerElement | Element,
+): void {
+  const doc =
+    popover.ownerDocument ??
+    (restoreFocusTarget as { ownerDocument?: Document | null }).ownerDocument ??
+    (typeof document !== "undefined" ? document : null);
+
+  if (!doc) {
+    (restoreFocusTarget as FallbackTriggerElement).focus?.();
+    return;
+  }
+
+  const active = doc.activeElement;
+  const popoverContainsActive =
+    typeof popover.contains === "function" && active ? popover.contains(active) : false;
+
+  if (!active || active === doc.body || active === doc.documentElement || popoverContainsActive) {
+    restorePopoverFocus(popover, restoreFocusTarget);
+  }
+}
+
+export function showNativePopover(
+  popover: FallbackPopoverElement | null | undefined,
+  options?: ShowNativePopoverOptions,
+): HTMLElement | null {
+  if (!popover || typeof popover.showPopover !== "function") return null;
+  let alreadyOpen = false;
   try {
-    if (popover.matches?.(":popover-open")) return;
+    alreadyOpen = Boolean(popover.matches?.(":popover-open"));
   } catch {
     // Ignore unsupported :popover-open selector errors in minimal DOM shims.
   }
-  try {
-    popover.showPopover();
-  } catch {
-    // Ignore InvalidStateError if already open or disconnected.
+  if (!alreadyOpen) {
+    try {
+      popover.showPopover();
+    } catch {
+      // Ignore InvalidStateError if already open or disconnected.
+      return null;
+    }
   }
+  if (!options?.focusOnOpen) {
+    return null;
+  }
+  const popoverEl = popover as unknown as HTMLElement;
+  if (typeof popoverEl.focus !== "function" || typeof popoverEl.contains !== "function") {
+    return null;
+  }
+  const target = options.initialFocusEl ?? findFirstFocusableElement(popoverEl);
+  return moveFocusToDialog(popoverEl, target);
 }
 
 export function hideNativePopover(
   popover: FallbackPopoverElement | null | undefined,
-  restoreFocusTarget?: FallbackTriggerElement | null,
+  restoreFocusTarget?: FallbackTriggerElement | Element | null,
 ): void {
   if (popover && typeof popover.hidePopover === "function") {
     let isOpen = true;
@@ -206,7 +271,8 @@ export function hideNativePopover(
       }
     }
   }
-  restoreFocusTarget?.focus?.();
+  if (!restoreFocusTarget) return;
+  restorePopoverFocus(popover, restoreFocusTarget);
 }
 
 export function bindPopoverFallbackPositioning({
@@ -215,6 +281,7 @@ export function bindPopoverFallbackPositioning({
   win = typeof window !== "undefined" ? window : null,
   supportsAnchorPositioning = supportsCssAnchorPositioning,
   onOpenChange,
+  getRestoreFocusTarget,
   gap,
   viewportPadding,
 }: BindPopoverFallbackPositioningOptions): () => void {
@@ -288,9 +355,13 @@ export function bindPopoverFallbackPositioning({
       }
     } else if (nextState === "closed") {
       isOpen = false;
+      const restoreTarget = getRestoreFocusTarget?.() ?? null;
       onOpenChange?.(false);
       detachViewportListeners();
       clearFallbackPopoverPosition(popover);
+      if (restoreTarget) {
+        restorePopoverFocusIfNeeded(popover, restoreTarget);
+      }
     }
   };
 
