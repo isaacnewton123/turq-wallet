@@ -52,7 +52,9 @@ export function AccessibleDialog({
       aria-label={labelledBy ? undefined : ariaLabel}
       data-testid={testId}
       tabIndex={modal ? undefined : -1}
-      className={`turq-dialog ${className} focus:outline-none`.trim()}
+      className={["turq-dialog", modal ? "@container/dialog" : "", className, "focus:outline-none"]
+        .filter(Boolean)
+        .join(" ")}
       {...modalAttrs}
     >
       {children}
