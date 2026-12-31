@@ -167,6 +167,13 @@ export {
 } from "./components/status-message";
 export { TechDetails } from "./components/tech-details";
 export {
+  TESTNET_BADGE_DESCRIPTION,
+  TESTNET_BADGE_TITLE,
+  TestnetBadge,
+  type TestnetBadgeProps,
+  type TestnetBadgeTone,
+} from "./components/testnet-badge";
+export {
   ThemeToggle,
   applyColorScheme,
   getSystemTheme,

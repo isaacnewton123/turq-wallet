@@ -16,6 +16,7 @@ import {
   SegmentedControl,
   SkipLink,
   StatusMessage,
+  TestnetBadge,
   bindPopoverFallbackPositioning,
   fluidButtonClassName,
   getToggleButtonProps,
@@ -631,9 +632,12 @@ export default function App() {
           <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-display-md">
             Save XLM and USDC on Stellar Testnet.
           </h1>
-          <p className="text-sm text-muted">
-            Deposit and withdraw test funds anytime with Turq Wallet.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <TestnetBadge tone="accent" data-testid="pulse-testnet-badge" />
+            <p className="text-sm text-muted">
+              Deposit and withdraw test funds anytime with Turq Wallet.
+            </p>
+          </div>
         </div>
 
         <StatusMessage
