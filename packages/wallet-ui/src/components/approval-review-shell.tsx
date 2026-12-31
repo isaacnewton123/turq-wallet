@@ -12,6 +12,7 @@ import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import type { ApprovalKind, RiskFlag } from "../types";
 import { fluidButtonClassName } from "./fluid-button";
 import { FullReviewScaffold } from "./full-approval-screen";
+import { InspectableAddress } from "./inspectable-address";
 import {
   ReviewErrorBox,
   ReviewRow,
@@ -21,7 +22,6 @@ import {
 } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 import {
-  InspectableAddress,
   RiskBannerList,
   formatNetworkStatus,
   type ApprovalBundledActionItem,

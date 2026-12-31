@@ -241,4 +241,40 @@ describe("TurqPulse accessibility semantics", () => {
     expect(badgeButtonMatch?.[0]).not.toContain('role="status"');
     expect(badgeButtonMatch?.[0]).toMatch(/popovertarget=/i);
   });
+
+  it("omits hover-only title attributes on header icon controls and applies translate=no to connected address and token symbols", () => {
+    expect(appSource).not.toContain('title="View account on StellarExpert"');
+    expect(appSource).not.toContain('title="Disconnect wallet"');
+    expect(appSource).toContain('aria-label="View account on StellarExpert"');
+    expect(appSource).toContain('aria-label="Disconnect wallet"');
+    expect(appSource).toContain('labelTranslate="no"');
+
+    // CopyButton with labelTranslate="no" wraps only the address text and keeps srOnlyLabel translatable
+    const translatedCopyHtml = renderToStaticMarkup(
+      React.createElement(CopyButton, {
+        text: "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z",
+        "data-testid": "pulse-connected-address",
+        label: "CC7F…CB2Z",
+        copiedLabel: "CC7F…CB2Z",
+        labelTranslate: "no",
+        errorLabel: "Copy failed",
+        srOnlyLabel: " Copy connected wallet address",
+      }),
+    );
+    expect(translatedCopyHtml).toContain('<span translate="no">CC7F…CB2Z</span>');
+    expect(translatedCopyHtml).toContain(
+      '<span class="sr-only"> Copy connected wallet address</span>',
+    );
+
+    // Token symbols in vault cards and available balance carry translate="no"
+    const html = renderToStaticMarkup(React.createElement(App));
+    expect(html).toContain(
+      '<span class="text-xs font-medium text-muted" translate="no">XLM</span>',
+    );
+    expect(html).toContain(
+      '<span class="text-xs font-medium text-muted" translate="no">USDC</span>',
+    );
+    expect(appSource).toContain('<span translate="no">{cfg.symbol}</span>');
+    expect(appSource).toContain('<span translate="no">{activeAsset.symbol}</span>');
+  });
 });

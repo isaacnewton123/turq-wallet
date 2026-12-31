@@ -212,9 +212,14 @@ export function AgentSetupCard({
         <div className="space-y-2.5">
           <p className="leading-relaxed">
             This setup prompt instructs your AI Assistant to read{" "}
-            <code className="font-mono text-ink">/agent-setup/prompt.md</code>, start a pairing
-            session (<code className="font-mono text-ink">pair_…</code>), and configure Turq MCP
-            automatically once you approve access.
+            <code className="font-mono text-ink" translate="no">
+              /agent-setup/prompt.md
+            </code>
+            , start a pairing session (
+            <code className="font-mono text-ink" translate="no">
+              pair_…
+            </code>
+            ), and configure Turq MCP automatically once you approve access.
           </p>
           {showInstructionsLink && (
             <a

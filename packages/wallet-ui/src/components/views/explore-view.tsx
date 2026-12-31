@@ -300,7 +300,7 @@ export function ExploreView() {
                 )}
                 {pulseContractDisplayId && (
                   <p className="break-all font-mono text-xs text-muted">
-                    Contract: {pulseContractDisplayId}
+                    Contract: <span translate="no">{pulseContractDisplayId}</span>
                   </p>
                 )}
                 {pulseExplorerUrl && (

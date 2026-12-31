@@ -339,7 +339,10 @@ export function SendSignView() {
                       className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
+                        <span
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container"
+                        >
                           {meta.symbol.slice(0, 4)}
                         </span>
                         <div className="min-w-0">
@@ -417,7 +420,10 @@ export function SendSignView() {
         >
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 @sm/wallet:mb-5 @sm/wallet:gap-3 @sm/wallet:p-3.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-2xs font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-caption">
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-2xs font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-caption"
+              >
                 {activeChoice === "custom" ? "TOK" : selectedMeta.symbol.slice(0, 4)}
               </span>
               <div className="min-w-0">

@@ -38,6 +38,8 @@ export interface CopyButtonProps extends Omit<
   copiedLabel?: ReactNode;
   /** Visible label shown in the error state (defaults to `"Copy failed"` when `label` is set). */
   errorLabel?: ReactNode;
+  /** Optional HTML `translate` attribute applied to the visible idle/copied label wrapper only (leaving `srOnlyLabel` and `errorLabel` translatable). */
+  labelTranslate?: "yes" | "no";
   /** Screen-reader-only suffix appended after the visible label inside `<button>`. */
   srOnlyLabel?: string;
   /** Optional decorative content rendered before the label/icon (e.g. status dot). */
@@ -78,6 +80,7 @@ export function CopyButton({
   label,
   copiedLabel,
   errorLabel,
+  labelTranslate,
   srOnlyLabel,
   leadingContent,
   iconPosition = "start",
@@ -179,7 +182,9 @@ export function CopyButton({
       >
         {leadingContent}
         {iconPosition === "start" && icon}
-        {visibleLabel !== undefined && visibleLabel !== null && <span>{visibleLabel}</span>}
+        {visibleLabel !== undefined && visibleLabel !== null && (
+          <span translate={status === "error" ? undefined : labelTranslate}>{visibleLabel}</span>
+        )}
         {srOnlyLabel ? <span className="sr-only">{srOnlyLabel}</span> : null}
         {iconPosition === "end" && icon}
       </button>

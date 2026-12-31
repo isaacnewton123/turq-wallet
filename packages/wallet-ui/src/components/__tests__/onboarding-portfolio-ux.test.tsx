@@ -473,8 +473,10 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
     expect(html.match(/data-testid="brand-logo-img-dark"/g) ?? []).toHaveLength(1);
 
     const fullTabMatches = html.match(/Open in full tab/g) ?? [];
-    // Appears once in aria-label and once in title on the single header button.
-    expect(fullTabMatches).toHaveLength(2);
+    // Appears once in aria-label on the single header button without a redundant title attribute.
+    expect(fullTabMatches).toHaveLength(1);
+    expect(html).toContain('aria-label="Open in full tab"');
+    expect(html).not.toContain('title="Open in full tab"');
     expect(html).not.toContain("Open setup in full tab");
   });
 
@@ -490,7 +492,7 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
     expect(html.match(/data-testid="brand-logo-img-light"/g) ?? []).toHaveLength(1);
     expect(html.match(/data-testid="brand-logo-img-dark"/g) ?? []).toHaveLength(1);
     expect(html).toContain('aria-label="Open in full tab"');
-    expect(html).toContain('title="Open in full tab"');
+    expect(html).not.toContain('title="Open in full tab"');
     expect(html).not.toContain("Open full view");
   });
 

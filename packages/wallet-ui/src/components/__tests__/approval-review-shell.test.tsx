@@ -449,6 +449,86 @@ describe("ApprovalReviewShell unified review flows", () => {
     expect(html).toContain("approval-auth-risk-self_call_rotate_signer");
   });
 
+  it("renders bundled-action recipients with InspectableAddress without hover-only title and copies full address with live-region feedback", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    try {
+      const adapter = createTestAdapter();
+      await act(async () => {
+        root?.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={createTestWallet()}>
+              <ApprovalReviewShell
+                headerLabel="Turq Wallet"
+                title="Approve contract action"
+                review={{
+                  actionLabel: "Transfer XLM",
+                  additionalActionsCount: 1,
+                  bundledActions: [
+                    {
+                      id: "act-1",
+                      actionLabel: "Transfer XLM",
+                      balanceImpactLabel: "-10 XLM",
+                      recipientAddress: TEST_WALLET_C,
+                      isSelfCall: false,
+                      depth: 0,
+                    },
+                  ],
+                }}
+              />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+
+      const bundled = findByTestId(dom.container, "approval-bundled-actions");
+      expect(bundled).toBeTruthy();
+
+      // No hover-only title attribute on bundled recipient address
+      const bundledHtmlBefore = serializeFakeNode(bundled!);
+      expect(bundledHtmlBefore).not.toContain(`title="${TEST_WALLET_C}"`);
+      expect(bundledHtmlBefore).not.toContain("<code");
+
+      const disclosureBtn = bundled!.findAll(
+        (el) => el.tagName === "BUTTON" && el.getAttribute("aria-expanded") === "false",
+      )[0];
+      expect(disclosureBtn).toBeTruthy();
+      expect(disclosureBtn?.getAttribute("translate")).toBe("no");
+
+      await act(async () => {
+        clickButton(disclosureBtn);
+      });
+
+      expect(disclosureBtn?.getAttribute("aria-expanded")).toBe("true");
+      const panelId = disclosureBtn?.getAttribute("aria-controls");
+      expect(panelId).toBeTruthy();
+
+      const panel = bundled!.findAll((el) => el.getAttribute("id") === panelId)[0];
+      expect(panel).toBeTruthy();
+      const fullAddressSpan = panel!.findAll(
+        (el) => el.tagName === "SPAN" && el.textContent === TEST_WALLET_C,
+      )[0];
+      expect(fullAddressSpan).toBeTruthy();
+      expect(fullAddressSpan?.getAttribute("translate")).toBe("no");
+
+      const copyBtn = panel!.findAll((el) => el.tagName === "BUTTON")[0];
+      const liveRegion = panel!.findAll((el) => el.getAttribute("role") === "status")[0];
+      expect(copyBtn).toBeTruthy();
+      expect(liveRegion).toBeTruthy();
+
+      await act(async () => {
+        clickButton(copyBtn);
+        await Promise.resolve();
+      });
+
+      expect(writeText).toHaveBeenCalledWith(TEST_WALLET_C);
+      expect(liveRegion?.textContent).toBe("Recipient address copied.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ApproveDetailView uses InspectableAddress in wrong-wallet alert and moves raw XDR parser error to TechDetails", async () => {
     const item: ApprovalItemResponse = {
       approval_id: "appr-bad-xdr",
