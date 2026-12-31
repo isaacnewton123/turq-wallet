@@ -304,3 +304,8 @@ h3 {
     animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
+
+.turq-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--turq-row-intrinsic-height, 64px);
+}
