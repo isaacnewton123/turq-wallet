@@ -15,7 +15,6 @@ interface ReviewCardProps {
   subtitle?: string;
   accountAddress?: string | null;
   accountLabel?: string;
-  showLogo?: boolean;
   hideHeader?: boolean;
   compact?: boolean;
   onClose?: () => void;
@@ -32,7 +31,6 @@ export function ReviewCard({
   subtitle,
   accountAddress,
   accountLabel = "Main Wallet",
-  showLogo = true,
   hideHeader = false,
   compact = false,
   onClose,
@@ -44,8 +42,7 @@ export function ReviewCard({
 }: ReviewCardProps) {
   const { services } = usePlatformServices();
   const HeadingTag = headingLevel;
-  const shouldRenderHeader =
-    !hideHeader && Boolean(showLogo || title || subtitle || accountAddress);
+  const shouldRenderHeader = !hideHeader;
 
   return (
     <article
@@ -67,11 +64,9 @@ export function ReviewCard({
 
       {shouldRenderHeader && (
         <header className="flex flex-col items-center text-center">
-          {showLogo && <BrandLogo size={compact ? 28 : 32} showWordmark={false} />}
+          <BrandLogo size={compact ? 28 : 32} showWordmark={false} />
           {title && (
-            <HeadingTag
-              className={`${showLogo ? "mt-2.5 @sm/wallet:mt-3" : ""} text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:text-[1.375rem]`}
-            >
+            <HeadingTag className="mt-2.5 @sm/wallet:mt-3 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:text-[1.375rem]">
               {title}
             </HeadingTag>
           )}
@@ -304,15 +299,11 @@ export function ReviewTwoButtonFooter({
 
 export function ReviewInlineGateCard({
   status,
-  contextSubtitle = "Unlock your wallet to continue reviewing this request.",
-  noVaultSubtitle = "Create or import a Turq wallet on this device before approving requests.",
   loadingText = "Loading request…",
   embedded = false,
   compact = false,
 }: {
   status: "loading" | "no_vault" | "locked" | "unlocked";
-  contextSubtitle?: string;
-  noVaultSubtitle?: string;
   loadingText?: string;
   embedded?: boolean;
   compact?: boolean;
@@ -354,7 +345,11 @@ export function ReviewInlineGateCard({
     gateCard = (
       <ReviewCard
         title={embedded ? undefined : "Set up your wallet first"}
-        subtitle={embedded ? undefined : noVaultSubtitle}
+        subtitle={
+          embedded
+            ? undefined
+            : "Create or import a Turq wallet on this device before approving requests."
+        }
         headingLevel="h2"
         hideHeader={embedded}
         compact={compact}
@@ -387,7 +382,7 @@ export function ReviewInlineGateCard({
     gateCard = (
       <ReviewCard
         title={embedded ? undefined : "Unlock your wallet"}
-        subtitle={embedded ? undefined : contextSubtitle}
+        subtitle={embedded ? undefined : "Unlock your wallet to continue reviewing this request."}
         headingLevel="h2"
         hideHeader={embedded}
         compact={compact}

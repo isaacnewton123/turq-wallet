@@ -198,7 +198,6 @@ export interface ApprovalReviewShellProps {
   onBack?: () => void;
   backLabel?: string;
   backDisabled?: boolean;
-  showThemeToggle?: boolean;
   compact?: boolean;
   testId?: string;
   autoFocusOnMount?: boolean;
@@ -334,7 +333,6 @@ export function ApprovalReviewShell({
   onBack,
   backLabel,
   backDisabled,
-  showThemeToggle,
   compact = false,
   testId,
   autoFocusOnMount,
@@ -431,7 +429,6 @@ export function ApprovalReviewShell({
       onBack={onBack}
       backLabel={backLabel}
       backDisabled={backDisabled}
-      showThemeToggle={showThemeToggle}
       compact={compact}
       testId={testId}
       autoFocusOnMount={autoFocusOnMount}
