@@ -22,7 +22,7 @@ Production (`apps/pulse/vercel.json`) and `pnpm preview` (`apps/pulse/vite.confi
 
 TurqPulse consumes its shared brand marks, PNG icons, variable WOFF2 fonts, and stylesheets from `@turq/wallet-ui` (see [`docs/ux-and-design-system.md`](../../docs/ux-and-design-system.md) for the canonical asset inventory, font weight ranges, and shared stylesheet contracts; edit source files in `packages/wallet-ui/assets/` rather than `dist/`):
 
-- **Vite Asset Plugin (`turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts`):** Reads canonical brand, font, and icon paths from `@turq/wallet-ui/asset-manifest` to serve them during `pnpm dev` (`configureServer`) and emit them into `dist/` during `pnpm build` (`generateBundle`).
+- **Vite Asset Plugin (`turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts`):** Reads canonical brand, font, and icon paths from `@turq/wallet-ui/asset-manifest` — and generates `/theme-init.js` via `buildThemeInitScript` from `@turq/wallet-ui/theme-bootstrap` — to serve them during `pnpm dev` (`configureServer`) and emit them into `dist/` during `pnpm build` (`generateBundle`).
 - **Document Head Preloads & Icons (`apps/pulse/index.html`):** Preloads the variable WOFF2 fonts from `/fonts/` (`rel="preload" as="font" type="font/woff2" crossorigin`) and links `<link rel="icon" href="/icon.png" type="image/png" sizes="96x96" />` and `<link rel="apple-touch-icon" href="/apple-icon.png" />`.
 - **Shared Stylesheets (`apps/pulse/src/index.css`):** Imports `@turq/wallet-ui/styles/base.css` and `@turq/wallet-ui/styles/fonts.css` alongside explicit `@source` directives for shared `@turq/wallet-ui` primitives.
 
@@ -43,4 +43,4 @@ pnpm build      # Production Vite build into dist/
 pnpm preview    # vite preview --port=3200 (serves dist/ with PULSE_SECURITY_HEADERS enabled)
 ```
 
-Because `script-src 'self'` blocks inline scripts, theme bootstrap runs from `apps/pulse/public/theme-init.js` loaded by `apps/pulse/index.html`. See [`docs/security-and-testing.md`](../../docs/security-and-testing.md#24-connector--web-security) (Section 2.4) for the full list of TurqPulse CSP directives and HTTP security headers.
+Because `script-src 'self'` blocks inline scripts, theme bootstrap runs from the generated `/theme-init.js` asset served during `pnpm dev` and emitted to `dist/` during `pnpm build` by `turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts` (using `buildThemeInitScript` from `@turq/wallet-ui/theme-bootstrap`, loaded by `apps/pulse/index.html`). See [`docs/security-and-testing.md`](../../docs/security-and-testing.md#24-connector--web-security) (Section 2.4) for the full list of TurqPulse CSP directives and HTTP security headers.
