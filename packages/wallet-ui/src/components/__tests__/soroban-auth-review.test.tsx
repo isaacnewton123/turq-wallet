@@ -13,8 +13,14 @@ import {
 import {
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
+  SorobanTransactionReviewRows,
   SorobanTxAuthReview,
+  SorobanTxAuthRiskBanners,
   UnverifiedAppSummaryNote,
+  formatNetworkStatus,
+  summarizeSorobanAuthPreimage,
+  summarizeSorobanTransaction,
+  summarizeSorobanTxAuth,
 } from "../../index";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -290,5 +296,198 @@ describe("Soroban auth review components", () => {
     expect(html).toContain("rotate_signer");
     expect(html).toContain("Your Smart Account");
     expect(html).toContain("50000000");
+  });
+
+  it("derives plain-language summaries for transfers, approvals, self-calls, and generic contract calls", () => {
+    const xlmTransfer = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("i128", "10000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(xlmTransfer.ok).toBe(true);
+    if (xlmTransfer.ok) {
+      expect(summarizeSorobanAuthPreimage(xlmTransfer.data, WALLET_C)).toEqual({
+        actionLabel: "Send 1.00 XLM",
+        balanceImpactLabel: "-1.00 XLM",
+        recipientAddress: RELAYER_G,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const usdcApprove = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: USDC_SAC_TESTNET,
+        functionName: "approve",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("address", RELAYER_G),
+          encodeTypedScVal("i128", "50000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(usdcApprove.ok).toBe(true);
+    if (usdcApprove.ok) {
+      expect(summarizeSorobanAuthPreimage(usdcApprove.data, WALLET_C)).toEqual({
+        actionLabel: "Allow app to spend up to 5.00 USDC",
+        balanceImpactLabel: "Up to 5.00 USDC",
+        recipientAddress: null,
+        tokenSymbol: "USDC",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const rotateCall = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: WALLET_C,
+        functionName: "rotate_signer",
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(rotateCall.ok).toBe(true);
+    if (rotateCall.ok) {
+      const rotateSummary = summarizeSorobanAuthPreimage(rotateCall.data, WALLET_C);
+      expect(rotateSummary.actionLabel).toBe("Replace wallet signing key");
+      expect(rotateSummary.balanceImpactLabel).toBeNull();
+    }
+
+    const genericCall = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "claim_reward",
+        networkPassphrase: Networks.PUBLIC,
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(genericCall.ok).toBe(true);
+    if (genericCall.ok) {
+      const genericSummary = summarizeSorobanAuthPreimage(genericCall.data, WALLET_C);
+      expect(genericSummary.actionLabel).toBe("Run XLM token action");
+      expect(genericSummary.balanceImpactLabel).toBeNull();
+    }
+
+    expect(formatNetworkStatus("Stellar Testnet", true)).toBe("Stellar Testnet (Verified)");
+    expect(formatNetworkStatus("Stellar Mainnet", false)).toBe("Stellar Mainnet (Mismatch)");
+  });
+
+  it("separates SorobanTxAuthRiskBanners from SorobanTxAuthReview when showRiskBanners is false and summarizes tx auth", () => {
+    const baseB64 = buildUnsignedInvokeXdr({
+      sourceGAddress: RELAYER_G,
+      contractId: USDC_SAC_TESTNET,
+      method: "transfer",
+      args: [
+        encodeTypedScVal("address", WALLET_C),
+        encodeTypedScVal("address", RELAYER_G),
+        encodeTypedScVal("i128", "50000000"),
+      ],
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    const env = xdr.TransactionEnvelope.fromXDR(baseB64, "base64");
+    if (env.type !== "envelopeTypeTx") throw new Error("expected envelopeTypeTx");
+    const op = env.v1.tx.operations[0];
+    if (!op || op.body.type !== "invokeHostFunction") {
+      throw new Error("expected invokeHostFunction");
+    }
+    const updatedOp = new xdr.Operation({
+      sourceAccount: op.sourceAccount,
+      body: xdr.OperationBody.invokeHostFunction(
+        new xdr.InvokeHostFunctionOp({
+          hostFunction: op.body.invokeHostFunctionOp.hostFunction,
+          auth: [
+            new xdr.SorobanAuthorizationEntry({
+              credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+                new xdr.SorobanAddressCredentials({
+                  address: Address.fromString(WALLET_C).toScAddress(),
+                  nonce: 55n,
+                  signatureExpirationLedger: 7_300_000,
+                  signature: xdr.ScVal.scvVoid(),
+                }),
+              ),
+              rootInvocation: new xdr.SorobanAuthorizedInvocation({
+                function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                  new xdr.InvokeContractArgs({
+                    contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+                    functionName: "transfer",
+                    args: [
+                      encodeTypedScVal("address", WALLET_C),
+                      encodeTypedScVal("address", RELAYER_G),
+                      encodeTypedScVal("i128", "50000000"),
+                    ],
+                  }),
+                ),
+                subInvocations: [
+                  new xdr.SorobanAuthorizedInvocation({
+                    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                      new xdr.InvokeContractArgs({
+                        contractAddress: Address.fromString(WALLET_C).toScAddress(),
+                        functionName: "rotate_signer",
+                        args: [],
+                      }),
+                    ),
+                    subInvocations: [],
+                  }),
+                ],
+              }),
+            }),
+          ],
+        }),
+      ),
+    });
+    env.v1.tx.operations.splice(0, 1, updatedOp);
+
+    const inspected = inspectSorobanTransactionAuthXdr(env.toXDR("base64"), {
+      walletCAddress: WALLET_C,
+    });
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    const summary = summarizeSorobanTxAuth(inspected.data, WALLET_C);
+    expect(summary.actionLabel).toBe("Send 5.00 USDC");
+    expect(summary.balanceImpactLabel).toBe("-5.00 USDC");
+
+    const bannersHtml = renderToStaticMarkup(
+      <SorobanTxAuthRiskBanners inspected={inspected.data} />,
+    );
+    const detailsHtml = renderToStaticMarkup(
+      <SorobanTxAuthReview
+        inspected={inspected.data}
+        walletCAddress={WALLET_C}
+        showRiskBanners={false}
+      />,
+    );
+
+    expect(bannersHtml).toContain("approval-auth-risk-banners");
+    expect(bannersHtml).toContain("rotate_signer");
+    expect(detailsHtml).toContain("approval-decoded-auth-section");
+    expect(detailsHtml).not.toContain("approval-auth-risk-banners");
+  });
+
+  it("supports compact spacing on SorobanAuthReviewRows and SorobanTransactionReviewRows", () => {
+    const parsed = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer",
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const compactHtml = renderToStaticMarkup(
+      <SorobanAuthReviewRows inspected={parsed.data} walletCAddress={WALLET_C} compact />,
+    );
+    expect(compactHtml).toContain("py-1.5");
+    expect(compactHtml).not.toContain("py-2.5");
+
+    expect(typeof summarizeSorobanTransaction).toBe("function");
+    expect(typeof SorobanTransactionReviewRows).toBe("function");
   });
 });

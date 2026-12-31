@@ -95,9 +95,9 @@ export async function navigateToUpgrade(screen: Screen): Promise<void> {
 }
 
 export async function unlockIfPrompted(screen: Screen): Promise<void> {
-  const unlockHeading = screen.getByRole("heading", /Welcome back|Unlock your wallet/i);
+  const unlockHeading = screen.getByRole("heading", /Welcome back|Unlock your wallet|Unlock to /i);
   const targetHeading = screen.getByRole("heading", {
-    name: /Welcome back|Unlock your wallet|App Connection Request|wants to connect to your wallet/i,
+    name: /Welcome back|Unlock your wallet|Unlock to |App Connection Request|wants to connect to your wallet/i,
   });
   await targetHeading.waitFor();
   if (await unlockHeading.isVisible()) {

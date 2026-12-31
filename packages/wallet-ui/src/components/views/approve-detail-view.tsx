@@ -18,7 +18,12 @@ import {
   ReviewWarningBox,
 } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
-import { SorobanTxAuthReview } from "../soroban-auth-review";
+import {
+  SorobanTxAuthReview,
+  SorobanTxAuthRiskBanners,
+  formatNetworkStatus,
+  summarizeSorobanTxAuth,
+} from "../soroban-auth-review";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
@@ -141,18 +146,25 @@ export function ApproveDetailView() {
   let view: ReactNode;
 
   if (!isUnlocked || !identity) {
+    const lockedTitle =
+      status === "no_vault"
+        ? "Set up your wallet first"
+        : status === "loading"
+          ? "Loading request…"
+          : "Unlock your wallet";
+    const lockedSubtitle =
+      status === "no_vault"
+        ? "Create or import a Turq wallet before reviewing AI requests."
+        : status === "loading"
+          ? undefined
+          : "Unlock your wallet to review and approve this AI assistant request.";
     view = (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
-        title="Unlock to review"
-        subtitle="Unlock your wallet to review and approve this AI assistant request."
+        title={lockedTitle}
+        subtitle={lockedSubtitle}
       >
-        <ReviewInlineGateCard
-          status={status}
-          contextSubtitle="Unlock your wallet to review and approve this AI assistant request."
-          noVaultSubtitle="Create or import a Turq wallet before reviewing AI requests."
-          loadingText="Loading AI request…"
-        />
+        <ReviewInlineGateCard status={status} embedded loadingText="Loading AI request…" />
       </FullReviewScaffold>
     );
   } else if (effectiveLoading) {
@@ -288,12 +300,15 @@ export function ApproveDetailView() {
     const inspectingAuth = inspectedTxAuth === null;
     const authDecodeFailed = Boolean(inspectedTxAuth && !inspectedTxAuth.ok);
     const authIsHighRisk = Boolean(inspectedTxAuth?.ok && inspectedTxAuth.data.risks.isHighRisk);
+    const plainSummary = inspectedTxAuth?.ok
+      ? summarizeSorobanTxAuth(inspectedTxAuth.data, identity.c_address)
+      : null;
 
     view = (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
         title="Approve AI assistant action"
-        subtitle="Check the summary and details below before signing with ML-DSA-65."
+        subtitle="Review this AI assistant request before you approve or decline it."
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
         backLabel="Back to AI Assistants"
@@ -345,6 +360,8 @@ export function ApproveDetailView() {
           </ReviewErrorBox>
         )}
 
+        {inspectedTxAuth?.ok && <SorobanTxAuthRiskBanners inspected={inspectedTxAuth.data} />}
+
         <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
           <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
           <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl">
@@ -359,7 +376,27 @@ export function ApproveDetailView() {
             </p>
           }
         >
+          {plainSummary && (
+            <ReviewRow
+              label="Verified action"
+              value={plainSummary.actionLabel}
+              testId="approval-detail-verified-action"
+            />
+          )}
           {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
+          {inspectedTxAuth?.ok && (
+            <ReviewRow
+              label="Network"
+              value={formatNetworkStatus(
+                inspectedTxAuth.data.networkName,
+                inspectedTxAuth.data.networkMatchesExpected,
+              )}
+              valueClassName={
+                inspectedTxAuth.data.networkMatchesExpected ? "text-ink" : "text-danger"
+              }
+              testId="approval-detail-network"
+            />
+          )}
           <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
         </ReviewSummaryWell>
 
@@ -395,37 +432,39 @@ export function ApproveDetailView() {
             : null}
         </ReviewErrorBox>
 
-        {inspectedTxAuth?.ok && (
-          <SorobanTxAuthReview
-            inspected={inspectedTxAuth.data}
-            walletCAddress={identity.c_address}
-          />
-        )}
-
         <TechDetails label="View technical details">
-          <div className="min-w-0 space-y-2">
-            <p className="break-words">
-              <span className="text-ink">Request ID:</span>{" "}
-              <code className="break-all font-mono">{item.approval_id}</code>
-            </p>
-            <p className="break-words">
-              <span className="text-ink">Contract / Method:</span>{" "}
-              <code className="break-all font-mono">
-                {item.asset_or_contract} ({item.method})
-              </code>
-            </p>
-            <p>
-              <span className="text-ink">Verification:</span>{" "}
-              <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
-            </p>
-            <ScrollableRegion
-              as="pre"
-              code
-              label="Approval arguments JSON"
-              className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
-            >
-              {JSON.stringify(item.args_json, null, 2)}
-            </ScrollableRegion>
+          <div className="min-w-0 space-y-3">
+            {inspectedTxAuth?.ok && (
+              <SorobanTxAuthReview
+                inspected={inspectedTxAuth.data}
+                walletCAddress={identity.c_address}
+                showRiskBanners={false}
+              />
+            )}
+            <div className="min-w-0 space-y-2">
+              <p className="break-words">
+                <span className="text-ink">Request ID:</span>{" "}
+                <code className="break-all font-mono">{item.approval_id}</code>
+              </p>
+              <p className="break-words">
+                <span className="text-ink">Contract / Method:</span>{" "}
+                <code className="break-all font-mono">
+                  {item.asset_or_contract} ({item.method})
+                </code>
+              </p>
+              <p>
+                <span className="text-ink">Verification:</span>{" "}
+                <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
+              </p>
+              <ScrollableRegion
+                as="pre"
+                code
+                label="Approval arguments JSON"
+                className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
+              >
+                {JSON.stringify(item.args_json, null, 2)}
+              </ScrollableRegion>
+            </div>
           </div>
         </TechDetails>
 

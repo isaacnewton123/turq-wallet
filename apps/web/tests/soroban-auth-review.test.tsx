@@ -121,4 +121,15 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
     expect(html).toMatch(/data-testid="turq-connect-approve-btn"[^>]*disabled=""/);
     expect(html).not.toContain("Harmless summary that must not appear as trusted");
   });
+
+  it("renders plain-language waiting instructions without window.postMessage jargon", () => {
+    mockedSearchParams = new URLSearchParams();
+    const html = renderToStaticMarkup(<TurqConnectView defaultMode="connect" />);
+
+    expect(html).toContain("connect-waiting-state");
+    expect(html).toContain(
+      "This screen activates automatically when a Stellar app opens a connection or signing prompt in your browser.",
+    );
+    expect(html).not.toContain("window.postMessage");
+  });
 });

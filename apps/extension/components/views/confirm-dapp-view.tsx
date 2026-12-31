@@ -130,7 +130,7 @@ export function ConfirmDappView({
 
   if (effectiveLoading) {
     view = (
-      <FullReviewScaffold headerLabel="Wallet Review" title="Loading request…">
+      <FullReviewScaffold headerLabel="Wallet Review" title="Loading request…" compact>
         <div
           aria-hidden="true"
           className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted"
@@ -144,6 +144,7 @@ export function ConfirmDappView({
       <FullReviewScaffold
         headerLabel="Wallet Review"
         title="Request unavailable"
+        compact
         footer={
           <button
             type="button"
@@ -157,17 +158,32 @@ export function ConfirmDappView({
           </button>
         }
       >
-        <ReviewErrorBox>{effectiveErrorMsg ?? "Approval request not found."}</ReviewErrorBox>
+        <ReviewErrorBox compact>
+          {effectiveErrorMsg ?? "Approval request not found."}
+        </ReviewErrorBox>
       </FullReviewScaffold>
     );
   } else if (status !== "unlocked" || !identity) {
+    const lockedTitle =
+      status === "no_vault"
+        ? "Set up your wallet first"
+        : status === "loading"
+          ? "Loading request…"
+          : "Unlock your wallet";
+    const lockedSubtitle =
+      status === "no_vault"
+        ? "Set up your Turq wallet before approving website requests."
+        : status === "loading"
+          ? undefined
+          : `Unlock your wallet to review this request from ${request.origin}.`;
     view = (
-      <FullReviewScaffold headerLabel="Wallet Review" title="Unlock to review">
-        <ReviewInlineGateCard
-          status={status}
-          contextSubtitle={`Unlock your wallet to review this request from ${request.origin}.`}
-          noVaultSubtitle="Set up your Turq wallet before approving website requests."
-        />
+      <FullReviewScaffold
+        headerLabel="Wallet Review"
+        title={lockedTitle}
+        subtitle={lockedSubtitle}
+        compact
+      >
+        <ReviewInlineGateCard status={status} embedded compact />
       </FullReviewScaffold>
     );
   } else if (doneText) {
@@ -177,6 +193,7 @@ export function ConfirmDappView({
         title={doneText}
         subtitle="You can return to the website tab."
         accountAddress={identity.c_address}
+        compact
       >
         <div className="flex items-center justify-center gap-2 rounded-2xl bg-secondary-container p-4 text-xs font-semibold text-on-secondary-container">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

@@ -89,18 +89,25 @@ export function AgentPairView() {
   let view: ReactNode;
 
   if (!isUnlocked || !identity) {
+    const lockedTitle =
+      status === "no_vault"
+        ? "Set up your wallet first"
+        : status === "loading"
+          ? "Loading request…"
+          : "Unlock to connect AI Assistant";
+    const lockedSubtitle =
+      status === "no_vault"
+        ? "Create or import a Turq wallet before connecting AI Assistants."
+        : status === "loading"
+          ? undefined
+          : "Unlock your wallet to review and approve this AI Assistant connection.";
     view = (
       <FullReviewScaffold
         headerLabel="Sign in with Turq"
-        title="Unlock to connect AI Assistant"
-        subtitle="Unlock your wallet to review and approve this AI Assistant connection."
+        title={lockedTitle}
+        subtitle={lockedSubtitle}
       >
-        <ReviewInlineGateCard
-          status={status}
-          contextSubtitle="Unlock your wallet to review and approve this AI Assistant connection."
-          noVaultSubtitle="Create or import a Turq wallet before connecting AI Assistants."
-          loadingText="Loading pairing request…"
-        />
+        <ReviewInlineGateCard status={status} embedded loadingText="Loading pairing request…" />
       </FullReviewScaffold>
     );
   } else if (effectiveLoading) {
