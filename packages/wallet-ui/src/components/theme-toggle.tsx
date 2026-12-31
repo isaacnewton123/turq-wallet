@@ -6,9 +6,26 @@ import { useSyncExternalStore } from "react";
 export type TurqTheme = "dark" | "light";
 export type TurqThemePreference = "system" | "light" | "dark";
 
+export interface TurqThemeStoreOptions {
+  storageKey?: string;
+  changeEvent?: string;
+}
+
 const THEME_STORAGE_KEY = "turq_theme";
 const THEME_CHANGE_EVENT = "turq-theme-change";
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
+
+interface ResolvedThemeStoreOptions {
+  storageKey: string;
+  changeEvent: string;
+}
+
+function resolveThemeStoreOptions(options?: TurqThemeStoreOptions): ResolvedThemeStoreOptions {
+  return {
+    storageKey: options?.storageKey ?? THEME_STORAGE_KEY,
+    changeEvent: options?.changeEvent ?? THEME_CHANGE_EVENT,
+  };
+}
 
 interface BrowserStorageLike {
   local?: {
@@ -84,80 +101,95 @@ export function applyColorScheme(pref: TurqThemePreference): void {
   }
 }
 
-function syncLocalStorage(pref: TurqThemePreference): void {
+function syncLocalStorage(pref: TurqThemePreference, storageKey: string): void {
   if (typeof window === "undefined") return;
   try {
     if (pref === "system") {
-      window.localStorage.removeItem(THEME_STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
     } else {
-      window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+      window.localStorage.setItem(storageKey, pref);
     }
   } catch {
     // Ignore storage errors in restricted contexts
   }
 }
 
-function subscribeTheme(callback: () => void): () => void {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-  const onChange = () => callback();
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== null && event.key !== THEME_STORAGE_KEY) return;
-    const nextPref = parseThemePreference(event.newValue);
-    applyColorScheme(nextPref);
-    callback();
-  };
-  window.addEventListener(THEME_CHANGE_EVENT, onChange);
-  window.addEventListener("storage", onStorage);
+const themeSubscribers = new Map<string, (callback: () => void) => () => void>();
 
-  const mediaQuery =
-    typeof window.matchMedia === "function" ? window.matchMedia(DARK_MEDIA_QUERY) : null;
-  const onMediaChange = () => {
-    // Never clear a user-pinned override when OS schedule switches schemes.
-    callback();
-  };
-  mediaQuery?.addEventListener("change", onMediaChange);
+function getThemeSubscriber(
+  storageKey: string,
+  changeEvent: string,
+): (callback: () => void) => () => void {
+  const cacheKey = `${storageKey}\0${changeEvent}`;
+  const cached = themeSubscribers.get(cacheKey);
+  if (cached) return cached;
 
-  const extStorage = getExtensionStorage();
-  const onExtStorage = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-    if (area === "local" && changes[THEME_STORAGE_KEY]) {
-      const nextPref = parseThemePreference(changes[THEME_STORAGE_KEY].newValue);
+  const subscribe = (callback: () => void): (() => void) => {
+    if (typeof window === "undefined") {
+      return () => {};
+    }
+    const onChange = () => callback();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== storageKey) return;
+      const nextPref = parseThemePreference(event.newValue);
       applyColorScheme(nextPref);
-      syncLocalStorage(nextPref);
       callback();
-    }
-  };
-  if (extStorage?.onChanged) {
-    extStorage.onChanged.addListener(onExtStorage);
-  }
+    };
+    window.addEventListener(changeEvent, onChange);
+    window.addEventListener("storage", onStorage);
 
-  return () => {
-    window.removeEventListener(THEME_CHANGE_EVENT, onChange);
-    window.removeEventListener("storage", onStorage);
-    mediaQuery?.removeEventListener("change", onMediaChange);
+    const mediaQuery =
+      typeof window.matchMedia === "function" ? window.matchMedia(DARK_MEDIA_QUERY) : null;
+    const onMediaChange = () => {
+      // Never clear a user-pinned override when OS schedule switches schemes.
+      callback();
+    };
+    mediaQuery?.addEventListener("change", onMediaChange);
+
+    const extStorage = getExtensionStorage();
+    const onExtStorage = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area === "local" && changes[storageKey]) {
+        const nextPref = parseThemePreference(changes[storageKey].newValue);
+        applyColorScheme(nextPref);
+        syncLocalStorage(nextPref, storageKey);
+        callback();
+      }
+    };
     if (extStorage?.onChanged) {
-      extStorage.onChanged.removeListener(onExtStorage);
+      extStorage.onChanged.addListener(onExtStorage);
     }
+
+    return () => {
+      window.removeEventListener(changeEvent, onChange);
+      window.removeEventListener("storage", onStorage);
+      mediaQuery?.removeEventListener("change", onMediaChange);
+      if (extStorage?.onChanged) {
+        extStorage.onChanged.removeListener(onExtStorage);
+      }
+    };
   };
+
+  themeSubscribers.set(cacheKey, subscribe);
+  return subscribe;
 }
 
-export function initThemeFromStorage(): void {
+export function initThemeFromStorage(options?: TurqThemeStoreOptions): void {
   if (typeof window === "undefined") return;
+  const { storageKey, changeEvent } = resolveThemeStoreOptions(options);
   let saved: string | null = null;
   try {
-    saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    saved = window.localStorage.getItem(storageKey);
   } catch {
     // Ignore storage errors
   }
   applyColorScheme(parseThemePreference(saved));
   const extStorage = getExtensionStorage();
   if (extStorage?.local) {
-    void extStorage.local.get(THEME_STORAGE_KEY).then((res) => {
-      const nextPref = parseThemePreference(res[THEME_STORAGE_KEY]);
+    void extStorage.local.get(storageKey).then((res) => {
+      const nextPref = parseThemePreference(res[storageKey]);
       applyColorScheme(nextPref);
-      syncLocalStorage(nextPref);
-      window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+      syncLocalStorage(nextPref, storageKey);
+      window.dispatchEvent(new Event(changeEvent));
     });
   }
 }
@@ -170,13 +202,15 @@ function getServerThemeSnapshotKey(): string {
   return "system:light";
 }
 
-export function useTurqTheme(): {
+export function useTurqTheme(options?: TurqThemeStoreOptions): {
   theme: TurqTheme;
   preference: TurqThemePreference;
   systemTheme: TurqTheme;
   toggleTheme: () => void;
   setTheme: (next: TurqThemePreference) => void;
 } {
+  const { storageKey, changeEvent } = resolveThemeStoreOptions(options);
+  const subscribeTheme = getThemeSubscriber(storageKey, changeEvent);
   const snapshot = useSyncExternalStore(
     subscribeTheme,
     getThemeSnapshotKey,
@@ -189,16 +223,16 @@ export function useTurqTheme(): {
 
   const setTheme = (next: TurqThemePreference) => {
     applyColorScheme(next);
-    syncLocalStorage(next);
+    syncLocalStorage(next, storageKey);
     const extStorage = getExtensionStorage();
     if (extStorage?.local) {
       if (next === "system") {
-        void extStorage.local.remove?.(THEME_STORAGE_KEY);
+        void extStorage.local.remove?.(storageKey);
       } else {
-        void extStorage.local.set({ [THEME_STORAGE_KEY]: next });
+        void extStorage.local.set({ [storageKey]: next });
       }
     }
-    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+    window.dispatchEvent(new Event(changeEvent));
   };
 
   const toggleTheme = () => {

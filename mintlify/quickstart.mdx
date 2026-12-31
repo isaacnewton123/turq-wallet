@@ -40,16 +40,16 @@ Get started in the browser on Stellar Testnet (Protocol 30) or run the full Rust
 
 ### Prerequisites
 
-| Tool | Minimum version | Purpose |
+| Tool | Version / source | Purpose |
 | :--- | :--- | :--- |
-| Rust and Cargo | `1.91+` | Contracts, crypto core, relayer/MCP server, and CLI client |
-| Rust targets | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM |
+| Rust via `rustup` | `1.101.0` (pinned in `rust-toolchain.toml`) | Automatically installs Rust `1.101.0`, `wasm32v1-none`, `wasm32-unknown-unknown`, `rustfmt`, and `clippy` |
 | Stellar CLI | `30.0.0+` | Building and deploying Protocol 30 (`CAP-0087`) contracts |
 | `wasm-pack` | `0.13+` | Compiling `crates/turq-crypto` for the browser Web Worker |
 | Node.js and pnpm | Node `22+`, pnpm `12+` | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
 
-```bash Install Rust WASM Targets
-rustup target add wasm32v1-none wasm32-unknown-unknown
+```bash Verify Pinned Rust Toolchain
+# Installs Rust 1.101.0, wasm32v1-none, wasm32-unknown-unknown, rustfmt, and clippy from rust-toolchain.toml
+rustup show active-toolchain
 ```
 
 ### Build and run locally

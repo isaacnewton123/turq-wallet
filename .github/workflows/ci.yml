@@ -168,7 +168,7 @@ jobs:
                 apps/pulse/*)
                   pulse=true
                   ;;
-                mintlify/*)
+                mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
                   ;;
                 .github/workflows/ci.yml|.github/workflows/reusable-*.yml|scripts/verify-ci-path-filters.mjs)
@@ -669,6 +669,27 @@ jobs:
       - name: Check Mintlify broken links
         run: npx --yes "mint@${MINT_VERSION}" broken-links
 
+  api-docs-parity:
+    name: API Docs & OpenAPI Parity Check
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Verify API docs and OpenAPI parity
+        run: node scripts/verify-api-docs-parity.mjs
+
   ci-status:
     name: CI Status
     runs-on: ubuntu-latest
@@ -684,6 +705,7 @@ jobs:
       - extension-e2e
       - pulse
       - docs
+      - api-docs-parity
     if: always()
     steps:
       - name: Verify upstream CI job results
@@ -698,6 +720,7 @@ jobs:
           RESULT_EXTENSION: ${{ needs.extension-e2e.result }}
           RESULT_PULSE: ${{ needs.pulse.result }}
           RESULT_DOCS: ${{ needs.docs.result }}
+          RESULT_API_DOCS_PARITY: ${{ needs.api-docs-parity.result }}
         run: |
           set -euo pipefail
 
@@ -726,6 +749,7 @@ jobs:
           check_result "extension-e2e" "${RESULT_EXTENSION}"
           check_result "pulse" "${RESULT_PULSE}"
           check_result "docs" "${RESULT_DOCS}"
+          check_result "api-docs-parity" "${RESULT_API_DOCS_PARITY}"
 
           if [ "${failed}" -ne 0 ]; then
             exit 1
