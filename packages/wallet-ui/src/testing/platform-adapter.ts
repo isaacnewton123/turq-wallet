@@ -380,7 +380,6 @@ export interface MockPlatformServicesOverrides {
   loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
   runtime?: Partial<PlatformServicesAdapter["runtime"]>;
   qr?: Partial<PlatformServicesAdapter["qr"]>;
-  agentPrompt?: Partial<PlatformServicesAdapter["agentPrompt"]>;
   stroops?: Partial<PlatformStroopsHelpers>;
   toastQueue?: Partial<PlatformServicesAdapter["toastQueue"]>;
   walletRefresh?: Partial<PlatformServicesAdapter["walletRefresh"]>;
@@ -441,10 +440,6 @@ export function createMockPlatformAdapter(
       getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
       getWebAppUrl: () => "http://localhost:3000",
       ...servicesOverrides?.runtime,
-    },
-    agentPrompt: {
-      buildOneLineAgentPrompt: () => "prompt",
-      ...servicesOverrides?.agentPrompt,
     },
   });
 

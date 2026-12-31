@@ -323,9 +323,6 @@ describe("SegmentedControl primitive", () => {
           cryptoWorker: {
             signAdminProof: vi.fn(async () => ({})),
           },
-          agentPrompt: {
-            buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
-          },
           runtime: {
             getWebAppUrl: () => "http://127.0.0.1:3000",
             getTurqApiBaseUrl: () => "http://127.0.0.1:4000",

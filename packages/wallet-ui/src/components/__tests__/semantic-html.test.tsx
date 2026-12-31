@@ -55,9 +55,6 @@ function makeAdapter(overrides?: {
         getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
         getWebAppUrl: () => "https://app.turqwallet.xyz",
       },
-      agentPrompt: {
-        buildOneLineAgentPrompt: (origin) => origin,
-      },
     },
   });
 }

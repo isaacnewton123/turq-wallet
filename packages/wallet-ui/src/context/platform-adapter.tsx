@@ -377,9 +377,6 @@ export interface PlatformServicesAdapter {
   qr: {
     generateQrMatrix: (text: string) => Promise<QrMatrix>;
   };
-  agentPrompt: {
-    buildOneLineAgentPrompt: (webOrigin: string) => string;
-  };
   stroops: PlatformStroopsHelpers;
   toastQueue: {
     enqueueToast: (
@@ -431,7 +428,6 @@ export interface DefaultPlatformServicesDeps {
   isApiError: PlatformServicesAdapter["isApiError"];
   cryptoWorker: PlatformCryptoWorker;
   runtime: PlatformServicesAdapter["runtime"];
-  agentPrompt: PlatformServicesAdapter["agentPrompt"];
   loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
   qr?: PlatformServicesAdapter["qr"];
   stroops?: PlatformStroopsHelpers;
@@ -495,7 +491,6 @@ export function createDefaultPlatformServices(
     loadStellarXdr: deps.loadStellarXdr ?? (() => import("@turq/wallet-core/stellar-xdr")),
     runtime: deps.runtime,
     qr: deps.qr ?? DEFAULT_QR_SERVICE,
-    agentPrompt: deps.agentPrompt,
     stroops: deps.stroops ?? DEFAULT_STROOPS_HELPERS,
     toastQueue: deps.toastQueue ?? DEFAULT_TOAST_QUEUE_SERVICE,
     walletRefresh: deps.walletRefresh ?? DEFAULT_WALLET_REFRESH_SERVICE,

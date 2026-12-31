@@ -8,7 +8,6 @@ import {
 } from "@turq/wallet-ui/context/platform-adapter";
 import { useMemo } from "react";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
-import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
@@ -91,9 +90,6 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = createDefaultPlatformSer
     getStellarRpcUrl,
     getTurqApiBaseUrl,
     getWebAppUrl,
-  },
-  agentPrompt: {
-    buildOneLineAgentPrompt,
   },
 });
 
