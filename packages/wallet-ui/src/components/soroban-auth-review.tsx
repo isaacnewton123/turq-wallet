@@ -143,7 +143,7 @@ function summarizeSingleInvocation(
         };
       }
 
-      const fallbackAmount = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const fallbackAmount = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (fallbackAmount) {
         const formatted = formatFriendlyAmount(fallbackAmount);
         return {
@@ -182,7 +182,7 @@ function summarizeSingleInvocation(
     }
 
     if (fnLower === "burn" || fnLower === "burn_from") {
-      const amountArg = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const amountArg = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (amountArg) {
         const formatted = formatFriendlyAmount(amountArg);
         return {
@@ -201,7 +201,7 @@ function summarizeSingleInvocation(
     }
 
     if (fnLower === "mint") {
-      const amountArg = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const amountArg = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (amountArg) {
         const formatted = formatFriendlyAmount(amountArg);
         return {

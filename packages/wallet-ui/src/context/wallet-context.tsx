@@ -24,6 +24,7 @@ import type {
   SponsorTxResponse,
   ToastKind,
   ToastMessage,
+  VaultStatusSnapshot,
   VaultWorkerStatus,
   WalletActivityItem,
   WalletSurface,
@@ -93,6 +94,7 @@ export interface WalletActionsContextValue {
   unlock: (passphrase: string) => Promise<void>;
   lock: () => Promise<void>;
   wipeVault: () => Promise<void>;
+  rekeyVault: (mnemonicPhrase: string, passphrase?: string) => Promise<VaultStatusSnapshot>;
   setAutoLockMinutes: (minutes: number) => Promise<void>;
   createOrRestoreAndDeploy: (params: {
     mnemonicPhrase: string;
@@ -609,6 +611,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [announceNotice, cryptoWorker],
   );
 
+  const rekeyVault = useCallback(
+    async (mnemonicPhrase: string, passphrase?: string): Promise<VaultStatusSnapshot> => {
+      const snap = await cryptoWorker.rekeyVault(mnemonicPhrase, passphrase);
+      identityRef.current = snap.identity;
+      setStatus(snap.status);
+      setIdentity(snap.identity);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+      setWasmVersion(snap.wasmVersion);
+      if (snap.identity?.c_address) {
+        await refreshWalletData(snap.identity.c_address);
+      }
+      return snap;
+    },
+    [cryptoWorker, refreshWalletData],
+  );
+
   const createOrRestoreAndDeploy = useCallback(
     async (params: { mnemonicPhrase: string; passphrase: string; holdReadyStep?: boolean }) => {
       let currentHealth = healthRef.current;
@@ -940,6 +958,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       unlock,
       lock,
       wipeVault,
+      rekeyVault,
       setAutoLockMinutes,
       createOrRestoreAndDeploy,
       finishOnboarding,
@@ -974,6 +993,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       refreshEndpoints,
       refreshHealth,
       refreshWalletState,
+      rekeyVault,
       requestTxApproval,
       setAutoLockMinutes,
       startTour,

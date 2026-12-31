@@ -43,6 +43,12 @@ describe("shared wallet-ui rem typography tokens and font stability", () => {
     expect(css).toMatch(/\.font-mono\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
   });
 
+  it("applies text-wrap: balance to h1-h6, letter-spacing to h1-h3, and text-wrap: pretty to paragraphs", () => {
+    expect(css).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*letter-spacing:\s*-0\.02em\s*;/s);
+    expect(css).toMatch(/h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6\s*\{[^}]*text-wrap:\s*balance\s*;/s);
+    expect(css).toMatch(/(?:^|\n)\s*p\s*\{[^}]*text-wrap:\s*pretty\s*;/s);
+  });
+
   it("contains zero hardcoded text-[...px] utilities in non-test wallet-ui source files", () => {
     const pixelFontRegex = /\btext-\[\d+(?:\.\d+)?px\]/g;
     const offenders: string[] = [];

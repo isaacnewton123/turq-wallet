@@ -768,14 +768,6 @@ pub fn build_mcp_http_service_with_session_manager(
     (service, session_manager)
 }
 
-/// Builds the Axum-compatible `StreamableHttpService` for `/mcp`.
-#[must_use]
-pub fn build_mcp_http_service(
-    state: Arc<AppState>,
-) -> StreamableHttpService<TurqMcpServer, BoundedSessionManager> {
-    build_mcp_http_service_with_session_manager(state).0
-}
-
 /// Runs the Turq MCP server over stdin/stdout (`--mcp-stdio`) authenticated by `TURQ_AGENT_TOKEN`.
 pub async fn run_mcp_stdio(
     state: Arc<AppState>,

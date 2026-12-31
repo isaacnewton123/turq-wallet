@@ -26,6 +26,15 @@ pub fn sc_addr(strkey: &str) -> ScVal {
     ScVal::Address(strkey_to_sc_address(strkey).expect("valid strkey"))
 }
 
+/// Converts a string slice into an [`ScVal::Symbol`].
+///
+/// # Panics
+///
+/// Panics if `name` is not a valid Soroban [`ScSymbol`].
+pub fn sc_sym(name: &str) -> ScVal {
+    ScVal::Symbol(ScSymbol(name.try_into().expect("valid ScSymbol")))
+}
+
 /// Builds a [`SorobanAuthorizedInvocation`] for a contract function call from a
 /// contract StrKey, method name, argument list, and nested sub-invocations.
 ///
@@ -105,19 +114,6 @@ pub fn source_account_auth_entry(
         credentials: SorobanCredentials::SourceAccount,
         root_invocation,
     }
-}
-
-/// Builds a [`SorobanAuthorizationEntry`] using [`SorobanCredentials::Address`]
-/// with default nonce (`1`), expiration ledger (`1000`), and `ScVal::Void` signature.
-///
-/// # Panics
-///
-/// Panics if `signer` is not a valid Stellar StrKey.
-pub fn address_auth_entry(
-    signer: &str,
-    root_invocation: SorobanAuthorizedInvocation,
-) -> SorobanAuthorizationEntry {
-    AuthEntryBuilder::address(signer, root_invocation).build()
 }
 
 /// Builds a [`SorobanAuthorizationEntry`] using [`SorobanCredentials::AddressV2`]
@@ -251,13 +247,6 @@ impl AuthEntryBuilder {
     /// Overrides the credential `signature`.
     pub fn with_signature(mut self, signature: ScVal) -> Self {
         self.signature = signature;
-        self
-    }
-
-    /// Converts the entry into [`SorobanCredentials::AddressWithDelegates`] with the
-    /// provided delegates.
-    pub fn with_delegates(mut self, delegates: Vec<SorobanDelegateSignature>) -> Self {
-        self.kind = CredentialKind::AddressWithDelegates(delegates);
         self
     }
 

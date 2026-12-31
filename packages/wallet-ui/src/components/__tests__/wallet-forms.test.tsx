@@ -10,6 +10,7 @@ import {
   AuditView,
   EXPIRATION_OPTIONS,
   ExploreView,
+  FullReviewGateScaffold,
   FullReviewScaffold,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
@@ -418,6 +419,90 @@ describe("Wallet form hardening", () => {
     expect(noVaultHtml).toMatch(/<h2\b[^>]*>Set up your wallet first<\/h2>/);
   });
 
+  it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
+    const adapter = makeAdapter();
+
+    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={noVaultWallet}>
+          <FullReviewGateScaffold
+            status="no_vault"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(noVaultHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(noVaultHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(noVaultHtml).toMatch(/<h1\b[^>]*>Set up your wallet first<\/h1>/);
+    expect(noVaultHtml).toContain("Create a wallet before continuing.");
+    expect(noVaultHtml).not.toContain("Unlock to review this request.");
+
+    const loadingWallet = makeWalletContext({ status: "loading", identity: null });
+    const loadingHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={loadingWallet}>
+          <FullReviewGateScaffold
+            status="loading"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            loadingText="Loading pairing request…"
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(loadingHtml).toMatch(/<h1\b[^>]*>Loading request…<\/h1>/);
+    expect(loadingHtml).not.toContain("Create a wallet before continuing.");
+    expect(loadingHtml).not.toContain("Unlock to review this request.");
+    expect(loadingHtml).toContain("Loading pairing request…");
+
+    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={lockedWallet}>
+          <FullReviewGateScaffold
+            status="locked"
+            headerLabel="Sign in with Turq"
+            lockedTitle="Unlock to connect AI Assistant"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            compact
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(lockedHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(lockedHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(lockedHtml).toMatch(/<h1\b[^>]*>Unlock to connect AI Assistant<\/h1>/);
+    expect(lockedHtml).toContain("Unlock to review this request.");
+    expect(lockedHtml).toContain('data-compact="true"');
+    expect(lockedHtml).toContain('id="review-unlock-passphrase"');
+
+    const unlockedWithoutIdentityWallet = makeWalletContext({ status: "unlocked", identity: null });
+    const unlockedFallbackHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={unlockedWithoutIdentityWallet}>
+          <FullReviewGateScaffold
+            status="unlocked"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(unlockedFallbackHtml).toMatch(/<h1\b[^>]*>Unlock your wallet<\/h1>/);
+    expect(unlockedFallbackHtml).toContain("Unlock to review this request.");
+  });
+
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {
     const adapter = makeAdapter();
     const wallet = makeWalletContext({ status: "no_vault", identity: null });
@@ -526,7 +611,7 @@ describe("Wallet form hardening", () => {
     expect(checkbox?.focused).toBe(true);
   });
 
-  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", () => {
+  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", async () => {
     const requestTxApproval = vi.fn(async () => null);
     const adapter = makeAdapter({
       extension: {
@@ -600,7 +685,6 @@ describe("Wallet form hardening", () => {
     // Endpoint URL inputs
     const apiUrl = findElement(container, (el) => el.id === "settings-api-url");
     const rpcUrl = findElement(container, (el) => el.id === "settings-rpc-url");
-    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
     expect(maxPerTxInput?.getAttribute("autocapitalize")).toBe("none");
     expect(maxPerTxInput?.getAttribute("spellcheck")).toBe("false");
     expect(maxPerTxInput?.getAttribute("autocorrect")).toBe("off");
@@ -614,19 +698,38 @@ describe("Wallet form hardening", () => {
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
     expect(rpcUrl?.getAttribute("autocorrect")).toBe("off");
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
-    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
-    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
-    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
 
-    // All four forms have aria-labelledby pointing to visible headings
+    // All three inline SettingsView forms have aria-labelledby pointing to visible headings
     const forms = findElements(container, (el) => el.tagName === "FORM");
-    expect(forms.length).toBe(4);
+    expect(forms.length).toBe(3);
     for (const formEl of forms) {
       const labelledBy = formEl.getAttribute("aria-labelledby");
       expect(labelledBy).toBeTruthy();
       const heading = findElement(container, (el) => el.id === labelledBy);
       expect(heading?.textContent.trim().length).toBeGreaterThan(0);
     }
+
+    // Key rotation modal Advanced tab still enforces non-prose attributes on #rotate-pk-hex
+    const openRotateBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "open-key-rotation-btn",
+    );
+    expect(openRotateBtn).not.toBeNull();
+    await act(async () => {
+      openRotateBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    const advancedTab = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "rotate-tab-advanced",
+    );
+    expect(advancedTab).not.toBeNull();
+    await act(async () => {
+      advancedTab?.dispatchEvent(new FakeEvent("click"));
+    });
+    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
+    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
+    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
   });
 
   const setInputValue = (input: FakeElement, nextValue: string) => {

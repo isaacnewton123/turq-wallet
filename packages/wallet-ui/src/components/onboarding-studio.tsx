@@ -54,6 +54,7 @@ export function OnboardingStudio() {
     error: string | null;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [validatingPhrase, setValidatingPhrase] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorTarget, setErrorTarget] = useState<
     "password" | "confirm" | "backup" | "restore" | null
@@ -231,8 +232,9 @@ export function OnboardingStudio() {
     }
   };
 
-  const handleImportPhraseContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
+  const handleImportPhraseContinue = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (validatingPhrase) return;
     setErrorMsg(null);
     setErrorTarget(null);
     if (importWordCount !== 24) {
@@ -247,8 +249,18 @@ export function OnboardingStudio() {
       restoreTextareaRef.current?.focus();
       return;
     }
-    armStepFocus();
-    setStep(3);
+    setValidatingPhrase(true);
+    try {
+      await services.cryptoWorker.validateMnemonic(activeMnemonic);
+      armStepFocus();
+      setStep(3);
+    } catch (err) {
+      setErrorMsg(services.formatActionableError(err));
+      setErrorTarget("restore");
+      restoreTextareaRef.current?.focus();
+    } finally {
+      setValidatingPhrase(false);
+    }
   };
 
   const handleFinalDeploy = async () => {
@@ -669,7 +681,7 @@ export function OnboardingStudio() {
             {flow === "import" && effectiveStep === 2 && (
               <form
                 noValidate
-                onSubmit={handleImportPhraseContinue}
+                onSubmit={(e) => void handleImportPhraseContinue(e)}
                 className="space-y-4 @sm/wallet:space-y-5"
               >
                 <CompactTextButton
