@@ -2,6 +2,17 @@ name: Reusable Shared Packages Verification
 
 on:
   workflow_call:
+    inputs:
+      artifact-name:
+        description: "Name of the build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server"
+        type: string
+        required: false
+        default: turq-build-artifacts
+      rust-artifacts-cache-key:
+        description: "Optional GitHub Actions cache key for prebuilt Rust, Soroban & WASM artifacts; when set, restores from cache instead of downloading an artifact"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -14,6 +25,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Rust, Soroban & WASM build artifacts from cache
+        if: inputs.rust-artifacts-cache-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            packages/wallet-core/wasm/
+            target/debug/turq-server
+          key: ${{ inputs.rust-artifacts-cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Download Rust, Soroban & WASM build artifacts
+        if: inputs.rust-artifacts-cache-key == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ github.workspace }}
+
+      - name: Verify turq-crypto WASM artifact
+        run: test -f "$GITHUB_WORKSPACE/packages/wallet-core/wasm/turq_crypto_bg.wasm"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

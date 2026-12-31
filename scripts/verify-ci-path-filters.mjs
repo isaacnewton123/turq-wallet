@@ -13,6 +13,8 @@
  *    `apps/* /package.json` and `packages/* /package.json`.
  * 3. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
  *    for all relative cross-workspace imports found in `apps/* /scripts/**`.
+ * 4. Ensures workspaces exporting generated Rust WASM bindings trigger on `rust`
+ *    changes and depend on `rust-build-artifacts`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>]
@@ -79,6 +81,19 @@ function globToRegExp(pattern) {
   return new RegExp(regex);
 }
 
+function hasWasmExports(exportsField) {
+  if (typeof exportsField === "string") {
+    return exportsField.endsWith(".wasm");
+  }
+  if (Array.isArray(exportsField)) {
+    return exportsField.some((entry) => hasWasmExports(entry));
+  }
+  if (exportsField && typeof exportsField === "object") {
+    return Object.values(exportsField).some((entry) => hasWasmExports(entry));
+  }
+  return false;
+}
+
 function discoverWorkspaces() {
   const workspaces = new Map();
   const nameToPath = new Map();
@@ -112,6 +127,7 @@ function discoverWorkspaces() {
         name: pkg.name,
         directWorkspaceDepNames: [...directWorkspaceDeps].sort(),
         workspaceDeps: [],
+        exportsWasmBindings: hasWasmExports(pkg.exports),
       });
       if (pkg.name) {
         nameToPath.set(pkg.name, relDir);
@@ -570,6 +586,32 @@ function verify() {
     }
   }
 
+  // 7. Verify workspaces exporting generated Rust WASM bindings trigger on `rust`
+  //    and depend on `rust-build-artifacts`.
+  const wasmBindingWorkspaces = [...workspaces.values()].filter((ws) => ws.exportsWasmBindings);
+  for (const ws of wasmBindingWorkspaces) {
+    const ciJobName = WORKSPACE_TO_CI_JOB[ws.dir];
+    const ciJob = ciJobName ? workflow.jobs.get(ciJobName) : null;
+    if (!ciJob) continue;
+
+    const rustFlags = classifyPath("crates/turq-crypto/src/lib.rs", workflow.changes.caseRules);
+    if (rustFlags.length === 0) {
+      errors.push(
+        `[changes] Rust source path 'crates/turq-crypto/src/lib.rs' (required by WASM exports in '${ws.dir}') does not match any path filter in the 'changes' job.`,
+      );
+    } else if (!rustFlags.some((flag) => ciJob.changeFlags.has(flag))) {
+      errors.push(
+        `[${ciJobName}] Workspace '${ws.dir}' exports generated Rust WASM bindings but job '${ciJobName}' does not trigger on Rust changes. Add "needs.changes.outputs.${rustFlags[0]} == 'true'" to '${ciJobName}' in .github/workflows/ci.yml.`,
+      );
+    }
+
+    if (!ciJob.needs.includes("rust-build-artifacts")) {
+      errors.push(
+        `[${ciJobName}] Workspace '${ws.dir}' exports generated Rust WASM bindings but job '${ciJobName}' does not depend on 'rust-build-artifacts'. Add 'rust-build-artifacts' to '${ciJobName}.needs' in .github/workflows/ci.yml.`,
+      );
+    }
+  }
+
   if (errors.length > 0) {
     console.error("CI path filter parity check FAILED:");
     for (const err of errors) {
@@ -579,7 +621,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${workflow.changes.declaredOutputs.length} change outputs verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${workflow.changes.declaredOutputs.length} change outputs verified).`,
   );
 }
 

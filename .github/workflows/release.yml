@@ -191,7 +191,7 @@ jobs:
 
   verify-shared-packages:
     name: Verify Shared TS Packages
-    needs: validate-tag
+    needs: [validate-tag, build-wasm]
     uses: ./.github/workflows/reusable-shared-packages.yml
 
   verify-extension:
