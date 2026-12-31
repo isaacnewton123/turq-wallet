@@ -62,6 +62,14 @@ pnpm test:e2e
 pnpm zip:all
 ```
 
+### Shared Assets & Fonts
+
+The extension bundles its canonical brand logos and variable WOFF2 fonts directly from `packages/wallet-ui/assets/` via WXT hooks in `apps/extension/wxt.config.ts` (edit source files in `packages/wallet-ui/assets/` rather than `.output/`):
+
+- **`build:publicAssets` & `prepare:publicPaths` Hooks (`apps/extension/wxt.config.ts`):** Copy the 12 canonical AVIF/WebP/PNG brand logos (`brand/{dark,light}-mode-logo.png`, `-64.png`, `-64.avif`, `-128.avif`, `-64.webp`, `-128.webp`) and 2 variable WOFF2 fonts (`fonts/plus-jakarta-sans-400-normal.woff2` and `fonts/jetbrains-mono-400-normal.woff2`) from `packages/wallet-ui/assets/` — alongside `wasm/turq_crypto_bg.wasm` from `packages/wallet-core/wasm/` — into the extension build output and register them in WXT's public path types.
+- **Scoped `web_accessible_resources`:** `apps/extension/wxt.config.ts` exposes only `inpage.js` in `web_accessible_resources` (for `http://*/*` and `https://*/*`), keeping the bundled logos and fonts internal to extension pages.
+- **Shared Font Stylesheet (`apps/extension/assets/globals.css`):** Imports `@turq/wallet-ui/styles/fonts.css` (declaring `@font-face` rules for `Plus Jakarta Sans` `400 700` and `JetBrains Mono` `400 600` served from `/fonts/`) alongside `@turq/wallet-ui/styles/base.css`.
+
 ### Cutting a Release
 
 Official releases are built and published automatically by `.github/workflows/release.yml`:
