@@ -328,19 +328,34 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
       await Promise.resolve();
     });
 
-    const migrateButton = findElement(
+    const copyButton = findElement(
       dom.container,
-      (el) =>
-        el.tagName === "BUTTON" && el.textContent.includes("Copy transfer & open Stellar Lab"),
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Copy unsigned transfer"),
     );
-    expect(migrateButton).not.toBeNull();
+    expect(copyButton).not.toBeNull();
 
-    // Click #1: Stellar Lab opens immediately, but no success notice until writeText resolves
+    const stellarLabLink = findElement(
+      dom.container,
+      (el) => el.tagName === "A" && el.textContent.includes("Open Stellar Lab"),
+    );
+    expect(stellarLabLink).not.toBeNull();
+    expect(stellarLabLink!.getAttribute("target")).toBe("_blank");
+    expect(stellarLabLink!.getAttribute("rel")).toBe("noopener noreferrer");
+
+    const liveRegion = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "migration-copy-status",
+    );
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion!.getAttribute("role")).toBe("status");
+    expect(liveRegion!.getAttribute("aria-live")).toBe("polite");
+
+    // Click #1: copies without calling window.open, button stays enabled, live region updates on resolve
     await act(async () => {
-      migrateButton!.click();
+      copyButton!.click();
     });
 
-    expect(windowOpen).toHaveBeenCalledTimes(1);
+    expect(windowOpen).not.toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith("AAAA_UNSIGNED_MIGRATION_XDR");
     expect(announceNotice).not.toHaveBeenCalled();
 
@@ -349,17 +364,21 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
       await Promise.resolve();
     });
 
+    expect(copyButton!.getAttribute("disabled")).toBeNull();
+    expect(copyButton!.textContent).toContain("Copied");
+    expect(liveRegion!.textContent).toContain("Copied");
     expect(announceNotice).toHaveBeenCalledTimes(1);
     expect(announceNotice).toHaveBeenCalledWith(
       "success",
       "Unsigned transfer copied. Paste it in Stellar Lab to sign.",
     );
 
-    // Click #2: writeText rejects -> emits error notice pointing to Advanced export
+    // Click #2: writeText rejects -> button stays enabled, live region announces Copy failed,
+    // error notice and inline hint point to Advanced export
     await act(async () => {
-      migrateButton!.click();
+      copyButton!.click();
     });
-    expect(windowOpen).toHaveBeenCalledTimes(2);
+    expect(windowOpen).not.toHaveBeenCalled();
     expect(announceNotice).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -367,6 +386,10 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
       await Promise.resolve();
     });
 
+    expect(copyButton!.getAttribute("disabled")).toBeNull();
+    expect(copyButton!.textContent).toContain("Copy failed");
+    expect(liveRegion!.textContent).toContain("Copy failed");
+    expect(dom.container.textContent).toContain("Open Advanced export below");
     expect(announceNotice).toHaveBeenCalledTimes(2);
     expect(announceNotice).toHaveBeenLastCalledWith(
       "error",
