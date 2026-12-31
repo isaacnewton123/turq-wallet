@@ -8,6 +8,9 @@ import {
   useTurqTheme,
   type TurqThemeStoreOptions,
 } from "../theme-toggle";
+import { setupFakeDom } from "../../testing/dom-shim";
+
+const activeCleanups: Array<() => void> = [];
 
 function createThemeDomStub(options: {
   initialMeta?: string;
@@ -47,114 +50,6 @@ function createThemeDomStub(options: {
     ...Array.from({ length: options.extraMetaCount ?? 0 }, () => createMetaEl(false)),
   ];
 
-  class FakeNode {
-    nodeType: number;
-    nodeName: string;
-    ownerDocument: FakeDocument;
-    parentNode: FakeNode | null = null;
-    childNodes: FakeNode[] = [];
-
-    constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-      this.nodeType = nodeType;
-      this.nodeName = nodeName;
-      this.ownerDocument = ownerDocument;
-    }
-
-    get firstChild(): FakeNode | null {
-      return this.childNodes[0] ?? null;
-    }
-    get lastChild(): FakeNode | null {
-      return this.childNodes[this.childNodes.length - 1] ?? null;
-    }
-    get nextSibling(): FakeNode | null {
-      if (!this.parentNode) return null;
-      const idx = this.parentNode.childNodes.indexOf(this);
-      return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-    }
-    appendChild<T extends FakeNode>(child: T): T {
-      if (child.parentNode) child.parentNode.removeChild(child);
-      child.parentNode = this;
-      this.childNodes.push(child);
-      return child;
-    }
-    removeChild<T extends FakeNode>(child: T): T {
-      const idx = this.childNodes.indexOf(child);
-      if (idx >= 0) {
-        this.childNodes.splice(idx, 1);
-        child.parentNode = null;
-      }
-      return child;
-    }
-    insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-      if (!refNode) return this.appendChild(newNode);
-      if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-      const idx = this.childNodes.indexOf(refNode);
-      if (idx < 0) return this.appendChild(newNode);
-      newNode.parentNode = this;
-      this.childNodes.splice(idx, 0, newNode);
-      return newNode;
-    }
-    addEventListener() {}
-    removeEventListener() {}
-    get textContent(): string {
-      return this.childNodes.map((c) => c.textContent).join("");
-    }
-    set textContent(val: string) {
-      for (const c of [...this.childNodes]) c.parentNode = null;
-      this.childNodes = [];
-      if (val) this.appendChild(new FakeText(val, this.ownerDocument));
-    }
-  }
-
-  class FakeText extends FakeNode {
-    nodeValue: string;
-    constructor(val: string, doc: FakeDocument) {
-      super(3, "#text", doc);
-      this.nodeValue = val;
-    }
-    override get textContent(): string {
-      return this.nodeValue;
-    }
-    override set textContent(val: string) {
-      this.nodeValue = val;
-    }
-  }
-
-  class FakeElement extends FakeNode {
-    tagName: string;
-    style: Record<string, string> = {};
-    constructor(tagName: string, doc: FakeDocument) {
-      super(1, tagName.toUpperCase(), doc);
-      this.tagName = tagName.toUpperCase();
-    }
-    setAttribute() {}
-    removeAttribute() {}
-    getAttribute() {
-      return null;
-    }
-  }
-
-  class FakeDocument {
-    nodeType = 9;
-    defaultView: unknown = null;
-    activeElement: unknown = null;
-    addEventListener() {}
-    removeEventListener() {}
-    querySelector(selector: string) {
-      return selector === 'meta[name="color-scheme"]' ? (metaEls[0] ?? null) : null;
-    }
-    querySelectorAll(selector: string) {
-      return selector === 'meta[name="color-scheme"]' ? [...metaEls] : [];
-    }
-    createElement(tagName: string) {
-      return new FakeElement(tagName, this);
-    }
-    createTextNode(val: string) {
-      return new FakeText(val, this);
-    }
-  }
-
-  const fakeDoc = new FakeDocument();
   const addEventListenerSpy = vi.fn((type: string, cb: (event: unknown) => void) => {
     if (!listeners.has(type)) listeners.set(type, new Set());
     listeners.get(type)?.add(cb);
@@ -163,46 +58,38 @@ function createThemeDomStub(options: {
     listeners.get(type)?.delete(cb);
   });
 
-  class FakeIFrameElement {}
-
-  const fakeWindow = {
-    document: fakeDoc,
-    HTMLIFrameElement: FakeIFrameElement,
-    localStorage: {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        store.set(key, value);
+  const dom = setupFakeDom({
+    querySelectorAll: (selector: string) =>
+      selector === 'meta[name="color-scheme"]' ? [...metaEls] : [],
+    windowOverrides: {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
       },
-      removeItem: (key: string) => {
-        store.delete(key);
+      matchMedia: () => ({
+        get matches() {
+          return prefersDark;
+        },
+        addEventListener: (_type: string, cb: () => void) => mediaListeners.add(cb),
+        removeEventListener: (_type: string, cb: () => void) => mediaListeners.delete(cb),
+      }),
+      addEventListener: addEventListenerSpy,
+      removeEventListener: removeEventListenerSpy,
+      dispatchEvent: (event: Event) => {
+        dispatchedEvents.push(event.type);
+        for (const cb of listeners.get(event.type) ?? []) {
+          cb(event);
+        }
+        return true;
       },
     },
-    matchMedia: () => ({
-      get matches() {
-        return prefersDark;
-      },
-      addEventListener: (_type: string, cb: () => void) => mediaListeners.add(cb),
-      removeEventListener: (_type: string, cb: () => void) => mediaListeners.delete(cb),
-    }),
-    addEventListener: addEventListenerSpy,
-    removeEventListener: removeEventListenerSpy,
-    dispatchEvent: (event: Event) => {
-      dispatchedEvents.push(event.type);
-      for (const cb of listeners.get(event.type) ?? []) {
-        cb(event);
-      }
-      return true;
-    },
-  };
-  fakeDoc.defaultView = fakeWindow;
-
-  vi.stubGlobal("document", fakeDoc);
-  vi.stubGlobal("window", fakeWindow);
-  vi.stubGlobal("Node", FakeNode);
-  vi.stubGlobal("Element", FakeElement);
-  vi.stubGlobal("HTMLElement", FakeElement);
-  vi.stubGlobal("HTMLIFrameElement", class {});
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  });
+  activeCleanups.push(dom.cleanup);
 
   if (options.includeExtensionStorage ?? true) {
     vi.stubGlobal("browser", {
@@ -242,7 +129,7 @@ function createThemeDomStub(options: {
         cb({ key, newValue });
       }
     },
-    createContainer: () => fakeDoc.createElement("div") as unknown as HTMLElement,
+    createContainer: () => dom.doc.createElement("div") as unknown as HTMLElement,
     addEventListenerSpy,
     removeEventListenerSpy,
     dispatchedEvents,
@@ -253,6 +140,9 @@ function createThemeDomStub(options: {
 
 describe("theme-toggle color-scheme synchronization", () => {
   afterEach(() => {
+    while (activeCleanups.length > 0) {
+      activeCleanups.pop()?.();
+    }
     vi.unstubAllGlobals();
   });
 

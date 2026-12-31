@@ -17,6 +17,7 @@
     "./address-pill": "./src/components/address-pill.tsx",
     "./brand-logo": "./src/components/brand-logo.tsx",
     "./compact-target": "./src/components/compact-target.tsx",
+    "./copy-button": "./src/components/copy-button.tsx",
     "./dapp-approval-review": "./src/components/dapp-approval-review.tsx",
     "./form-field": "./src/components/form-field.tsx",
     "./full-approval-screen": "./src/components/full-approval-screen.tsx",
@@ -47,7 +48,8 @@
     "./views/settings-view": "./src/components/views/settings-view.tsx",
     "./styles/a11y.css": "./src/styles/a11y.css",
     "./styles/base.css": "./src/styles/base.css",
-    "./testing/dom-shim": "./src/testing/dom-shim.ts"
+    "./testing/dom-shim": "./src/testing/dom-shim.ts",
+    "./testing/platform-adapter": "./src/testing/platform-adapter.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

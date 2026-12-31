@@ -158,7 +158,7 @@ export function ConfirmDappView({
     );
   } else if (status !== "unlocked" || !identity) {
     view = (
-      <FullReviewScaffold headerLabel="Wallet Review" title="Unlock your wallet">
+      <FullReviewScaffold headerLabel="Wallet Review" title="Unlock to review">
         <ReviewInlineGateCard
           status={status}
           contextSubtitle={`Unlock your wallet to review this request from ${request.origin}.`}

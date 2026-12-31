@@ -1,8 +1,6 @@
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
   LogOut,
   Moon,
@@ -13,6 +11,7 @@ import {
 import {
   CompactTextButton,
   CompactTextLink,
+  CopyButton,
   SegmentedControl,
   SkipLink,
   StatusBanner,
@@ -139,7 +138,6 @@ export default function App() {
     hideNativePopover(connectPopoverRef.current, restoreTarget);
   }, []);
   const [connectBusy, setConnectBusy] = useState(false);
-  const [copiedAddr, setCopiedAddr] = useState(false);
 
   const [vaultAsset, setVaultAsset] = useState<VaultAssetKey>("xlm");
   const [vaultAction, setVaultAction] = useState<VaultAction>("deposit");
@@ -311,33 +309,6 @@ export default function App() {
     setTxStep(null);
   };
 
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopyAddress = async () => {
-    if (!account) return;
-    try {
-      await navigator.clipboard.writeText(account.cAddress);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      setCopiedAddr(true);
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedAddr(false);
-      }, 1600);
-    } catch {
-      // Ignore clipboard failure
-    }
-  };
-
   const activeAsset = VAULT_ASSETS[vaultAsset];
   const activeWalletStroops =
     vaultAsset === "xlm" ? balances.walletXlmStroops : balances.walletUsdcStroops;
@@ -479,30 +450,30 @@ export default function App() {
 
             {account ? (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyAddress()}
+                <CopyButton
+                  text={account.cAddress}
+                  resetMs={1600}
                   data-testid="pulse-connected-address"
+                  leadingContent={
+                    <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                  }
+                  label={truncateAddress(account.cAddress, 4, 4)}
+                  copiedLabel={truncateAddress(account.cAddress, 4, 4)}
+                  errorLabel="Copy failed"
+                  srOnlyLabel=" Copy connected wallet address"
+                  iconPosition="end"
+                  iconClassName="h-3.5 w-3.5"
+                  idleIconClassName="text-muted"
+                  copiedIconClassName="text-success"
+                  errorIconClassName="text-danger"
+                  errorClassName="border-danger/60 text-danger"
+                  liveStatus={{
+                    copiedMessage: "Connected wallet address copied",
+                    errorMessage: "Could not copy connected wallet address. Copy it manually.",
+                    testId: "pulse-copy-status",
+                  }}
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
-                >
-                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-                  <span>{truncateAddress(account.cAddress, 4, 4)}</span>
-                  <span className="sr-only">{" Copy connected wallet address"}</span>
-                  {copiedAddr ? (
-                    <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                  )}
-                </button>
-                <span
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  data-testid="pulse-copy-status"
-                  className="sr-only"
-                >
-                  {copiedAddr ? "Connected wallet address copied" : ""}
-                </span>
+                />
                 <a
                   href={stellarExpertContractUrl(account.cAddress)}
                   target="_blank"

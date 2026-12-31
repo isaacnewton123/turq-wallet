@@ -45,3 +45,22 @@ pre-commit:
     workflow-lint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: actionlint {staged_files}
+    ci-path-filters:
+      glob:
+        - ".github/workflows/ci.yml"
+        - "scripts/verify-ci-path-filters.mjs"
+        - "apps/*/package.json"
+        - "packages/*/package.json"
+        - "apps/*/scripts/*.{js,mjs,cjs,ts,mts,cts}"
+        - "apps/*/scripts/**/*.{js,mjs,cjs,ts,mts,cts}"
+      run: node scripts/verify-ci-path-filters.mjs
+    api-docs-parity:
+      glob:
+        - "mintlify/openapi.yaml"
+        - "mintlify/api-reference.mdx"
+        - "scripts/verify-api-docs-parity.mjs"
+        - "crates/turq-crypto/src/signing.rs"
+        - "crates/turq-server/src/*.rs"
+        - "crates/turq-types/src/dapps.rs"
+        - "crates/turq-types/src/audit.rs"
+      run: node scripts/verify-api-docs-parity.mjs

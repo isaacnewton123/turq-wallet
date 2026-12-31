@@ -1547,6 +1547,154 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
     assert_eq!(blocked.0, McpErrorCode::ContractNotAllowlisted);
 }
 
+#[tokio::test]
+async fn mcp_sep41_contract_call_enforces_recipient_allowlist_over_streamable_http() {
+    use rmcp::transport::{
+        streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
+    };
+
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+
+    let deploy_resp: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
+
+    // Fund the Smart Account so simulated XLM SAC transfers succeed.
+    harness
+        .http
+        .post(format!(
+            "{}/api/v1/accounts/{c_address}/fund",
+            harness.base_url
+        ))
+        .send()
+        .await
+        .unwrap();
+
+    let allowed_g = dummy_g_address(91);
+    let disallowed_g = dummy_g_address(92);
+
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Strict Recipient MCP Agent",
+        "scopes": ["propose:transfer", "propose:contract_call"],
+        "per_tx_limit_stroops": "50000000",
+        "daily_limit_stroops": "200000000",
+        "allowed_recipients": [&allowed_g],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
+
+    let transport = StreamableHttpClientTransport::from_config(
+        StreamableHttpClientTransportConfig::with_uri(format!("{}/mcp", harness.base_url))
+            .auth_header(&raw_token),
+    );
+    let client = ().serve(transport).await.expect("connect streamable http mcp");
+
+    // 1. turq_propose_transfer to disallowed_g returns RECIPIENT_NOT_ALLOWLISTED.
+    let transfer_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_transfer").with_arguments(to_obj(json!({
+                "recipient": &disallowed_g,
+                "asset_sac": NATIVE_XLM_SAC_TESTNET,
+                "amount_stroops": "10000000"
+            }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(transfer_res.is_error, Some(true));
+    let transfer_err: McpErrorPayload =
+        serde_json::from_value(transfer_res.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        transfer_err.error_code,
+        McpErrorCode::RecipientNotAllowlisted
+    );
+
+    // 2. turq_propose_contract_call on XLM SAC `transfer` with disallowed_g at arg index 1
+    //    must ALSO return RECIPIENT_NOT_ALLOWLISTED.
+    let call_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "transfer",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "address", "value": &disallowed_g },
+                        { "type": "i128", "value": "10000000" }
+                    ],
+                    "estimated_value_stroops": "10000000"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(call_res.is_error, Some(true));
+    let call_err: McpErrorPayload =
+        serde_json::from_value(call_res.structured_content.unwrap()).unwrap();
+    assert_eq!(call_err.error_code, McpErrorCode::RecipientNotAllowlisted);
+
+    // 3. turq_propose_contract_call on XLM SAC `transfer` with allowed_g succeeds with
+    //    NEW_RECIPIENT risk flag and populates recipient on the queued approval.
+    let ok_res = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "transfer",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "address", "value": &allowed_g },
+                        { "type": "i128", "value": "10000000" }
+                    ],
+                    "estimated_value_stroops": "10000000"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_ne!(ok_res.is_error, Some(true));
+    let ok_out: ProposeActionOutput =
+        serde_json::from_value(ok_res.structured_content.unwrap()).unwrap();
+    assert_eq!(ok_out.status, ApprovalStatus::PendingApproval);
+    assert!(ok_out.risk_flags.contains(&RiskFlag::NewRecipient));
+    let rec = harness
+        .state
+        .db
+        .get_approval(&ok_out.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec.recipient.as_deref(), Some(allowed_g.as_str()));
+
+    let _ = client.cancel().await;
+}
+
 fn to_obj(v: Value) -> JsonObject {
     v.as_object().expect("json object").clone()
 }
