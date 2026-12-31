@@ -38,7 +38,7 @@
 
 Before signing and broadcasting any transaction via `POST /api/v1/tx/sponsor` (and after assembling unsigned XDR in `POST /api/v1/tx/prepare`):
 
-1. Parse `TransactionEnvelope` XDR and reject multi-operation transactions or non-Soroban operations.
+1. Parse `TransactionEnvelope` XDR under bounded client decode limits (`CLIENT_XDR_LIMITS`: max recursion depth `64`, max decoded length `256 KiB`; oversized or overly nested payloads fail with HTTP `400` `INVALID_INPUT`) and reject multi-operation transactions or non-Soroban operations. (Upstream Soroban RPC and explorer XDR responses are decoded under `RPC_XDR_LIMITS`: max recursion depth `64`, max decoded length `4 MiB`.)
 2. Verify that neither `op.source` nor any `SorobanAuthorizationEntry.credentials` references the relayer's `G...` fee-payer address (preventing relayer fund drain).
 3. Authenticate the target registered Smart Account: `InvokeContract` requires a valid in-transaction ML-DSA-65 `SorobanAuthorizationEntry` (`b"turq:soroban-auth:v1"`), while footprint-only `ExtendFootprintTtl` / `RestoreFootprint` operations (touching only a single registered Smart Account's `ContractData`) require HTTP ML-DSA-65 admin proof headers (`b"turq:admin-proof:v1"`) bound to that `c_address` and are blocked (`WALLET_FROZEN`) when Emergency Freeze is active.
 4. Run **Enforcing Mode** `simulateTransaction` so invalid ML-DSA-65 signatures or failing contracts never waste fee-payer XLM.

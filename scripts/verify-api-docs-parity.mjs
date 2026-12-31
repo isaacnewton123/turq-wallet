@@ -17,6 +17,10 @@
  * 7. `StartPairingRequest` `client_type` maxLength and `requested_ttl_seconds` bounds.
  * 8. `ClassicAuditReport.assets[].flags` required keys from `AssetFlags`.
  * 9. `GET /api/v1/approvals/{target}` `limit` default value.
+ * 10. `ApprovalSummary` schema fields, `GET /api/v1/approvals/{target}` schema reference, and
+ *     projected summary wording in `mintlify/api-reference.mdx`.
+ * 11. `CLIENT_XDR_LIMITS` (depth & byte cap, HTTP 400 `INVALID_INPUT`) in `sponsorTx` and
+ *     `submitApproval`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
@@ -540,6 +544,136 @@ function verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, error
   }
 }
 
+function verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors) {
+  const structBody = extractRustStructBody(dbRs, "ApprovalSummary");
+  if (!structBody) {
+    errors.push("[db.rs] Could not locate struct ApprovalSummary.");
+    return;
+  }
+
+  const fields = parseRustStructFields(structBody);
+  const schemaBlock = extractYamlBlock(openapiYaml, 4, "ApprovalSummary");
+  if (!schemaBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.ApprovalSummary.");
+  } else {
+    const requiredFields = extractRequiredFields(schemaBlock);
+    for (const field of fields) {
+      const propBlock = extractYamlBlock(schemaBlock, 8, field.jsonName);
+      if (!propBlock) {
+        errors.push(`[openapi.yaml] ApprovalSummary is missing property "${field.jsonName}".`);
+      }
+      if (!field.isOption && !requiredFields.has(field.jsonName)) {
+        errors.push(`[openapi.yaml] ApprovalSummary must require field "${field.jsonName}".`);
+      }
+      if (field.isOption && requiredFields.has(field.jsonName)) {
+        errors.push(
+          `[openapi.yaml] ApprovalSummary must not require optional field "${field.jsonName}".`,
+        );
+      }
+    }
+
+    for (const excluded of ["args_json", "unsigned_xdr"]) {
+      if (requiredFields.has(excluded) || extractYamlBlock(schemaBlock, 8, excluded)) {
+        errors.push(`[openapi.yaml] ApprovalSummary must omit detail-only field "${excluded}".`);
+      }
+    }
+  }
+
+  const listRespBody = extractRustStructBody(routesRs, "ListApprovalsResponse");
+  if (!listRespBody || !/approvals:\s*Vec<ApprovalSummary>/.test(listRespBody)) {
+    errors.push("[routes.rs] Expected ListApprovalsResponse.approvals to be Vec<ApprovalSummary>.");
+  }
+
+  const approvalsPath = extractYamlBlock(openapiYaml, 2, "/api/v1/approvals/{target}");
+  if (!approvalsPath) {
+    errors.push("[openapi.yaml] Missing path /api/v1/approvals/{target}.");
+  } else {
+    if (!approvalsPath.includes('#/components/schemas/ApprovalSummary"')) {
+      errors.push(
+        '[openapi.yaml] GET /api/v1/approvals/{target} approvals items must reference "#/components/schemas/ApprovalSummary".',
+      );
+    }
+    if (approvalsPath.includes('#/components/schemas/ApprovalRecord"')) {
+      errors.push(
+        "[openapi.yaml] GET /api/v1/approvals/{target} must not reference ApprovalRecord.",
+      );
+    }
+  }
+
+  const apiRefLine = apiRefMdx
+    .split(/\r?\n/)
+    .find((line) => line.trimStart().startsWith("| `GET /api/v1/approvals/{target}` |"));
+  if (!apiRefLine) {
+    errors.push("[api-reference.mdx] Missing GET /api/v1/approvals/{target} summary row.");
+  } else if (!apiRefLine.includes("`unsigned_xdr`") || !apiRefLine.includes("`args_json`")) {
+    errors.push(
+      "[api-reference.mdx] GET /api/v1/approvals/{target} row must state that projected summaries omit `unsigned_xdr` and `args_json`.",
+    );
+  }
+}
+
+function parseRustUintExpr(expr) {
+  const parts = expr.split("*").map((part) => part.trim().replaceAll("_", ""));
+  if (parts.length === 0 || parts.some((part) => !/^\d+$/.test(part))) {
+    return null;
+  }
+  return parts.reduce((acc, part) => acc * Number(part), 1);
+}
+
+function verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors) {
+  const limitsMatch = xdrGuardRs.match(
+    /pub\s+const\s+CLIENT_XDR_LIMITS:\s*Limits\s*=\s*Limits\s*\{([\s\S]*?)\};/,
+  );
+  if (!limitsMatch) {
+    errors.push("[xdr_guard.rs] Could not locate pub const CLIENT_XDR_LIMITS.");
+    return;
+  }
+
+  const depthMatch = limitsMatch[1].match(/depth:\s*([0-9_]+)/);
+  const lenMatch = limitsMatch[1].match(/len:\s*([0-9_]+(?:\s*\*\s*[0-9_]+)*)/);
+  if (!depthMatch || !lenMatch) {
+    errors.push("[xdr_guard.rs] Could not extract depth/len from CLIENT_XDR_LIMITS.");
+    return;
+  }
+
+  const expectedDepth = Number(depthMatch[1].replaceAll("_", ""));
+  const expectedLenBytes = parseRustUintExpr(lenMatch[1]);
+  if (!expectedLenBytes || expectedLenBytes % 1024 !== 0) {
+    errors.push(`[xdr_guard.rs] Unexpected CLIENT_XDR_LIMITS.len expression: ${lenMatch[1]}.`);
+    return;
+  }
+  const expectedLenKiB = expectedLenBytes / 1024;
+
+  const depthRe = new RegExp(`depth\\s+\`?${expectedDepth}\`?\\b`, "i");
+  const lenRe = new RegExp(`\`?${expectedLenKiB}\\s*KiB\`?`, "i");
+
+  for (const [endpointPath, opName] of [
+    ["/api/v1/tx/sponsor", "sponsorTx"],
+    ["/api/v1/approvals/{target}/submit", "submitApproval"],
+  ]) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, endpointPath);
+    if (!pathBlock) {
+      errors.push(`[openapi.yaml] Missing path ${endpointPath}.`);
+      continue;
+    }
+    if (!depthRe.test(pathBlock)) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document CLIENT_XDR_LIMITS depth ${expectedDepth}.`,
+      );
+    }
+    if (!lenRe.test(pathBlock)) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document CLIENT_XDR_LIMITS size cap ${expectedLenKiB} KiB.`,
+      );
+    }
+    if (!/\b400\b/.test(pathBlock) || !pathBlock.includes("INVALID_INPUT")) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document HTTP 400 INVALID_INPUT for XDR limit violations.`,
+      );
+    }
+  }
+}
+
 function verify() {
   const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
@@ -547,6 +681,8 @@ function verify() {
 
   const signingRs = stripTestModule(readRepoFile("crates/turq-crypto/src/signing.rs"));
   const routesRs = stripTestModule(readRepoFile("crates/turq-server/src/routes.rs"));
+  const dbRs = stripTestModule(readRepoFile("crates/turq-server/src/db.rs"));
+  const xdrGuardRs = stripTestModule(readRepoFile("crates/turq-server/src/xdr_guard.rs"));
   const dappsRs = stripTestModule(readRepoFile("crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile("crates/turq-types/src/audit.rs"));
 
@@ -559,6 +695,8 @@ function verify() {
   verifyDappSchemasParity(dappsRs, openapiYaml, errors);
   verifyStartPairingBounds(routesRs, openapiYaml, errors);
   verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors);
+  verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors);
+  verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors);
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
