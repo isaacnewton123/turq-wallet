@@ -14,14 +14,6 @@ use crate::signing::{compute_offchain_message_digest, sign_admin_proof, verify_o
 use crate::vault::{EncryptedVault, VaultParams};
 
 #[derive(Serialize)]
-struct CreatedWalletResult<'a> {
-    mnemonic_phrase: &'a str,
-    #[serde(flatten)]
-    identity: PublicIdentityResult,
-    vault_json: String,
-}
-
-#[derive(Serialize)]
 struct ImportedVaultMetadata {
     #[serde(flatten)]
     identity: PublicIdentityResult,
@@ -415,57 +407,6 @@ pub fn wasm_derive_public_identity(
     .map_err(to_js_error)?;
     let out = PublicIdentityResult::from_keypair(&keypair, c_address);
     serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
-}
-
-/// Generates a fresh 24-word BIP-39 wallet, derives ML-DSA-65 + `C...`, and encrypts the vault.
-#[wasm_bindgen]
-pub fn wasm_create_wallet(
-    passphrase: &str,
-    factory_c_address: &str,
-    network_passphrase: &str,
-) -> Result<String, JsValue> {
-    let mnemonic = SecretMnemonic::generate_24_words().map_err(to_js_error)?;
-    wasm_import_wallet(
-        mnemonic.phrase(),
-        passphrase,
-        factory_c_address,
-        network_passphrase,
-    )
-}
-
-/// Imports an existing 24-word BIP-39 phrase, derives deterministic ML-DSA-65 + `C...`, and encrypts the vault.
-#[wasm_bindgen]
-pub fn wasm_import_wallet(
-    mnemonic_phrase: &str,
-    passphrase: &str,
-    factory_c_address: &str,
-    network_passphrase: &str,
-) -> Result<String, JsValue> {
-    let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
-    let keypair = TurqKeypair::from_mnemonic(&mnemonic).map_err(to_js_error)?;
-    let c_address = derive_smart_account_address(
-        factory_c_address,
-        network_passphrase,
-        keypair.public_key_bytes(),
-    )
-    .map_err(to_js_error)?;
-    let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
-        &mnemonic,
-        &keypair,
-        passphrase,
-        &c_address,
-        VaultParams::default(),
-    )
-    .map_err(to_js_error)?;
-    let vault_json =
-        serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
-
-    let result = CreatedWalletResult {
-        mnemonic_phrase: mnemonic.phrase(),
-        identity: PublicIdentityResult::from_keypair(&keypair, c_address),
-        vault_json,
-    };
-    serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Decrypts the encrypted vault and reveals the 24-word backup phrase after passphrase verification.
