@@ -28,7 +28,7 @@ import {
   useFocusTransition,
 } from "@turq/wallet-ui/primitives";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   DOCS_URL,
@@ -39,7 +39,6 @@ import {
   getWebWalletUrl,
   stellarExpertContractUrl,
   stellarExpertTxUrl,
-  type VaultAssetKey,
 } from "./lib/constants";
 import {
   formatBalanceDisplay,
@@ -52,9 +51,7 @@ import {
   formatConnectError,
   formatHealthError,
   formatTransactionError,
-  type PulseUiError,
 } from "./lib/pulse-errors";
-import type { PulseBalances } from "./lib/pulse-chain";
 import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
 import {
   connectWallet,
@@ -63,37 +60,36 @@ import {
   waitForExtensionProvider,
   type WalletConnectionMode,
 } from "./lib/turq-wallet-client";
-import type { TurqAccount } from "./vite-env";
-
-type VaultAction = "deposit" | "withdraw";
-
-interface SessionReceipt {
-  id: string;
-  label: string;
-  txHash: string;
-  explorerUrl: string;
-}
+import { getBalanceDisplayMode, usePulseState } from "./lib/use-pulse-state";
 
 const loadPulseChain = () => import("./lib/pulse-chain");
-
-const ZERO_BALANCES: PulseBalances = {
-  walletXlmStroops: 0n,
-  walletUsdcStroops: 0n,
-  vaultXlmStroops: 0n,
-  vaultUsdcStroops: 0n,
-};
 
 export default function App() {
   const { theme, toggleTheme } = useTurqTheme({
     storageKey: "turq_pulse_theme",
     changeEvent: "turq-pulse-theme-change",
   });
-  const [health, setHealth] = useState<PulseHealthInfo | null>(null);
-  const [healthError, setHealthError] = useState<PulseUiError | null>(null);
-
-  const [extensionReady, setExtensionReady] = useState<boolean>(isExtensionInstalled);
-  const [account, setAccount] = useState<TurqAccount | null>(null);
-  const [walletMode, setWalletMode] = useState<WalletConnectionMode | null>(null);
+  const [state, dispatch] = usePulseState(isExtensionInstalled);
+  const {
+    health,
+    healthError,
+    extensionReady,
+    account,
+    walletMode,
+    connectBusyMode,
+    connectMenuOpen,
+    vaultAsset,
+    vaultAction,
+    amountInput,
+    balanceStatus,
+    balances,
+    balanceError,
+    txStep,
+    txCompletionMessage,
+    actionError,
+    amountError,
+    receipts,
+  } = state;
   const connectMenuBaseId = useId();
   const connectTriggerId = `${connectMenuBaseId}-trigger`;
   const connectPopoverId = `${connectMenuBaseId}-popover`;
@@ -101,7 +97,6 @@ export default function App() {
   const connectPopoverRef = useRef<HTMLDivElement>(null);
   const connectInvokerRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
-  const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const isDisconnected = !account;
   const { arm: armDisconnectFocus } = useFocusTransition({
     transitionKey: isDisconnected,
@@ -129,14 +124,14 @@ export default function App() {
       popover,
       trigger,
       onOpenChange: (open) => {
-        setConnectMenuOpen(open);
+        dispatch({ type: "CONNECT_MENU_OPEN_SET", open });
         if (!open) {
           connectInvokerRef.current = null;
         }
       },
       getRestoreFocusTarget: () => connectInvokerRef.current,
     });
-  }, [isDisconnected]);
+  }, [dispatch, isDisconnected]);
 
   const openConnectMenu = useCallback((invoker?: HTMLElement | null) => {
     const resolvedInvoker =
@@ -155,72 +150,57 @@ export default function App() {
     connectInvokerRef.current = null;
     hideNativePopover(connectPopoverRef.current, restoreTarget);
   }, []);
-  const [connectBusy, setConnectBusy] = useState(false);
 
-  const [vaultAsset, setVaultAsset] = useState<VaultAssetKey>("xlm");
-  const [vaultAction, setVaultAction] = useState<VaultAction>("deposit");
-  const [amountInput, setAmountInput] = useState("");
-  const [balances, setBalances] = useState<PulseBalances>(ZERO_BALANCES);
-  const [balanceError, setBalanceError] = useState<PulseUiError | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const balanceDisplayMode = getBalanceDisplayMode(state);
+  const refreshing = balanceStatus === "loading";
+  const connectBusy = connectBusyMode !== null;
 
-  const [txStep, setTxStep] = useState<string | null>(null);
-  const [txCompletionMessage, setTxCompletionMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<PulseUiError | null>(null);
-  const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
   const actionErrorId = useId();
+  const amountErrorId = useId();
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const hasActionError = Boolean(actionError);
-  const { arm: armActionErrorDismissFocus } = useFocusTransition({
-    transitionKey: hasActionError,
-    requireArmed: true,
-    enabled: !hasActionError,
-    resolveTarget: () => amountInputRef.current,
-  });
+  const xlmAssetButtonRef = useRef<HTMLButtonElement>(null);
+  const usdcAssetButtonRef = useRef<HTMLButtonElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
   const loadHealth = useCallback(async () => {
-    setHealthError(null);
+    dispatch({ type: "HEALTH_LOAD_START" });
     try {
       const info = await fetchPulseHealth();
-      setHealth(info);
-      setHealthError(null);
+      dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
       return info;
     } catch (err) {
-      setHealthError(formatHealthError(err));
+      dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
       return null;
     }
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     const controller = new AbortController();
     void fetchPulseHealth({ signal: controller.signal, priority: "low" })
       .then((info) => {
         if (controller.signal.aborted) return;
-        setHealth(info);
-        setHealthError(null);
+        dispatch({ type: "HEALTH_LOAD_SUCCESS", health: info });
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setHealthError(formatHealthError(err));
+        dispatch({ type: "HEALTH_LOAD_ERROR", error: formatHealthError(err) });
       });
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     let active = true;
     void waitForExtensionProvider(1600).then(async (found) => {
       if (!active) return;
-      setExtensionReady(found);
+      dispatch({ type: "EXTENSION_READY_SET", ready: found });
       if (found && window.turq) {
         try {
           const existing = await window.turq.getAccount();
           if (active && existing?.cAddress) {
-            setAccount(existing);
-            setWalletMode("extension");
+            dispatch({ type: "ACCOUNT_HYDRATED", account: existing, mode: "extension" });
           }
         } catch {
           // Not connected yet
@@ -231,21 +211,13 @@ export default function App() {
     const onAccountsChanged = (payload: unknown) => {
       const obj = payload as { cAddress?: string } | null;
       if (!obj?.cAddress) {
-        setAccount(null);
-        setWalletMode(null);
-        setBalances(ZERO_BALANCES);
-        setBalanceError(null);
-        setTxCompletionMessage(null);
+        dispatch({ type: "DISCONNECT" });
       } else {
-        setAccount((prev) => (prev ? { ...prev, cAddress: obj.cAddress! } : prev));
+        dispatch({ type: "ACCOUNT_CHANGED", cAddress: obj.cAddress });
       }
     };
     const onDisconnect = () => {
-      setAccount(null);
-      setWalletMode(null);
-      setBalances(ZERO_BALANCES);
-      setBalanceError(null);
-      setTxCompletionMessage(null);
+      dispatch({ type: "DISCONNECT" });
     };
 
     const attach = () => {
@@ -260,16 +232,15 @@ export default function App() {
       window.turq?.off("accountsChanged", onAccountsChanged);
       window.turq?.off("disconnect", onDisconnect);
     };
-  }, []);
+  }, [dispatch]);
 
   const refreshBalances = useCallback(
     async (cAddress?: string, infoOverride?: PulseHealthInfo | null) => {
       const targetAddr = cAddress ?? account?.cAddress;
-      const activeHealth = infoOverride ?? health;
-      if (!targetAddr || !activeHealth) return;
-      setRefreshing(true);
-      setActionError(null);
-      setBalanceError(null);
+      if (!targetAddr) return;
+      const activeHealth = infoOverride ?? health ?? (await loadHealth());
+      if (!activeHealth) return;
+      dispatch({ type: "BALANCE_LOAD_START" });
       try {
         const { fetchAllBalances } = await loadPulseChain();
         const nextBalances = await fetchAllBalances({
@@ -277,23 +248,19 @@ export default function App() {
           pulseContractId: activeHealth.pulseContractId,
           relayerAddress: activeHealth.relayerAddress,
         });
-        setBalances(nextBalances);
-        setBalanceError(null);
+        dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
       } catch (err) {
-        const mapped = formatBalanceError(err);
-        setBalanceError(mapped);
-        setActionError(mapped);
-      } finally {
-        setRefreshing(false);
+        dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
       }
     },
-    [account?.cAddress, health],
+    [account?.cAddress, dispatch, health, loadHealth],
   );
 
   useEffect(() => {
     const cAddress = account?.cAddress;
     if (!cAddress || !health) return;
     let active = true;
+    dispatch({ type: "BALANCE_LOAD_START" });
     void loadPulseChain()
       .then(({ fetchAllBalances }) =>
         fetchAllBalances({
@@ -304,39 +271,32 @@ export default function App() {
       )
       .then((nextBalances) => {
         if (active) {
-          setBalances(nextBalances);
-          setBalanceError(null);
+          dispatch({ type: "BALANCE_LOAD_SUCCESS", balances: nextBalances });
         }
       })
       .catch((err) => {
         if (active) {
-          const mapped = formatBalanceError(err);
-          setBalanceError(mapped);
-          setActionError(mapped);
+          dispatch({ type: "BALANCE_LOAD_ERROR", error: formatBalanceError(err) });
         }
       });
     return () => {
       active = false;
     };
-  }, [account?.cAddress, health]);
+  }, [account?.cAddress, dispatch, health]);
 
   const handleConnect = async (mode: WalletConnectionMode) => {
-    setConnectBusy(true);
-    setActionError(null);
+    dispatch({ type: "CONNECT_START", mode });
     try {
       const connected = await connectWallet(mode);
       restoreFocusAfterConnectRef.current = connectInvokerRef.current ?? connectTriggerRef.current;
-      setAccount(connected);
-      setWalletMode(mode);
       closeConnectMenu({ restoreFocus: true });
-      setConnectMenuOpen(false);
+      dispatch({ type: "CONNECT_SUCCESS", account: connected, mode });
       if (!health) {
         await loadHealth();
       }
     } catch (err) {
-      setActionError(formatConnectError(err));
-    } finally {
-      setConnectBusy(false);
+      closeConnectMenu({ restoreFocus: true });
+      dispatch({ type: "CONNECT_ERROR", error: formatConnectError(err) });
     }
   };
 
@@ -345,27 +305,29 @@ export default function App() {
     if (walletMode === "extension" && window.turq) {
       await window.turq.disconnect().catch(() => {});
     }
-    setAccount(null);
-    setWalletMode(null);
-    setBalances(ZERO_BALANCES);
-    setBalanceError(null);
-    setActionError(null);
-    setTxStep(null);
-    setTxCompletionMessage(null);
+    dispatch({ type: "DISCONNECT" });
   };
 
   const activeAsset = VAULT_ASSETS[vaultAsset];
-  const activeWalletStroops =
-    vaultAsset === "xlm" ? balances.walletXlmStroops : balances.walletUsdcStroops;
-  const activeVaultStroops =
-    vaultAsset === "xlm" ? balances.vaultXlmStroops : balances.vaultUsdcStroops;
+  const activeWalletStroops = balances
+    ? vaultAsset === "xlm"
+      ? balances.walletXlmStroops
+      : balances.walletUsdcStroops
+    : null;
+  const activeVaultStroops = balances
+    ? vaultAsset === "xlm"
+      ? balances.vaultXlmStroops
+      : balances.vaultUsdcStroops
+    : null;
   const maxForAction = vaultAction === "deposit" ? activeWalletStroops : activeVaultStroops;
 
   const handlePreset = (pct: number) => {
-    if (maxForAction <= 0n) return;
-    setActionError(null);
+    if (balanceDisplayMode !== "ready" || maxForAction === null || maxForAction <= 0n) return;
     const part = (maxForAction * BigInt(pct)) / 100n;
-    setAmountInput(part > 0n ? formatStroopsExact(part) : "0");
+    dispatch({
+      type: "AMOUNT_INPUT_CHANGE",
+      value: part > 0n ? formatStroopsExact(part) : "0",
+    });
   };
 
   const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -378,24 +340,36 @@ export default function App() {
       openConnectMenu(invoker);
       return;
     }
-    setActionError(null);
-    setTxCompletionMessage(null);
+    dispatch({ type: "AMOUNT_ERROR_SET", error: null });
+    dispatch({ type: "ACTION_ERROR_SET", error: null });
+    dispatch({ type: "TX_COMPLETION_DISMISS" });
     let stroops: bigint;
     try {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
-      setActionError({ message: err instanceof Error ? err.message : "Invalid amount." });
+      dispatch({
+        type: "AMOUNT_ERROR_SET",
+        error: err instanceof Error ? err.message : "Invalid amount.",
+      });
       amountInputRef.current?.focus();
       return;
     }
-    if (vaultAction === "withdraw" && stroops > activeVaultStroops) {
-      setActionError({ message: `Amount exceeds your ${activeAsset.symbol} vault balance.` });
+    if (activeVaultStroops !== null && vaultAction === "withdraw" && stroops > activeVaultStroops) {
+      dispatch({
+        type: "AMOUNT_ERROR_SET",
+        error: `Amount exceeds your ${activeAsset.symbol} vault balance.`,
+      });
       amountInputRef.current?.focus();
       return;
     }
-    if (vaultAction === "deposit" && stroops > activeWalletStroops) {
-      setActionError({
-        message: `Amount exceeds your available wallet ${activeAsset.symbol} balance.`,
+    if (
+      activeWalletStroops !== null &&
+      vaultAction === "deposit" &&
+      stroops > activeWalletStroops
+    ) {
+      dispatch({
+        type: "AMOUNT_ERROR_SET",
+        error: `Amount exceeds your available wallet ${activeAsset.symbol} balance.`,
       });
       amountInputRef.current?.focus();
       return;
@@ -411,7 +385,7 @@ export default function App() {
       const prep = vaultAction === "deposit" ? "into" : "from";
       const summary = `${verb} ${formatBalanceDisplay(stroops)} ${activeAsset.symbol} ${prep} TurqPulse vault`;
 
-      setTxStep("Preparing transaction on Stellar Testnet…");
+      dispatch({ type: "TX_START", step: "Preparing transaction on Stellar Testnet…" });
       const { buildSimulatedCallXdr, buildVaultArgs, submitSponsoredTx } = await loadPulseChain();
       const unsignedXdr = await buildSimulatedCallXdr({
         relayerAddress: info.relayerAddress,
@@ -424,37 +398,35 @@ export default function App() {
         }),
       });
 
-      setTxStep(
-        walletMode === "extension"
-          ? "Approve and sign in the Turq Wallet extension…"
-          : "Approve and sign in the Turq Web Wallet window…",
-      );
+      dispatch({
+        type: "TX_STEP_SET",
+        step:
+          walletMode === "extension"
+            ? "Approve and sign in the Turq Wallet extension…"
+            : "Approve and sign in the Turq Web Wallet window…",
+      });
       const signed = await signPulseTransaction({
         mode: walletMode,
         unsignedXdr,
         summary,
       });
 
-      setTxStep("Submitting to Stellar Testnet…");
+      dispatch({ type: "TX_STEP_SET", step: "Submitting to Stellar Testnet…" });
       const result = await submitSponsoredTx(signed.signedXdr);
 
-      setReceipts((prev) => [
-        {
+      dispatch({
+        type: "TX_SUCCESS",
+        receipt: {
           id: result.txHash,
           label: summary,
           txHash: result.txHash,
           explorerUrl: result.explorerUrl || stellarExpertTxUrl(result.txHash),
         },
-        ...prev.slice(0, 7),
-      ]);
-      setTxStep(null);
-      setTxCompletionMessage(`Transaction confirmed: ${summary}.`);
-      setAmountInput("");
+        completionMessage: `Transaction confirmed: ${summary}.`,
+      });
       await refreshBalances(account.cAddress, info);
     } catch (err) {
-      setTxStep(null);
-      setTxCompletionMessage(null);
-      setActionError(formatTransactionError(err));
+      dispatch({ type: "TX_ERROR", error: formatTransactionError(err) });
     }
   };
 
@@ -462,7 +434,7 @@ export default function App() {
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
-        <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex min-h-16 max-w-[820px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandLogoPicture
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
@@ -576,7 +548,11 @@ export default function App() {
                   >
                     <span>Browser Extension</span>
                     <span className="text-caption font-medium text-muted">
-                      {extensionReady ? "Detected" : "Not installed"}
+                      {connectBusyMode === "extension"
+                        ? "Connecting..."
+                        : extensionReady
+                          ? "Detected"
+                          : "Not installed"}
                     </span>
                   </button>
                   <button
@@ -587,7 +563,9 @@ export default function App() {
                     className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
                     <span>Turq Web Wallet</span>
-                    <span className="text-caption font-medium text-muted">Open in browser</span>
+                    <span className="text-caption font-medium text-muted">
+                      {connectBusyMode === "web" ? "Connecting..." : "Open in browser"}
+                    </span>
                   </button>
                   {!extensionReady && (
                     <a
@@ -628,6 +606,7 @@ export default function App() {
         <StatusMessage
           politeness="assertive"
           data-testid="pulse-health-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {healthError ? (
@@ -658,6 +637,7 @@ export default function App() {
 
         <StatusMessage
           data-testid="pulse-tx-step-status"
+          restoreFocusTo={amountInputRef}
           className={
             txStep
               ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
@@ -678,7 +658,7 @@ export default function App() {
                 <span className="break-words">{txCompletionMessage}</span>
               </div>
               <CompactTextButton
-                onClick={() => setTxCompletionMessage(null)}
+                onClick={() => dispatch({ type: "TX_COMPLETION_DISMISS" })}
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Dismiss
@@ -691,6 +671,7 @@ export default function App() {
           id={actionErrorId}
           politeness="assertive"
           data-testid="pulse-action-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {actionError ? (
@@ -710,10 +691,7 @@ export default function App() {
                 </div>
               </div>
               <CompactTextButton
-                onClick={() => {
-                  armActionErrorDismissFocus();
-                  setActionError(null);
-                }}
+                onClick={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Dismiss
@@ -743,33 +721,42 @@ export default function App() {
             </button>
           </div>
 
-          {balanceError ? (
-            <div
-              data-testid="pulse-balance-error"
-              className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-            >
-              <div className="flex min-w-0 items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 space-y-1">
-                  <span className="block break-words">{balanceError.message}</span>
-                  {balanceError.technicalDetails ? (
-                    <details className="text-caption">
-                      <summary className="cursor-pointer font-medium underline">
-                        Technical details
-                      </summary>
-                      <p className="mt-1 break-words font-mono">{balanceError.technicalDetails}</p>
-                    </details>
-                  ) : null}
+          <StatusMessage
+            politeness="assertive"
+            data-testid="pulse-balance-error"
+            restoreFocusTo={() =>
+              (vaultAsset === "xlm" ? xlmAssetButtonRef.current : usdcAssetButtonRef.current) ??
+              amountInputRef.current
+            }
+            className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+          >
+            {balanceError ? (
+              <>
+                <div className="flex min-w-0 items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 space-y-1">
+                    <span className="block break-words">{balanceError.message}</span>
+                    {balanceError.technicalDetails ? (
+                      <details className="text-caption">
+                        <summary className="cursor-pointer font-medium underline">
+                          Technical details
+                        </summary>
+                        <p className="mt-1 break-words font-mono">
+                          {balanceError.technicalDetails}
+                        </p>
+                      </details>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-              <CompactTextButton
-                onClick={() => void refreshBalances()}
-                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-              >
-                Try again
-              </CompactTextButton>
-            </div>
-          ) : null}
+                <CompactTextButton
+                  onClick={() => void refreshBalances()}
+                  className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+                >
+                  Try again
+                </CompactTextButton>
+              </>
+            ) : null}
+          </StatusMessage>
 
           <div
             {...getToggleGroupProps("Select vault asset")}
@@ -777,17 +764,25 @@ export default function App() {
           >
             {(["xlm", "usdc"] as const).map((key) => {
               const cfg = VAULT_ASSETS[key];
-              const vaultBal = key === "xlm" ? balances.vaultXlmStroops : balances.vaultUsdcStroops;
-              const walletBal =
-                key === "xlm" ? balances.walletXlmStroops : balances.walletUsdcStroops;
+              const vaultBal = balances
+                ? key === "xlm"
+                  ? balances.vaultXlmStroops
+                  : balances.vaultUsdcStroops
+                : null;
+              const walletBal = balances
+                ? key === "xlm"
+                  ? balances.walletXlmStroops
+                  : balances.walletUsdcStroops
+                : null;
               const selected = vaultAsset === key;
               return (
                 <button
                   key={key}
+                  ref={key === "xlm" ? xlmAssetButtonRef : usdcAssetButtonRef}
                   type="button"
                   {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
-                  onClick={() => setVaultAsset(key)}
+                  onClick={() => dispatch({ type: "VAULT_ASSET_SELECT", asset: key })}
                   className={`flex flex-col gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                     selected
                       ? "border-primary bg-secondary-container/40"
@@ -805,9 +800,11 @@ export default function App() {
                         data-testid={`pulse-vault-balance-${key}`}
                         className="font-mono text-lg font-semibold tabular-nums text-ink"
                       >
-                        {account && !balanceError
+                        {balanceDisplayMode === "ready" && vaultBal !== null
                           ? `${formatBalanceDisplay(vaultBal)} ${cfg.symbol}`
-                          : "—"}
+                          : balanceDisplayMode === "loading"
+                            ? "Loading…"
+                            : "—"}
                       </span>
                     </div>
                     <div className="flex items-baseline justify-between gap-2">
@@ -816,9 +813,11 @@ export default function App() {
                         data-testid={`pulse-wallet-balance-${key}`}
                         className="font-mono text-xs tabular-nums text-muted"
                       >
-                        {account && !balanceError
+                        {balanceDisplayMode === "ready" && walletBal !== null
                           ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}`
-                          : "—"}
+                          : balanceDisplayMode === "loading"
+                            ? "Loading…"
+                            : "—"}
                       </span>
                     </div>
                   </div>
@@ -840,26 +839,30 @@ export default function App() {
                   label: "Deposit",
                   active: vaultAction === "deposit",
                   dataTestId: "pulse-action-deposit",
-                  onSelect: () => setVaultAction("deposit"),
+                  onSelect: () => dispatch({ type: "VAULT_ACTION_SELECT", action: "deposit" }),
                 },
                 {
                   value: "withdraw",
                   label: "Withdraw",
                   active: vaultAction === "withdraw",
                   dataTestId: "pulse-action-withdraw",
-                  onSelect: () => setVaultAction("withdraw"),
+                  onSelect: () => dispatch({ type: "VAULT_ACTION_SELECT", action: "withdraw" }),
                 },
               ]}
             />
 
             <span className="font-mono text-xs text-muted">
               Available:{" "}
-              <span className="text-ink">
-                {!account
+              <span data-testid="pulse-available-balance" className="text-ink">
+                {balanceDisplayMode === "disconnected"
                   ? "Connect wallet"
-                  : balanceError
-                    ? "Unavailable"
-                    : `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`}
+                  : balanceDisplayMode === "loading"
+                    ? "Loading…"
+                    : balanceDisplayMode === "unavailable"
+                      ? "Unavailable"
+                      : maxForAction !== null
+                        ? `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`
+                        : "Unavailable"}
               </span>
             </span>
           </div>
@@ -890,22 +893,33 @@ export default function App() {
                 disabled={!account}
                 value={amountInput}
                 onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  if (actionError) setActionError(null);
+                  dispatch({ type: "AMOUNT_INPUT_CHANGE", value: e.target.value });
                 }}
                 placeholder="0.00"
-                aria-invalid={Boolean(actionError)}
-                aria-describedby={actionError ? actionErrorId : undefined}
+                aria-invalid={Boolean(amountError)}
+                aria-describedby={amountError ? amountErrorId : undefined}
                 className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-55 ${
-                  actionError ? "border-danger" : "border-input-border"
+                  amountError ? "border-danger" : "border-input-border"
                 }`}
               />
+              {amountError ? (
+                <p
+                  id={amountErrorId}
+                  data-testid="pulse-amount-error"
+                  className="mt-1.5 flex items-start gap-1.5 text-xs text-danger"
+                >
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{amountError}</span>
+                </p>
+              ) : null}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {[25, 50, 75, 100].map((pct) => (
                   <button
                     key={pct}
                     type="button"
-                    disabled={!account || Boolean(balanceError) || maxForAction <= 0n}
+                    disabled={
+                      balanceDisplayMode !== "ready" || maxForAction === null || maxForAction <= 0n
+                    }
                     onClick={() => handlePreset(pct)}
                     className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high disabled:opacity-40"
                   >
@@ -913,25 +927,51 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              {account &&
-              !balanceError &&
-              !refreshing &&
+              {balanceDisplayMode === "ready" &&
               vaultAction === "deposit" &&
               activeWalletStroops === 0n ? (
                 <div
                   data-testid="pulse-zero-balance-helper"
                   className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
                 >
-                  <span>No {activeAsset.symbol} in your wallet yet.</span>
-                  <a
-                    href={getWebWalletUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                  {vaultAsset === "xlm" ? (
+                    <>
+                      <span>No XLM in your wallet yet.</span>
+                      <a
+                        href={getWebWalletUrl()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                      >
+                        Get free Testnet XLM in Turq Wallet
+                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <span>No Testnet USDC in your wallet yet.</span>
+                      <span className="font-medium text-ink">
+                        Receive Testnet USDC to your Turq Wallet address to deposit here.
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : null}
+              {balanceDisplayMode === "ready" &&
+              vaultAction === "withdraw" &&
+              activeVaultStroops === 0n ? (
+                <div
+                  data-testid="pulse-zero-balance-helper"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
+                >
+                  <span>No {activeAsset.symbol} in your vault yet.</span>
+                  <CompactTextButton
+                    data-testid="pulse-switch-to-deposit-btn"
+                    onClick={() => dispatch({ type: "VAULT_ACTION_SELECT", action: "deposit" })}
+                    className="-my-1 shrink-0 rounded-md px-1 font-semibold text-primary underline"
                   >
-                    Get free Testnet XLM in Turq Wallet
-                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  </a>
+                    Switch to Deposit
+                  </CompactTextButton>
                 </div>
               ) : null}
             </div>
@@ -1061,7 +1101,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-mono text-ink hover:text-primary hover:underline"
                   >
-                    <span>{truncateAddress(pulseContractId, 5, 4)}</span>
+                    <span translate="no">{truncateAddress(pulseContractId, 5, 4)}</span>
                     <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
@@ -1069,11 +1109,15 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Signing</dt>
-                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  ML-DSA-65
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Network</dt>
-                <dd className="m-0 font-mono text-ink">Protocol 30</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  Protocol 30
+                </dd>
               </div>
               {health?.latestLedger != null ? (
                 <div className="flex items-center justify-between gap-2">

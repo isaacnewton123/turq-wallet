@@ -138,6 +138,12 @@ export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: 
         title: "Issuer compliance rules",
         description: "This token's issuer retains freeze or clawback controls on Stellar.",
       };
+    case "SIGNER_ROTATION":
+      return {
+        title: "Signing key rotation",
+        description:
+          "This permanently replaces the ML-DSA-65 key controlling your account. Your previous signing key will immediately stop working.",
+      };
   }
 }
 

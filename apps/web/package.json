@@ -26,6 +26,7 @@
     "@e2e-dev/web": "^0.17.2",
     "@stellar/stellar-sdk": "^17.5.0",
     "@tailwindcss/turbopack": "4.3.5",
+    "@turq/eslint-config": "workspace:*",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

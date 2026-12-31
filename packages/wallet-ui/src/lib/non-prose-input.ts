@@ -9,5 +9,3 @@ export const NON_PROSE_INPUT_PROPS = {
   autoCapitalize: "none",
   autoCorrect: "off",
 } as const;
-
-export type NonProseInputProps = typeof NON_PROSE_INPUT_PROPS;

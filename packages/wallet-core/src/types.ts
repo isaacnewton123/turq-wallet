@@ -23,7 +23,8 @@ export type RiskFlag =
   | "UNVERIFIED_CONTRACT"
   | "LARGE_AMOUNT"
   | "HIGH_DAILY_UTILIZATION"
-  | "REGULATED_ASSET_FLAG";
+  | "REGULATED_ASSET_FLAG"
+  | "SIGNER_ROTATION";
 
 export type ExposureTier =
   | "EXPOSED_ACTIVE_ED25519"
@@ -92,6 +93,11 @@ export interface AssetFlags {
   auth_immutable: boolean;
 }
 
+export interface BlockingReasonDetail {
+  code: string;
+  message: string;
+}
+
 export interface AssetAuditEntry {
   code: string;
   issuer: string;
@@ -102,6 +108,7 @@ export interface AssetAuditEntry {
   flags: AssetFlags;
   trustline_authorized: boolean;
   blocking_reasons: string[];
+  blocking_reason_details?: BlockingReasonDetail[];
 }
 
 export interface ClassicAuditReport {
@@ -118,6 +125,7 @@ export interface ClassicAuditReport {
   xlm_migratable_stroops: string;
   assets: AssetAuditEntry[];
   recommended_action: string;
+  recommended_action_plain?: string;
 }
 
 export interface DappArgSpec {
@@ -139,6 +147,7 @@ export interface DappEntry {
   name: string;
   category: "defi" | "payments" | "oracles" | "rwa" | "agentic";
   tagline: string;
+  technical_details?: string | null;
   network: string;
   contract_id: string | null;
   live_on_testnet: boolean;

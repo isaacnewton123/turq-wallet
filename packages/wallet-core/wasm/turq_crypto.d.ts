@@ -57,6 +57,11 @@ export class WasmUnlockedSigner {
      */
     static import_and_unlock(mnemonic_phrase: string, passphrase: string, factory_c_address: string, network_passphrase: string): WasmImportedVault;
     /**
+     * Re-keys an existing `C...` Smart Account with a replacement 24-word BIP-39 phrase,
+     * encrypting the new vault bound to `c_address` and returning vault metadata and an unlocked signer.
+     */
+    static import_for_account(mnemonic_phrase: string, passphrase: string, c_address: string): WasmImportedVault;
+    /**
      * Drops and zeroizes the in-memory `TurqKeypair` and expanded `SigningKey<MlDsa65>`.
      */
     lock(): void;
@@ -120,6 +125,11 @@ export function wasm_export_mnemonic(vault_json: string, passphrase: string): st
 export function wasm_generate_mnemonic(): string;
 
 /**
+ * Validates a 24-word English BIP-39 mnemonic phrase (wordlist and checksum) without deriving keys.
+ */
+export function wasm_validate_mnemonic(mnemonic_phrase: string): void;
+
+/**
  * Verifies an off-chain message signature in the browser.
  */
 export function wasm_verify_offchain_message(public_key_hex: string, domain: string, c_address: string, timestamp_unix_secs: bigint, message_utf8: string, signature_hex: string): boolean;
@@ -135,6 +145,7 @@ export interface InitOutput {
     readonly wasm_derive_public_identity: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_export_mnemonic: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_generate_mnemonic: (a: number) => void;
+    readonly wasm_validate_mnemonic: (a: number, b: number, c: number) => void;
     readonly wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
     readonly wasmimportedvault_metadata_json: (a: number, b: number) => void;
     readonly wasmimportedvault_take_signer: (a: number, b: number) => void;
@@ -143,6 +154,7 @@ export interface InitOutput {
     readonly wasmunlockedsigner_commit_rebind: (a: number, b: number) => void;
     readonly wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmunlockedsigner_import_and_unlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly wasmunlockedsigner_import_for_account: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasmunlockedsigner_lock: (a: number) => void;
     readonly wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
     readonly wasmunlockedsigner_rebind_factory: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;

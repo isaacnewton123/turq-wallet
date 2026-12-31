@@ -251,7 +251,7 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
       expect(auditPageResult.violations).toEqual([]);
     }
 
-    // 2. /settings — expand Technical Details and verify public-key toggle + #rotate-ack checkbox on desktop and mobile
+    // 2. /settings — expand Technical Details and verify public-key toggle + KeyRotationModal #rotate-ack checkbox on desktop and mobile
     await browser.setViewport({ width: 1280, height: 800 });
     await openAccountMenu(screen);
     await screen.getByTestId("menu-settings-link").tap();
@@ -267,25 +267,37 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
         const pkSummary = document.querySelector<HTMLElement>(
           "details:has(> #full-public-key-hex) > summary",
         );
-        const ackInput = document.querySelector<HTMLInputElement>("#rotate-ack");
-        const ackLabel = ackInput?.closest("label") ?? null;
         const pkRect = pkSummary?.getBoundingClientRect();
-        const ackLabelRect = ackLabel?.getBoundingClientRect();
         return {
           pkWidth: pkRect?.width ?? 0,
           pkHeight: pkRect?.height ?? 0,
-          ackLabelWidth: ackLabelRect?.width ?? 0,
-          ackLabelHeight: ackLabelRect?.height ?? 0,
         };
       });
       expect(settingsControls.pkWidth).toBeGreaterThanOrEqual(24);
       expect(settingsControls.pkHeight).toBeGreaterThanOrEqual(24);
-      expect(settingsControls.ackLabelWidth).toBeGreaterThanOrEqual(24);
-      expect(settingsControls.ackLabelHeight).toBeGreaterThanOrEqual(24);
 
       const settingsAudit = await auditTargetSizesOnPage(browser);
       expect(settingsAudit.checkedCount).toBeGreaterThan(0);
       expect(settingsAudit.violations).toEqual([]);
+    }
+
+    // Open KeyRotationModal and verify #rotate-ack target size in Advanced tab
+    await browser.setViewport({ width: 1280, height: 800 });
+    await screen.getByTestId("open-key-rotation-btn").tap();
+    await screen.getByTestId("rotate-tab-advanced").tap();
+    for (const viewport of VIEWPORTS) {
+      await browser.setViewport({ width: viewport.width, height: viewport.height });
+      const ackLabelSize = await browser.evaluate(() => {
+        const ackInput = document.querySelector<HTMLInputElement>("#rotate-ack");
+        const ackLabel = ackInput?.closest("label") ?? null;
+        const rect = ackLabel?.getBoundingClientRect();
+        return {
+          width: rect?.width ?? 0,
+          height: rect?.height ?? 0,
+        };
+      });
+      expect(ackLabelSize.width).toBeGreaterThanOrEqual(24);
+      expect(ackLabelSize.height).toBeGreaterThanOrEqual(24);
     }
 
     // 3. /agent-setup — verify Back to AI Assistants link and full-page controls on desktop and mobile

@@ -10,6 +10,7 @@ import {
   AuditView,
   EXPIRATION_OPTIONS,
   ExploreView,
+  FullReviewGateScaffold,
   FullReviewScaffold,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
@@ -301,8 +302,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("Enter your password to unlock your wallet.");
+    const errorId = input?.getAttribute("aria-describedby");
+    expect(errorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === errorId);
+    expect(inlineError?.textContent).toContain("Enter your password to unlock your wallet.");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(input?.focused).toBe(true);
     expect(input?.getAttribute("aria-invalid")).toBe("true");
   });
@@ -418,6 +422,90 @@ describe("Wallet form hardening", () => {
     expect(noVaultHtml).toMatch(/<h2\b[^>]*>Set up your wallet first<\/h2>/);
   });
 
+  it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
+    const adapter = makeAdapter();
+
+    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={noVaultWallet}>
+          <FullReviewGateScaffold
+            status="no_vault"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(noVaultHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(noVaultHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(noVaultHtml).toMatch(/<h1\b[^>]*>Set up your wallet first<\/h1>/);
+    expect(noVaultHtml).toContain("Create a wallet before continuing.");
+    expect(noVaultHtml).not.toContain("Unlock to review this request.");
+
+    const loadingWallet = makeWalletContext({ status: "loading", identity: null });
+    const loadingHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={loadingWallet}>
+          <FullReviewGateScaffold
+            status="loading"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            loadingText="Loading pairing request…"
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(loadingHtml).toMatch(/<h1\b[^>]*>Loading request…<\/h1>/);
+    expect(loadingHtml).not.toContain("Create a wallet before continuing.");
+    expect(loadingHtml).not.toContain("Unlock to review this request.");
+    expect(loadingHtml).toContain("Loading pairing request…");
+
+    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={lockedWallet}>
+          <FullReviewGateScaffold
+            status="locked"
+            headerLabel="Sign in with Turq"
+            lockedTitle="Unlock to connect AI Assistant"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            compact
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(lockedHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(lockedHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(lockedHtml).toMatch(/<h1\b[^>]*>Unlock to connect AI Assistant<\/h1>/);
+    expect(lockedHtml).toContain("Unlock to review this request.");
+    expect(lockedHtml).toContain('data-compact="true"');
+    expect(lockedHtml).toContain('id="review-unlock-passphrase"');
+
+    const unlockedWithoutIdentityWallet = makeWalletContext({ status: "unlocked", identity: null });
+    const unlockedFallbackHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={unlockedWithoutIdentityWallet}>
+          <FullReviewGateScaffold
+            status="unlocked"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(unlockedFallbackHtml).toMatch(/<h1\b[^>]*>Unlock your wallet<\/h1>/);
+    expect(unlockedFallbackHtml).toContain("Unlock to review this request.");
+  });
+
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {
     const adapter = makeAdapter();
     const wallet = makeWalletContext({ status: "no_vault", identity: null });
@@ -521,12 +609,15 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("24-word recovery phrase");
+    const backupErrorId = checkbox?.getAttribute("aria-describedby");
+    expect(backupErrorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === backupErrorId);
+    expect(inlineError?.textContent).toContain("24-word recovery phrase");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(checkbox?.focused).toBe(true);
   });
 
-  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", () => {
+  it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", async () => {
     const requestTxApproval = vi.fn(async () => null);
     const adapter = makeAdapter({
       extension: {
@@ -600,7 +691,6 @@ describe("Wallet form hardening", () => {
     // Endpoint URL inputs
     const apiUrl = findElement(container, (el) => el.id === "settings-api-url");
     const rpcUrl = findElement(container, (el) => el.id === "settings-rpc-url");
-    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
     expect(maxPerTxInput?.getAttribute("autocapitalize")).toBe("none");
     expect(maxPerTxInput?.getAttribute("spellcheck")).toBe("false");
     expect(maxPerTxInput?.getAttribute("autocorrect")).toBe("off");
@@ -614,19 +704,38 @@ describe("Wallet form hardening", () => {
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
     expect(rpcUrl?.getAttribute("autocorrect")).toBe("off");
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
-    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
-    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
-    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
 
-    // All four forms have aria-labelledby pointing to visible headings
+    // All three inline SettingsView forms have aria-labelledby pointing to visible headings
     const forms = findElements(container, (el) => el.tagName === "FORM");
-    expect(forms.length).toBe(4);
+    expect(forms.length).toBe(3);
     for (const formEl of forms) {
       const labelledBy = formEl.getAttribute("aria-labelledby");
       expect(labelledBy).toBeTruthy();
       const heading = findElement(container, (el) => el.id === labelledBy);
       expect(heading?.textContent.trim().length).toBeGreaterThan(0);
     }
+
+    // Key rotation modal Advanced tab still enforces non-prose attributes on #rotate-pk-hex
+    const openRotateBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "open-key-rotation-btn",
+    );
+    expect(openRotateBtn).not.toBeNull();
+    await act(async () => {
+      openRotateBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    const advancedTab = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "rotate-tab-advanced",
+    );
+    expect(advancedTab).not.toBeNull();
+    await act(async () => {
+      advancedTab?.dispatchEvent(new FakeEvent("click"));
+    });
+    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
+    expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
+    expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
   });
 
   const setInputValue = (input: FakeElement, nextValue: string) => {
@@ -960,48 +1069,225 @@ describe("Wallet form hardening", () => {
     expect(approvePairing).toHaveBeenCalledTimes(1);
   });
 
-  it("ExploreView enables empty submit with inline validation and focus routing, plus search input hints", async () => {
-    const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+  it("ExploreView separates pure directory search from custom URL disclosure validation and includes TurqPulse in search", async () => {
+    const openSpy = vi.fn();
+    const originalWindowOpen = window.open;
+    (window as unknown as { open: typeof openSpy }).open = openSpy;
 
-    mount(
-      React.createElement(
-        PlatformAdapterProvider,
-        { adapter },
+    try {
+      const adapter = makeAdapter({
+        api: {
+          listDapps: vi.fn(async () => [
+            {
+              id: "turq-pulse",
+              name: "TurqPulse",
+              category: "defi" as const,
+              tagline: "Save XLM and USDC in a quantum-resistant savings vault.",
+              technical_details:
+                "SEP-41 savings vault smart contract on Stellar Protocol 30 (CAP-0087).",
+              network: "stellar:testnet",
+              contract_id: "CPULSE",
+              live_on_testnet: true,
+              verified: true,
+              explorer_url: "https://stellar.expert/explorer/testnet/contract/CPULSE",
+              app_url: "https://pulse.turqwallet.xyz",
+              methods: [],
+            },
+            {
+              id: "soroswap",
+              name: "Soroswap",
+              category: "defi" as const,
+              tagline: "Swap tokens and provide liquidity on Stellar.",
+              technical_details: "Automated market maker (AMM) on Soroban.",
+              network: "stellar:testnet",
+              contract_id: null,
+              live_on_testnet: false,
+              verified: true,
+              explorer_url: "https://soroswap.finance",
+              app_url: "https://soroswap.finance",
+              methods: [],
+            },
+          ]),
+        },
+      });
+      const wallet = makeWalletContext();
+
+      mount(
         React.createElement(
-          WalletTestProvider,
-          { value: wallet },
-          React.createElement(ExploreView),
+          PlatformAdapterProvider,
+          { adapter },
+          React.createElement(
+            WalletTestProvider,
+            { value: wallet },
+            React.createElement(ExploreView),
+          ),
         ),
-      ),
-    );
+      );
 
-    await act(async () => {
-      await Promise.resolve();
-    });
+      await act(async () => {
+        await Promise.resolve();
+      });
 
-    const input = findElement(container, (el) => el.id === "dapp-search-input");
-    const submitBtn = findElement(
-      container,
-      (el) => el.tagName === "BUTTON" && el.getAttribute("type") === "submit",
-    );
-    const form = findElement(container, (el) => el.tagName === "FORM");
+      const setControlledInput = (el: FakeElement, nextValue: string) => {
+        el.value = nextValue;
+        const reactPropsKey = Object.keys(el).find((key) => key.startsWith("__reactProps$"));
+        expect(reactPropsKey).toBeTruthy();
+        const onChange = (
+          el as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
+        )[reactPropsKey!]?.onChange;
+        onChange?.({ target: { value: nextValue } });
+      };
 
-    expect(input?.getAttribute("name")).toBe("query");
-    expect(input?.getAttribute("autocapitalize")).toBe("none");
-    expect(input?.getAttribute("spellcheck")).toBe("false");
-    expect(input?.getAttribute("autocorrect")).toBe("off");
-    expect(input?.getAttribute("enterkeyhint")).toBe("search");
-    expect(submitBtn?.disabled).toBe(false);
+      const searchLandmark = findElement(container, (el) => el.tagName === "SEARCH");
+      const searchForm = searchLandmark
+        ? findElement(searchLandmark, (el) => el.tagName === "FORM")
+        : null;
+      const searchInput = findElement(container, (el) => el.id === "dapp-search-input");
+      const searchSubmitBtn = searchLandmark
+        ? findElement(
+            searchLandmark,
+            (el) => el.tagName === "BUTTON" && el.getAttribute("type") === "submit",
+          )
+        : null;
 
-    act(() => {
-      form?.dispatchEvent(new FakeEvent("submit"));
-    });
+      expect(searchInput?.getAttribute("name")).toBe("query");
+      expect(searchInput?.getAttribute("type")).toBe("search");
+      expect(searchInput?.getAttribute("autocapitalize")).toBe("none");
+      expect(searchInput?.getAttribute("spellcheck")).toBe("false");
+      expect(searchInput?.getAttribute("autocorrect")).toBe("off");
+      expect(searchInput?.getAttribute("enterkeyhint")).toBe("search");
+      expect(searchSubmitBtn).toBeNull();
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("Enter an app name or website URL");
-    expect(input?.focused).toBe(true);
-    expect(input?.getAttribute("aria-invalid")).toBe("true");
+      // Typing a plain word and pressing Enter (submitting search form) never calls window.open()
+      act(() => {
+        setControlledInput(searchInput!, "TurqPulse");
+      });
+      act(() => {
+        searchForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(findElement(container, (el) => el.getAttribute("role") === "alert")).toBeNull();
+
+      // Searching "TurqPulse" keeps featured card visible and does not show empty-state message
+      const featuredCard = findElement(
+        container,
+        (el) => el.getAttribute("data-testid") === "turq-pulse-featured-card",
+      );
+      expect(featuredCard).not.toBeNull();
+      expect(featuredCard?.textContent).toContain(
+        "Save XLM and USDC in a quantum-resistant savings vault.",
+      );
+      const pulseTechDetails = findElement(
+        featuredCard!,
+        (el) => el.getAttribute("data-testid") === "turq-pulse-tech-details",
+      );
+      expect(pulseTechDetails?.tagName).toBe("DETAILS");
+      expect(pulseTechDetails?.getAttribute("open")).toBeNull();
+      expect(pulseTechDetails?.textContent).toContain("Stellar Protocol 30");
+
+      const statusLive = findElement(container, (el) => el.getAttribute("role") === "status");
+      expect(statusLive?.textContent ?? "").not.toContain("No apps matched your search.");
+
+      // Custom URL disclosure is collapsed by default and validates strictly on submit
+      const disclosure = findElement(
+        container,
+        (el) => el.getAttribute("data-testid") === "custom-app-url-disclosure",
+      );
+      expect(disclosure?.tagName).toBe("DETAILS");
+      expect(disclosure?.getAttribute("open")).toBeNull();
+      expect(disclosure?.textContent).toContain("Open a custom app URL");
+
+      const customUrlForm = findElement(disclosure!, (el) => el.tagName === "FORM");
+      const customUrlInput = findElement(disclosure!, (el) => el.id === "custom-app-url-input");
+      const customUrlSubmitBtn = findElement(
+        disclosure!,
+        (el) => el.tagName === "BUTTON" && el.getAttribute("type") === "submit",
+      );
+
+      expect(customUrlInput?.getAttribute("type")).toBe("url");
+      expect(customUrlInput?.getAttribute("autocapitalize")).toBe("none");
+      expect(customUrlInput?.getAttribute("spellcheck")).toBe("false");
+      expect(customUrlInput?.getAttribute("autocorrect")).toBe("off");
+      expect(customUrlSubmitBtn?.disabled).toBe(false);
+      expect(customUrlSubmitBtn?.textContent).toContain("Open site");
+
+      const getCustomUrlInlineError = () => {
+        const describedBy = (customUrlInput?.getAttribute("aria-describedby") ?? "")
+          .split(/\s+/)
+          .filter(Boolean);
+        const errorId = describedBy[1];
+        return errorId ? findElement(disclosure!, (el) => el.id === errorId) : null;
+      };
+
+      // Empty submit shows inline error via aria-describedby (no conditional role="alert"), aria-invalid="true", and focuses input
+      act(() => {
+        customUrlForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      let inlineError = getCustomUrlInlineError();
+      expect(inlineError).not.toBeNull();
+      expect(inlineError?.getAttribute("role")).toBeNull();
+      expect(customUrlInput?.focused).toBe(true);
+      expect(customUrlInput?.getAttribute("aria-invalid")).toBe("true");
+      expect(openSpy).not.toHaveBeenCalled();
+
+      // Typing clears the error
+      act(() => {
+        setControlledInput(customUrlInput!, "https://savings");
+      });
+      expect(getCustomUrlInlineError()).toBeNull();
+      expect(customUrlInput?.getAttribute("aria-invalid")).toBe("false");
+
+      // Single-label non-localhost host is rejected
+      act(() => {
+        customUrlForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      inlineError = getCustomUrlInlineError();
+      expect(inlineError).not.toBeNull();
+      expect(inlineError?.getAttribute("role")).toBeNull();
+      expect(customUrlInput?.getAttribute("aria-invalid")).toBe("true");
+      expect(openSpy).not.toHaveBeenCalled();
+
+      // Non-HTTP(S) protocol is rejected
+      act(() => {
+        setControlledInput(customUrlInput!, "javascript:alert(1)");
+      });
+      act(() => {
+        customUrlForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      inlineError = getCustomUrlInlineError();
+      expect(inlineError?.textContent).toContain("Only http:// or https://");
+      expect(inlineError?.getAttribute("role")).toBeNull();
+      expect(openSpy).not.toHaveBeenCalled();
+
+      // Valid HTTPS URL opens in a new tab with noopener,noreferrer
+      act(() => {
+        setControlledInput(customUrlInput!, "https://pulse.turqwallet.xyz");
+      });
+      act(() => {
+        customUrlForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      expect(getCustomUrlInlineError()).toBeNull();
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://pulse.turqwallet.xyz/",
+        "_blank",
+        "noopener,noreferrer",
+      );
+
+      // Valid localhost URL is also accepted
+      act(() => {
+        setControlledInput(customUrlInput!, "http://localhost:3000");
+      });
+      act(() => {
+        customUrlForm?.dispatchEvent(new FakeEvent("submit"));
+      });
+      expect(openSpy).toHaveBeenCalledWith(
+        "http://localhost:3000/",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      (window as unknown as { open: typeof originalWindowOpen }).open = originalWindowOpen;
+    }
   });
 
   it("SendSignView sets name, autoCapitalize, spellCheck, and enterKeyHint on search and address inputs", () => {

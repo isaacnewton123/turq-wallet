@@ -6,11 +6,12 @@ import {
   Bot,
   ExternalLink,
   KeyRound,
-  Link2,
   PauseCircle,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
@@ -22,8 +23,10 @@ import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import { AccessibleDialog } from "../accessible-dialog";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { AgentSetupCard } from "../agent-setup-card";
+import { AssistantPolicySummary } from "../assistant-policy-summary";
 import { CopyButton } from "../copy-button";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -35,26 +38,18 @@ const EAGER_LIST_ROW_COUNT = 8;
 
 type AgentsTab = "requests" | "connected" | "new";
 const AGENTS_TABS: readonly AgentsTab[] = ["requests", "connected", "new"];
+type TokenStatusFilter = "active" | "disconnected";
 type SnippetTab = "http" | "stdio" | "cli";
 
-function parsePairingInput(raw: string): { id: string; code: string } | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("pair_")) {
-    return { id: trimmed, code: "" };
-  }
-  try {
-    const parsed = new URL(trimmed);
-    const match = parsed.pathname.match(/\/pair\/(pair_[a-zA-Z0-9_-]+)/);
-    const id = match?.[1] ?? parsed.searchParams.get("id") ?? "";
-    const code = parsed.searchParams.get("code") ?? "";
-    if (id.startsWith("pair_")) {
-      return { id, code };
-    }
-  } catch {
-    // Not a URL
-  }
-  return null;
+function formatShortDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function AgentsView() {
@@ -88,7 +83,6 @@ export function AgentsView() {
   });
 
   // Create scoped token form state
-  const [pairingInput, setPairingInput] = useState("");
   const [label, setLabel] = useState("Claude Desktop");
   const [scopes, setScopes] = useState<TokenScope[]>(ALL_SCOPES.map((s) => s.scope));
   const [perTxXlm, setPerTxXlm] = useState("25");
@@ -98,6 +92,9 @@ export function AgentsView() {
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const [createBusy, setCreateBusy] = useState(false);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
+  const [tokenFilter, setTokenFilter] = useState<TokenStatusFilter>("active");
+  const [inspectedTokenId, setInspectedTokenId] = useState<string | null>(null);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const copyState = useCopyToClipboard<"one_line_prompt" | "raw_token" | "snippet">({
     onSuccess: (tag) => {
       announceNotice(
@@ -122,10 +119,9 @@ export function AgentsView() {
     },
   });
 
-  const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
-    "pairingInput" | "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
+  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+    "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
   >();
-  const pairingInputRef = useRef<HTMLInputElement>(null);
   const labelRef = useRef<HTMLInputElement>(null);
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
@@ -135,7 +131,9 @@ export function AgentsView() {
   const restrictionsDetailsRef = useRef<HTMLDetailsElement>(null);
   const oneLineSetupHeadingRef = useRef<HTMLHeadingElement>(null);
   const refreshTokensBtnRef = useRef<HTMLButtonElement>(null);
-  const revokeBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const manageBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const disconnectBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelDisconnectRef = useRef<HTMLButtonElement>(null);
   const pendingRevokeFocusRef = useRef<{
     tokenId: string;
     activeIndex: number;
@@ -213,7 +211,25 @@ export function AgentsView() {
     [approvals],
   );
   const activeTokens = useMemo(() => tokens.filter((t) => !t.revoked_at), [tokens]);
+  const disconnectedTokens = useMemo(() => {
+    const list: ScopedTokenSummary[] = [];
+    for (const t of tokens) {
+      if (t.revoked_at) list.push(t);
+    }
+    return list;
+  }, [tokens]);
   const activeTokensCount = activeTokens.length;
+  const visibleTokens = tokenFilter === "active" ? activeTokens : disconnectedTokens;
+  const inspectedToken = useMemo(
+    () => (inspectedTokenId ? (tokens.find((t) => t.token_id === inspectedTokenId) ?? null) : null),
+    [inspectedTokenId, tokens],
+  );
+
+  useEffect(() => {
+    if (confirmingDisconnect) {
+      cancelDisconnectRef.current?.focus();
+    }
+  }, [confirmingDisconnect]);
 
   useEffect(() => {
     const pending = pendingRevokeFocusRef.current;
@@ -239,7 +255,7 @@ export function AgentsView() {
     }
     const nextToken = activeTokens[pending.activeIndex] ?? activeTokens[pending.activeIndex - 1];
     const target =
-      (nextToken ? (revokeBtnRefs.current.get(nextToken.token_id) ?? null) : null) ??
+      (nextToken ? (manageBtnRefs.current.get(nextToken.token_id) ?? null) : null) ??
       refreshTokensBtnRef.current;
     restoreFocus(target, document);
   }, [activeTab, activeTokens, tokensLoading]);
@@ -253,21 +269,20 @@ export function AgentsView() {
     setScopes((prev) => toggleAgentScope(prev, scope));
   };
 
-  const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const parsed = parsePairingInput(pairingInput);
-    if (!parsed) {
-      const message = "Paste a valid pairing link or session ID from your AI Assistant.";
-      setError("pairingInput", message);
-      focusFirstInvalidField(
-        ["pairingInput"],
-        { pairingInput: message },
-        { pairingInput: pairingInputRef },
-      );
-      return;
-    }
-    clearError("pairingInput");
-    navigation.push(navigation.pairingHref(parsed.id, parsed.code || undefined));
+  const handleOpenInspector = (tokenId: string) => {
+    setConfirmingDisconnect(false);
+    setInspectedTokenId(tokenId);
+  };
+
+  const handleCloseInspector = () => {
+    setConfirmingDisconnect(false);
+    setInspectedTokenId(null);
+  };
+
+  const handleConfirmDisconnect = (tok: ScopedTokenSummary) => {
+    const triggerEl = manageBtnRefs.current.get(tok.token_id) ?? null;
+    handleCloseInspector();
+    void handleRevokeToken(tok, triggerEl);
   };
 
   const handleCreateToken = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -513,7 +528,7 @@ export function AgentsView() {
           {...sectionTabs.getTabPanelProps("requests", {
             hasFocusableContent:
               pendingApprovals.length > 0 ||
-              tokens.length === 0 ||
+              activeTokensCount === 0 ||
               historyApprovals.some((item) => Boolean(item.tx_hash)),
           })}
         >
@@ -543,7 +558,7 @@ export function AgentsView() {
                     No pending requests right now. When a connected AI Assistant proposes a transfer
                     or app call, it appears here for your approval.
                   </p>
-                  {tokens.length === 0 && (
+                  {activeTokensCount === 0 && (
                     <button
                       type="button"
                       onClick={handleConnectAssistantFromEmptyState}
@@ -657,8 +672,7 @@ export function AgentsView() {
         {/* Tab 2: Connected Assistants */}
         <div
           {...sectionTabs.getTabPanelProps("connected", {
-            hasFocusableContent:
-              !tokensLoading || tokens.length === 0 || tokens.some((tok) => !tok.revoked_at),
+            hasFocusableContent: true,
           })}
         >
           <section className="surface-sheet space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7">
@@ -681,24 +695,69 @@ export function AgentsView() {
               </button>
             </div>
 
-            {tokens.length === 0 ? (
+            <SegmentedControl
+              variant="toggle"
+              ariaLabel="Filter assistants by status"
+              className="inline-flex gap-1 rounded-full p-1"
+              itemClassName="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold"
+              items={[
+                {
+                  value: "active",
+                  dataTestId: "connected-filter-active",
+                  active: tokenFilter === "active",
+                  onSelect: () => setTokenFilter("active"),
+                  label: (
+                    <>
+                      <span>Active</span>
+                      <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
+                        {activeTokensCount}
+                      </span>
+                    </>
+                  ),
+                },
+                {
+                  value: "disconnected",
+                  dataTestId: "connected-filter-disconnected",
+                  active: tokenFilter === "disconnected",
+                  onSelect: () => setTokenFilter("disconnected"),
+                  label: (
+                    <>
+                      <span>Disconnected</span>
+                      <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs tabular-nums text-muted">
+                        {disconnectedTokens.length}
+                      </span>
+                    </>
+                  ),
+                },
+              ]}
+            />
+
+            {visibleTokens.length === 0 ? (
               <div className="space-y-3 rounded-2xl bg-well p-4 text-center @sm/wallet:p-5">
-                <p className="text-xs text-muted">No AI Assistants connected yet.</p>
-                <button
-                  type="button"
-                  onClick={handleConnectAssistantFromEmptyState}
-                  className={fluidButtonClassName(
-                    "md",
-                    "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
-                  )}
-                >
-                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                  Connect an AI Assistant
-                </button>
+                {tokenFilter === "active" ? (
+                  <>
+                    <p className="text-xs text-muted">No active AI Assistants connected.</p>
+                    {activeTokensCount === 0 && (
+                      <button
+                        type="button"
+                        onClick={handleConnectAssistantFromEmptyState}
+                        className={fluidButtonClassName(
+                          "md",
+                          "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                        )}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                        Connect an AI Assistant
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted">No disconnected assistants.</p>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
-                {tokens.map((tok, idx) => {
+                {visibleTokens.map((tok, idx) => {
                   const dailyMax = BigInt(tok.daily_limit_stroops || "0");
                   const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
                   const pct =
@@ -706,6 +765,8 @@ export function AgentsView() {
                       ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
                       : 0;
                   const isDeferred = idx >= EAGER_LIST_ROW_COUNT;
+                  const formattedExpiry = formatShortDate(tok.expires_at);
+                  const formattedRevoked = formatShortDate(tok.revoked_at);
                   return (
                     <div
                       key={tok.token_id}
@@ -720,37 +781,52 @@ export function AgentsView() {
                       }
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          {!tok.revoked_at && (
-                            <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-                          )}
-                          <span className="text-sm font-semibold text-ink">{tok.label}</span>
-                          <span
-                            className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
-                              tok.revoked_at ? "text-danger" : "text-success"
-                            }`}
-                          >
-                            {tok.revoked_at ? "Disconnected" : "Connected"}
-                          </span>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!tok.revoked_at && (
+                              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+                            )}
+                            <span className="text-sm font-semibold text-ink">{tok.label}</span>
+                            <span
+                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
+                                tok.revoked_at ? "text-danger" : "text-success"
+                              }`}
+                            >
+                              {tok.revoked_at ? "Disconnected" : "Connected"}
+                            </span>
+                          </div>
+                          <p className="text-caption text-muted">
+                            {tok.revoked_at && formattedRevoked ? (
+                              <>
+                                Disconnected{" "}
+                                <time dateTime={tok.revoked_at}>{formattedRevoked}</time>
+                              </>
+                            ) : formattedExpiry ? (
+                              <>
+                                Expires <time dateTime={tok.expires_at}>{formattedExpiry}</time>
+                              </>
+                            ) : (
+                              "Scoped access"
+                            )}
+                          </p>
                         </div>
 
-                        {!tok.revoked_at && (
-                          <button
-                            ref={(el) => {
-                              if (el) {
-                                revokeBtnRefs.current.set(tok.token_id, el);
-                              } else {
-                                revokeBtnRefs.current.delete(tok.token_id);
-                              }
-                            }}
-                            type="button"
-                            onClick={(e) => void handleRevokeToken(tok, e.currentTarget)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Disconnect
-                          </button>
-                        )}
+                        <button
+                          ref={(el) => {
+                            if (el) {
+                              manageBtnRefs.current.set(tok.token_id, el);
+                            } else {
+                              manageBtnRefs.current.delete(tok.token_id);
+                            }
+                          }}
+                          type="button"
+                          data-testid={`manage-token-${tok.token_id}`}
+                          onClick={() => handleOpenInspector(tok.token_id)}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                          Manage
+                        </button>
                       </div>
 
                       <div className="space-y-1.5">
@@ -804,55 +880,6 @@ export function AgentsView() {
               showInstructionsLink={!extension}
               copyStatus={copyState.getStatus("one_line_prompt")}
               onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
-              pairingSlot={
-                extension ? (
-                  <form
-                    aria-labelledby="agents-one-line-setup-heading"
-                    onSubmit={handleOpenPairing}
-                    noValidate
-                    className="border-t border-hairline pt-3.5"
-                  >
-                    <FormField
-                      id="pairing-link-input"
-                      label="Pairing link or session ID"
-                      srOnlyLabel
-                      error={errors.pairingInput}
-                    >
-                      {(fieldProps) => (
-                        <div className="flex flex-col gap-2 @sm/wallet:flex-row">
-                          <input
-                            {...fieldProps}
-                            {...NON_PROSE_INPUT_PROPS}
-                            ref={pairingInputRef}
-                            name="pairingInput"
-                            type="text"
-                            value={pairingInput}
-                            onChange={(e) => {
-                              setPairingInput(e.target.value);
-                              clearError("pairingInput");
-                            }}
-                            placeholder="Paste pairing link or session ID"
-                            enterKeyHint="go"
-                            className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
-                              errors.pairingInput ? "border-danger" : "border-input-border"
-                            }`}
-                          />
-                          <button
-                            type="submit"
-                            className={fluidButtonClassName(
-                              "md",
-                              "shrink-0 gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high",
-                            )}
-                          >
-                            <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                            Review pairing
-                          </button>
-                        </div>
-                      )}
-                    </FormField>
-                  </form>
-                ) : undefined
-              }
             />
 
             <TechDetails
@@ -1098,6 +1125,187 @@ export function AgentsView() {
           </section>
         </div>
       </div>
+
+      {inspectedToken &&
+        (() => {
+          const dailyMax = BigInt(inspectedToken.daily_limit_stroops || "0");
+          const dailyUsed = BigInt(inspectedToken.daily_spent_or_pending_stroops || "0");
+          const inspectedPct =
+            dailyMax > 0n
+              ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
+              : 0;
+          const waitingForInspectedCount = pendingApprovals.filter(
+            (item) => item.token_id === inspectedToken.token_id,
+          ).length;
+          const formattedRevoked = formatShortDate(inspectedToken.revoked_at);
+
+          return (
+            <AccessibleDialog
+              modal={true}
+              onClose={handleCloseInspector}
+              labelledBy="assistant-inspector-title"
+              testId="assistant-inspector-dialog"
+              className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-lg min-w-0 overflow-y-auto p-5 sm:w-[calc(100dvw-2rem)] sm:p-6"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+                    <Bot className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1
+                        id="assistant-inspector-title"
+                        className="text-base font-semibold text-ink sm:text-lg"
+                      >
+                        {inspectedToken.label}
+                      </h1>
+                      <span
+                        className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
+                          inspectedToken.revoked_at ? "text-danger" : "text-success"
+                        }`}
+                      >
+                        {inspectedToken.revoked_at ? "Disconnected" : "Connected"}
+                      </span>
+                    </div>
+                    {inspectedToken.revoked_at && formattedRevoked && (
+                      <p className="mt-0.5 text-caption text-muted">
+                        Disconnected{" "}
+                        <time dateTime={inspectedToken.revoked_at}>{formattedRevoked}</time>
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseInspector}
+                  aria-label="Close assistant inspector"
+                  className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink sm:p-2"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-4">
+                <div className="space-y-1.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs">
+                  <div className="flex flex-wrap justify-between gap-2 text-muted">
+                    <span>
+                      Daily limit used:{" "}
+                      <span className="font-mono font-semibold tabular-nums text-ink">
+                        {services.stroops.formatFriendlyAmount(
+                          inspectedToken.daily_spent_or_pending_stroops,
+                        )}{" "}
+                        /{" "}
+                        {services.stroops.formatFriendlyAmount(inspectedToken.daily_limit_stroops)}{" "}
+                        XLM
+                      </span>
+                    </span>
+                    <span className="tabular-nums">
+                      Max per request:{" "}
+                      <span className="font-mono font-semibold text-ink">
+                        {services.stroops.formatFriendlyAmount(inspectedToken.per_tx_limit_stroops)}{" "}
+                        XLM
+                      </span>
+                    </span>
+                  </div>
+                  <meter
+                    min={0}
+                    max={100}
+                    value={inspectedPct}
+                    aria-label={`${inspectedToken.label} daily limit used`}
+                    className="turq-meter block h-1.5 w-full"
+                  />
+                </div>
+
+                <AssistantPolicySummary
+                  heading="Permissions & limits"
+                  scopes={inspectedToken.scopes}
+                  dailyLimit={`${services.stroops.formatFriendlyAmount(inspectedToken.daily_limit_stroops)} XLM`}
+                  perTxLimit={`${services.stroops.formatFriendlyAmount(inspectedToken.per_tx_limit_stroops)} XLM`}
+                  expiresAt={inspectedToken.expires_at}
+                  allowedRecipients={inspectedToken.allowed_recipients}
+                  allowedContracts={inspectedToken.allowed_contracts}
+                  showPrivateKeyNote={false}
+                  testId="inspector-policy-summary"
+                />
+
+                {!inspectedToken.revoked_at && (
+                  <div className="space-y-3 border-t border-hairline pt-3.5">
+                    <div
+                      id="assistant-disconnect-warning"
+                      data-testid="inspector-disconnect-warning"
+                      aria-hidden={!confirmingDisconnect || undefined}
+                      className={`flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container/40 p-3 text-xs text-ink ${
+                        confirmingDisconnect
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                        aria-hidden="true"
+                      />
+                      <p className="min-w-0 flex-1 leading-relaxed">
+                        Disconnecting &ldquo;{inspectedToken.label}&rdquo; immediately blocks future
+                        requests and cancels {waitingForInspectedCount} waiting{" "}
+                        {waitingForInspectedCount === 1 ? "request" : "requests"}.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {confirmingDisconnect ? (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="inspector-confirm-disconnect-btn"
+                            onClick={() => handleConfirmDisconnect(inspectedToken)}
+                            className={fluidButtonClassName(
+                              "md",
+                              "gap-1.5 rounded-full bg-danger-container px-4 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90",
+                            )}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Confirm disconnect
+                          </button>
+                          <button
+                            ref={cancelDisconnectRef}
+                            type="button"
+                            data-testid="inspector-cancel-disconnect-btn"
+                            aria-describedby="assistant-disconnect-warning"
+                            onClick={() => {
+                              setConfirmingDisconnect(false);
+                              disconnectBtnRef.current?.focus();
+                            }}
+                            className={fluidButtonClassName(
+                              "md",
+                              "rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+                            )}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          ref={disconnectBtnRef}
+                          type="button"
+                          data-testid="inspector-disconnect-btn"
+                          onClick={() => setConfirmingDisconnect(true)}
+                          className={fluidButtonClassName(
+                            "md",
+                            "gap-1.5 rounded-full bg-danger-container px-4 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90",
+                          )}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Disconnect
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </AccessibleDialog>
+          );
+        })()}
     </div>
   );
 }

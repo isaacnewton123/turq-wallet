@@ -12,6 +12,170 @@ import {
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
 
+interface FakeIdbHandle {
+  closed: boolean;
+  close: ReturnType<typeof vi.fn>;
+  onversionchange?: () => void;
+  onclose?: () => void;
+  triggerVersionChange: () => void;
+  closeExternally: (options?: { fireOnClose?: boolean }) => void;
+}
+
+function createInstrumentedFakeIndexedDb() {
+  const records = new Map<string, unknown>();
+  const objectStores = new Set<string>();
+  const transactionModes: Array<"readonly" | "readwrite"> = [];
+  const handles: FakeIdbHandle[] = [];
+  let failNextOpenWith: "error" | "blocked" | null = null;
+  let failNextWrite = false;
+
+  const open = vi.fn(() => {
+    const openReq: Record<string, unknown> = {};
+    const failureMode = failNextOpenWith;
+    failNextOpenWith = null;
+
+    if (failureMode === "error") {
+      queueMicrotask(() => {
+        openReq.error = new Error("Simulated IndexedDB open failure");
+        (openReq.onerror as (() => void) | undefined)?.();
+      });
+      return openReq;
+    }
+
+    if (failureMode === "blocked") {
+      queueMicrotask(() => {
+        (openReq.onblocked as (() => void) | undefined)?.();
+      });
+      return openReq;
+    }
+
+    let closed = false;
+    const close = vi.fn(() => {
+      closed = true;
+    });
+
+    const db: Record<string, unknown> = {
+      objectStoreNames: {
+        contains: (name: string) => objectStores.has(name),
+      },
+      createObjectStore: (name: string) => {
+        objectStores.add(name);
+        return {};
+      },
+      transaction: (_storeName: string, mode: "readonly" | "readwrite" = "readonly") => {
+        if (closed) {
+          throw new DOMException("The database connection is closing.", "InvalidStateError");
+        }
+        transactionModes.push(mode);
+        const tx: Record<string, unknown> = {};
+        return {
+          get error() {
+            return tx.error;
+          },
+          get oncomplete() {
+            return tx.oncomplete;
+          },
+          set oncomplete(fn: unknown) {
+            tx.oncomplete = fn;
+          },
+          get onerror() {
+            return tx.onerror;
+          },
+          set onerror(fn: unknown) {
+            tx.onerror = fn;
+          },
+          get onabort() {
+            return tx.onabort;
+          },
+          set onabort(fn: unknown) {
+            tx.onabort = fn;
+          },
+          objectStore: () => ({
+            get: (key: string) => {
+              const getReq: Record<string, unknown> = {};
+              queueMicrotask(() => {
+                getReq.result = records.get(key);
+                (getReq.onsuccess as (() => void) | undefined)?.();
+              });
+              return getReq;
+            },
+            put: (value: unknown, key: string) => {
+              const shouldFail = failNextWrite;
+              failNextWrite = false;
+              queueMicrotask(() => {
+                if (shouldFail) {
+                  tx.error = new Error("Simulated IndexedDB write failure");
+                  (tx.onerror as (() => void) | undefined)?.();
+                  return;
+                }
+                records.set(key, value);
+                (tx.oncomplete as (() => void) | undefined)?.();
+              });
+            },
+            delete: (key: string) => {
+              records.delete(key);
+              queueMicrotask(() => {
+                (tx.oncomplete as (() => void) | undefined)?.();
+              });
+            },
+          }),
+        };
+      },
+      close,
+    };
+
+    const handle: FakeIdbHandle = {
+      get closed() {
+        return closed;
+      },
+      close,
+      get onversionchange() {
+        return db.onversionchange as (() => void) | undefined;
+      },
+      get onclose() {
+        return db.onclose as (() => void) | undefined;
+      },
+      triggerVersionChange: () => {
+        (db.onversionchange as (() => void) | undefined)?.();
+      },
+      closeExternally: (options) => {
+        closed = true;
+        if (options?.fireOnClose) {
+          (db.onclose as (() => void) | undefined)?.();
+        }
+      },
+    };
+    handles.push(handle);
+
+    queueMicrotask(() => {
+      openReq.result = db;
+      if (objectStores.size === 0) {
+        (openReq.onupgradeneeded as (() => void) | undefined)?.();
+      }
+      (openReq.onsuccess as (() => void) | undefined)?.();
+    });
+    return openReq;
+  });
+
+  return {
+    indexedDB: { open },
+    open,
+    records,
+    handles,
+    transactionModes,
+    resetCounts: () => {
+      open.mockClear();
+      transactionModes.length = 0;
+    },
+    setFailNextOpenWith: (mode: "error" | "blocked" | null) => {
+      failNextOpenWith = mode;
+    },
+    setFailNextWrite: (value: boolean) => {
+      failNextWrite = value;
+    },
+  };
+}
+
 describe("extension session seal and origin checks", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -235,6 +399,154 @@ describe("extension session seal and origin checks", () => {
     await idbStore.clear();
     expect(await idbStore.get()).toBeNull();
     expect(await unsealSessionPassphrase(envelope, 1_760_000_060_000, idbStore)).toBeNull();
+  });
+
+  it("caches CryptoKey tri-state and reuses one IDBDatabase handle across get, set, and clear", async () => {
+    const fakeIdb = createInstrumentedFakeIndexedDb();
+    vi.stubGlobal("indexedDB", fakeIdb.indexedDB);
+
+    const store = createIndexedDbSessionKeyStore();
+    const key1 = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    const key2 = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+
+    // First set opens IndexedDB once and runs 1 readwrite transaction
+    await store.set(key1);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.handles[0]?.close).not.toHaveBeenCalled();
+
+    // Repeated get() calls after set() perform 0 additional opens and 0 transactions
+    fakeIdb.resetCounts();
+    expect(await store.get()).toBe(key1);
+    expect(await store.get()).toBe(key1);
+    expect(await store.get()).toBe(key1);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // Rotating key via set() reuses the cached handle (0 opens, 1 readwrite tx)
+    await store.set(key2);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(await store.get()).toBe(key2);
+
+    // Failed write resets cache state to unknown without caching the failed key
+    const key3 = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    fakeIdb.resetCounts();
+    fakeIdb.setFailNextWrite(true);
+    await expect(store.set(key3)).rejects.toThrow("Simulated IndexedDB write failure");
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+
+    // Because cache was reset to unknown, next get() reads key2 back from IndexedDB
+    fakeIdb.resetCounts();
+    expect(await store.get()).toBe(key2);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readonly"]);
+
+    // clear() on present state runs 1 readwrite delete; subsequent clear() and get() do 0 I/O
+    fakeIdb.resetCounts();
+    await store.clear();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.records.has("active")).toBe(false);
+
+    fakeIdb.resetCounts();
+    await store.clear();
+    expect(await store.get()).toBeNull();
+    expect(await store.get()).toBeNull();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // Fresh store instance (simulating MV3 restart) starts in unknown state:
+    // 1) Cold get() reads once, caches empty, and subsequent get()/clear() do 0 I/O
+    const coldEmptyStore = createIndexedDbSessionKeyStore();
+    fakeIdb.resetCounts();
+    expect(await coldEmptyStore.get()).toBeNull();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readonly"]);
+
+    fakeIdb.resetCounts();
+    expect(await coldEmptyStore.get()).toBeNull();
+    await coldEmptyStore.clear();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // 2) Fresh store clear() on unknown state still deletes an orphaned persisted record
+    fakeIdb.records.set("active", key2);
+    const coldRestartStore = createIndexedDbSessionKeyStore();
+    fakeIdb.resetCounts();
+    await coldRestartStore.clear();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.records.has("active")).toBe(false);
+
+    // Subsequent clear() on the same store is now known-empty (0 opens, 0 transactions)
+    fakeIdb.resetCounts();
+    await coldRestartStore.clear();
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+  });
+
+  it("invalidates cached IDBDatabase handle on onversionchange, onclose, open failure, onblocked, and InvalidStateError", async () => {
+    const fakeIdb = createInstrumentedFakeIndexedDb();
+    vi.stubGlobal("indexedDB", fakeIdb.indexedDB);
+
+    const store = createIndexedDbSessionKeyStore();
+    const key1 = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    const key2 = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+
+    // Open failure and onblocked clear cached dbPromise so subsequent operations succeed
+    fakeIdb.setFailNextOpenWith("error");
+    await expect(store.set(key1)).rejects.toThrow("Simulated IndexedDB open failure");
+    fakeIdb.setFailNextOpenWith("blocked");
+    await expect(store.set(key1)).rejects.toThrow("upgrade is blocked");
+    expect(fakeIdb.open).toHaveBeenCalledTimes(2);
+
+    await store.set(key1);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(3);
+    expect(fakeIdb.handles).toHaveLength(1);
+
+    // 1. Triggering onversionchange closes and invalidates the handle; next write reopens cleanly
+    fakeIdb.handles[0]!.triggerVersionChange();
+    expect(fakeIdb.handles[0]!.close).toHaveBeenCalledTimes(1);
+
+    fakeIdb.resetCounts();
+    await store.set(key2);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.handles).toHaveLength(2);
+
+    // 2. Triggering onclose invalidates the handle; next write reopens cleanly
+    fakeIdb.handles[1]!.closeExternally({ fireOnClose: true });
+    fakeIdb.resetCounts();
+    await store.set(key1);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.handles).toHaveLength(3);
+
+    // 3. Silent external close throws InvalidStateError and retries once transparently on a fresh handle
+    fakeIdb.handles[2]!.closeExternally({ fireOnClose: false });
+    fakeIdb.resetCounts();
+    await store.set(key2);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.handles).toHaveLength(4);
+    expect(await store.get()).toBe(key2);
   });
 
   it("restricts dApp origins to http and https and rejects opaque null origins", () => {
@@ -1300,6 +1612,329 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     // Failed hydration must clear the invalid background session envelope
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });
+
+  it("posts UNLOCK_VAULT while getBackgroundSession is still pending, applies bg.autoLockMinutes, and zeroes seeds", async () => {
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+    const events: string[] = [];
+    const sentMessages: Array<Record<string, unknown>> = [];
+
+    let resolveBgSession!: (val: Record<string, unknown>) => void;
+    const bgSessionPromise = new Promise<Record<string, unknown>>((resolve) => {
+      resolveBgSession = resolve;
+    });
+
+    let resolveWorkerUnlock!: () => void;
+    const workerUnlockGate = new Promise<void>((resolve) => {
+      resolveWorkerUnlock = resolve;
+    });
+
+    const unlockSeed = new Uint8Array(32).fill(0x5a);
+    const workerMessages: Array<{ type: string; minutes?: number }> = [];
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async (msg: Record<string, unknown>) => {
+          sentMessages.push(msg);
+          if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
+            events.push("bg_session_get");
+            return bgSessionPromise;
+          }
+          return { ok: true };
+        }),
+      },
+      storage: { local: localArea },
+    });
+
+    class FakeWorker {
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage(msg: { id: string; type: string; minutes?: number }) {
+        workerMessages.push({ type: msg.type, minutes: msg.minutes });
+        if (msg.type === "UNLOCK_VAULT") {
+          events.push("unlock_vault_posted");
+          void workerUnlockGate.then(() => {
+            this.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  status: "unlocked",
+                  identity: TEST_IDENTITY,
+                  autoLockMinutes: 15,
+                  wasmVersion: "0.1.0",
+                  signingSeed: unlockSeed,
+                },
+              },
+            });
+          });
+        } else if (msg.type === "SET_AUTO_LOCK_MINUTES") {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: {
+                status: "unlocked",
+                identity: TEST_IDENTITY,
+                autoLockMinutes: msg.minutes ?? 15,
+                wasmVersion: "0.1.0",
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+
+    const { ExtensionCryptoWorkerClient } = await import("@/lib/crypto/worker-client");
+    const client = new ExtensionCryptoWorkerClient();
+
+    const unlockPromise = client.unlockVault("secret-pass");
+    await flushMicrotasks(4);
+
+    // UNLOCK_VAULT must be dispatched while getBackgroundSession is still pending
+    expect(events).toEqual(["unlock_vault_posted", "bg_session_get"]);
+
+    resolveWorkerUnlock();
+    resolveBgSession({
+      ok: true,
+      unlocked: true,
+      passphrase: "old",
+      signingSeed: Array.from({ length: 32 }, (_, i) => i + 1),
+      publicKeyHex: TEST_IDENTITY.public_key_hex,
+      autoLockMinutes: 45,
+    });
+
+    const snap = await unlockPromise;
+    expect(snap.status).toBe("unlocked");
+    expect(snap.autoLockMinutes).toBe(45);
+    expect(workerMessages).toEqual([
+      { type: "UNLOCK_VAULT", minutes: undefined },
+      { type: "SET_AUTO_LOCK_MINUTES", minutes: 45 },
+    ]);
+    const setMsg = sentMessages.find((m) => m.type === "TURQ_INTERNAL_SESSION_SET");
+    expect(setMsg).toBeDefined();
+    expect(setMsg?.autoLockMinutes).toBe(45);
+    expect(setMsg?.publicKeyHex).toBe(TEST_IDENTITY.public_key_hex);
+    expect(unlockSeed.every((b) => b === 0)).toBe(true);
+  });
+
+  it("zeroes bg.signingSeed when UNLOCK_VAULT rejects and zeroes res.signingSeed when getBackgroundSession rejects", async () => {
+    vi.stubGlobal("window", globalThis);
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async () => ({ ok: true })),
+      },
+      storage: { local: localArea },
+    });
+
+    try {
+      // Case 1: UNLOCK_VAULT rejects while getBackgroundSession resolves with a signingSeed
+      vi.resetModules();
+      const bgSigningSeed = new Uint8Array(32).fill(0xab);
+      let resolveBg!: (val: {
+        unlocked: boolean;
+        passphrase: string | null;
+        signingSeed: Uint8Array | null;
+        publicKeyHex: string | null;
+        autoLockMinutes: number;
+      }) => void;
+      const bgPromise = new Promise<{
+        unlocked: boolean;
+        passphrase: string | null;
+        signingSeed: Uint8Array | null;
+        publicKeyHex: string | null;
+        autoLockMinutes: number;
+      }>((resolve) => {
+        resolveBg = resolve;
+      });
+      const events: string[] = [];
+
+      vi.doMock("@/lib/extension-bridge", async () => {
+        const actual =
+          await vi.importActual<typeof import("@/lib/extension-bridge")>("@/lib/extension-bridge");
+        return {
+          ...actual,
+          getBackgroundSession: vi.fn(() => {
+            events.push("bg_session_get");
+            return bgPromise;
+          }),
+        };
+      });
+
+      class RejectingUnlockWorker {
+        onmessage: ((ev: { data: unknown }) => void) | null = null;
+        onerror: ((ev: unknown) => void) | null = null;
+        postMessage(msg: { id: string; type: string }) {
+          if (msg.type === "UNLOCK_VAULT") {
+            events.push("unlock_vault_posted");
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: { id: msg.id, ok: false, error: "Invalid passphrase" },
+              });
+            });
+          }
+        }
+      }
+      vi.stubGlobal("Worker", RejectingUnlockWorker);
+
+      const { ExtensionCryptoWorkerClient: ClientCase1 } =
+        await import("@/lib/crypto/worker-client");
+      const client1 = new ClientCase1();
+      const unlockRejectPromise = client1.unlockVault("wrong-pass");
+      await flushMicrotasks(4);
+
+      expect(events).toEqual(["unlock_vault_posted", "bg_session_get"]);
+
+      resolveBg({
+        unlocked: true,
+        passphrase: "old",
+        signingSeed: bgSigningSeed,
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+        autoLockMinutes: 30,
+      });
+
+      await expect(unlockRejectPromise).rejects.toThrow("Invalid passphrase");
+      expect(bgSigningSeed.every((b) => b === 0)).toBe(true);
+
+      // Case 2: getBackgroundSession rejects while UNLOCK_VAULT resolves with a signingSeed
+      vi.resetModules();
+      const resSigningSeed = new Uint8Array(32).fill(0xcd);
+      vi.doMock("@/lib/extension-bridge", async () => {
+        const actual =
+          await vi.importActual<typeof import("@/lib/extension-bridge")>("@/lib/extension-bridge");
+        return {
+          ...actual,
+          getBackgroundSession: vi.fn(() => Promise.reject(new Error("Background IPC failed"))),
+        };
+      });
+
+      class ResolvingUnlockWorker {
+        onmessage: ((ev: { data: unknown }) => void) | null = null;
+        onerror: ((ev: unknown) => void) | null = null;
+        postMessage(msg: { id: string; type: string }) {
+          if (msg.type === "UNLOCK_VAULT") {
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: {
+                  id: msg.id,
+                  ok: true,
+                  result: {
+                    status: "unlocked",
+                    identity: TEST_IDENTITY,
+                    autoLockMinutes: 15,
+                    wasmVersion: "0.1.0",
+                    signingSeed: resSigningSeed,
+                  },
+                },
+              });
+            });
+          }
+        }
+      }
+      vi.stubGlobal("Worker", ResolvingUnlockWorker);
+
+      const { ExtensionCryptoWorkerClient: ClientCase2 } =
+        await import("@/lib/crypto/worker-client");
+      const client2 = new ClientCase2();
+      await expect(client2.unlockVault("secret-pass")).rejects.toThrow("Background IPC failed");
+      expect(resSigningSeed.every((b) => b === 0)).toBe(true);
+    } finally {
+      vi.doUnmock("@/lib/extension-bridge");
+      vi.resetModules();
+    }
+  });
+
+  it("overlaps UNLOCK_VAULT and getBackgroundSession latency instead of summing sequentially", async () => {
+    vi.useFakeTimers();
+    const BG_IPC_DELAY_MS = 100;
+    const UNLOCK_DELAY_MS = 100;
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async (msg: Record<string, unknown>) => {
+          if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
+            await new Promise((resolve) => setTimeout(resolve, BG_IPC_DELAY_MS));
+            return {
+              ok: true,
+              unlocked: false,
+              passphrase: null,
+              signingSeed: null,
+              publicKeyHex: null,
+              autoLockMinutes: 25,
+            };
+          }
+          return { ok: true };
+        }),
+      },
+      storage: { local: localArea },
+    });
+
+    class DelayedUnlockWorker {
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage(msg: { id: string; type: string; minutes?: number }) {
+        if (msg.type === "UNLOCK_VAULT") {
+          setTimeout(() => {
+            this.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  status: "unlocked",
+                  identity: TEST_IDENTITY,
+                  autoLockMinutes: 15,
+                  wasmVersion: "0.1.0",
+                  signingSeed: new Uint8Array(32).fill(0x11),
+                },
+              },
+            });
+          }, UNLOCK_DELAY_MS);
+        } else if (msg.type === "SET_AUTO_LOCK_MINUTES") {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: {
+                status: "unlocked",
+                identity: TEST_IDENTITY,
+                autoLockMinutes: msg.minutes ?? 15,
+                wasmVersion: "0.1.0",
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal("Worker", DelayedUnlockWorker);
+
+    try {
+      const { ExtensionCryptoWorkerClient } = await import("@/lib/crypto/worker-client");
+      const client = new ExtensionCryptoWorkerClient();
+      const startedAt = Date.now();
+      const unlockPromise = client.unlockVault("secret-pass");
+      await vi.advanceTimersByTimeAsync(Math.max(BG_IPC_DELAY_MS, UNLOCK_DELAY_MS));
+      const snap = await unlockPromise;
+      const elapsed = Date.now() - startedAt;
+
+      expect(snap.status).toBe("unlocked");
+      expect(snap.autoLockMinutes).toBe(25);
+      // Overlapped execution finishes in max(bg, unlock) rather than bg + unlock
+      expect(elapsed).toBe(Math.max(BG_IPC_DELAY_MS, UNLOCK_DELAY_MS));
+      expect(elapsed).toBeLessThan(BG_IPC_DELAY_MS + UNLOCK_DELAY_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("session touch throttling, reseal gating, and mutation serialization", () => {
@@ -1589,6 +2224,128 @@ describe("session touch throttling, reseal gating, and mutation serialization", 
     )) as RpcResponse & { unlocked?: boolean; passphrase?: string | null };
     expect(state.unlocked).toBe(false);
     expect(state.passphrase).toBeNull();
+  });
+
+  it("reads local and session storage in parallel when locked and avoids IndexedDB opens/transactions across locked reads, warm views, and touch reseals", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+
+    const fakeIdb = createInstrumentedFakeIndexedDb();
+    vi.stubGlobal("indexedDB", fakeIdb.indexedDB);
+
+    const idbStore = createIndexedDbSessionKeyStore();
+    const h = await createBackgroundHarness({ sessionKeyStore: idbStore });
+    harnesses.push(h);
+
+    // 1. Locked TURQ_INTERNAL_SESSION_GET runs local.get and session.get in parallel
+    //    and triggers 0 sessionKeyStore.clear(), 0 indexedDB.open, and 0 IndexedDB transactions
+    let releaseLocalGet!: () => void;
+    const origLocalGet = h.localArea.get.getMockImplementation()!;
+    h.localArea.get.mockImplementationOnce(async (key?: string | string[] | null) => {
+      await new Promise<void>((resolve) => {
+        releaseLocalGet = resolve;
+      });
+      return origLocalGet(key);
+    });
+
+    const lockedGetPromise = h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    await flushMicrotasks();
+
+    // session.get must already have been started while local.get is still pending
+    expect(h.localArea.get).toHaveBeenCalledTimes(1);
+    expect(h.sessionArea.get).toHaveBeenCalledTimes(1);
+
+    releaseLocalGet();
+    const lockedResp = (await lockedGetPromise) as RpcResponse & { unlocked?: boolean };
+    expect(lockedResp.unlocked).toBe(false);
+    expect(h.sessionKeyStore.clear).toHaveBeenCalledTimes(0);
+    expect(h.sessionKeyStore.get).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // 2. Unlocking persists the non-extractable key once (1 open, 1 readwrite tx)
+    const seed = Array.from({ length: 32 }, (_, i) => (i * 5 + 1) & 0xff);
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "warm-cache-pass",
+        autoLockMinutes: 15,
+        signingSeed: [...seed],
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+
+    // 3. Warm unlocked TURQ_INTERNAL_SESSION_GET burst across 5 views performs 0 opens and 0 transactions
+    fakeIdb.resetCounts();
+    const viewResponses = (await Promise.all(
+      Array.from({ length: 5 }, () =>
+        h.sendMessage({ type: "TURQ_INTERNAL_SESSION_GET" }, TRUSTED_EXTENSION_SENDER),
+      ),
+    )) as Array<RpcResponse & { unlocked?: boolean; passphrase?: string; signingSeed?: number[] }>;
+    for (const resp of viewResponses) {
+      expect(resp.unlocked).toBe(true);
+      expect(resp.passphrase).toBe("warm-cache-pass");
+      expect(resp.signingSeed).toEqual(seed);
+    }
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // 4. Warm TURQ_INTERNAL_SESSION_TOUCH reseal performs 0 opens and 1 readwrite transaction
+    fakeIdb.resetCounts();
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+
+    // 5. Cold service worker restart with a fresh key store loads the persisted key in 1 open + 1 readonly tx,
+    //    and subsequent views use the cached key with 0 opens + 0 transactions
+    const restartedStore = createIndexedDbSessionKeyStore();
+    const hRestarted = await createBackgroundHarness({
+      sessionStore: h.sessionStore,
+      sessionKeyStore: restartedStore,
+    });
+    harnesses.push(hRestarted);
+
+    fakeIdb.resetCounts();
+    const coldResp = (await hRestarted.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string; signingSeed?: number[] };
+    expect(coldResp.unlocked).toBe(true);
+    expect(coldResp.passphrase).toBe("warm-cache-pass");
+    expect(coldResp.signingSeed).toEqual(seed);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.transactionModes).toEqual(["readonly"]);
+
+    fakeIdb.resetCounts();
+    const warmAfterRestart = (await hRestarted.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string };
+    expect(warmAfterRestart.unlocked).toBe(true);
+    expect(warmAfterRestart.passphrase).toBe("warm-cache-pass");
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual([]);
+
+    // 6. Expired envelope still removes SESSION_ENVELOPE_KEY and clears the IndexedDB key
+    fakeIdb.resetCounts();
+    vi.advanceTimersByTime(15 * 60_000);
+    const expiredResp = (await hRestarted.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean };
+    expect(expiredResp.unlocked).toBe(false);
+    expect(hRestarted.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(hRestarted.sessionKeyStore.clear).toHaveBeenCalledTimes(1);
+    expect(fakeIdb.open).toHaveBeenCalledTimes(0);
+    expect(fakeIdb.transactionModes).toEqual(["readwrite"]);
+    expect(fakeIdb.records.has("active")).toBe(false);
   });
 });
 

@@ -18,27 +18,19 @@ use stellar_xdr::{
     AccountId, ContractEvent, ContractEventBody, ContractEventType, ContractEventV0, ContractId,
     ExtensionPoint, Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp,
     LedgerEntryChanges, Limits, Memo, MuxedAccount, Operation, OperationBody, OperationMetaV2,
-    Preconditions, PublicKey, ScMap, ScMapEntry, ScString, ScSymbol, ScVal, SequenceNumber,
-    Transaction, TransactionEnvelope, TransactionExt, TransactionMeta, TransactionMetaV4,
-    TransactionResult, TransactionResultExt, TransactionResultResult, TransactionV1Envelope,
-    Uint256, WriteXdr,
+    Preconditions, PublicKey, ScMap, ScMapEntry, ScString, ScVal, SequenceNumber, Transaction,
+    TransactionEnvelope, TransactionExt, TransactionMeta, TransactionMetaV4, TransactionResult,
+    TransactionResultExt, TransactionResultResult, TransactionV1Envelope, Uint256, WriteXdr,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use turq_server::{
     db::{NewApprovalParams, NewScopedTokenParams},
+    test_fixtures::{sc_addr, sc_sym},
     tx_builder::{i128_to_scval, strkey_to_sc_address},
 };
 use turq_types::{ApprovalKind, ApprovalStatus, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET};
 
 use common::{generate_test_keypair, spawn_test_server};
-
-fn addr_scval(addr: &str) -> ScVal {
-    ScVal::Address(strkey_to_sc_address(addr).expect("valid strkey"))
-}
-
-fn sym_scval(name: &str) -> ScVal {
-    ScVal::Symbol(ScSymbol(name.try_into().expect("valid symbol")))
-}
 
 fn make_transfer_tx_xdr(source_g: &str, sac: &str, from: &str, to: &str, amount: i128) -> String {
     let pk = stellar_strkey::ed25519::PublicKey::from_string(source_g).unwrap();
@@ -54,7 +46,7 @@ fn make_transfer_tx_xdr(source_g: &str, sac: &str, from: &str, to: &str, amount:
                 host_function: HostFunction::InvokeContract(InvokeContractArgs {
                     contract_address: strkey_to_sc_address(sac).unwrap(),
                     function_name: "transfer".try_into().unwrap(),
-                    args: vec![addr_scval(from), addr_scval(to), i128_to_scval(amount)]
+                    args: vec![sc_addr(from), sc_addr(to), i128_to_scval(amount)]
                         .try_into()
                         .unwrap(),
                 }),
@@ -162,9 +154,9 @@ async fn merges_indexer_rpc_events_activity_log_and_ai_approvals_without_duplica
                     let inc_meta = make_meta_v4_with_event(
                         NATIVE_XLM_SAC_TESTNET,
                         vec![
-                            sym_scval("transfer"),
-                            addr_scval(&sender),
-                            addr_scval(&acct),
+                            sc_sym("transfer"),
+                            sc_addr(&sender),
+                            sc_addr(&acct),
                             ScVal::String(ScString("native".try_into().unwrap())),
                         ],
                         i128_to_scval(25_000_000),
@@ -484,11 +476,11 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
                         let deposit_val = ScVal::Map(Some(ScMap(
                             vec![
                                 ScMapEntry {
-                                    key: sym_scval("amount"),
+                                    key: sc_sym("amount"),
                                     val: i128_to_scval(100_000_000),
                                 },
                                 ScMapEntry {
-                                    key: sym_scval("new_balance"),
+                                    key: sc_sym("new_balance"),
                                     val: i128_to_scval(100_000_000),
                                 },
                             ]
@@ -508,9 +500,9 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
                                     "id": "0000000995-0000000001",
                                     "txHash": tx_hash,
                                     "topic": [
-                                        sym_scval("transfer").to_xdr_base64(Limits::none()).unwrap(),
-                                        addr_scval(&c_addr).to_xdr_base64(Limits::none()).unwrap(),
-                                        addr_scval(&pulse_id).to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_sym("transfer").to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_addr(&c_addr).to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_addr(&pulse_id).to_xdr_base64(Limits::none()).unwrap(),
                                         ScVal::String(ScString("native".try_into().unwrap())).to_xdr_base64(Limits::none()).unwrap(),
                                     ],
                                     "value": i128_to_scval(100_000_000).to_xdr_base64(Limits::none()).unwrap(),
@@ -523,9 +515,9 @@ async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item()
                                     "id": "0000000995-0000000002",
                                     "txHash": tx_hash,
                                     "topic": [
-                                        sym_scval("deposited").to_xdr_base64(Limits::none()).unwrap(),
-                                        addr_scval(&c_addr).to_xdr_base64(Limits::none()).unwrap(),
-                                        addr_scval(NATIVE_XLM_SAC_TESTNET).to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_sym("deposited").to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_addr(&c_addr).to_xdr_base64(Limits::none()).unwrap(),
+                                        sc_addr(NATIVE_XLM_SAC_TESTNET).to_xdr_base64(Limits::none()).unwrap(),
                                     ],
                                     "value": deposit_val,
                                 }

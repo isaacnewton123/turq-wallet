@@ -11,6 +11,11 @@ import React, {
   useState,
 } from "react";
 import { ToastViewport } from "../components/toast-viewport";
+import {
+  LiveAnnouncerProvider,
+  type LiveAnnouncerContextValue,
+  type LiveRegionPoliteness,
+} from "./live-announcer";
 import { usePlatformServices } from "./platform-adapter";
 import type {
   AccountInfoResponse,
@@ -24,6 +29,7 @@ import type {
   SponsorTxResponse,
   ToastKind,
   ToastMessage,
+  VaultStatusSnapshot,
   VaultWorkerStatus,
   WalletActivityItem,
   WalletSurface,
@@ -84,6 +90,7 @@ export interface WalletUiContextValue {
 
 export interface WalletActionsContextValue {
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
+  announceLive?: (politeness: LiveRegionPoliteness, text: string) => void;
   refreshHealth: (
     baseUrl?: string,
     options?: { throwOnError?: boolean; priority?: "high" | "low" | "auto" },
@@ -93,6 +100,7 @@ export interface WalletActionsContextValue {
   unlock: (passphrase: string) => Promise<void>;
   lock: () => Promise<void>;
   wipeVault: () => Promise<void>;
+  rekeyVault: (mnemonicPhrase: string, passphrase?: string) => Promise<VaultStatusSnapshot>;
   setAutoLockMinutes: (minutes: number) => Promise<void>;
   createOrRestoreAndDeploy: (params: {
     mnemonicPhrase: string;
@@ -176,6 +184,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const freezeModalOpenRef = useRef(freezeModalOpen);
   const fullActionTriggerRef = useRef<Element | null>(null);
   const toastSeqRef = useRef(0);
+  const liveAnnouncerFnRef = useRef<LiveAnnouncerContextValue["announceLive"] | null>(null);
+  const registerLiveAnnouncer = useCallback(
+    (fn: LiveAnnouncerContextValue["announceLive"] | null) => {
+      liveAnnouncerFnRef.current = fn;
+    },
+    [],
+  );
+  const announceLive = useCallback((politeness: LiveRegionPoliteness, text: string) => {
+    liveAnnouncerFnRef.current?.(politeness, text);
+  }, []);
   const endpointsRef = useRef<RuntimeEndpointConfig | null>(null);
   const inFlightHealthRef = useRef<Map<string, Promise<HealthResponse>>>(new Map());
   const pendingSubscribeHealthRef = useRef<{
@@ -609,6 +627,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [announceNotice, cryptoWorker],
   );
 
+  const rekeyVault = useCallback(
+    async (mnemonicPhrase: string, passphrase?: string): Promise<VaultStatusSnapshot> => {
+      const snap = await cryptoWorker.rekeyVault(mnemonicPhrase, passphrase);
+      identityRef.current = snap.identity;
+      setStatus(snap.status);
+      setIdentity(snap.identity);
+      setAutoLockMinutesState(snap.autoLockMinutes);
+      setWasmVersion(snap.wasmVersion);
+      if (snap.identity?.c_address) {
+        await refreshWalletData(snap.identity.c_address);
+      }
+      return snap;
+    },
+    [cryptoWorker, refreshWalletData],
+  );
+
   const createOrRestoreAndDeploy = useCallback(
     async (params: { mnemonicPhrase: string; passphrase: string; holdReadyStep?: boolean }) => {
       let currentHealth = healthRef.current;
@@ -934,12 +968,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const actionsValue = useMemo<WalletActionsContextValue>(
     () => ({
       announceNotice,
+      announceLive,
       refreshHealth,
       refreshWalletState,
       refreshEndpoints,
       unlock,
       lock,
       wipeVault,
+      rekeyVault,
       setAutoLockMinutes,
       createOrRestoreAndDeploy,
       finishOnboarding,
@@ -957,6 +993,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       consumeFullActionTrigger,
     }),
     [
+      announceLive,
       announceNotice,
       closeApprovalModal,
       closeFreezeModal,
@@ -974,6 +1011,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       refreshEndpoints,
       refreshHealth,
       refreshWalletState,
+      rekeyVault,
       requestTxApproval,
       setAutoLockMinutes,
       startTour,
@@ -983,16 +1021,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <WalletAuthContext value={authValue}>
-      <WalletDataContext value={dataValue}>
-        <WalletUiContext value={uiValue}>
-          <WalletActionsContext value={actionsValue}>
-            {children}
-            <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-          </WalletActionsContext>
-        </WalletUiContext>
-      </WalletDataContext>
-    </WalletAuthContext>
+    <LiveAnnouncerProvider onRegisterAnnouncer={registerLiveAnnouncer}>
+      <WalletAuthContext value={authValue}>
+        <WalletDataContext value={dataValue}>
+          <WalletUiContext value={uiValue}>
+            <WalletActionsContext value={actionsValue}>
+              {children}
+              <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
+            </WalletActionsContext>
+          </WalletUiContext>
+        </WalletDataContext>
+      </WalletAuthContext>
+    </LiveAnnouncerProvider>
   );
 }
 

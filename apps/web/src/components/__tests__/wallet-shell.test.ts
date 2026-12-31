@@ -219,4 +219,16 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     expect(html).toContain("md:pb-14");
     expect(html).toContain('data-testid="menu-upgrade-link"');
   });
+
+  it("renders Assistant Setup in a responsive single-row header on /agent-setup", () => {
+    mockPathname = "/agent-setup";
+    mockWalletState = baseWalletState({ status: "unlocked" });
+
+    const html = renderShell(React.createElement("div", null, "SETUP_CONTENT"));
+
+    expect(html).toContain("Assistant Setup");
+    expect(html).not.toContain("Agent Setup");
+    expect(html).toContain("whitespace-nowrap");
+    expect(html).toContain("hidden sm:inline-flex");
+  });
 });

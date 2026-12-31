@@ -28,6 +28,21 @@ export {
 } from "./context/platform-adapter";
 
 export {
+  LiveAnnouncerContext,
+  LiveAnnouncerProvider,
+  QUEUE_ANNOUNCE_DELAY_MS,
+  createLiveAnnouncer,
+  useLiveAnnouncer,
+  useOptionalLiveAnnouncer,
+  type CreateLiveAnnouncerOptions,
+  type LiveAnnouncer,
+  type LiveAnnouncerContextValue,
+  type LiveAnnouncerProviderProps,
+  type LiveRegionPoliteness,
+  type LiveRegionTargets,
+} from "./context/live-announcer";
+
+export {
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
@@ -57,6 +72,21 @@ export {
 } from "./components/agent-policy-fields";
 export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
 export {
+  ApprovalReviewShell,
+  useApprovalSimulation,
+  type ApprovalReviewModel,
+  type ApprovalReviewShellProps,
+  type ApprovalShellActions,
+  type ApprovalShellErrorBox,
+  type ApprovalShellStatusMessage,
+  type ApprovalSimulationState,
+  type ApprovalTerminalState,
+} from "./components/approval-review-shell";
+export {
+  AssistantPolicySummary,
+  type AssistantPolicySummaryProps,
+} from "./components/assistant-policy-summary";
+export {
   BrandLogo,
   BrandLogoPicture,
   resolveBrandLogoPictureSources,
@@ -65,7 +95,6 @@ export {
 } from "./components/brand-logo";
 export {
   COMPACT_TEXT_LINK_CLASS,
-  CompactActionLink,
   CompactCheckbox,
   CompactIconButton,
   CompactTextButton,
@@ -103,21 +132,27 @@ export {
   FLUID_BUTTON_BASE_CLASS,
   FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
   FLUID_BUTTON_SIZE_CLASSES,
-  FluidButton,
   fluidButtonClassName,
   fluidButtonSizeClassName,
-  type FluidButtonProps,
   type FluidButtonResponsiveSize,
   type FluidButtonSize,
 } from "./components/fluid-button";
 export {
   FullPauseApprovalView,
+  FullReviewGateScaffold,
   FullReviewScaffold,
   FullTxApprovalView,
+  type FullReviewGateScaffoldProps,
 } from "./components/full-approval-screen";
+export { KeyRotationModal, type KeyRotationModalProps } from "./components/key-rotation-modal";
 export { OnboardingStudio } from "./components/onboarding-studio";
 export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
+export {
+  DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS,
+  RecoveryPhraseModal,
+  type RecoveryPhraseModalProps,
+} from "./components/recovery-phrase-modal";
 export {
   ReviewCard,
   ReviewErrorBox,
@@ -127,11 +162,7 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
-export {
-  ScrollableRegion,
-  type ScrollableRegionElement,
-  type ScrollableRegionProps,
-} from "./components/scrollable-region";
+export { ScrollableRegion, type ScrollableRegionProps } from "./components/scrollable-region";
 export {
   SEGMENTED_ITEM_ACTIVE_CLASS,
   SEGMENTED_ITEM_BASE_CLASS,
@@ -161,10 +192,15 @@ export {
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,
   UnverifiedAppSummaryNote,
+  extractBundledActionsFromAuthPreimage,
+  extractBundledActionsFromTransaction,
+  extractBundledActionsFromTxAuth,
   formatNetworkStatus,
+  summarizeContractAction,
   summarizeSorobanAuthPreimage,
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
+  type ApprovalBundledActionItem,
   type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {
@@ -174,10 +210,19 @@ export {
 } from "./components/status-banner";
 export {
   StatusMessage,
+  type StatusMessageFocusTarget,
   type StatusMessagePoliteness,
   type StatusMessageProps,
 } from "./components/status-message";
-export { TechDetails } from "./components/tech-details";
+export {
+  TechDetails,
+  TechDetailsList,
+  TechDetailsRow,
+  type TechDetailsListLayout,
+  type TechDetailsListProps,
+  type TechDetailsProps,
+  type TechDetailsRowProps,
+} from "./components/tech-details";
 export {
   TESTNET_BADGE_DESCRIPTION,
   TESTNET_BADGE_TITLE,
@@ -195,6 +240,22 @@ export {
   type TurqThemePreference,
   type TurqThemeStoreOptions,
 } from "./components/theme-toggle";
+export {
+  DARK_MEDIA_QUERY,
+  DARK_THEME_COLOR,
+  LIGHT_MEDIA_QUERY,
+  LIGHT_THEME_COLOR,
+  THEME_CHANGE_EVENT,
+  THEME_COLOR_META_PAIRS,
+  THEME_COLOR_SCHEME_DEFAULT,
+  THEME_STORAGE_KEY,
+  VIEWPORT_THEME_COLORS,
+  buildThemeInitScript,
+  syncColorSchemeMeta,
+  syncThemeColorMeta,
+  type ThemeBootstrapScriptOptions,
+  type ViewportThemeColor,
+} from "@turq/wallet-ui/theme-bootstrap";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
@@ -243,11 +304,14 @@ export {
   DEFAULT_EMPTY_SCOPES_ERROR,
   EXPIRATION_OPTIONS,
   PER_TX_EXCEEDS_DAILY_ERROR,
+  formatExpirationLabel,
+  parsePairingInput,
   toggleAgentScope,
   validateAgentPolicy,
   type AgentExpirationOption,
   type AgentPolicyField,
   type AgentScopeOption,
+  type ParsedPairingInput,
   type ValidateAgentPolicyInput,
   type ValidateAgentPolicyResult,
 } from "./lib/agent-policy";
@@ -262,7 +326,7 @@ export {
   type UseFocusTransitionResult,
 } from "./lib/use-focus-transition";
 
-export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
+export { NON_PROSE_INPUT_PROPS } from "./lib/non-prose-input";
 
 export {
   DEFAULT_POPOVER_GAP_PX,
