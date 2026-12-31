@@ -13,6 +13,8 @@ import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } fr
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
+const EAGER_TOKEN_ROW_COUNT = 8;
+
 const AMOUNT_PRESETS = [
   { label: "25%", pct: 25 },
   { label: "50%", pct: 50 },
@@ -323,10 +325,13 @@ export function SendSignView() {
 
           {filteredTokens.length > 0 ? (
             <ul className="m-0 list-none divide-y divide-hairline p-0">
-              {filteredTokens.map((entry) => {
+              {filteredTokens.map((entry, idx) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <li key={entry.sac_address}>
+                  <li
+                    key={entry.sac_address}
+                    className={idx >= EAGER_TOKEN_ROW_COUNT ? "turq-deferred-row" : undefined}
+                  >
                     <button
                       type="button"
                       data-testid={`select-token-${entry.sac_address}`}

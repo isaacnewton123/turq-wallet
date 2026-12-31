@@ -23,6 +23,7 @@ import { TokenDetailSheet } from "../token-detail-sheet";
 
 type HomeTab = "tokens" | "activity";
 const HOME_TABS: readonly HomeTab[] = ["tokens", "activity"];
+const EAGER_BALANCE_ROW_COUNT = 8;
 const EAGER_ACTIVITY_ROW_COUNT = 8;
 
 function sourceLabel(source: ActivitySource): string {
@@ -352,10 +353,13 @@ export function PortfolioView() {
             })}
           >
             <ul className="m-0 list-none divide-y divide-hairline p-0">
-              {balances.map((entry) => {
+              {balances.map((entry, idx) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <li key={entry.sac_address}>
+                  <li
+                    key={entry.sac_address}
+                    className={idx >= EAGER_BALANCE_ROW_COUNT ? "turq-deferred-row" : undefined}
+                  >
                     <button
                       type="button"
                       data-testid={`balance-card-${entry.sac_address}`}
