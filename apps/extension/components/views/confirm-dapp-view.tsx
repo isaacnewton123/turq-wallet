@@ -6,6 +6,7 @@ import {
   executeDappApproval,
   type DappApprovalRequest,
 } from "@turq/wallet-ui/dapp-approval-review";
+import { fluidButtonClassName } from "@turq/wallet-ui/fluid-button";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { StatusMessage } from "@turq/wallet-ui/status-message";
@@ -148,7 +149,10 @@ export function ConfirmDappView({
           <button
             type="button"
             onClick={() => window.close()}
-            className="h-11 w-full rounded-full bg-well text-xs font-semibold text-ink hover:bg-container-high"
+            className={fluidButtonClassName(
+              "lg-to-xl",
+              "w-full rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high",
+            )}
           >
             Close window
           </button>

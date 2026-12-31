@@ -53,20 +53,26 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("adds accent-color, ::selection, heading balance, touch-action, and scrollbar rules to apps/pulse/src/index.css", () => {
-    expect(pulseIndexCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
-    expect(pulseIndexCss).toMatch(
+  it("imports shared base.css for accent-color, ::selection, heading balance, touch-action, and scrollbar rules while preserving Pulse --surface", () => {
+    expect(pulseIndexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(pulseIndexCss).toContain("--surface: light-dark(#f4f7fa, #0a0e14);");
+    expect(pulseIndexCss).not.toContain("::selection");
+    expect(pulseIndexCss).not.toContain("touch-action:");
+    expect(pulseIndexCss).not.toContain("scrollbar-color:");
+
+    expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
+    expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
     );
-    expect(pulseIndexCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
-    expect(pulseIndexCss).toMatch(
+    expect(walletUiBaseCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
+    expect(walletUiBaseCss).toMatch(
       /button,\s*a,\s*\[role="button"\]\s*\{[^}]*touch-action:\s*manipulation;/s,
     );
-    expect(pulseIndexCss).toMatch(
+    expect(walletUiBaseCss).toMatch(
       /html\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
     );
-    expect(pulseIndexCss).toMatch(
-      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[^}]*html\s*\{[^}]*--scrollbar-thumb:\s*var\(--ink\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+    expect(walletUiBaseCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
     );
   });
 
@@ -87,6 +93,42 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
       expect(content, `Expected no redundant accent-[var(--primary)] in ${file}`).not.toContain(
         "accent-[var(--primary)]",
       );
+    }
+  });
+
+  it("declares text-scale meta tag in apps/pulse/index.html without root font-size overrides", () => {
+    expect(pulseIndexHtml).toMatch(
+      /<head>[\s\S]*?<meta\s+name="text-scale"\s+content="scale"\s*\/>[\s\S]*?<\/head>/,
+    );
+
+    const stylesheets = [
+      { label: "apps/pulse/src/index.css", content: pulseIndexCss },
+      { label: "packages/wallet-ui/src/styles/base.css", content: walletUiBaseCss },
+    ];
+
+    for (const { label, content } of stylesheets) {
+      const css = content.replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css, `Expected no env(preferred-text-scale) in ${label}`).not.toMatch(
+        /env\(\s*preferred-text-scale\b/i,
+      );
+
+      for (const match of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+        const selectorList = match[1] ?? "";
+        const declarations = match[2] ?? "";
+        const selectors = selectorList
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const targetsRoot = selectors.some((selector) =>
+          /^(?:html|:root)(?:[:[.#][^\s>+~]*|\([^)]*\))*$/i.test(selector),
+        );
+        if (targetsRoot) {
+          expect(
+            declarations,
+            `Expected no root font-size override on "${selectorList.trim()}" in ${label}`,
+          ).not.toMatch(/(?:^|[;\s])font-size\s*:/i);
+        }
+      }
     }
   });
 });

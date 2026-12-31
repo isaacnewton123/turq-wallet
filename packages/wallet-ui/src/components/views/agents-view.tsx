@@ -17,8 +17,10 @@ import { usePlatformNavigation, usePlatformServices } from "../../context/platfo
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import { ALL_SCOPES, toggleAgentScope, validateAgentPolicy } from "../../lib/agent-policy";
+import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
+import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { CopyButton } from "../copy-button";
@@ -130,6 +132,26 @@ export function AgentsView() {
   const recipientsRef = useRef<HTMLInputElement>(null);
   const contractsRef = useRef<HTMLInputElement>(null);
   const restrictionsDetailsRef = useRef<HTMLDetailsElement>(null);
+  const oneLineSetupHeadingRef = useRef<HTMLHeadingElement>(null);
+  const refreshTokensBtnRef = useRef<HTMLButtonElement>(null);
+  const revokeBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingRevokeFocusRef = useRef<{
+    tokenId: string;
+    activeIndex: number;
+    triggerEl: HTMLButtonElement | null;
+  } | null>(null);
+
+  const { arm: armNewTabFocus } = useFocusTransition({
+    transitionKey: activeTab,
+    requireArmed: true,
+    enabled: activeTab === "new",
+    resolveTarget: () => oneLineSetupHeadingRef.current,
+  });
+
+  const handleConnectAssistantFromEmptyState = useCallback(() => {
+    armNewTabFocus();
+    switchTab("new");
+  }, [armNewTabFocus, switchTab]);
 
   const oneLinePrompt = services.agentPrompt.buildOneLineAgentPrompt(
     services.runtime.getWebAppUrl(),
@@ -141,16 +163,18 @@ export function AgentsView() {
 
   const cAddress = identity?.c_address;
 
-  const loadTokens = useCallback(async () => {
-    if (!cAddress) return;
+  const loadTokens = useCallback(async (): Promise<boolean> => {
+    if (!cAddress) return false;
     setTokensLoading(true);
     try {
       const list = await services.api.listTokens(cAddress, (m, p, b) =>
         services.cryptoWorker.signAdminProof(m, p, b),
       );
       setTokens(list);
+      return true;
     } catch (err) {
       announceNotice("error", services.formatActionableError(err));
+      return false;
     } finally {
       setTokensLoading(false);
     }
@@ -187,7 +211,37 @@ export function AgentsView() {
     () => approvals.filter((a) => a.status !== "PENDING_APPROVAL"),
     [approvals],
   );
-  const activeTokensCount = useMemo(() => tokens.filter((t) => !t.revoked_at).length, [tokens]);
+  const activeTokens = useMemo(() => tokens.filter((t) => !t.revoked_at), [tokens]);
+  const activeTokensCount = activeTokens.length;
+
+  useEffect(() => {
+    const pending = pendingRevokeFocusRef.current;
+    if (!pending || tokensLoading || typeof document === "undefined") {
+      return;
+    }
+    if (activeTokens.some((t) => t.token_id === pending.tokenId)) {
+      return;
+    }
+    pendingRevokeFocusRef.current = null;
+    if (activeTab !== "connected") {
+      return;
+    }
+    const active = document.activeElement;
+    const focusWasLostOrInTrigger =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !active.isConnected ||
+      (pending.triggerEl !== null && pending.triggerEl.contains(active));
+    if (!focusWasLostOrInTrigger) {
+      return;
+    }
+    const nextToken = activeTokens[pending.activeIndex] ?? activeTokens[pending.activeIndex - 1];
+    const target =
+      (nextToken ? (revokeBtnRefs.current.get(nextToken.token_id) ?? null) : null) ??
+      refreshTokensBtnRef.current;
+    restoreFocus(target, document);
+  }, [activeTab, activeTokens, tokensLoading]);
 
   if (!identity) return null;
 
@@ -310,7 +364,16 @@ export function AgentsView() {
     }
   };
 
-  const handleRevokeToken = async (tok: ScopedTokenSummary) => {
+  const handleRevokeToken = async (
+    tok: ScopedTokenSummary,
+    triggerEl: HTMLButtonElement | null,
+  ) => {
+    const activeIndex = activeTokens.findIndex((t) => t.token_id === tok.token_id);
+    pendingRevokeFocusRef.current = {
+      tokenId: tok.token_id,
+      activeIndex: activeIndex >= 0 ? activeIndex : 0,
+      triggerEl,
+    };
     try {
       const res = await services.api.revokeToken(tok.token_id, (m, p, b) =>
         services.cryptoWorker.signAdminProof(m, p, b),
@@ -319,8 +382,12 @@ export function AgentsView() {
         "info",
         `Disconnected "${tok.label}" and cancelled ${res.cancelled_approvals} waiting request(s).`,
       );
-      await Promise.all([loadTokens(), refreshWalletState()]);
+      const [reloaded] = await Promise.all([loadTokens(), refreshWalletState()]);
+      if (!reloaded) {
+        pendingRevokeFocusRef.current = null;
+      }
     } catch (err) {
+      pendingRevokeFocusRef.current = null;
       announceNotice("error", services.formatActionableError(err));
     }
   };
@@ -478,7 +545,7 @@ export function AgentsView() {
                   {tokens.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => switchTab("new")}
+                      onClick={handleConnectAssistantFromEmptyState}
                       className={fluidButtonClassName(
                         "md",
                         "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
@@ -599,6 +666,7 @@ export function AgentsView() {
                 Connected assistants
               </h2>
               <button
+                ref={refreshTokensBtnRef}
                 type="button"
                 onClick={() => void loadTokens()}
                 disabled={tokensLoading}
@@ -617,7 +685,7 @@ export function AgentsView() {
                 <p className="text-xs text-muted">No AI assistants connected yet.</p>
                 <button
                   type="button"
-                  onClick={() => switchTab("new")}
+                  onClick={handleConnectAssistantFromEmptyState}
                   className={fluidButtonClassName(
                     "md",
                     "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
@@ -667,8 +735,15 @@ export function AgentsView() {
 
                         {!tok.revoked_at && (
                           <button
+                            ref={(el) => {
+                              if (el) {
+                                revokeBtnRefs.current.set(tok.token_id, el);
+                              } else {
+                                revokeBtnRefs.current.delete(tok.token_id);
+                              }
+                            }}
                             type="button"
-                            onClick={() => void handleRevokeToken(tok)}
+                            onClick={(e) => void handleRevokeToken(tok, e.currentTarget)}
                             className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-3.5 py-1.5 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -693,11 +768,12 @@ export function AgentsView() {
                             {services.stroops.formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
                           </span>
                         </div>
-                        <progress
-                          value={pct}
+                        <meter
+                          min={0}
                           max={100}
+                          value={pct}
                           aria-label={`${tok.label} daily budget used`}
-                          className="turq-progress block h-1.5 w-full"
+                          className="turq-meter block h-1.5 w-full"
                         />
                       </div>
                     </div>
@@ -724,6 +800,7 @@ export function AgentsView() {
                   </div>
                   <div className="min-w-0">
                     <h2
+                      ref={oneLineSetupHeadingRef}
                       id="agents-one-line-setup-heading"
                       className="text-base font-semibold text-ink @sm/wallet:text-lg"
                     >
@@ -1047,6 +1124,7 @@ export function AgentsView() {
                       </div>
                       <ScrollableRegion
                         as="pre"
+                        code
                         label={
                           snippetTab === "http"
                             ? "HTTP MCP configuration JSON"

@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type {
@@ -21,7 +20,7 @@ import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import { ScrollableRegion } from "../scrollable-region";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const walletUiRoot = resolve(currentDir, "../../..");
 const a11yCss = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
 const packageJson = JSON.parse(readFileSync(resolve(walletUiRoot, "package.json"), "utf8")) as {
@@ -77,7 +76,29 @@ describe("ScrollableRegion primitive", () => {
     expect(html).not.toContain("aria-label=");
     expect(html).toContain('id="full-public-key-hex"');
     expect(html).toContain('data-testid="migration-unsigned-xdr"');
-    expect(html).toContain("AAAA_SAMPLE_XDR</pre>");
+    expect(html).toContain(">AAAA_SAMPLE_XDR</pre>");
+    expect(html).not.toContain("<code");
+  });
+
+  it('wraps children in <code translate="no"> when as="pre" and code is enabled', () => {
+    const html = renderToStaticMarkup(
+      <ScrollableRegion
+        as="pre"
+        code
+        label="Unsigned transaction XDR"
+        data-testid="code-region"
+        className="max-h-32 overflow-auto"
+      >
+        AAAA_SAMPLE_XDR
+      </ScrollableRegion>,
+    );
+
+    expect(html).toMatch(/^<pre /);
+    expect(html).toContain('role="region"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('aria-label="Unsigned transaction XDR"');
+    expect(html).not.toContain(" code=");
+    expect(html).toContain('><code translate="no">AAAA_SAMPLE_XDR</code></pre>');
   });
 
   it("defines inset :focus-visible outline styles in a11y.css for default and forced-colors modes", () => {
@@ -276,11 +297,14 @@ describe("ScrollableRegion adoption in review components", () => {
     expect(html).toMatch(
       /<pre role="region" tabindex="0" aria-label="Message to sign"[^>]*>Verify this signing message<\/pre>/,
     );
-    expect(html).toMatch(
-      /<pre[^>]*data-testid="soroban-auth-raw-xdr"[^>]*role="region" tabindex="0" aria-label="Preimage XDR"[^>]*>PREIMAGE_XDR_SAMPLE<\/pre>/,
+    expect(html).not.toMatch(
+      /<pre role="region" tabindex="0" aria-label="Message to sign"[^>]*><code/,
     );
     expect(html).toMatch(
-      /<pre role="region" tabindex="0" aria-label="Unsigned transaction XDR"[^>]*>UNSIGNED_XDR_SAMPLE<\/pre>/,
+      /<pre[^>]*data-testid="soroban-auth-raw-xdr"[^>]*role="region" tabindex="0" aria-label="Preimage XDR"[^>]*><code translate="no">PREIMAGE_XDR_SAMPLE<\/code><\/pre>/,
+    );
+    expect(html).toMatch(
+      /<pre role="region" tabindex="0" aria-label="Unsigned transaction XDR"[^>]*><code translate="no">UNSIGNED_XDR_SAMPLE<\/code><\/pre>/,
     );
   });
 });

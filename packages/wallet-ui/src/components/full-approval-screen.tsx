@@ -395,7 +395,7 @@ function FullTxApprovalInner({
         {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
       </StatusMessage>
 
-      {simError && <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>}
+      <ReviewErrorBox title="Transaction check failed">{simError || null}</ReviewErrorBox>
 
       <TechDetails label="View technical details">
         <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
