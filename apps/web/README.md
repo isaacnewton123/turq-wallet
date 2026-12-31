@@ -19,12 +19,26 @@ NEXT_PUBLIC_TURQ_API_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 ```
 
+### Runtime Preconnect Hints
+
+`RootLayout` (`apps/web/src/app/layout.tsx`) calls `resolveRequestOrigin` and `getPreconnectOrigins` (`apps/web/src/lib/runtime-config.ts`) on each request to emit `<link rel="preconnect" href={origin} crossOrigin="anonymous" />` tags for the origins configured in `NEXT_PUBLIC_TURQ_API_URL` and `NEXT_PUBLIC_STELLAR_RPC_URL`. `getPreconnectOrigins` deduplicates origins and excludes malformed URLs, non-HTTP(S) schemes, loopback hosts (`localhost`, `*.localhost`, `127.0.0.1`, `::1`), and origins matching the current request origin.
+
+## Brand Assets & Image Formats
+
+Canonical brand marks and icons live in `packages/wallet-ui/assets/`. Do not edit the staged copies in `apps/web/public/brand/` or `apps/web/src/app/apple-icon.png` directly — both paths are gitignored (`.gitignore`) and overwritten automatically:
+
+- `pnpm sync:assets` executes `apps/web/scripts/sync-brand-assets.mjs` to copy `brand/dark-mode-logo.png`, `brand/light-mode-logo.png`, and `icons/apple-icon.png` from `packages/wallet-ui/assets/` into `apps/web/public/brand/` and `apps/web/src/app/apple-icon.png`.
+- Both `pnpm dev` and `pnpm build` run `node scripts/sync-brand-assets.mjs` before starting `next dev` or `next build`.
+- `apps/web/next.config.ts` configures `images: { formats: ["image/avif", "image/webp"] }` so Next.js Image Optimization serves AVIF and WebP variants automatically.
+- `Plus Jakarta Sans` and `JetBrains Mono` are loaded via `next/font/google` in `apps/web/src/app/layout.tsx` alongside shared base tokens from `@turq/wallet-ui/styles/base.css` (`apps/web/src/app/globals.css`).
+
 ## Scripts
 
 | Command             | Description                                                                                                  |
 | :------------------ | :----------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Start dev server on `http://localhost:3000`                                                                  |
-| `pnpm build`        | Build production Next.js bundle                                                                              |
+| `pnpm sync:assets`  | Stage canonical brand logos and `apple-icon.png` from `packages/wallet-ui/assets/` into gitignored web paths |
+| `pnpm dev`          | Run `sync-brand-assets.mjs` and start dev server on `http://localhost:3000`                                  |
+| `pnpm build`        | Run `sync-brand-assets.mjs` and build production Next.js bundle                                              |
 | `pnpm lint`         | Run ESLint                                                                                                   |
 | `pnpm typecheck`    | Run `next typegen` and `tsc --noEmit`                                                                        |
 | `pnpm test:unit`    | Run Vitest unit & WASM tests                                                                                 |
