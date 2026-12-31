@@ -15,6 +15,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "../review-card";
+import { ScrollableRegion } from "../scrollable-region";
 import { SorobanTxAuthReview } from "../soroban-auth-review";
 import { TechDetails } from "../tech-details";
 
@@ -145,6 +146,16 @@ export function ApproveDetailView() {
 
     try {
       const stellarXdr = await services.loadStellarXdr();
+      const networkPassphrase =
+        item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE;
+      const inspection = stellarXdr.inspectSorobanTransactionAuthXdr(item.unsigned_xdr, {
+        walletCAddress: identity.c_address,
+        networkPassphrase,
+        expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      });
+      if (!inspection.ok) {
+        throw new Error(inspection.error);
+      }
       const rpcUrl = services.runtime.getStellarRpcUrl();
       const expirationLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
 
@@ -152,7 +163,7 @@ export function ApproveDetailView() {
         rpcUrl,
         assembledXdrB64: item.unsigned_xdr,
         walletCAddress: identity.c_address,
-        networkPassphrase: item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        networkPassphrase,
         expirationLedger,
         signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
       });
@@ -385,9 +396,13 @@ export function ApproveDetailView() {
             <span className="text-ink">Verification:</span>{" "}
             <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
           </p>
-          <pre className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink sm:p-3">
+          <ScrollableRegion
+            as="pre"
+            label="Approval arguments JSON"
+            className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink sm:p-3"
+          >
             {JSON.stringify(item.args_json, null, 2)}
-          </pre>
+          </ScrollableRegion>
         </div>
       </TechDetails>
 

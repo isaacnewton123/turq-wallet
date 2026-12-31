@@ -7,25 +7,27 @@ Briefly describe what this pull request changes and why.
 - [ ] `contracts/` (Soroban smart contracts)
 - [ ] `crates/turq-crypto` (cryptography and WASM vault)
 - [ ] `crates/turq-server` / `crates/turq-types` (relayer, auditor, MCP server)
+- [ ] `crates/turq-agent-demo` (headless CLI MCP client)
 - [ ] `packages/wallet-core` (`@turq/wallet-core` shared core, crypto worker, and WASM bindings)
 - [ ] `packages/wallet-ui` (`@turq/wallet-ui` shared UI views and `PlatformAdapterProvider`)
 - [ ] `apps/web` (web wallet)
 - [ ] `apps/extension` (browser extension)
 - [ ] `apps/pulse` (TurqPulse savings app)
+- [ ] `.github/workflows/` / `scripts/` / `lefthook.yml` (CI and tooling)
 - [ ] `docs/` / `mintlify/` (documentation)
 
 ## Verification
 
-List the exact commands you ran and their results:
+See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CONTRIBUTING.md#verification-before-opening-a-pr) for the full canonical commands. Check every gate that applies to your changes and list results below:
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] Relevant `cargo test` suites
-- [ ] Relevant frontend `lint` / `typecheck` / `test` / `build` checks
-- [ ] E2E checks (for UI or extension changes)
+- [ ] Always-on checks: formatting (`pnpm format:check`), root script lint (`pnpm scripts:lint`), and CI filter parity (`pnpm verify:ci-filters`)
+- [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, and `wasm-pack test`
+- [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
+- [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck` and `pnpm verify:ci-filters`
+- [ ] Mintlify docs (if applicable): `mint validate` and `mint broken-links`
 
 ## Security Checklist
 
 - [ ] No mnemonics, private keys, or active `turq_tok_` tokens are logged, committed, or sent to `turq-server`.
-- [ ] FIPS 204 domain separation (`turq:soroban-auth:v1` vs `turq:message:v1`) is preserved.
+- [ ] FIPS 204 domain separation (`turq:soroban-auth:v1`, `turq:message:v1`, and `turq:admin-proof:v1`) is preserved.
 - [ ] Balances and limits use integer stroops (`i128` / `bigint`), never floats.

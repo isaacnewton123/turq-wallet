@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   attachDialogClosedByFallback,
   findFallbackFocusTarget,
+  findFirstFocusableElement,
   hasOpenTopLayerDismissibleOverlay,
   isPointerOutsideRect,
   moveFocusToDialog,
@@ -99,6 +100,33 @@ class MockElement {
     this.focusCalls += 1;
     this.ownerDocument.activeElement = this;
   }
+
+  querySelectorAll(selector: string): MockElement[] {
+    const matchesFocusable = (el: MockElement): boolean => {
+      if (el.tagName === "A" || el.tagName === "AREA") return el.hasAttribute("href");
+      if (el.tagName === "BUTTON" || el.tagName === "SELECT" || el.tagName === "TEXTAREA") {
+        return !el.hasAttribute("disabled");
+      }
+      if (el.tagName === "INPUT") {
+        return !el.hasAttribute("disabled") && el.getAttribute("type") !== "hidden";
+      }
+      if (el.tagName === "SUMMARY") return true;
+      if (el.hasAttribute("tabindex")) return el.getAttribute("tabindex") !== "-1";
+      return false;
+    };
+
+    const results: MockElement[] = [];
+    const visit = (node: MockElement) => {
+      for (const child of node.children) {
+        if (selector.includes("button:not([disabled])") && matchesFocusable(child)) {
+          results.push(child);
+        }
+        visit(child);
+      }
+    };
+    visit(this);
+    return results;
+  }
 }
 
 class MockDocument {
@@ -185,6 +213,38 @@ function createMockDialogForClosedBy(rect: RectBounds) {
 }
 
 describe("dialog focus utilities", () => {
+  it("finds first visible enabled focusable element and skips disabled, hidden, inert, or tabindex=-1 controls", () => {
+    const doc = new MockDocument();
+    const container = doc.createElement("div");
+
+    const disabledBtn = doc.createElement("button", { disabled: "" });
+    const hiddenBtn = doc.createElement("button", { hidden: "" });
+    const displayNoneBtn = doc.createElement("button");
+    displayNoneBtn.computedStyle = { display: "none", visibility: "visible" };
+    const inertWrapper = doc.createElement("div", { inert: "" });
+    const inertBtn = doc.createElement("button");
+    inertWrapper.appendChild(inertBtn);
+    const negTabBtn = doc.createElement("button", { tabindex: "-1" });
+    const enabledBtn = doc.createElement("button");
+    const link = doc.createElement("a", { href: "https://example.com" });
+
+    container.appendChild(disabledBtn);
+    container.appendChild(hiddenBtn);
+    container.appendChild(displayNoneBtn);
+    container.appendChild(inertWrapper);
+    container.appendChild(negTabBtn);
+    container.appendChild(enabledBtn);
+    container.appendChild(link);
+    doc.body.appendChild(container);
+
+    expect(findFirstFocusableElement(container as unknown as HTMLElement)).toBe(enabledBtn);
+
+    // When all focusables are disabled or hidden, returns null
+    enabledBtn.disabled = true;
+    link.computedStyle = { display: "block", visibility: "hidden" };
+    expect(findFirstFocusableElement(container as unknown as HTMLElement)).toBeNull();
+  });
+
   it("moves focus to explicit initialFocusEl when visible and enabled, otherwise dialog container with tabindex=-1", () => {
     const doc = new MockDocument();
     const dialog = doc.createElement("dialog");

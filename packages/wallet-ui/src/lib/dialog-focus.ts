@@ -19,6 +19,42 @@ function isDisabled(el: HTMLElement): boolean {
   return false;
 }
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "summary",
+  "[tabindex]:not([tabindex='-1'])",
+].join(", ");
+
+function isNegativeTabIndex(el: HTMLElement): boolean {
+  const raw = el.getAttribute("tabindex");
+  if (raw === null) return false;
+  const parsed = Number.parseInt(raw, 10);
+  return !Number.isNaN(parsed) && parsed < 0;
+}
+
+export function findFirstFocusableElement(container: HTMLElement): HTMLElement | null {
+  if (typeof container.querySelectorAll !== "function") {
+    return null;
+  }
+  const candidates = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+  for (const candidate of candidates) {
+    if (
+      candidate.isConnected &&
+      !isDisabled(candidate) &&
+      !isNegativeTabIndex(candidate) &&
+      isElementVisible(candidate)
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function focusElement(el: HTMLElement): void {
   try {
     el.focus({ preventScroll: true });

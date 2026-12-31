@@ -6,11 +6,11 @@
 
 ## 1. Visual Identity
 
-Turq (_Turing + Quantum_) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app supports both a deep-slate **dark theme** (default) and a porcelain **light theme**.
+Turq (_Turing + Quantum_) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app defaults to the **`system`** theme preference via CSS `color-scheme: light dark` and `light-dark()` palette tokens (`packages/wallet-ui/src/styles/base.css`, `packages/wallet-ui/src/components/theme-toggle.tsx`), automatically following OS appearance while supporting explicit deep-slate **dark** and porcelain **light** overrides via `<meta name="color-scheme">`.
 
 ### Color Palette Tokens (`packages/wallet-ui/src/styles/base.css`)
 
-Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/base.css` and are imported by both `apps/web/src/app/globals.css` and `apps/extension/assets/globals.css` (`@import "@turq/wallet-ui/styles/base.css";`).
+Shared light and dark WCAG 2.2 AA `light-dark()` tokens live in `packages/wallet-ui/src/styles/base.css` (which also imports `packages/wallet-ui/src/styles/a11y.css`) and are imported by both `apps/web/src/app/globals.css` and `apps/extension/assets/globals.css` (`@import "@turq/wallet-ui/styles/base.css";`). `apps/pulse/src/index.css` imports `@turq/wallet-ui/styles/a11y.css` directly for shared accessibility utilities.
 
 | CSS Token              | Dark Mode                  | Light Mode              | Usage                                                                        |
 | :--------------------- | :------------------------- | :---------------------- | :--------------------------------------------------------------------------- |
@@ -33,12 +33,13 @@ Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/
 
 - **UI Sans:** `Plus Jakarta Sans` (with system sans fallback).
 - **Monospace:** `JetBrains Mono` with `font-variant-numeric: tabular-nums` for balances, stroop values, `C...` / `G...` addresses, transaction hashes, and ML-DSA-65 byte lengths (`1,952 B` pk / `3,309 B` sig).
-- **Address Truncation:** Use `truncateStrKey` with copy buttons whose `aria-label` includes the full StrKey.
+- **Address Truncation:** Use `truncateStrKey` / `formatAddressPillLabel` for visible truncated addresses and place accessible copy text in `.sr-only` spans inside copy buttons (as in `AddressPill` and `AccountMenu`) rather than overriding button names with `aria-label` attributes containing the full StrKey.
 
 ### Restraint & Motion Rules
 
 - Flat hairline surfaces without heavy drop shadows or decorative gradients.
-- Short state-transition motion only; honor `prefers-reduced-motion: reduce`.
+- Opt-in motion only: gate entrance and state animations behind `@media (prefers-reduced-motion: no-preference)` (e.g., `.turq-toast-enter` in `packages/wallet-ui/src/styles/base.css`) and `motion-safe:` utilities so reduced-motion users see zero decorative movement by default.
+- Forced-colors compatibility: preserve visible focus rings, skip-link chrome, and active tab/navigation indicators under `@media (forced-colors: active)` using system colors (`Highlight`, `Canvas`, `CanvasText`, `ButtonBorder`) in `packages/wallet-ui/src/styles/a11y.css` (and `.surface-sheet` in `packages/wallet-ui/src/styles/base.css`).
 
 ---
 
@@ -57,7 +58,7 @@ Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/
 +-----------------------------------------------------------------------------+
 ```
 
-- **Top Navigation Bar:** Brand logo, 5-route centered pill switcher (`Wallet`, `Send`, `Explore`, `Assistants`, `Upgrade`), and the right-hand **`AccountMenu`** dropdown (`Explorer` StellarExpert link, copy address, Receive QR code, extension-only `Open full view` and `Connected websites` actions, Dark/Light theme toggle, Wallet tour, Settings, Emergency pause, Lock wallet).
+- **Top Navigation Bar:** Brand logo, 5-route centered pill switcher (`Wallet`, `Send`, `Explore`, `Assistants`, `Upgrade`), and the right-hand **`AccountMenu`** dropdown (`Explorer` StellarExpert link, copy address, Receive QR code, extension-only `Open full view` and `Connected websites` actions, `Appearance` cycle control showing `System` / `Dark` / `Light`, Wallet tour, Settings, Emergency pause, Lock wallet).
 - **Mobile & Tablet Bottom Dock:** Mirrors the same 5 routes with safe-area padding.
 - **Standalone Review Routes:** `/connect`, `/sign`, `/approve/[approvalId]`, `/pair/[pairingId]`, and `/agent-setup` render in a focused centered shell with minimal chrome.
 
@@ -68,7 +69,7 @@ Shared light and dark WCAG 2.2 AA tokens live in `packages/wallet-ui/src/styles/
 3. **Explore (`/explore`):** Featured **TurqPulse** card launching [`https://pulse.turqwallet.xyz`](https://pulse.turqwallet.xyz) plus the curated Stellar dApps directory.
 4. **Assistants (`/agents`):** Scoped token creation, one-click prompt copy, manual MCP config snippet, live SSE request queue, and connected assistant management.
 5. **Safety Check & Upgrade (`/audit`):** Classic `G...` exposure scanner, issuer compliance flags, unsigned SAC transfer XDR copy, Stellar Lab import link, and local CLI command.
-6. **Settings (`/settings`):** Appearance toggle, welcome tour replay, auto-lock timer, emergency pause, on-chain per-transaction spending limit, recovery phrase export, key rotation, help links, and browser wallet removal.
+6. **Settings (`/settings`):** 3-way `System` / `Light` / `Dark` Appearance radio group, welcome tour replay, auto-lock timer, emergency pause, on-chain per-transaction spending limit, recovery phrase export, key rotation, help links, and browser wallet removal.
 
 The browser extension (`apps/extension`) mirrors these same views across a `380x600` toolbar popup, side panel/sidebar, full-tab mode, and standalone `confirm.html` approval window.
 
@@ -90,20 +91,43 @@ All confirmation surfaces (in-wallet transactions, emergency pause, `/approve/[a
 
 ### Flow C: Emergency Pause
 
-- Accessible from **`AccountMenu`**, **`Wallet`**, and **`Settings`**.
+- Accessible from **`AccountMenu`**, **`Assistants`**, and **`Settings`**.
 - Triggers the off-chain MCP lock (`POST /api/v1/wallets/{c_address}/freeze`) immediately and optionally submits an on-chain `TurqAccount.set_frozen(true)` transaction.
 
 ---
 
 ## 4. Accessibility & Error Handling Standards
 
-Shared accessibility primitives are exported from `packages/wallet-ui` (`packages/wallet-ui/src/index.ts`) and reused across the web wallet and browser extension:
+Shared accessibility primitives are exported from `packages/wallet-ui` (`packages/wallet-ui/src/index.ts`) and reused across `apps/web` and `apps/extension`, while `apps/pulse` consumes the lightweight `@turq/wallet-ui/primitives` barrel (`packages/wallet-ui/src/primitives.ts`) and `@turq/wallet-ui/styles/a11y.css`:
 
-- **Dialogs & Focus Management (`AccessibleDialog`):** Use `AccessibleDialog` (`packages/wallet-ui/src/components/accessible-dialog.tsx`) for modal and non-modal dialogs. It renders via portal with `role="dialog"`, `aria-modal`, `aria-labelledby`/`aria-describedby`, background `inert` isolation, focus trapping, `Esc` and backdrop dismissal, and focus restoration to the trigger on close.
+- **Dialogs & Focus Management (`AccessibleDialog`, `useDialogFocus`):** Use `AccessibleDialog` (`packages/wallet-ui/src/components/accessible-dialog.tsx`) backed by `useDialogFocus` (`packages/wallet-ui/src/lib/use-dialog-focus.ts`) for modal and non-modal dialogs. It renders a native `<dialog>` element: modal dialogs open in the browser top layer via `showModal()` with `closedby="any"` (plus a fallback for browsers without native `closedby` support) for native backdrop, `Esc`, and light-dismiss handling, while non-modal dialogs render with `popover="manual"` (`showPopover()`/`hidePopover()`), paired with `aria-labelledby`/`aria-describedby`/`aria-label` and focus restoration to the trigger on close.
 - **Disclosure Popovers & Keyboard Navigation (Native HTML Popover API, `SkipLink`):**
   - Use native `popover="auto"` and `popoverTarget` attributes (paired with `role="region"`, `aria-labelledby`, `aria-controls`, and `aria-expanded` synced from the `toggle` event) for dropdowns such as `AccountMenu` and the TurqPulse connect menu so menus render in the browser top layer with native light-dismiss and `Esc` handling. Position anchored popovers with `@supports (position-area: block-end)` in `packages/wallet-ui/src/styles/a11y.css` and `bindPopoverFallbackPositioning` (`packages/wallet-ui/src/lib/popover-position.ts`) for Firefox 128+ compatibility.
-  - Render `SkipLink` (`packages/wallet-ui/src/components/skip-link.tsx`) so keyboard users can jump directly to `#main-workspace` on focus, paired with clear `Tab` order and visible `:focus-visible` rings.
-- **Forms & Validation (`FormField`, `FieldsetGroup`, `useFormErrors`, `focusFirstInvalidField`):** Use `FormField` and `FieldsetGroup` (`packages/wallet-ui/src/components/form-field.tsx`) to enforce explicit `<label>` / `<fieldset>`+`<legend>` associations, `aria-invalid`, and `aria-describedby` wiring for hints and inline errors. Manage field errors with `useFormErrors` and move focus to the first invalid control with `focusFirstInvalidField`, while keeping submit actions disabled with loading states during WASM signing and relay submission.
-- **Live Status Announcements (`StatusBanner`):** Use `StatusBanner` (`packages/wallet-ui/src/components/status-banner.tsx`) for inline alerts (`tone="alert"` → `role="alert"`, `aria-live="assertive"`) and polite status updates (`tone="status"` → `role="status"`, `aria-live="polite"`) with `aria-atomic="true"`, complementing `aria-live` toast notifications.
-- **Minimum Hit Targets (`touch-target-24`, `CompactIconButton`, `CompactActionLink`, `CompactTextButton`):** Enforce WCAG 2.2 SC 2.5.8 `24x24px` minimum target sizes via the `touch-target-24` CSS utility (`packages/wallet-ui/src/styles/base.css`) and the shared compact target primitives (`packages/wallet-ui/src/components/compact-target.tsx`).
+  - Render `SkipLink` (`packages/wallet-ui/src/components/skip-link.tsx`) so keyboard users can jump directly to `#main-workspace` on focus, paired with clear `Tab` order, visible `:focus-visible` rings, and `@media (forced-colors: active)` outlines in `packages/wallet-ui/src/styles/a11y.css`.
+- **Forms & Validation (`FormField`, `FieldsetGroup`, `PasswordInput`, `useFormErrors`, `focusFirstInvalidField`):** Use `FormField` and `FieldsetGroup` (`packages/wallet-ui/src/components/form-field.tsx`) to enforce explicit `<label>` / `<fieldset>`+`<legend>` associations, `aria-invalid`, and `aria-describedby` wiring for hints and inline errors. Use `PasswordInput` (`packages/wallet-ui/src/components/password-input.tsx`) for password fields with required `name`/`autoComplete` attributes and a `touch-target-24` show/hide toggle (`aria-pressed` / `aria-label`). Manage field errors with `useFormErrors` and move focus to the first invalid control with `focusFirstInvalidField`, while keeping submit actions disabled with loading states during WASM signing and relay submission.
+- **Live Status Announcements & Top-Layer Toasts (`StatusBanner`, `StatusMessage`, `ToastViewport`):**
+  - Use `StatusBanner` (`packages/wallet-ui/src/components/status-banner.tsx`) for visible inline alerts (`tone="alert"` → `role="alert"`, `aria-live="assertive"`) and polite status banners (`tone="status"` → `role="status"`, `aria-live="polite"`) with `aria-atomic="true"`.
+  - Use `StatusMessage` (`packages/wallet-ui/src/components/status-message.tsx`) for persistent polite `role="status"` live regions (`aria-live="polite"`, `aria-atomic="true"`) with optional `debounceMs` and `messageKey` (for example, live search/filter result counts) that stay mounted without visible box chrome when empty.
+  - Render `ToastViewport` (`packages/wallet-ui/src/components/toast-viewport.tsx`) as a top-layer `popover="manual"` notification region (`showPopover()`/`hidePopover()`) so toasts remain visible above modal dialogs, paired with dedicated `sr-only` polite and assertive live regions.
+- **Minimum Hit Targets (`touch-target-24`, `CompactIconButton`, `CompactActionLink`, `CompactTextLink`, `CompactTextButton`, `CompactCheckbox`):** Enforce WCAG 2.2 SC 2.5.8 `24x24px` minimum target sizes via the `@utility touch-target-24` rule in `packages/wallet-ui/src/styles/a11y.css` and the shared compact target primitives in `packages/wallet-ui/src/components/compact-target.tsx`.
+- **Native HTML Semantics (`<details>`, `<progress>`, `<search>`):** Prefer built-in semantic elements over custom ARIA widgets: `TechDetails` (`packages/wallet-ui/src/components/tech-details.tsx`) uses native `<details>`/`<summary>`, `AgentsView` renders daily budget consumption with native `<progress className="turq-progress">` (`packages/wallet-ui/src/styles/base.css`), and `ExploreView` / `SendSignView` wrap filter and search controls in native `<search>` landmarks.
 - **Actionable Errors:** Surface clear remediation steps in `formatActionableError` instead of raw RPC or hex error strings.
+
+### `@turq/wallet-ui` Primitives & Stylesheets Export Index (`packages/wallet-ui/package.json`)
+
+| Subpath Export                      | Source File                                               | Purpose & Consumers                                                                                                                                               |
+| :---------------------------------- | :-------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@turq/wallet-ui`                   | `packages/wallet-ui/src/index.ts`                         | Full barrel exporting shared views, contexts, components, accessibility helpers, and types (`apps/web`, `apps/extension`)                                         |
+| `@turq/wallet-ui/primitives`        | `packages/wallet-ui/src/primitives.ts`                    | Lightweight shared primitives barrel (`Compact*` targets, `SkipLink`, `StatusBanner`, roving tablist/toggle helpers, popover positioning; reused by `apps/pulse`) |
+| `@turq/wallet-ui/accessible-dialog` | `packages/wallet-ui/src/components/accessible-dialog.tsx` | Native `<dialog>` (`showModal()`, `closedby="any"`, `popover="manual"`) and `useDialogFocus`                                                                      |
+| `@turq/wallet-ui/compact-target`    | `packages/wallet-ui/src/components/compact-target.tsx`    | `CompactIconButton`, `CompactActionLink`, `CompactTextLink`, `CompactTextButton`, `CompactCheckbox`, and `COMPACT_TEXT_LINK_CLASS`                                |
+| `@turq/wallet-ui/form-field`        | `packages/wallet-ui/src/components/form-field.tsx`        | `FormField`, `FieldsetGroup`, `useFormErrors`, and `focusFirstInvalidField`                                                                                       |
+| `@turq/wallet-ui/password-input`    | `packages/wallet-ui/src/components/password-input.tsx`    | `PasswordInput` with required `name`/`autoComplete` and accessible visibility toggle                                                                              |
+| `@turq/wallet-ui/skip-link`         | `packages/wallet-ui/src/components/skip-link.tsx`         | `SkipLink` keyboard jump control targeting `#main-workspace`                                                                                                      |
+| `@turq/wallet-ui/status-banner`     | `packages/wallet-ui/src/components/status-banner.tsx`     | `StatusBanner` for inline `alert` (`assertive`) and `status` (`polite`) announcements                                                                             |
+| `@turq/wallet-ui/status-message`    | `packages/wallet-ui/src/components/status-message.tsx`    | `StatusMessage` persistent polite live region with optional `debounceMs` and `messageKey`                                                                         |
+| `@turq/wallet-ui/tech-details`      | `packages/wallet-ui/src/components/tech-details.tsx`      | `TechDetails` native `<details>`/`<summary>` expandable disclosure                                                                                                |
+| `@turq/wallet-ui/theme-toggle`      | `packages/wallet-ui/src/components/theme-toggle.tsx`      | `ThemeToggle`, `useTurqTheme`, `applyColorScheme`, `getSystemTheme`, and `initThemeFromStorage` (`system` default)                                                |
+| `@turq/wallet-ui/toast-viewport`    | `packages/wallet-ui/src/components/toast-viewport.tsx`    | `ToastViewport` top-layer `popover="manual"` notification region and `createToastLiveAnnouncer`                                                                   |
+| `@turq/wallet-ui/styles/base.css`   | `packages/wallet-ui/src/styles/base.css`                  | Shared `color-scheme: light dark` / `light-dark()` tokens, `@theme inline` aliases, dialog/toast/progress base styles, and opt-in motion rules                    |
+| `@turq/wallet-ui/styles/a11y.css`   | `packages/wallet-ui/src/styles/a11y.css`                  | `@utility touch-target-24`, `.skip-link`, CSS Anchor Positioning popover rules, and `@media (forced-colors: active)` contrast rules (`apps/pulse`)                |
