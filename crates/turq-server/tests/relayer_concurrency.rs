@@ -1,6 +1,8 @@
 //! Concurrency, latency regression, and ledger-reset fallback tests for
 //! `Relayer::submit_validated_xdr_internal`.
 
+mod common;
+
 use std::{
     collections::HashMap,
     sync::{
@@ -65,7 +67,7 @@ struct MockRelayerRpcState {
     simulate_calls: AtomicUsize,
     friendbot_calls: AtomicUsize,
     send_tx_calls: AtomicUsize,
-    in_flight: AtomicUsize,
+    in_flight: Arc<AtomicUsize>,
     max_in_flight: AtomicUsize,
 }
 
@@ -78,7 +80,7 @@ impl MockRelayerRpcState {
             simulate_calls: AtomicUsize::new(0),
             friendbot_calls: AtomicUsize::new(0),
             send_tx_calls: AtomicUsize::new(0),
-            in_flight: AtomicUsize::new(0),
+            in_flight: Arc::new(AtomicUsize::new(0)),
             max_in_flight: AtomicUsize::new(0),
         }
     }
@@ -93,24 +95,6 @@ impl MockRelayerRpcState {
     }
 }
 
-struct InFlightGuard {
-    state: Arc<MockRelayerRpcState>,
-}
-
-impl InFlightGuard {
-    fn enter(state: Arc<MockRelayerRpcState>) -> Self {
-        let current = state.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        state.max_in_flight.fetch_max(current, Ordering::SeqCst);
-        Self { state }
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        self.state.in_flight.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 #[derive(Deserialize)]
 struct RpcReq {
     id: Value,
@@ -122,34 +106,6 @@ struct RpcReq {
 #[derive(Deserialize)]
 struct FriendbotQuery {
     addr: String,
-}
-
-fn account_id_to_g_address(account_id: &stellar_xdr::AccountId) -> Option<String> {
-    match account_id {
-        stellar_xdr::AccountId(stellar_xdr::PublicKey::PublicKeyTypeEd25519(u)) => Some(
-            stellar_strkey::ed25519::PublicKey(u.0)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-    }
-}
-
-fn muxed_source_to_g_address(muxed: &stellar_xdr::MuxedAccount) -> Option<String> {
-    match muxed {
-        stellar_xdr::MuxedAccount::Ed25519(u) => Some(
-            stellar_strkey::ed25519::PublicKey(u.0)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-        stellar_xdr::MuxedAccount::MuxedEd25519(m) => Some(
-            stellar_strkey::ed25519::PublicKey(m.ed25519.0)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-    }
 }
 
 async fn mock_friendbot_handler(
@@ -174,7 +130,8 @@ async fn mock_relayer_rpc_handler(
 
     let result: Result<Value, (i64, String)> = match req.method.as_str() {
         "getLedgerEntries" => {
-            let _guard = InFlightGuard::enter(rpc_state.clone());
+            let _guard =
+                common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
             rpc_state
                 .get_ledger_entries_calls
                 .fetch_add(1, Ordering::SeqCst);
@@ -201,27 +158,26 @@ async fn mock_relayer_rpc_handler(
                 if let Ok(LedgerKey::Account(acct_key)) =
                     LedgerKey::from_xdr_base64(key_b64, Limits::none())
                 {
-                    if let Some(g_addr) = account_id_to_g_address(&acct_key.account_id) {
-                        if let Some(&seq) = accounts.get(&g_addr) {
-                            let entry = LedgerEntryData::Account(AccountEntry {
-                                account_id: acct_key.account_id,
-                                balance: 100_000_000_000,
-                                seq_num: SequenceNumber(seq),
-                                num_sub_entries: 0,
-                                inflation_dest: None,
-                                flags: 0,
-                                home_domain: String32::default(),
-                                thresholds: Thresholds([1, 0, 0, 0]),
-                                signers: Vec::new().try_into().expect("signers"),
-                                ext: AccountEntryExt::V0,
-                            });
-                            let xdr = entry.to_xdr_base64(Limits::none()).expect("entry xdr");
-                            entries.push(json!({
-                                "key": key_b64,
-                                "xdr": xdr,
-                                "lastModifiedLedgerSeq": 50_000
-                            }));
-                        }
+                    let g_addr = common::account_id_to_g(&acct_key.account_id);
+                    if let Some(&seq) = accounts.get(&g_addr) {
+                        let entry = LedgerEntryData::Account(AccountEntry {
+                            account_id: acct_key.account_id,
+                            balance: 100_000_000_000,
+                            seq_num: SequenceNumber(seq),
+                            num_sub_entries: 0,
+                            inflation_dest: None,
+                            flags: 0,
+                            home_domain: String32::default(),
+                            thresholds: Thresholds([1, 0, 0, 0]),
+                            signers: Vec::new().try_into().expect("signers"),
+                            ext: AccountEntryExt::V0,
+                        });
+                        let xdr = entry.to_xdr_base64(Limits::none()).expect("entry xdr");
+                        entries.push(json!({
+                            "key": key_b64,
+                            "xdr": xdr,
+                            "lastModifiedLedgerSeq": 50_000
+                        }));
                     }
                 }
             }
@@ -231,7 +187,8 @@ async fn mock_relayer_rpc_handler(
             }))
         }
         "simulateTransaction" => {
-            let _guard = InFlightGuard::enter(rpc_state.clone());
+            let _guard =
+                common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
             rpc_state.simulate_calls.fetch_add(1, Ordering::SeqCst);
 
             if let Some(barrier) = &cfg.phase1_barrier {
@@ -251,8 +208,7 @@ async fn mock_relayer_rpc_handler(
             let TransactionEnvelope::Tx(v1) = env else {
                 panic!("expected v1 envelope");
             };
-            let source_g =
-                muxed_source_to_g_address(&v1.tx.source_account).expect("source g_address");
+            let source_g = common::muxed_to_g(&v1.tx.source_account);
             let account_present = rpc_state
                 .classic_accounts
                 .read()
@@ -299,10 +255,9 @@ async fn mock_relayer_rpc_handler(
             let env = TransactionEnvelope::from_xdr_base64(tx_b64, Limits::none())
                 .expect("decode envelope");
             if let TransactionEnvelope::Tx(v1) = env {
-                if let Some(source_g) = muxed_source_to_g_address(&v1.tx.source_account) {
-                    if let Some(seq) = rpc_state.classic_accounts.write().await.get_mut(&source_g) {
-                        *seq = v1.tx.seq_num.0;
-                    }
+                let source_g = common::muxed_to_g(&v1.tx.source_account);
+                if let Some(seq) = rpc_state.classic_accounts.write().await.get_mut(&source_g) {
+                    *seq = v1.tx.seq_num.0;
                 }
             }
             Ok(json!({

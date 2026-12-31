@@ -532,12 +532,12 @@ impl AppState {
 
             let mut risk_flags = self
                 .db
-                .evaluate_transfer_under_lock(
-                    &token.token_id,
+                .evaluate_transfer_with_policy(
+                    &token.c_address,
+                    &policy,
                     &input.recipient,
                     input.amount_stroops,
                     is_regulated,
-                    check_now,
                 )
                 .await
                 .map_err(|code| (code, format_policy_rejection(code)))?;
