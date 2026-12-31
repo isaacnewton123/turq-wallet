@@ -398,6 +398,7 @@ export function PortfolioView() {
                     const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
                     const prefix =
                       row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
+                    const formattedDate = formatActivityDate(row.created_at);
                     return (
                       <li
                         key={row.id}
@@ -425,7 +426,9 @@ export function PortfolioView() {
                             </p>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted sm:text-xs">
                               <span>{sourceLabel(row.source)}</span>
-                              <span>{formatActivityDate(row.created_at)}</span>
+                              {formattedDate && (
+                                <time dateTime={row.created_at}>{formattedDate}</time>
+                              )}
                               {row.tx_hash && (
                                 <a
                                   href={services.stroops.stellarExpertTxUrl(row.tx_hash)}

@@ -761,16 +761,16 @@ export default function App() {
               </div>
             </div>
 
-            <div className="divide-y divide-hairline rounded-2xl border border-hairline bg-well px-4 text-xs">
+            <dl className="m-0 divide-y divide-hairline rounded-2xl border border-hairline bg-well px-4 text-xs">
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-muted">Network fee</span>
-                <span className="font-semibold text-success">Free (Sponsored on Testnet)</span>
+                <dt className="text-muted">Network fee</dt>
+                <dd className="m-0 font-semibold text-success">Free (Sponsored on Testnet)</dd>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-muted">Authorization</span>
-                <span className="font-mono text-ink">ML-DSA-65</span>
+                <dt className="text-muted">Authorization</dt>
+                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
               </div>
-            </div>
+            </dl>
 
             {account ? (
               <button

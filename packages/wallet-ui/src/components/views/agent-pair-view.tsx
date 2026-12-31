@@ -361,24 +361,24 @@ export function AgentPairView() {
           />
         </summary>
         <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs sm:space-y-4 sm:px-4 sm:py-4">
-          <div className="space-y-1.5 sm:space-y-2">
+          <dl className="m-0 space-y-1.5 sm:space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Daily Limit</span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
+              <dt className="text-muted">Daily Limit</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
                 {dailyXlm || "0"} XLM
-              </span>
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Per-request Limit</span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
+              <dt className="text-muted">Per-request Limit</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
                 {perTxXlm || "0"} XLM
-              </span>
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Network</span>
-              <span className="font-medium text-ink">Stellar Testnet</span>
+              <dt className="text-muted">Network</dt>
+              <dd className="m-0 font-medium text-ink">Stellar Testnet</dd>
             </div>
-          </div>
+          </dl>
 
           {isPending && (
             <form
