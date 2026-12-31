@@ -220,6 +220,10 @@ pub struct ServerConfig {
     pub public_rpc_ip_hourly_limit: usize,
     /// Global hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
     pub public_rpc_global_hourly_limit: usize,
+    /// Per-IP hourly cap on pre-authentication admin and sponsor endpoints (before Soroban RPC lookups).
+    pub admin_auth_ip_hourly_limit: usize,
+    /// Global hourly cap on pre-authentication admin and sponsor endpoints (before Soroban RPC lookups).
+    pub admin_auth_global_hourly_limit: usize,
     /// Cache TTL in seconds for upstream RPC probes in `GET /api/v1/health` (`0` disables caching).
     pub health_cache_ttl_secs: u64,
     /// Maximum concurrent Streamable HTTP `/mcp` sessions across all tokens.
@@ -273,6 +277,8 @@ impl Default for ServerConfig {
             mcp_global_hourly_limit: 3_000,
             public_rpc_ip_hourly_limit: 300,
             public_rpc_global_hourly_limit: 3_000,
+            admin_auth_ip_hourly_limit: 300,
+            admin_auth_global_hourly_limit: 3_000,
             health_cache_ttl_secs: 5,
             mcp_max_sessions_global: 128,
             mcp_max_sessions_per_token: 32,
@@ -485,6 +491,14 @@ impl ServerConfig {
             public_rpc_global_hourly_limit: env_parse(
                 "TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT",
                 defaults.public_rpc_global_hourly_limit,
+            ),
+            admin_auth_ip_hourly_limit: env_parse(
+                "TURQ_ADMIN_AUTH_IP_HOURLY_LIMIT",
+                defaults.admin_auth_ip_hourly_limit,
+            ),
+            admin_auth_global_hourly_limit: env_parse(
+                "TURQ_ADMIN_AUTH_GLOBAL_HOURLY_LIMIT",
+                defaults.admin_auth_global_hourly_limit,
             ),
             health_cache_ttl_secs: env_parse(
                 "TURQ_HEALTH_CACHE_TTL_SECS",

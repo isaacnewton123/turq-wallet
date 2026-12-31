@@ -843,6 +843,8 @@ async fn sponsor_tx_handler(
     OriginalUri(uri): OriginalUri,
     raw_body: Bytes,
 ) -> Result<Json<SponsorTxResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
+
     let req: SponsorTxRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid sponsor tx JSON: {e}")))?;
 
@@ -1032,11 +1034,14 @@ struct CreateTokenResponse {
 
 async fn create_token_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     raw_body: Bytes,
 ) -> Result<Json<CreateTokenResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
+
     let req: CreateTokenRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid create token JSON: {e}")))?;
 
@@ -1071,11 +1076,13 @@ struct ListTokensResponse {
 
 async fn list_tokens_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Json<ListTokensResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let tokens = state.db.list_tokens_for_wallet(&c_address).await?;
     Ok(Json(ListTokensResponse { tokens }))
@@ -1090,11 +1097,13 @@ struct RevokeTokenResponse {
 
 async fn revoke_token_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(token_id): Path<String>,
 ) -> Result<Json<RevokeTokenResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     let owner_c_address = verify_admin(&state, &headers, &method, &uri, &[], None).await?;
     let cancelled = state.db.revoke_token(&owner_c_address, &token_id).await?;
     let count = cancelled.len();
@@ -1121,12 +1130,14 @@ struct ListApprovalsResponse {
 
 async fn list_approvals_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
     Query(query): Query<ApprovalsQuery>,
 ) -> Result<Json<ListApprovalsResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let status_filter = match query.status.as_deref() {
         Some(raw) if !raw.trim().is_empty() => Some(str_to_approval_status(raw.trim())?),
@@ -1142,11 +1153,13 @@ async fn list_approvals_handler(
 
 async fn approval_stream_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let rx = state.sse_tx.subscribe();
 
@@ -1180,11 +1193,13 @@ struct ApprovalItemResponse {
 
 async fn get_approval_item_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(approval_id): Path<String>,
 ) -> Result<Json<ApprovalItemResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     let verified =
         verify_admin_request_with_pk(&state.db, &state.rpc, &headers, &method, &uri, &[], None)
             .await?;
@@ -1264,6 +1279,7 @@ async fn submit_approval_handler(
     Path(approval_id): Path<String>,
     Json(req): Json<SubmitApprovalRequest>,
 ) -> Result<Json<SubmitApprovalResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     let _in_flight = state.db.try_claim_approval_in_flight(&approval_id)?;
 
     let initial_rec = load_submittable_approval(&state.db, &approval_id).await?;
@@ -1424,12 +1440,15 @@ struct RejectApprovalRequest {
 
 async fn reject_approval_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(approval_id): Path<String>,
     raw_body: Bytes,
 ) -> Result<Json<ApprovalRecord>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
+
     let req: RejectApprovalRequest = if raw_body.is_empty() {
         RejectApprovalRequest::default()
     } else {
@@ -1492,12 +1511,14 @@ struct FreezeWalletResponse {
 
 async fn freeze_wallet_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
     raw_body: Bytes,
 ) -> Result<Json<FreezeWalletResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
     validate_c_address(&c_address)?;
     let req: FreezeWalletRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid freeze wallet JSON: {e}")))?;
@@ -1682,12 +1703,15 @@ struct ApprovePairingResponse {
 
 async fn approve_pairing_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(pairing_id): Path<String>,
     raw_body: Bytes,
 ) -> Result<Json<ApprovePairingResponse>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
+
     let req: ApprovePairingRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid approve pairing JSON: {e}")))?;
 
@@ -1743,12 +1767,15 @@ struct RejectPairingRequest {
 
 async fn reject_pairing_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     Path(pairing_id): Path<String>,
     raw_body: Bytes,
 ) -> Result<Json<PairingSessionPublic>, AppError> {
+    state.rate_limiter.check_admin_auth(ip)?;
+
     let req: RejectPairingRequest = if raw_body.is_empty() {
         RejectPairingRequest::default()
     } else {
