@@ -29,17 +29,7 @@
     />
     <link rel="preconnect" href="https://api.turqwallet.xyz" crossorigin />
     <link rel="preconnect" href="https://soroban-testnet.stellar.org" crossorigin />
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem("turq_pulse_theme");
-          var meta = document.querySelector('meta[name="color-scheme"]');
-          if (meta && (saved === "light" || saved === "dark")) {
-            meta.setAttribute("content", saved);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <title>TurqPulse · Stellar Savings Vault</title>
     <meta
       name="description"

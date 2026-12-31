@@ -55,7 +55,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/tokens` | Admin proof | Issues a scoped `turq_tok_...` bearer token (plaintext returned once, SHA-256 stored) |
 | `GET /api/v1/tokens/{target}` | Admin proof | Lists active and revoked scoped tokens with rolling 24h spend (`target` = `c_address`) |
 | `DELETE /api/v1/tokens/{target}` | Admin proof | Immediately revokes a `tok_...` scoped agent token (`target` = `token_id`) |
-| `GET /api/v1/approvals/{target}` | Admin proof | Lists pending and settled agent approval requests (`target` = `c_address`) |
+| `GET /api/v1/approvals/{target}` | Admin proof | Lists pending and settled agent approval requests as projected summaries omitting `unsigned_xdr` and `args_json` (`target` = `c_address`) |
 | `GET /api/v1/approvals/{target}/stream` | Admin proof (SSE) | Real-time Server-Sent Events stream (`connected` + `approval` events) |
 | `GET /api/v1/approvals/item/{approval_id}` | Admin proof | Fetches proposal summary, risk flags, and unsigned XDR for `/approve/[id]` |
 | `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |

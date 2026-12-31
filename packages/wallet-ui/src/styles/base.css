@@ -10,7 +10,8 @@
   --surface-high: light-dark(#dce4ee, #212b38);
   --surface-highest: light-dark(#ced8e5, #2a3646);
   --surface-lowest: light-dark(#ffffff, #070a0e);
-  --surface-tab-active: light-dark(#ffffff, #232e3d);
+  --surface-tab-active: light-dark(#ffffff, #1e293b);
+  --border-tab-active: light-dark(#0369a1, #38bdf8);
   --select-bg: light-dark(#edf1f6, #171e27);
   --on-surface: light-dark(#0f1720, #f1f5f9);
   --on-surface-variant: light-dark(#526273, #94a3b8);
@@ -73,6 +74,7 @@ html[data-turq-surface="popup"] {
   --color-container-highest: var(--surface-highest);
   --color-lowest: var(--surface-lowest);
   --color-tab-active: var(--surface-tab-active);
+  --color-tab-active-border: var(--border-tab-active);
   --color-ink: var(--on-surface);
   --color-muted: var(--on-surface-variant);
   --color-outline: var(--outline);
@@ -121,6 +123,12 @@ body {
   background-color: var(--surface-card);
   border: 1px solid var(--outline-variant);
   border-radius: 1.5rem;
+}
+
+.turq-segment-active {
+  background-color: var(--surface-tab-active);
+  border-color: var(--border-tab-active);
+  color: var(--on-surface);
 }
 
 @media (forced-colors: active) {
@@ -206,6 +214,53 @@ dialog.turq-dialog::backdrop {
   background-color: rgba(0, 0, 0, 0.65);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.turq-dialog {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog.turq-dialog[open],
+  dialog.turq-dialog:modal,
+  dialog.turq-dialog[popover]:popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  dialog.turq-dialog::backdrop {
+    background-color: rgba(0, 0, 0, 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog.turq-dialog[open]::backdrop,
+  dialog.turq-dialog:modal::backdrop,
+  dialog.turq-dialog[popover]:popover-open::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+  }
+
+  @starting-style {
+    dialog.turq-dialog[open],
+    dialog.turq-dialog:modal,
+    dialog.turq-dialog[popover]:popover-open {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+
+    dialog.turq-dialog[open]::backdrop,
+    dialog.turq-dialog:modal::backdrop,
+    dialog.turq-dialog[popover]:popover-open::backdrop {
+      background-color: rgba(0, 0, 0, 0);
+    }
+  }
 }
 
 .turq-toast-viewport[popover]:popover-open {
@@ -309,4 +364,9 @@ h3 {
   .turq-toast-enter {
     animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+}
+
+.turq-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--turq-row-intrinsic-height, 64px);
 }

@@ -17,6 +17,12 @@
  * 7. `StartPairingRequest` `client_type` maxLength and `requested_ttl_seconds` bounds.
  * 8. `ClassicAuditReport.assets[].flags` required keys from `AssetFlags`.
  * 9. `GET /api/v1/approvals/{target}` `limit` default value.
+ * 10. `ApprovalSummary` schema fields, `GET /api/v1/approvals/{target}` schema reference, and
+ *     projected summary wording in `mintlify/api-reference.mdx`.
+ * 11. `CLIENT_XDR_LIMITS` (depth & byte cap, HTTP 400 `INVALID_INPUT`) in `sponsorTx` and
+ *     `submitApproval`.
+ * 12. `sep41_amount_arg_index` SEP-41 method coverage across MCP policy & setup docs.
+ * 13. `mintlify/skill.md` frontmatter `metadata.version` parity with `apps/extension/package.json`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
@@ -31,6 +37,27 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const MCP_SEP41_DOC_PATHS = [
+  "docs/mcp-protocol.md",
+  "mintlify/mcp-tools-reference.mdx",
+  "mintlify/wallet-review-and-approvals.mdx",
+  "mintlify/agent-mcp-setup.mdx",
+];
+const NUMBER_WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+];
 
 function parseArgs(argv) {
   let openapiFile = path.join(REPO_ROOT, DEFAULT_OPENAPI_REL);
@@ -540,6 +567,251 @@ function verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, error
   }
 }
 
+function verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors) {
+  const structBody = extractRustStructBody(dbRs, "ApprovalSummary");
+  if (!structBody) {
+    errors.push("[db.rs] Could not locate struct ApprovalSummary.");
+    return;
+  }
+
+  const fields = parseRustStructFields(structBody);
+  const schemaBlock = extractYamlBlock(openapiYaml, 4, "ApprovalSummary");
+  if (!schemaBlock) {
+    errors.push("[openapi.yaml] Missing components.schemas.ApprovalSummary.");
+  } else {
+    const requiredFields = extractRequiredFields(schemaBlock);
+    for (const field of fields) {
+      const propBlock = extractYamlBlock(schemaBlock, 8, field.jsonName);
+      if (!propBlock) {
+        errors.push(`[openapi.yaml] ApprovalSummary is missing property "${field.jsonName}".`);
+      }
+      if (!field.isOption && !requiredFields.has(field.jsonName)) {
+        errors.push(`[openapi.yaml] ApprovalSummary must require field "${field.jsonName}".`);
+      }
+      if (field.isOption && requiredFields.has(field.jsonName)) {
+        errors.push(
+          `[openapi.yaml] ApprovalSummary must not require optional field "${field.jsonName}".`,
+        );
+      }
+    }
+
+    for (const excluded of ["args_json", "unsigned_xdr"]) {
+      if (requiredFields.has(excluded) || extractYamlBlock(schemaBlock, 8, excluded)) {
+        errors.push(`[openapi.yaml] ApprovalSummary must omit detail-only field "${excluded}".`);
+      }
+    }
+  }
+
+  const listRespBody = extractRustStructBody(routesRs, "ListApprovalsResponse");
+  if (!listRespBody || !/approvals:\s*Vec<ApprovalSummary>/.test(listRespBody)) {
+    errors.push("[routes.rs] Expected ListApprovalsResponse.approvals to be Vec<ApprovalSummary>.");
+  }
+
+  const approvalsPath = extractYamlBlock(openapiYaml, 2, "/api/v1/approvals/{target}");
+  if (!approvalsPath) {
+    errors.push("[openapi.yaml] Missing path /api/v1/approvals/{target}.");
+  } else {
+    if (!approvalsPath.includes('#/components/schemas/ApprovalSummary"')) {
+      errors.push(
+        '[openapi.yaml] GET /api/v1/approvals/{target} approvals items must reference "#/components/schemas/ApprovalSummary".',
+      );
+    }
+    if (approvalsPath.includes('#/components/schemas/ApprovalRecord"')) {
+      errors.push(
+        "[openapi.yaml] GET /api/v1/approvals/{target} must not reference ApprovalRecord.",
+      );
+    }
+  }
+
+  const apiRefLine = apiRefMdx
+    .split(/\r?\n/)
+    .find((line) => line.trimStart().startsWith("| `GET /api/v1/approvals/{target}` |"));
+  if (!apiRefLine) {
+    errors.push("[api-reference.mdx] Missing GET /api/v1/approvals/{target} summary row.");
+  } else if (!apiRefLine.includes("`unsigned_xdr`") || !apiRefLine.includes("`args_json`")) {
+    errors.push(
+      "[api-reference.mdx] GET /api/v1/approvals/{target} row must state that projected summaries omit `unsigned_xdr` and `args_json`.",
+    );
+  }
+}
+
+function parseRustUintExpr(expr) {
+  const parts = expr.split("*").map((part) => part.trim().replaceAll("_", ""));
+  if (parts.length === 0 || parts.some((part) => !/^\d+$/.test(part))) {
+    return null;
+  }
+  return parts.reduce((acc, part) => acc * Number(part), 1);
+}
+
+function verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors) {
+  const limitsMatch = xdrGuardRs.match(
+    /pub\s+const\s+CLIENT_XDR_LIMITS:\s*Limits\s*=\s*Limits\s*\{([\s\S]*?)\};/,
+  );
+  if (!limitsMatch) {
+    errors.push("[xdr_guard.rs] Could not locate pub const CLIENT_XDR_LIMITS.");
+    return;
+  }
+
+  const depthMatch = limitsMatch[1].match(/depth:\s*([0-9_]+)/);
+  const lenMatch = limitsMatch[1].match(/len:\s*([0-9_]+(?:\s*\*\s*[0-9_]+)*)/);
+  if (!depthMatch || !lenMatch) {
+    errors.push("[xdr_guard.rs] Could not extract depth/len from CLIENT_XDR_LIMITS.");
+    return;
+  }
+
+  const expectedDepth = Number(depthMatch[1].replaceAll("_", ""));
+  const expectedLenBytes = parseRustUintExpr(lenMatch[1]);
+  if (!expectedLenBytes || expectedLenBytes % 1024 !== 0) {
+    errors.push(`[xdr_guard.rs] Unexpected CLIENT_XDR_LIMITS.len expression: ${lenMatch[1]}.`);
+    return;
+  }
+  const expectedLenKiB = expectedLenBytes / 1024;
+
+  const depthRe = new RegExp(`depth\\s+\`?${expectedDepth}\`?\\b`, "i");
+  const lenRe = new RegExp(`\`?${expectedLenKiB}\\s*KiB\`?`, "i");
+
+  for (const [endpointPath, opName] of [
+    ["/api/v1/tx/sponsor", "sponsorTx"],
+    ["/api/v1/approvals/{target}/submit", "submitApproval"],
+  ]) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, endpointPath);
+    if (!pathBlock) {
+      errors.push(`[openapi.yaml] Missing path ${endpointPath}.`);
+      continue;
+    }
+    if (!depthRe.test(pathBlock)) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document CLIENT_XDR_LIMITS depth ${expectedDepth}.`,
+      );
+    }
+    if (!lenRe.test(pathBlock)) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document CLIENT_XDR_LIMITS size cap ${expectedLenKiB} KiB.`,
+      );
+    }
+    if (!/\b400\b/.test(pathBlock) || !pathBlock.includes("INVALID_INPUT")) {
+      errors.push(
+        `[openapi.yaml] ${opName} (${endpointPath}) must document HTTP 400 INVALID_INPUT for XDR limit violations.`,
+      );
+    }
+  }
+}
+
+function extractSep41Methods(stateRs) {
+  const fnMatch = stateRs.match(/fn\s+sep41_amount_arg_index\b[\s\S]*?\{([\s\S]*?)\n\}/);
+  if (!fnMatch) return null;
+
+  const matchBlock = fnMatch[1].match(/match\s+method\s*\{([\s\S]*?)\}/);
+  if (!matchBlock) return null;
+
+  const methods = [];
+  const seen = new Set();
+  const armRe = /([\s\S]*?)=>\s*([^,\n]+),?/g;
+  for (const arm of matchBlock[1].matchAll(armRe)) {
+    const pattern = arm[1];
+    const rhs = arm[2].trim();
+    if (!rhs.startsWith("Some(")) continue;
+    for (const lit of pattern.matchAll(/"([a-z0-9_]+)"/g)) {
+      if (!seen.has(lit[1])) {
+        seen.add(lit[1]);
+        methods.push(lit[1]);
+      }
+    }
+  }
+
+  return methods.length > 0 ? methods : null;
+}
+
+function verifySep41DocsParity(stateRs, errors) {
+  const methods = extractSep41Methods(stateRs);
+  if (!methods) {
+    errors.push(
+      "[state.rs] Could not extract SEP-41 methods from sep41_amount_arg_index in crates/turq-server/src/state.rs.",
+    );
+    return [];
+  }
+
+  const expectedCountWord = NUMBER_WORDS[methods.length] ?? String(methods.length);
+  const expectedCountLabels = new Set([expectedCountWord, String(methods.length)]);
+
+  for (const relPath of MCP_SEP41_DOC_PATHS) {
+    const content = readRepoFile(relPath);
+
+    const hasStaleSix = /\bsix\s+SEP-41\s+methods\b/i.test(content);
+    if (hasStaleSix) {
+      errors.push(
+        `[${relPath}] Still states "six SEP-41 methods" (expected ${expectedCountWord} SEP-41 methods matching sep41_amount_arg_index).`,
+      );
+    }
+
+    const listMatch = content.match(/\b([a-z0-9]+)\s+SEP-41\s+methods\s*\(([^)]+)\)/i);
+    if (!listMatch) {
+      errors.push(
+        `[${relPath}] Missing "<count> SEP-41 methods (...)" summary listing sep41_amount_arg_index methods.`,
+      );
+      continue;
+    }
+
+    const documentedCount = listMatch[1].toLowerCase();
+    if (!expectedCountLabels.has(documentedCount) && !(hasStaleSix && documentedCount === "six")) {
+      errors.push(
+        `[${relPath}] States "${listMatch[1]} SEP-41 methods" (expected "${expectedCountWord}" or "${methods.length}" matching sep41_amount_arg_index).`,
+      );
+    }
+
+    const listText = listMatch[2];
+    for (const method of methods) {
+      if (!listText.includes(`\`${method}\``)) {
+        errors.push(
+          `[${relPath}] SEP-41 methods list is missing \`${method}\` from sep41_amount_arg_index.`,
+        );
+      }
+    }
+  }
+
+  return methods;
+}
+
+function verifySkillVersionParity(errors) {
+  const extensionPkg = JSON.parse(readRepoFile("apps/extension/package.json"));
+  const expectedVersion =
+    typeof extensionPkg.version === "string" ? extensionPkg.version.trim() : "";
+  if (!expectedVersion) {
+    errors.push("[apps/extension/package.json] Missing non-empty version field.");
+    return null;
+  }
+
+  const skillMd = readRepoFile("mintlify/skill.md");
+  const frontmatterMatch = skillMd.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!frontmatterMatch) {
+    errors.push("[mintlify/skill.md] Missing YAML frontmatter block.");
+    return null;
+  }
+
+  const metadataBlock = extractYamlBlock(frontmatterMatch[1], 0, "metadata");
+  if (!metadataBlock) {
+    errors.push("[mintlify/skill.md] Frontmatter is missing metadata block.");
+    return null;
+  }
+
+  const versionMatch = metadataBlock.match(/^\s+version:\s*(?:"([^"]+)"|'([^']+)'|([^\s#]+))/m);
+  const actualVersion = versionMatch
+    ? (versionMatch[1] ?? versionMatch[2] ?? versionMatch[3])
+    : null;
+  if (!actualVersion) {
+    errors.push("[mintlify/skill.md] Frontmatter metadata is missing version.");
+    return null;
+  }
+
+  if (actualVersion !== expectedVersion) {
+    errors.push(
+      `[mintlify/skill.md] Frontmatter metadata.version (${JSON.stringify(actualVersion)}) does not match apps/extension/package.json version (${JSON.stringify(expectedVersion)}).`,
+    );
+  }
+
+  return actualVersion;
+}
+
 function verify() {
   const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
@@ -547,6 +819,9 @@ function verify() {
 
   const signingRs = stripTestModule(readRepoFile("crates/turq-crypto/src/signing.rs"));
   const routesRs = stripTestModule(readRepoFile("crates/turq-server/src/routes.rs"));
+  const dbRs = stripTestModule(readRepoFile("crates/turq-server/src/db.rs"));
+  const stateRs = stripTestModule(readRepoFile("crates/turq-server/src/state.rs"));
+  const xdrGuardRs = stripTestModule(readRepoFile("crates/turq-server/src/xdr_guard.rs"));
   const dappsRs = stripTestModule(readRepoFile("crates/turq-types/src/dapps.rs"));
   const auditRs = stripTestModule(readRepoFile("crates/turq-types/src/audit.rs"));
 
@@ -559,6 +834,10 @@ function verify() {
   verifyDappSchemasParity(dappsRs, openapiYaml, errors);
   verifyStartPairingBounds(routesRs, openapiYaml, errors);
   verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors);
+  verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors);
+  verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors);
+  const sep41Methods = verifySep41DocsParity(stateRs, errors);
+  const skillVersion = verifySkillVersionParity(errors);
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
@@ -569,7 +848,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, and response/request schemas verified).`,
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 methods [${sep41Methods.join(", ")}], and skill version ${skillVersion} verified).`,
   );
 }
 
