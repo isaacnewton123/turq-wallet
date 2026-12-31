@@ -125,6 +125,8 @@ export async function startTurqServer({
         TURQ_SPONSOR_GLOBAL_HOURLY_LIMIT: "1000",
         TURQ_PAIRING_IP_HOURLY_LIMIT: "200",
         TURQ_PAIRING_GLOBAL_HOURLY_LIMIT: "400",
+        TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT: "5000",
+        TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT: "10000",
       },
       stdio: "pipe",
     });
