@@ -81,9 +81,68 @@ export type WorkerMethod =
       rawBody: string;
     };
 
+export const WALLET_CRYPTO_ERROR_CODES = [
+  "ENTROPY_FAILURE",
+  "INVALID_MNEMONIC",
+  "KEY_DERIVATION_FAILED",
+  "SIGNING_FAILED",
+  "INVALID_SIGNATURE",
+  "INVALID_ADDRESS",
+  "INVALID_PROOF",
+  "VAULT_CRYPTO_FAILED",
+  "VAULT_INTEGRITY_MISMATCH",
+  "EMPTY_PASSPHRASE",
+] as const;
+
+export type WalletCryptoErrorCode = (typeof WALLET_CRYPTO_ERROR_CODES)[number];
+
+const WALLET_CRYPTO_ERROR_CODE_SET: ReadonlySet<string> = new Set(WALLET_CRYPTO_ERROR_CODES);
+
+export function isWalletCryptoErrorCode(value: unknown): value is WalletCryptoErrorCode {
+  return typeof value === "string" && WALLET_CRYPTO_ERROR_CODE_SET.has(value);
+}
+
+export class WalletCryptoError extends Error {
+  readonly code: WalletCryptoErrorCode;
+
+  constructor(code: WalletCryptoErrorCode, message: string) {
+    super(message);
+    this.name = "WalletCryptoError";
+    this.code = code;
+  }
+}
+
+export function parseWasmCryptoError(err: unknown): {
+  code?: WalletCryptoErrorCode;
+  message: string;
+} {
+  if (err instanceof WalletCryptoError) {
+    return { code: err.code, message: err.message };
+  }
+  if (err && typeof err === "object") {
+    const candidate = err as { code?: unknown; message?: unknown };
+    if (isWalletCryptoErrorCode(candidate.code) && typeof candidate.message === "string") {
+      return { code: candidate.code, message: candidate.message };
+    }
+  }
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : String(err);
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(trimmed) as { code?: unknown; message?: unknown };
+      if (isWalletCryptoErrorCode(parsed.code) && typeof parsed.message === "string") {
+        return { code: parsed.code, message: parsed.message };
+      }
+    } catch {
+      // Fall back to raw message string when error payload is not valid JSON.
+    }
+  }
+  return { message: raw };
+}
+
 export type WorkerRequestMessage = WorkerMethod & { id: string };
 
 export type WorkerResponseMessage =
   | { id: string; ok: true; result: unknown }
-  | { id: string; ok: false; error: string }
+  | { id: string; ok: false; error: string; errorCode?: WalletCryptoErrorCode }
   | { id: "__event_locked__"; ok: true; result: VaultStatusSnapshot };

@@ -46,9 +46,12 @@ export function AgentPairView() {
   const [scopes, setScopes] = useState<TokenScope[]>([]);
   const [perTxXlm, setPerTxXlm] = useState("25");
   const [dailyXlm, setDailyXlm] = useState("100");
+  const [perTxDirty, setPerTxDirty] = useState(false);
+  const [dailyDirty, setDailyDirty] = useState(false);
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
 
-  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<AgentPolicyField>();
+  const { errors, setError, setErrors, clearError, clearAllErrors } =
+    useFormErrors<AgentPolicyField>();
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
@@ -65,8 +68,8 @@ export function AgentPairView() {
         setSession(res);
         setLabel(res.client_name);
         setScopes(res.requested_scopes);
-        setPerTxXlm(services.stroops.formatFriendlyAmount(res.requested_per_tx_limit_stroops));
-        setDailyXlm(services.stroops.formatFriendlyAmount(res.requested_daily_limit_stroops));
+        setPerTxXlm(services.stroops.formatStroopsExact(res.requested_per_tx_limit_stroops));
+        setDailyXlm(services.stroops.formatStroopsExact(res.requested_daily_limit_stroops));
         setTtlSeconds(res.requested_ttl_seconds);
         setLoadError(null);
       })
@@ -168,7 +171,7 @@ export function AgentPairView() {
         perTxXlm,
         dailyXlm,
         scopes,
-        parseUnits7ToStroops: services.stroops.parseUnits7ToStroops,
+        parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
         formatError: services.formatActionableError,
         emptyScopesError: "Select at least one permission before connecting.",
       });
@@ -374,12 +377,44 @@ export function AgentPairView() {
               perTxXlm={perTxXlm}
               onPerTxXlmChange={(value) => {
                 setPerTxXlm(value);
+                setPerTxDirty(true);
                 clearError("perTx");
+              }}
+              onPerTxXlmBlur={() => {
+                if (!perTxDirty) return;
+                const policy = validateAgentPolicy({
+                  perTxXlm,
+                  dailyXlm,
+                  scopes,
+                  parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
+                  formatError: services.formatActionableError,
+                });
+                if (policy.errors.perTx) {
+                  setError("perTx", policy.errors.perTx);
+                } else {
+                  clearError("perTx");
+                }
               }}
               dailyXlm={dailyXlm}
               onDailyXlmChange={(value) => {
                 setDailyXlm(value);
+                setDailyDirty(true);
                 clearError("daily");
+              }}
+              onDailyXlmBlur={() => {
+                if (!dailyDirty) return;
+                const policy = validateAgentPolicy({
+                  perTxXlm,
+                  dailyXlm,
+                  scopes,
+                  parseUnits7ToStroops: services.stroops.parseUserAmountToStroops,
+                  formatError: services.formatActionableError,
+                });
+                if (policy.errors.daily) {
+                  setError("daily", policy.errors.daily);
+                } else {
+                  clearError("daily");
+                }
               }}
               ttlSeconds={ttlSeconds}
               onTtlSecondsChange={setTtlSeconds}

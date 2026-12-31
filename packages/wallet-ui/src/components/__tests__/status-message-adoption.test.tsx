@@ -662,7 +662,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("invalid-auth-preimage-alert");
     expect(alertNode.className).toContain("bg-danger-container");
-    expect(alertNode.textContent).toContain("Invalid Authorization Preimage");
+    expect(alertNode.textContent).toContain("Could not read approval request");
 
     const txDeferred = createDeferred<PlatformStellarXdr>();
     const txAdapter = createTestAdapter({ loadStellarXdr: () => txDeferred.promise });
@@ -698,7 +698,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("invalid-soroban-tx-alert");
     expect(alertNode.className).toContain("bg-danger-container");
-    expect(alertNode.textContent).toContain("Invalid Soroban Transaction");
+    expect(alertNode.textContent).toContain("Could not read transaction request");
   });
 
   it("keeps ReviewErrorBox mounted in ApproveDetailView before async auth XDR decoding fails", async () => {

@@ -1,12 +1,12 @@
 import {
   formatFriendlyAmount,
   formatStroopsExact,
-  parseUnits7ToStroops as parseCoreUnits7ToStroops,
+  parseUserAmountToStroops,
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
 
 export function parseUnits7ToStroops(raw: string): bigint {
-  return parseCoreUnits7ToStroops(raw.trim().replace(/,/g, ""));
+  return parseUserAmountToStroops(raw);
 }
 
 export { formatStroopsExact, formatFriendlyAmount as formatBalanceDisplay };

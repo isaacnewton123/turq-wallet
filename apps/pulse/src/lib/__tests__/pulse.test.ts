@@ -23,6 +23,8 @@ describe("TurqPulse savings helpers", () => {
 
   it("parses and formats 7-decimal stroop amounts precisely", () => {
     expect(parseUnits7ToStroops("10")).toBe(100_000_000n);
+    expect(parseUnits7ToStroops(".5")).toBe(5_000_000n);
+    expect(parseUnits7ToStroops("1,000.00")).toBe(10_000_000_000n);
     expect(parseUnits7ToStroops("12.3456789")).toBe(123_456_789n);
     expect(formatStroopsExact(123_456_789n)).toBe("12.3456789");
     expect(formatBalanceDisplay(100_000_000n)).toBe("10.00");
@@ -30,6 +32,8 @@ describe("TurqPulse savings helpers", () => {
     expect(() => parseUnits7ToStroops("0")).toThrow();
     expect(() => parseUnits7ToStroops("-5")).toThrow();
     expect(() => parseUnits7ToStroops("1.12345678")).toThrow();
+    expect(() => parseUnits7ToStroops("1,00")).toThrow();
+    expect(() => parseUnits7ToStroops(",500")).toThrow();
   });
 
   it("encodes valid Soroban vault ScVal arguments", () => {

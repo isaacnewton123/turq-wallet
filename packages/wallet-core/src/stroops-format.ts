@@ -12,27 +12,70 @@ export const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:4000";
 export const DEFAULT_PROD_API_URL = "https://api.turqwallet.xyz";
 export const DEFAULT_WEB_APP_URL = "https://app.turqwallet.xyz";
 
+export type AmountValidationErrorCode =
+  "EMPTY" | "INVALID_FORMAT" | "TOO_MANY_DECIMALS" | "EXCEEDS_MAX" | "NON_POSITIVE";
+
+export class AmountValidationError extends Error {
+  readonly code: AmountValidationErrorCode;
+
+  constructor(code: AmountValidationErrorCode, message: string) {
+    super(message);
+    this.name = "AmountValidationError";
+    this.code = code;
+  }
+}
+
 export function parseUnits7ToStroops(input: string, allowZero = false): bigint {
   const trimmed = input.trim();
   if (!trimmed) {
-    throw new Error("Enter a numeric amount");
+    throw new AmountValidationError("EMPTY", "Enter an amount.");
   }
   if (!/^\d+(\.\d+)?$/.test(trimmed)) {
-    throw new Error("Amount must be a plain base-10 decimal number (up to 7 decimal places)");
+    throw new AmountValidationError(
+      "INVALID_FORMAT",
+      "Enter a valid number, such as 25 or 1,000.50.",
+    );
   }
   const [wholePart = "0", fracPart = ""] = trimmed.split(".");
   if (fracPart.length > 7) {
-    throw new Error("Stellar supports at most 7 decimal places (1 stroop = 0.0000001)");
+    throw new AmountValidationError(
+      "TOO_MANY_DECIMALS",
+      "Enter an amount with up to 7 decimal places.",
+    );
   }
   const paddedFrac = fracPart.padEnd(7, "0");
   const stroops = BigInt(wholePart) * STROOPS_PER_UNIT + BigInt(paddedFrac);
   if (stroops > MAX_I128) {
-    throw new Error("Amount exceeds Stellar i128 ceiling");
+    throw new AmountValidationError(
+      "EXCEEDS_MAX",
+      "That amount is too large. Enter a smaller amount.",
+    );
   }
   if (!allowZero && stroops <= 0n) {
-    throw new Error("Amount must be greater than zero");
+    throw new AmountValidationError("NON_POSITIVE", "Enter an amount greater than 0.");
   }
   return stroops;
+}
+
+/**
+ * User-facing decimal parser that accepts valid thousands commas (e.g. `1,000.50`)
+ * and leading decimals (e.g. `.5`) while rejecting malformed grouping or non-decimal syntax.
+ */
+export function parseUserAmountToStroops(input: string, allowZero = false): bigint {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    throw new AmountValidationError("EMPTY", "Enter an amount.");
+  }
+  if (/^\.\d+$/.test(trimmed)) {
+    return parseUnits7ToStroops(`0${trimmed}`, allowZero);
+  }
+  if (/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(trimmed)) {
+    return parseUnits7ToStroops(trimmed.replace(/,/g, ""), allowZero);
+  }
+  throw new AmountValidationError(
+    "INVALID_FORMAT",
+    "Enter a valid number, such as 25 or 1,000.50.",
+  );
 }
 
 export function formatStroopsToUnits7(stroops: string | bigint): string {

@@ -11,6 +11,7 @@ import {
   wasm_generate_mnemonic,
   wasm_verify_offchain_message,
 } from "../../wasm/turq_crypto";
+import { parseWasmCryptoError } from "../crypto/worker-protocol";
 import { deriveBootstrapFactoryId } from "../stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
 
@@ -367,5 +368,48 @@ describe("turq-crypto WASM module", () => {
       signer.lock();
       signer.free();
     }
+  }, 20_000);
+
+  it("emits structured JSON { code, message } errors for unlock, mnemonic, and passphrase failures", () => {
+    const created = createVaultMetadata(TEST_PASSPHRASE);
+
+    let wrongPassErr: unknown;
+    try {
+      WasmUnlockedSigner.unlock(created.vault_json, "definitely-wrong-passphrase");
+    } catch (err) {
+      wrongPassErr = err;
+    }
+    const parsedWrongPass = parseWasmCryptoError(wrongPassErr);
+    expect(parsedWrongPass).not.toBeNull();
+    expect(parsedWrongPass?.code).toBe("VAULT_CRYPTO_FAILED");
+
+    let badMnemonicErr: unknown;
+    try {
+      wasm_derive_public_identity(
+        "not a valid mnemonic phrase",
+        TEST_FACTORY,
+        STELLAR_TESTNET_PASSPHRASE,
+      );
+    } catch (err) {
+      badMnemonicErr = err;
+    }
+    const parsedBadMnemonic = parseWasmCryptoError(badMnemonicErr);
+    expect(parsedBadMnemonic).not.toBeNull();
+    expect(parsedBadMnemonic?.code).toBe("INVALID_MNEMONIC");
+
+    let emptyPassErr: unknown;
+    try {
+      WasmUnlockedSigner.import_and_unlock(
+        created.mnemonic_phrase,
+        "",
+        TEST_FACTORY,
+        STELLAR_TESTNET_PASSPHRASE,
+      );
+    } catch (err) {
+      emptyPassErr = err;
+    }
+    const parsedEmptyPass = parseWasmCryptoError(emptyPassErr);
+    expect(parsedEmptyPass).not.toBeNull();
+    expect(parsedEmptyPass?.code).toBe("EMPTY_PASSPHRASE");
   }, 20_000);
 });

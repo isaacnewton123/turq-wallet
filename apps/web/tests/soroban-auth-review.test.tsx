@@ -117,7 +117,7 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
     });
 
     expect(html).toContain("invalid-soroban-tx-alert");
-    expect(html).toContain("Invalid Soroban Transaction");
+    expect(html).toContain("Could not read transaction request");
     expect(html).toMatch(/data-testid="turq-connect-approve-btn"[^>]*disabled=""/);
     expect(html).not.toContain("Harmless summary that must not appear as trusted");
   });

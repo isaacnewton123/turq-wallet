@@ -368,8 +368,21 @@ impl WasmUnlockedSigner {
     }
 }
 
+#[derive(Serialize)]
+struct SerializedCryptoError {
+    code: &'static str,
+    message: String,
+}
+
 fn to_js_error(err: CryptoError) -> JsValue {
-    JsValue::from_str(&err.to_string())
+    let payload = SerializedCryptoError {
+        code: err.code(),
+        message: err.to_string(),
+    };
+    match serde_json::to_string(&payload) {
+        Ok(json) => JsValue::from_str(&json),
+        Err(_) => JsValue::from_str(&payload.message),
+    }
 }
 
 fn decode_fixed<const N: usize>(hex_str: &str, label: &'static str) -> Result<[u8; N], JsValue> {

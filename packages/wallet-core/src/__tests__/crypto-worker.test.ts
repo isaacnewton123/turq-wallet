@@ -2,13 +2,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoredVaultRecord } from "../crypto/vault-db";
-import type {
-  AdminProofResult,
-  SignedOffchainMessageResult,
-  VaultStatusSnapshot,
-  VaultStatusWithSeed,
-  WorkerResponseMessage,
+import {
+  WalletCryptoError,
+  type AdminProofResult,
+  type SignedOffchainMessageResult,
+  type VaultStatusSnapshot,
+  type VaultStatusWithSeed,
+  type WorkerRequestMessage,
+  type WorkerResponseMessage,
 } from "../crypto/worker-protocol";
+import { CryptoWorkerClient } from "../crypto/worker-client";
 import { readStoredVault, writeStoredVault } from "../crypto/vault-db";
 import { deriveBootstrapFactoryId } from "../stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
@@ -565,4 +568,113 @@ describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     await retryHandler({ id: "retry-3", type: "GET_STATUS" });
     expect(autoInitWasm).toHaveBeenCalledTimes(2);
   });
+
+  it("propagates WalletCryptoError with typed errorCode through worker handler and CryptoWorkerClient, falling back to Error when errorCode is absent", async () => {
+    const mnemonic = (await handleRequest({
+      id: "typed-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    await handleRequest({
+      id: "typed-2",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: mnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    await handleRequest({ id: "typed-3", type: "LOCK_VAULT" });
+
+    // Handler throws WalletCryptoError directly for wrong passphrase, invalid mnemonic, and empty passphrase
+    await expect(
+      handleRequest({
+        id: "typed-4",
+        type: "UNLOCK_VAULT",
+        passphrase: "wrong-passphrase",
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof WalletCryptoError && err.code === "VAULT_CRYPTO_FAILED",
+    );
+
+    await expect(
+      handleRequest({
+        id: "typed-5",
+        type: "CREATE_OR_IMPORT_VAULT",
+        mnemonicPhrase: "invalid mnemonic words",
+        passphrase: PASSPHRASE,
+        factoryCAddress: TEST_FACTORY,
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof WalletCryptoError && err.code === "INVALID_MNEMONIC",
+    );
+
+    await expect(
+      handleRequest({
+        id: "typed-6",
+        type: "CREATE_OR_IMPORT_VAULT",
+        mnemonicPhrase: mnemonic,
+        passphrase: "",
+        factoryCAddress: TEST_FACTORY,
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof WalletCryptoError && err.code === "EMPTY_PASSPHRASE",
+    );
+
+    // CryptoWorkerClient reconstructs WalletCryptoError when errorCode is present, and falls back to plain Error when absent
+    vi.stubGlobal("window", {});
+    const fakeWorker: {
+      onmessage: ((ev: MessageEvent<WorkerResponseMessage>) => void) | null;
+      onerror: ((ev: ErrorEvent) => void) | null;
+      postMessage: ReturnType<typeof vi.fn>;
+      terminate: ReturnType<typeof vi.fn>;
+    } = {
+      onmessage: null,
+      onerror: null,
+      postMessage: vi.fn((msg: WorkerRequestMessage) => {
+        if (msg.type === "UNLOCK_VAULT" && msg.passphrase === "wrong") {
+          fakeWorker.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: false,
+              error: "vault encryption/decryption failed",
+              errorCode: "VAULT_CRYPTO_FAILED",
+            },
+          } as MessageEvent<WorkerResponseMessage>);
+        } else {
+          fakeWorker.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: false,
+              error: "Legacy worker error without code",
+            },
+          } as MessageEvent<WorkerResponseMessage>);
+        }
+      }),
+      terminate: vi.fn(),
+    };
+
+    const client = new CryptoWorkerClient({
+      createWorker: () => fakeWorker as unknown as Worker,
+    });
+
+    try {
+      await expect(client.unlockVault("wrong")).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof WalletCryptoError &&
+          err.code === "VAULT_CRYPTO_FAILED" &&
+          err.message === "vault encryption/decryption failed",
+      );
+
+      await expect(client.getStatus()).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof Error &&
+          !(err instanceof WalletCryptoError) &&
+          err.message === "Legacy worker error without code",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 20_000);
 });

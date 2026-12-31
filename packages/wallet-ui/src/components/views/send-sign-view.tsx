@@ -33,10 +33,11 @@ export function SendSignView() {
   const [customAssetSac, setCustomAssetSac] = useState("");
   const [recipient, setRecipient] = useState("");
   const [amountInput, setAmountInput] = useState("");
+  const [amountDirty, setAmountDirty] = useState(false);
   const [memoNote, setMemoNote] = useState("");
   const [faucetBusy, setFaucetBusy] = useState(false);
 
-  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+  const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
   >();
   const tokenSearchRef = useRef<HTMLInputElement>(null);
@@ -184,7 +185,30 @@ export function SendSignView() {
       setAmountInput("0");
       return;
     }
-    setAmountInput(services.stroops.formatStroopsToUnits7(part).replace(/\.?0+$/, ""));
+    setAmountInput(services.stroops.formatStroopsExact(part));
+  };
+
+  const validateAmountField = (rawAmount: string): { stroops: bigint | null; error?: string } => {
+    if (isKnownToken && availableStroops <= 0n) {
+      return {
+        stroops: null,
+        error: isNativeXlm
+          ? "Your XLM balance is 0. Get free test XLM above before sending."
+          : `You have 0 ${selectedMeta.symbol} available to send.`,
+      };
+    }
+    try {
+      const parsed = services.stroops.parseUserAmountToStroops(rawAmount);
+      if (isKnownToken && parsed > availableStroops) {
+        return {
+          stroops: null,
+          error: `Amount exceeds your available balance of ${services.stroops.formatFriendlyAmount(availableStroops)} ${selectedMeta.symbol}.`,
+        };
+      }
+      return { stroops: parsed };
+    } catch (err) {
+      return { stroops: null, error: services.formatActionableError(err) };
+    }
   };
 
   const handleTransferSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -199,20 +223,10 @@ export function SendSignView() {
       nextErrors.recipient = "Enter a valid Stellar wallet address.";
     }
 
-    let stroops: bigint | null = null;
-    if (isKnownToken && availableStroops <= 0n) {
-      nextErrors.amount = isNativeXlm
-        ? "Your XLM balance is 0. Get free test XLM above before sending."
-        : `You have 0 ${selectedMeta.symbol} available to send.`;
-    } else {
-      try {
-        stroops = services.stroops.parseUnits7ToStroops(amountInput);
-        if (isKnownToken && stroops > availableStroops) {
-          nextErrors.amount = `Amount exceeds your available balance of ${services.stroops.formatFriendlyAmount(availableStroops)} ${selectedMeta.symbol}.`;
-        }
-      } catch (err) {
-        nextErrors.amount = services.formatActionableError(err);
-      }
+    const amountResult = validateAmountField(amountInput);
+    const stroops = amountResult.stroops;
+    if (amountResult.error) {
+      nextErrors.amount = amountResult.error;
     }
 
     if (Object.keys(nextErrors).length > 0 || stroops === null) {
@@ -541,7 +555,17 @@ export function SendSignView() {
                     value={amountInput}
                     onChange={(e) => {
                       setAmountInput(e.target.value);
+                      setAmountDirty(true);
                       clearError("amount");
+                    }}
+                    onBlur={() => {
+                      if (!amountDirty) return;
+                      const result = validateAmountField(amountInput);
+                      if (result.error) {
+                        setError("amount", result.error);
+                      } else {
+                        clearError("amount");
+                      }
                     }}
                     placeholder="0.00"
                     required
