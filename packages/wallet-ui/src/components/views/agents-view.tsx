@@ -23,6 +23,7 @@ import {
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import { CopyButton } from "../copy-button";
@@ -789,7 +790,9 @@ export function AgentsView() {
                           <div className="flex flex-col gap-2 sm:flex-row">
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={pairingInputRef}
+                              name="pairingInput"
                               type="text"
                               value={pairingInput}
                               onChange={(e) => {
@@ -797,6 +800,7 @@ export function AgentsView() {
                                 clearError("pairingInput");
                               }}
                               placeholder="Paste pairing link or pair_… ID"
+                              enterKeyHint="go"
                               className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.pairingInput ? "border-danger" : "border-input-border"
                               }`}
@@ -853,9 +857,12 @@ export function AgentsView() {
                         {(fieldProps) => (
                           <input
                             {...fieldProps}
+                            {...NON_PROSE_INPUT_PROPS}
                             ref={perTxRef}
+                            name="perTxXlm"
                             type="text"
                             inputMode="decimal"
+                            enterKeyHint="next"
                             value={perTxXlm}
                             onChange={(e) => {
                               setPerTxXlm(e.target.value);
@@ -872,9 +879,12 @@ export function AgentsView() {
                         {(fieldProps) => (
                           <input
                             {...fieldProps}
+                            {...NON_PROSE_INPUT_PROPS}
                             ref={dailyRef}
+                            name="dailyXlm"
                             type="text"
                             inputMode="decimal"
+                            enterKeyHint="next"
                             value={dailyXlm}
                             onChange={(e) => {
                               setDailyXlm(e.target.value);
@@ -937,7 +947,9 @@ export function AgentsView() {
                           {(fieldProps) => (
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={recipientsRef}
+                              name="allowedRecipients"
                               type="text"
                               value={allowedRecipientsText}
                               onChange={(e) => {
@@ -945,6 +957,7 @@ export function AgentsView() {
                                 clearError("recipients");
                               }}
                               placeholder="Optional"
+                              enterKeyHint="next"
                               className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.recipients ? "border-danger" : "border-input-border"
                               }`}
@@ -960,7 +973,9 @@ export function AgentsView() {
                           {(fieldProps) => (
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={contractsRef}
+                              name="allowedContracts"
                               type="text"
                               value={allowedContractsText}
                               onChange={(e) => {
@@ -968,6 +983,7 @@ export function AgentsView() {
                                 clearError("contracts");
                               }}
                               placeholder="Optional"
+                              enterKeyHint="done"
                               className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.contracts ? "border-danger" : "border-input-border"
                               }`}

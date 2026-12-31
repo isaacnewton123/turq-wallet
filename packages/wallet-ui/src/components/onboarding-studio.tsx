@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, KeyRound, Maximize2, RefreshCw } from "lucide-
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
@@ -659,6 +660,7 @@ export function OnboardingStudio() {
                   <textarea
                     ref={restoreTextareaRef}
                     id="restore-mnemonic-input"
+                    name="recoveryPhrase"
                     rows={4}
                     value={restorePhrase}
                     onChange={(e) => {
@@ -669,7 +671,7 @@ export function OnboardingStudio() {
                       }
                     }}
                     placeholder="Paste or type your 24 words…"
-                    spellCheck={false}
+                    {...NON_PROSE_INPUT_PROPS}
                     autoComplete="off"
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? importErrorId : undefined}

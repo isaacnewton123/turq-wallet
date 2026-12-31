@@ -15,6 +15,7 @@ import {
   type PlatformStellarXdr,
 } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
@@ -246,7 +247,9 @@ export function AuditView() {
               >
                 <input
                   {...fieldProps}
+                  {...NON_PROSE_INPUT_PROPS}
                   ref={gAddressRef}
+                  name="gAddress"
                   type="text"
                   value={gAddressInput}
                   onChange={(e) => {
@@ -254,7 +257,8 @@ export function AuditView() {
                     clearError("gAddress");
                   }}
                   placeholder="Paste G… address to check"
-                  spellCheck={false}
+                  enterKeyHint="search"
+                  required
                   className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-3 sm:text-sm ${
                     errors.gAddress ? "border-danger" : "border-input-border"
                   }`}
