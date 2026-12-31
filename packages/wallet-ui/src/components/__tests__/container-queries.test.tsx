@@ -7,11 +7,14 @@ import * as stroops from "@turq/wallet-core/stroops-format";
 import {
   AccessibleDialog,
   AccountMenu,
+  ApprovalReviewShell,
   FullReviewScaffold,
+  KeyRotationModal,
   OnboardingStudio,
   PlatformAdapterProvider,
   PortfolioView,
   ReceiveModal,
+  RecoveryPhraseModal,
   ReviewCard,
   ReviewErrorBox,
   ReviewRow,
@@ -21,6 +24,7 @@ import {
   TokenDetailSheet,
   UnlockScreen,
   WalletShell,
+  WalletTour,
   type PlatformAdapter,
   type WalletSurface,
 } from "../../index";
@@ -137,6 +141,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       <FullReviewScaffold
         headerLabel="Review"
         title="Approve transfer"
+        accountAddress={TEST_C_ADDRESS}
         footer={
           <ReviewTwoButtonFooter
             cancelLabel="Cancel"
@@ -150,11 +155,24 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       </FullReviewScaffold>,
       "web",
     );
-    expect(approvalHtml).toContain("@container/wallet");
+    const rootDivMatch = approvalHtml.match(/<div\b[^>]*data-testid="full-approval-screen"[^>]*>/);
+    expect(rootDivMatch?.[0]).toContain("@container/wallet");
+    const headerMatch = approvalHtml.match(/<header\b[\s\S]*?<\/header>/);
+    expect(headerMatch?.[0]).toContain("@sm/wallet:gap-2.5");
+    expect(headerMatch?.[0]).toContain("@sm/wallet:gap-2");
+    expect(headerMatch?.[0]).toContain("@sm/wallet:inline-flex");
+    expect(headerMatch?.[0]).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
     const mainMatch = approvalHtml.match(/<main\b[^>]*>/);
     expect(mainMatch?.[0]).toContain("@container/wallet");
     const footerMatch = approvalHtml.match(/<footer\b[\s\S]*?<\/footer>/);
     expect(footerMatch?.[0]).toContain("@container/wallet");
+    expect(approvalHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const fullApprovalSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/full-approval-screen.tsx"),
+      "utf8",
+    );
+    expect(fullApprovalSource).not.toMatch(/(?:^|[\s"'`])(?:sm|md):/);
   });
 
   it("uses @sm/wallet: and lg-to-xl-wallet across review primitives with zero viewport sm: utilities", () => {
@@ -307,6 +325,178 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     );
     expect(receiveSource).not.toMatch(/(?:^|[\s"'`])sm:/);
     expect(tokenSource).not.toMatch(/(?:^|[\s"'`])sm:/);
+  });
+
+  it("uses @container/dialog with inner padding wrapper and @sm/dialog:/@md/dialog: in KeyRotationModal and RecoveryPhraseModal", () => {
+    const sampleMnemonic = Array.from({ length: 24 }, (_, idx) => `word${idx + 1}`).join(" ");
+
+    const keyRotationHtml = renderInSurface(
+      <KeyRotationModal open={true} onClose={vi.fn()} />,
+      "web",
+    );
+    const keyRotationDialogTag = keyRotationHtml.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(keyRotationDialogTag).toContain("@container/dialog");
+    expect(keyRotationDialogTag).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(keyRotationDialogTag).not.toContain("@sm/dialog:");
+    expect(keyRotationDialogTag).not.toContain("p-5");
+    expect(keyRotationHtml).toContain("p-5 @sm/dialog:p-7");
+    expect(keyRotationHtml).toContain("@sm/dialog:gap-4");
+    expect(keyRotationHtml).toContain("@sm/dialog:text-lg");
+    const keyRotationInnerHtml = keyRotationHtml.replace(keyRotationDialogTag, "");
+    expect(keyRotationInnerHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const recoveryHtml = renderInSurface(
+      <RecoveryPhraseModal mnemonic={sampleMnemonic} onClose={vi.fn()} />,
+      "web",
+    );
+    const recoveryDialogTag = recoveryHtml.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(recoveryDialogTag).toContain("@container/dialog");
+    expect(recoveryDialogTag).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(recoveryDialogTag).not.toContain("@sm/dialog:");
+    expect(recoveryDialogTag).not.toContain("p-5");
+    expect(recoveryHtml).toContain("p-5 @sm/dialog:p-7");
+    expect(recoveryHtml).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(recoveryHtml).toContain("@sm/dialog:px-2.5");
+    const recoveryInnerHtml = recoveryHtml.replace(recoveryDialogTag, "");
+    expect(recoveryInnerHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const keyRotationSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/key-rotation-modal.tsx"),
+      "utf8",
+    );
+    const recoverySource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/recovery-phrase-modal.tsx"),
+      "utf8",
+    );
+
+    expect(keyRotationSource).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(keyRotationSource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(keyRotationSource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
+      /(?:^|[\s"'`])(?:sm|md):/,
+    );
+
+    expect(recoverySource).toContain("sm:w-[calc(100dvw-2rem)]");
+    expect(recoverySource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(recoverySource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
+      /(?:^|[\s"'`])(?:sm|md):/,
+    );
+  });
+
+  it("uses @sm/wallet: across ApprovalReviewShell bundled actions and terminal footers with zero viewport sm:/md: classes", () => {
+    const bundledHtml = renderInSurface(
+      <ApprovalReviewShell
+        headerLabel="Transaction Review"
+        title="Confirm transaction"
+        accountAddress={TEST_C_ADDRESS}
+        review={{
+          actionLabel: "transfer",
+          additionalActionsCount: 1,
+          bundledActions: [
+            {
+              id: "act-1",
+              actionLabel: "transfer",
+              balanceImpactLabel: null,
+              recipientAddress: null,
+              depth: 0,
+              isSelfCall: false,
+            },
+            {
+              id: "act-2",
+              actionLabel: "approve",
+              balanceImpactLabel: null,
+              recipientAddress: null,
+              depth: 1,
+              isSelfCall: false,
+            },
+          ],
+        }}
+        actions={{
+          cancelLabel: "Cancel",
+          onCancel: vi.fn(),
+          confirmLabel: "Approve",
+          onConfirm: vi.fn(),
+        }}
+      />,
+      "web",
+    );
+    expect(bundledHtml).toContain("@sm/wallet:px-4");
+    expect(bundledHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const terminalReturnHtml = renderInSurface(
+      <ApprovalReviewShell
+        headerLabel="Transaction Review"
+        title="Approved"
+        terminalState={{
+          outcome: "approved",
+          message: "Signed and submitted.",
+          returnUrl: "https://example.com/callback",
+          backToWalletHref: "/",
+        }}
+      />,
+      "web",
+    );
+    expect(terminalReturnHtml).toContain("@sm/wallet:gap-3");
+    expect(terminalReturnHtml).toContain("@sm/wallet:min-h-11");
+    expect(terminalReturnHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const terminalCloseHtml = renderInSurface(
+      <ApprovalReviewShell
+        headerLabel="Transaction Review"
+        title="Approved"
+        terminalState={{
+          outcome: "approved",
+          message: "Signed and submitted.",
+          onCloseWindow: vi.fn(),
+          backToWalletHref: "/",
+        }}
+      />,
+      "web",
+    );
+    expect(terminalCloseHtml).toContain("@sm/wallet:gap-3");
+    expect(terminalCloseHtml).toContain("@sm/wallet:min-h-11");
+    expect(terminalCloseHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const approvalShellSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/approval-review-shell.tsx"),
+      "utf8",
+    );
+    expect(approvalShellSource).not.toMatch(/(?:^|[\s"'`])(?:sm|md):/);
+  });
+
+  it("keeps OnboardingStudio interior classes on @container/wallet while preserving outer shell padding", () => {
+    const onboardingSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/onboarding-studio.tsx"),
+      "utf8",
+    );
+    const mainBodyMatch = onboardingSource.match(/<main\b[^>]*>([\s\S]*?)<\/main>/);
+    expect(mainBodyMatch?.[1]).toBeDefined();
+    expect(mainBodyMatch?.[1]).toContain("@sm/wallet:px-3");
+    expect(mainBodyMatch?.[1]).not.toMatch(/(?:^|[\s"'`])(?:sm|md):/);
+  });
+
+  it("wraps WalletTourOverlay in @container/tour and uses @xs/tour: without adding @container/dialog to the non-modal popover", () => {
+    const tourHtml = renderInSurface(createElement(WalletTour), "web", false, {
+      tourOpen: true,
+      closeTour: vi.fn(),
+    });
+    const tourDialogTag = tourHtml.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(tourDialogTag).toContain('popover="manual"');
+    expect(tourDialogTag).not.toContain("@container/dialog");
+    expect(tourDialogTag).not.toContain("@xs/tour:");
+    expect(tourHtml).toContain('class="@container/tour"');
+    expect(tourHtml).toContain("@xs/tour:p-1.5");
+    expect(tourHtml).toContain("@xs/tour:mt-2.5 @xs/tour:text-base");
+    expect(tourHtml).toContain("@xs/tour:mt-1.5");
+    expect(tourHtml).toContain("@xs/tour:mt-4");
+    expect(tourHtml).not.toMatch(/(?:^|[\s"'])(?:sm|md):/);
+
+    const tourSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/wallet-tour.tsx"),
+      "utf8",
+    );
+    expect(tourSource).toContain("@container/tour");
+    expect(tourSource).toContain("@xs/tour:px-3.5");
+    expect(tourSource).not.toMatch(/(?:^|[\s"'`])(?:sm|md):/);
   });
 
   it("keeps packages/ and apps/ free of 100vw and Firefox-151-only @container style() queries", () => {
