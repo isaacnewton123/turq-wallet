@@ -22,8 +22,7 @@
     "./wasm": {
       "types": "./wasm/turq_crypto.d.ts",
       "default": "./wasm/turq_crypto.js"
-    },
-    "./wasm/turq_crypto_bg.wasm": "./wasm/turq_crypto_bg.wasm"
+    }
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
