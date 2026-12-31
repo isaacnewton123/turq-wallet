@@ -619,7 +619,7 @@ describe("Wallet form hardening", () => {
       expect(heading?.textContent.trim().length).toBeGreaterThan(0);
     }
 
-    // Key rotation modal Advanced tab still enforces non-prose attributes on #rotate-pk-hex
+    // Key rotation modal raw hex TechDetails disclosure still enforces non-prose attributes on #rotate-pk-hex
     const openRotateBtn = findElement(
       container,
       (el) => el.getAttribute("data-testid") === "open-key-rotation-btn",
@@ -628,15 +628,12 @@ describe("Wallet form hardening", () => {
     await act(async () => {
       openRotateBtn?.dispatchEvent(new FakeEvent("click"));
     });
-    const advancedTab = findElement(
+    const rawHexDetails = findElement(
       container,
-      (el) => el.getAttribute("data-testid") === "rotate-tab-advanced",
+      (el) => el.getAttribute("data-testid") === "rotate-raw-hex-details",
     );
-    expect(advancedTab).not.toBeNull();
-    await act(async () => {
-      advancedTab?.dispatchEvent(new FakeEvent("click"));
-    });
-    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    expect(rawHexDetails?.tagName).toBe("DETAILS");
+    const rotatePkHex = findElement(rawHexDetails!, (el) => el.id === "rotate-pk-hex");
     expect(rotatePkHex?.getAttribute("autocapitalize")).toBe("none");
     expect(rotatePkHex?.getAttribute("spellcheck")).toBe("false");
     expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
@@ -2608,13 +2605,11 @@ describe("Wallet form hardening", () => {
     expect(guidedAck?.getAttribute("aria-invalid")).toBe("false");
     expect(findParentForm(guidedAck)?.hasAttribute("novalidate")).toBe(true);
 
-    const advancedTab = findElement(
+    const rawHexDetails = findElement(
       container,
-      (el) => el.getAttribute("role") === "tab" && el.textContent.includes("Advanced"),
+      (el) => el.getAttribute("data-testid") === "rotate-raw-hex-details",
     );
-    act(() => {
-      advancedTab?.dispatchEvent(new FakeEvent("click"));
-    });
+    expect(rawHexDetails).not.toBeNull();
 
     const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
     const rotateAck = findElement(container, (el) => el.id === "rotate-ack");

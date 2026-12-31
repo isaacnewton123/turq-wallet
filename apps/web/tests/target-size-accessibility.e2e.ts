@@ -281,10 +281,28 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
       expect(settingsAudit.violations).toEqual([]);
     }
 
-    // Open KeyRotationModal and verify #rotate-ack target size in Advanced tab
+    // Open KeyRotationModal and verify raw-hex TechDetails summary and #rotate-ack target sizes
     await browser.setViewport({ width: 1280, height: 800 });
     await screen.getByTestId("open-key-rotation-btn").tap();
-    await screen.getByTestId("rotate-tab-advanced").tap();
+    await screen.getByText("Advanced: rotate to a raw public key").waitFor();
+    for (const viewport of VIEWPORTS) {
+      await browser.setViewport({ width: viewport.width, height: viewport.height });
+      const summarySize = await browser.evaluate(() => {
+        const summary = document.querySelector<HTMLElement>(
+          '[data-testid="rotate-raw-hex-details"] > summary',
+        );
+        const rect = summary?.getBoundingClientRect();
+        return {
+          width: rect?.width ?? 0,
+          height: rect?.height ?? 0,
+        };
+      });
+      expect(summarySize.width).toBeGreaterThanOrEqual(24);
+      expect(summarySize.height).toBeGreaterThanOrEqual(24);
+    }
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await screen.getByText("Advanced: rotate to a raw public key").tap();
     for (const viewport of VIEWPORTS) {
       await browser.setViewport({ width: viewport.width, height: viewport.height });
       const ackLabelSize = await browser.evaluate(() => {
