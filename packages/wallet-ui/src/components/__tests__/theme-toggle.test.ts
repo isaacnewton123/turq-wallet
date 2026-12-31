@@ -8,7 +8,7 @@ import {
   useTurqTheme,
   type TurqThemeStoreOptions,
 } from "../theme-toggle";
-import { setupFakeDom } from "../../testing/dom-shim";
+import { FakeElement, setupFakeDom } from "../../testing/dom-shim";
 
 const activeCleanups: Array<() => void> = [];
 
@@ -50,6 +50,46 @@ function createThemeDomStub(options: {
     ...Array.from({ length: options.extraMetaCount ?? 0 }, () => createMetaEl(false)),
   ];
 
+  interface FakeThemeColorMeta {
+    attrs: Map<string, string>;
+    getAttribute: (name: string) => string | null;
+    setAttribute: (name: string, value: string) => void;
+    removeAttribute: (name: string) => void;
+    remove: ReturnType<typeof vi.fn>;
+  }
+
+  const createThemeColorMeta = (initialAttrs: Record<string, string>): FakeThemeColorMeta => {
+    const attrs = new Map<string, string>(Object.entries(initialAttrs));
+    const el: FakeThemeColorMeta = {
+      attrs,
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, value: string) => {
+        attrs.set(name, value);
+      },
+      removeAttribute: (name: string) => {
+        attrs.delete(name);
+      },
+      remove: vi.fn(() => {
+        const idx = themeColorEls.indexOf(el);
+        if (idx >= 0) themeColorEls.splice(idx, 1);
+      }),
+    };
+    return el;
+  };
+
+  const themeColorEls: FakeThemeColorMeta[] = [
+    createThemeColorMeta({
+      name: "theme-color",
+      media: "(prefers-color-scheme: light)",
+      content: "#f5f7fa",
+    }),
+    createThemeColorMeta({
+      name: "theme-color",
+      media: "(prefers-color-scheme: dark)",
+      content: "#000000",
+    }),
+  ];
+
   const addEventListenerSpy = vi.fn((type: string, cb: (event: unknown) => void) => {
     if (!listeners.has(type)) listeners.set(type, new Set());
     listeners.get(type)?.add(cb);
@@ -59,8 +99,11 @@ function createThemeDomStub(options: {
   });
 
   const dom = setupFakeDom({
-    querySelectorAll: (selector: string) =>
-      selector === 'meta[name="color-scheme"]' ? [...metaEls] : [],
+    querySelectorAll: (selector: string) => {
+      if (selector === 'meta[name="color-scheme"]') return [...metaEls];
+      if (selector === 'meta[name="theme-color"]') return [...themeColorEls];
+      return [];
+    },
     windowOverrides: {
       localStorage: {
         getItem: (key: string) => store.get(key) ?? null,
@@ -89,6 +132,23 @@ function createThemeDomStub(options: {
       },
     },
   });
+  const originalAppendChild = dom.doc.head.appendChild.bind(dom.doc.head);
+  dom.doc.head.appendChild = ((child: Parameters<typeof originalAppendChild>[0]) => {
+    const appended = originalAppendChild(child);
+    if (
+      child instanceof FakeElement &&
+      child.tagName === "META" &&
+      child.getAttribute("name") === "theme-color"
+    ) {
+      const attrs: Record<string, string> = { name: "theme-color" };
+      const media = child.getAttribute("media");
+      const content = child.getAttribute("content");
+      if (media !== null) attrs.media = media;
+      if (content !== null) attrs.content = content;
+      themeColorEls.push(createThemeColorMeta(attrs));
+    }
+    return appended;
+  }) as typeof dom.doc.head.appendChild;
   activeCleanups.push(dom.cleanup);
 
   if (options.includeExtensionStorage ?? true) {
@@ -120,6 +180,12 @@ function createThemeDomStub(options: {
   return {
     getMetaContent: () => metaContent,
     metaEls,
+    themeColorEls,
+    getThemeColors: () =>
+      themeColorEls.map((el) => ({
+        media: el.getAttribute("media"),
+        content: el.getAttribute("content"),
+      })),
     setPrefersDark: (next: boolean) => {
       prefersDark = next;
       for (const cb of mediaListeners) cb();
@@ -146,17 +212,34 @@ describe("theme-toggle color-scheme synchronization", () => {
     vi.unstubAllGlobals();
   });
 
-  it("maps system, light, and dark preferences to <meta name='color-scheme'>", () => {
+  it("maps system, light, and dark preferences to <meta name='color-scheme'> and <meta name='theme-color'> without detaching head nodes", () => {
     const env = createThemeDomStub({ initialMeta: "light dark" });
+    const [firstThemeMeta, secondThemeMeta] = env.themeColorEls;
 
     applyColorScheme("dark");
     expect(env.getMetaContent()).toBe("dark");
+    expect(env.getThemeColors()).toEqual([
+      { media: null, content: "#000000" },
+      { media: "not all", content: "#000000" },
+    ]);
+    expect(firstThemeMeta.remove).not.toHaveBeenCalled();
+    expect(secondThemeMeta.remove).not.toHaveBeenCalled();
 
     applyColorScheme("light");
     expect(env.getMetaContent()).toBe("light");
+    expect(env.getThemeColors()).toEqual([
+      { media: null, content: "#f5f7fa" },
+      { media: "not all", content: "#f5f7fa" },
+    ]);
+    expect(firstThemeMeta.remove).not.toHaveBeenCalled();
+    expect(secondThemeMeta.remove).not.toHaveBeenCalled();
 
     applyColorScheme("system");
     expect(env.getMetaContent()).toBe("light dark");
+    expect(env.getThemeColors()).toEqual([
+      { media: "(prefers-color-scheme: light)", content: "#f5f7fa" },
+      { media: "(prefers-color-scheme: dark)", content: "#000000" },
+    ]);
   });
 
   it("removes duplicate <meta name='color-scheme'> tags when applying a color scheme", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownLeft, ArrowUpRight, ExternalLink, Send, X } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletData } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
@@ -9,6 +9,7 @@ import { AccessibleDialog } from "./accessible-dialog";
 import { CompactActionLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { TestnetBadge } from "./testnet-badge";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -39,6 +40,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
   const { activity } = useWalletData();
   const { openReceiveModal, announceNotice } = useWalletActions();
 
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
 
   const tokenActivity = useMemo(
@@ -51,6 +53,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
       modal={true}
       onClose={onClose}
       labelledBy="token-detail-title"
+      initialFocusRef={closeButtonRef}
       testId="token-detail-sheet"
       className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-md min-w-0 space-y-4 overflow-y-auto p-5 sm:w-[calc(100dvw-2rem)] sm:space-y-5 sm:p-7"
     >
@@ -69,10 +72,14 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
             >
               {meta.name}
             </h2>
-            <p className="text-xs text-muted">{meta.symbol} on Stellar Testnet</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <p className="text-xs text-muted">{meta.symbol} on Stellar</p>
+              <TestnetBadge data-testid="token-detail-testnet-badge" />
+            </div>
           </div>
         </div>
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={onClose}
           aria-label="Close token details"

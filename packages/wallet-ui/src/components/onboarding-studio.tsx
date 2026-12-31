@@ -396,7 +396,8 @@ export function OnboardingStudio() {
                 </div>
 
                 <p className="text-center text-xs text-muted">
-                  Encrypted on this device. Testnet fees are sponsored.
+                  Encrypted on this device. Practice mode uses free test tokens with no network
+                  fees.
                 </p>
               </div>
             )}
@@ -793,7 +794,7 @@ export function OnboardingStudio() {
                   <p className="mt-1 text-xs text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
                     {flow === "import"
                       ? "Your account and balances have been restored to this device."
-                      : "You can now receive tokens, try free Testnet XLM, and explore apps."}
+                      : "You can now receive tokens, try free Testnet XLM practice tokens, and explore apps."}
                   </p>
                 </div>
 

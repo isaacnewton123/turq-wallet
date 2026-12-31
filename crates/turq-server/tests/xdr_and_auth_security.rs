@@ -13,9 +13,7 @@ use stellar_xdr::{
     Hash, HostFunction, InvokeContractArgs, InvokeHostFunctionOp, LedgerFootprint, LedgerKey,
     LedgerKeyContractData, Limits, Memo, MuxedAccount, Operation, OperationBody, PaymentOp,
     Preconditions, PublicKey, RestoreFootprintOp, ScAddress, ScSymbol, ScVal, SequenceNumber,
-    SorobanAddressCredentials, SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
-    SorobanDelegateSignature, SorobanResources, SorobanTransactionData, SorobanTransactionDataExt,
+    SorobanCredentials, SorobanResources, SorobanTransactionData, SorobanTransactionDataExt,
     Transaction, TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
 };
 use turq_crypto::{
@@ -23,6 +21,10 @@ use turq_crypto::{
     verify_soroban_auth_payload, CryptoError, ADMIN_PROOF_DOMAIN, ML_DSA_65_SIG_LEN,
 };
 use turq_server::{
+    test_fixtures::{
+        contract_invocation, delegate_signature, delegate_signature_sc, sc_addr,
+        source_account_auth_entry, AuthEntryBuilder,
+    },
     tx_builder::{
         build_invoke_contract_envelope_b64, derive_sac_address, i128_to_scval,
         sign_soroban_auth_entries, strkey_to_sc_address,
@@ -98,28 +100,22 @@ fn cap0087_host_contract_verifies_tx_builder_signed_soroban_auth() {
             ScVal::Address(strkey_to_sc_address(g_source).expect("g addr")),
             i128_to_scval(10_000_000),
         ],
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: strkey_to_sc_address(&c_address).expect("c sc"),
-                nonce: 42,
-                signature_expiration_ledger: 999,
-                signature: ScVal::Void,
-            }),
-            root_invocation: SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                    contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).expect("sac"),
-                    function_name: ScSymbol("transfer".try_into().expect("sym")),
-                    args: vec![
-                        ScVal::Address(strkey_to_sc_address(&c_address).expect("c addr")),
-                        ScVal::Address(strkey_to_sc_address(g_source).expect("g addr")),
-                        i128_to_scval(10_000_000),
-                    ]
-                    .try_into()
-                    .expect("args"),
-                }),
-                sub_invocations: Default::default(),
-            },
-        }],
+        vec![AuthEntryBuilder::address_v2(
+            &c_address,
+            contract_invocation(
+                NATIVE_XLM_SAC_TESTNET,
+                "transfer",
+                vec![
+                    sc_addr(&c_address),
+                    sc_addr(g_source),
+                    i128_to_scval(10_000_000),
+                ],
+                vec![],
+            ),
+        )
+        .with_nonce(42)
+        .with_expiration_ledger(999)
+        .build()],
         100,
     )
     .expect("build envelope");
@@ -326,10 +322,12 @@ async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
         dummy_c,
         "transfer",
         vec![],
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::SourceAccount,
-            root_invocation: dummy_invocation(dummy_contract_sc.clone()),
-        }],
+        vec![source_account_auth_entry(contract_invocation(
+            dummy_c,
+            "transfer",
+            vec![],
+            vec![],
+        ))],
         100,
     )
     .expect("xdr");
@@ -338,34 +336,26 @@ async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
     assert_eq!(body["error"]["code"], "RELAYER_AUTH_FORBIDDEN");
 
     // 6. Address / AddressV2 / AddressWithDelegates referencing relayer G... (both primary and delegate!) rejected (403)
-    for bad_creds in [
-        SorobanCredentials::Address(SorobanAddressCredentials {
-            address: relayer_sc.clone(),
-            nonce: 1,
-            signature_expiration_ledger: 99,
-            signature: ScVal::Void,
-        }),
-        SorobanCredentials::AddressV2(SorobanAddressCredentials {
-            address: relayer_sc.clone(),
-            nonce: 1,
-            signature_expiration_ledger: 99,
-            signature: ScVal::Void,
-        }),
-        SorobanCredentials::AddressWithDelegates(SorobanAddressCredentialsWithDelegates {
-            address_credentials: SorobanAddressCredentials {
-                address: ScAddress::Contract(ContractId(Hash([2u8; 32]))),
-                nonce: 1,
-                signature_expiration_ledger: 99,
-                signature: ScVal::Void,
-            },
-            delegates: vec![SorobanDelegateSignature {
-                address: relayer_sc.clone(),
-                signature: ScVal::Void,
-                nested_delegates: Default::default(),
-            }]
-            .try_into()
-            .expect("delegates"),
-        }),
+    for bad_entry in [
+        AuthEntryBuilder::address_sc(
+            relayer_sc.clone(),
+            contract_invocation(dummy_c, "transfer", vec![], vec![]),
+        )
+        .with_expiration_ledger(99)
+        .build(),
+        AuthEntryBuilder::address_v2_sc(
+            relayer_sc.clone(),
+            contract_invocation(dummy_c, "transfer", vec![], vec![]),
+        )
+        .with_expiration_ledger(99)
+        .build(),
+        AuthEntryBuilder::address_with_delegates_sc(
+            ScAddress::Contract(ContractId(Hash([2u8; 32]))),
+            vec![delegate_signature_sc(relayer_sc.clone(), vec![])],
+            contract_invocation(dummy_c, "transfer", vec![], vec![]),
+        )
+        .with_expiration_ledger(99)
+        .build(),
     ] {
         let spoof_addr = build_invoke_contract_envelope_b64(
             "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
@@ -373,10 +363,7 @@ async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
             dummy_c,
             "transfer",
             vec![],
-            vec![SorobanAuthorizationEntry {
-                credentials: bad_creds,
-                root_invocation: dummy_invocation(dummy_contract_sc.clone()),
-            }],
+            vec![bad_entry],
             100,
         )
         .expect("xdr");
@@ -863,14 +850,12 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     let mut sub_ops = sub_tampered_env.tx.operations.to_vec();
     if let OperationBody::InvokeHostFunction(ref mut ihf) = sub_ops[0].body {
         let mut auths = ihf.auth.to_vec();
-        auths[0].root_invocation.sub_invocations = vec![SorobanAuthorizedInvocation {
-            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                contract_address: strkey_to_sc_address(&c_address).expect("wallet sc"),
-                function_name: ScSymbol("set_frozen".try_into().expect("sym")),
-                args: vec![ScVal::Bool(false)].try_into().expect("args"),
-            }),
-            sub_invocations: Default::default(),
-        }]
+        auths[0].root_invocation.sub_invocations = vec![contract_invocation(
+            &c_address,
+            "set_frozen",
+            vec![ScVal::Bool(false)],
+            vec![],
+        )]
         .try_into()
         .expect("subs");
         ihf.auth = auths.try_into().expect("auths");
@@ -1033,17 +1018,12 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
             ScVal::Address(strkey_to_sc_address(recipient).unwrap()),
             i128_to_scval(1_000),
         ],
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: strkey_to_sc_address(unregistered_c).unwrap(),
-                nonce: 1,
-                signature_expiration_ledger: 50_500,
-                signature: ScVal::Void,
-            }),
-            root_invocation: dummy_invocation(
-                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
-            ),
-        }],
+        vec![AuthEntryBuilder::address_v2(
+            unregistered_c,
+            contract_invocation(NATIVE_XLM_SAC_TESTNET, "transfer", vec![], vec![]),
+        )
+        .with_expiration_ledger(50_500)
+        .build()],
         100,
     )
     .expect("unreg base");
@@ -1111,34 +1091,17 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
         NATIVE_XLM_SAC_TESTNET,
         "transfer",
         vec![],
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressWithDelegates(
-                SorobanAddressCredentialsWithDelegates {
-                    address_credentials: SorobanAddressCredentials {
-                        address: strkey_to_sc_address(&c_address).unwrap(),
-                        nonce: 7,
-                        signature_expiration_ledger: 55_000,
-                        signature: ScVal::Void,
-                    },
-                    delegates: vec![SorobanDelegateSignature {
-                        address: strkey_to_sc_address(recipient).unwrap(),
-                        signature: ScVal::Void,
-                        nested_delegates: vec![SorobanDelegateSignature {
-                            address: relayer_sc,
-                            signature: ScVal::Void,
-                            nested_delegates: Default::default(),
-                        }]
-                        .try_into()
-                        .unwrap(),
-                    }]
-                    .try_into()
-                    .unwrap(),
-                },
-            ),
-            root_invocation: dummy_invocation(
-                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
-            ),
-        }],
+        vec![AuthEntryBuilder::address_with_delegates(
+            &c_address,
+            vec![delegate_signature(
+                recipient,
+                vec![delegate_signature_sc(relayer_sc, vec![])],
+            )],
+            contract_invocation(NATIVE_XLM_SAC_TESTNET, "transfer", vec![], vec![]),
+        )
+        .with_nonce(7)
+        .with_expiration_ledger(55_000)
+        .build()],
         100,
     )
     .expect("nested delegate xdr");
@@ -1533,17 +1496,6 @@ async fn prepare_tx_rejects_oversized_and_multi_vec_scval_payloads_before_rpc() 
         .expect("post multi vec");
     assert_eq!(resp_multi.status(), 400);
     assert_eq!(harness.stellar.simulate_tx_calls().await, sim_before);
-}
-
-fn dummy_invocation(contract_address: ScAddress) -> SorobanAuthorizedInvocation {
-    SorobanAuthorizedInvocation {
-        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-            contract_address,
-            function_name: ScSymbol("transfer".try_into().expect("sym")),
-            args: Default::default(),
-        }),
-        sub_invocations: Default::default(),
-    }
 }
 
 #[test]
@@ -2025,17 +1977,15 @@ async fn owner_pk_sync_fails_closed_on_rpc_error_and_prevents_rpc_amplification(
             ScVal::Address(strkey_to_sc_address(&relayer_g).unwrap()),
             i128_to_scval(100),
         ],
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: strkey_to_sc_address(&c_address).unwrap(),
-                nonce: 1,
-                signature_expiration_ledger: 55_000,
-                signature: ScVal::Bytes(stellar_xdr::ScBytes(vec![0xAA; 64].try_into().unwrap())),
-            }),
-            root_invocation: dummy_invocation(
-                strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
-            ),
-        }],
+        vec![AuthEntryBuilder::address_v2(
+            &c_address,
+            contract_invocation(NATIVE_XLM_SAC_TESTNET, "transfer", vec![], vec![]),
+        )
+        .with_expiration_ledger(55_000)
+        .with_signature(ScVal::Bytes(stellar_xdr::ScBytes(
+            vec![0xAA; 64].try_into().unwrap(),
+        )))
+        .build()],
         100,
     )
     .unwrap();

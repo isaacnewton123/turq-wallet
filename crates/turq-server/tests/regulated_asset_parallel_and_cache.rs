@@ -23,17 +23,16 @@ use axum::{
 use serde_json::json;
 use stellar_strkey::{Contract as StrkeyContract, Strkey};
 use stellar_xdr::{
-    ContractId, Hash, HostFunction, InvokeContractArgs, LedgerKey, Limits, OperationBody, ReadXdr,
-    ScAddress, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
-    SorobanTransactionData, TransactionEnvelope, WriteXdr,
+    ContractId, Hash, HostFunction, LedgerKey, Limits, OperationBody, ReadXdr, ScAddress, ScVal,
+    SorobanAuthorizationEntry, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
 use tokio::sync::{Barrier, Mutex};
 use turq_server::{
     auditor::ClassicAuditor,
     db::{AuthenticatedToken, NewScopedTokenParams},
     stellar_rpc::StellarRpcClient,
-    tx_builder::{i128_to_scval, sc_address_to_strkey, strkey_to_sc_address},
+    test_fixtures::{contract_invocation, invocation_from_args, sc_addr, AuthEntryBuilder},
+    tx_builder::{i128_to_scval, sc_address_to_strkey},
     AppState,
 };
 use turq_types::{
@@ -50,44 +49,6 @@ fn c_addr(seed: u16) -> String {
         .to_string()
         .as_str()
         .to_owned()
-}
-
-fn sc_addr(strkey: &str) -> ScVal {
-    ScVal::Address(strkey_to_sc_address(strkey).expect("valid strkey"))
-}
-
-fn make_invocation(
-    contract_id: &str,
-    method: &str,
-    args: Vec<ScVal>,
-    sub_invocations: Vec<SorobanAuthorizedInvocation>,
-) -> SorobanAuthorizedInvocation {
-    let ScAddress::Contract(cid) = strkey_to_sc_address(contract_id).expect("contract addr") else {
-        panic!("expected contract address");
-    };
-    SorobanAuthorizedInvocation {
-        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-            contract_address: ScAddress::Contract(cid),
-            function_name: ScSymbol(method.as_bytes().to_vec().try_into().unwrap()),
-            args: args.try_into().unwrap(),
-        }),
-        sub_invocations: sub_invocations.try_into().unwrap(),
-    }
-}
-
-fn make_auth_entry(
-    wallet_c: &str,
-    root_invocation: SorobanAuthorizedInvocation,
-) -> SorobanAuthorizationEntry {
-    SorobanAuthorizationEntry {
-        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
-            address: strkey_to_sc_address(wallet_c).expect("wallet addr"),
-            nonce: 1,
-            signature_expiration_ledger: 1200,
-            signature: ScVal::Void,
-        }),
-        root_invocation,
-    }
 }
 
 #[derive(Clone)]
@@ -270,18 +231,12 @@ async fn mock_rpc_handler(
             }
 
             let auth_entries = custom_auth.unwrap_or_else(|| {
-                vec![SorobanAuthorizationEntry {
-                    credentials: SorobanCredentials::Address(SorobanAddressCredentials {
-                        address: ScAddress::Contract(ContractId(Hash([80; 32]))),
-                        nonce: 1,
-                        signature_expiration_ledger: 1200,
-                        signature: ScVal::Void,
-                    }),
-                    root_invocation: SorobanAuthorizedInvocation {
-                        function: SorobanAuthorizedFunction::ContractFn(invoke.clone()),
-                        sub_invocations: Vec::new().try_into().unwrap(),
-                    },
-                }]
+                vec![AuthEntryBuilder::address_sc(
+                    ScAddress::Contract(ContractId(Hash([80; 32]))),
+                    invocation_from_args(invoke.clone(), vec![]),
+                )
+                .with_expiration_ledger(1200)
+                .build()]
             });
             let auth_b64: Vec<String> = auth_entries
                 .iter()
@@ -416,9 +371,9 @@ async fn propose_contract_call_overlaps_top_level_regulated_check_and_simulation
         // Recorded auth includes BOTH top-level transfer and a nested transfer on `nested_sac`.
         rpc.recorded_auth_by_method.insert(
             "transfer".to_owned(),
-            vec![make_auth_entry(
+            vec![AuthEntryBuilder::address(
                 &wallet,
-                make_invocation(
+                contract_invocation(
                     &top_sac,
                     "transfer",
                     vec![
@@ -426,7 +381,7 @@ async fn propose_contract_call_overlaps_top_level_regulated_check_and_simulation
                         sc_addr(&recipient),
                         i128_to_scval(10_000_000),
                     ],
-                    vec![make_invocation(
+                    vec![contract_invocation(
                         &nested_sac,
                         "transfer",
                         vec![
@@ -437,7 +392,9 @@ async fn propose_contract_call_overlaps_top_level_regulated_check_and_simulation
                         vec![],
                     )],
                 ),
-            )],
+            )
+            .with_expiration_ledger(1200)
+            .build()],
         );
         // 2-party barrier forces `is_sac_regulated_asset(top_sac)` and
         // `prepare_recording_proposal_with_auth(top_sac, "transfer")` to overlap;
@@ -536,9 +493,9 @@ async fn propose_contract_call_overlaps_top_level_regulated_check_and_simulation
         rpc.fail_non_admin_sim = false;
         rpc.recorded_auth_by_method.insert(
             "transfer".to_owned(),
-            vec![make_auth_entry(
+            vec![AuthEntryBuilder::address(
                 &wallet,
-                make_invocation(
+                contract_invocation(
                     NATIVE_XLM_SAC_TESTNET,
                     "transfer",
                     vec![
@@ -548,7 +505,9 @@ async fn propose_contract_call_overlaps_top_level_regulated_check_and_simulation
                     ],
                     vec![],
                 ),
-            )],
+            )
+            .with_expiration_ledger(1200)
+            .build()],
         );
     }
     let admin_calls_before = rpc_state.lock().await.total_admin_calls;
@@ -590,7 +549,7 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         rpc.default_admin_delay = Some(Duration::from_millis(80));
         let mut subs = Vec::new();
         for tok in &nested_tokens {
-            subs.push(make_invocation(
+            subs.push(contract_invocation(
                 tok,
                 "transfer",
                 vec![
@@ -602,7 +561,7 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
             ));
         }
         // Add a duplicate non-native token and native XLM to verify deduplication & filtering.
-        subs.push(make_invocation(
+        subs.push(contract_invocation(
             &nested_tokens[0],
             "transfer",
             vec![
@@ -612,7 +571,7 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
             ],
             vec![],
         ));
-        subs.push(make_invocation(
+        subs.push(contract_invocation(
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
             vec![
@@ -624,10 +583,12 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         ));
         rpc.recorded_auth_by_method.insert(
             "multi_swap".to_owned(),
-            vec![make_auth_entry(
+            vec![AuthEntryBuilder::address(
                 &wallet,
-                make_invocation(&router_c, "multi_swap", vec![sc_addr(&wallet)], subs),
-            )],
+                contract_invocation(&router_c, "multi_swap", vec![sc_addr(&wallet)], subs),
+            )
+            .with_expiration_ledger(1200)
+            .build()],
         );
     }
 
@@ -689,7 +650,7 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         );
         rpc.admin_delays
             .insert(fast_reg_token.clone(), Duration::from_millis(5));
-        let mut subs = vec![make_invocation(
+        let mut subs = vec![contract_invocation(
             &fast_reg_token,
             "transfer",
             vec![
@@ -701,7 +662,7 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         )];
         for tok in &slow_tokens {
             rpc.admin_delays.insert(tok.clone(), Duration::from_secs(5));
-            subs.push(make_invocation(
+            subs.push(contract_invocation(
                 tok,
                 "transfer",
                 vec![
@@ -714,10 +675,12 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         }
         rpc.recorded_auth_by_method.insert(
             "early_exit_swap".to_owned(),
-            vec![make_auth_entry(
+            vec![AuthEntryBuilder::address(
                 &wallet,
-                make_invocation(&router_c, "early_exit_swap", vec![sc_addr(&wallet)], subs),
-            )],
+                contract_invocation(&router_c, "early_exit_swap", vec![sc_addr(&wallet)], subs),
+            )
+            .with_expiration_ledger(1200)
+            .build()],
         );
     }
 
@@ -752,9 +715,9 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
         );
         rpc.recorded_auth_by_method.insert(
             "transfer".to_owned(),
-            vec![make_auth_entry(
+            vec![AuthEntryBuilder::address(
                 &wallet,
-                make_invocation(
+                contract_invocation(
                     &custom_token,
                     "transfer",
                     vec![
@@ -764,7 +727,9 @@ async fn propose_contract_call_probes_nested_contracts_concurrently_bounded_with
                     ],
                     vec![],
                 ),
-            )],
+            )
+            .with_expiration_ledger(1200)
+            .build()],
         );
     }
     let _ = state

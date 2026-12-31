@@ -18,6 +18,7 @@ import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
 import { SegmentedControl } from "../segmented-control";
+import { TestnetBadge } from "../testnet-badge";
 import { TokenDetailSheet } from "../token-detail-sheet";
 
 type HomeTab = "tokens" | "activity";
@@ -227,10 +228,10 @@ export function PortfolioView() {
           </span>
 
           <div className="flex items-center gap-1.5 @sm/wallet:gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-muted @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-              Testnet
-            </span>
+            <TestnetBadge
+              data-testid="portfolio-testnet-badge"
+              className="@sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs"
+            />
             <button
               type="button"
               onClick={() => void handleRefresh()}

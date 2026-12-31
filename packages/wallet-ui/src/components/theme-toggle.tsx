@@ -19,7 +19,10 @@ export interface TurqThemeStoreOptions {
 
 const THEME_STORAGE_KEY = "turq_theme";
 const THEME_CHANGE_EVENT = "turq-theme-change";
+const LIGHT_MEDIA_QUERY = "(prefers-color-scheme: light)";
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
+const LIGHT_THEME_COLOR = "#f5f7fa";
+const DARK_THEME_COLOR = "#000000";
 
 interface ResolvedThemeStoreOptions {
   storageKey: string;
@@ -76,7 +79,7 @@ function readMetaPreference(): TurqThemePreference {
   return "system";
 }
 
-export function applyColorScheme(pref: TurqThemePreference): void {
+function syncColorSchemeMeta(pref: TurqThemePreference): void {
   if (typeof document === "undefined") return;
   const content = pref === "system" ? "light dark" : pref;
   const metas =
@@ -105,6 +108,63 @@ export function applyColorScheme(pref: TurqThemePreference): void {
     meta.setAttribute("content", content);
     document.head.appendChild(meta);
   }
+}
+
+function syncThemeColorMeta(pref: TurqThemePreference): void {
+  if (typeof document === "undefined") return;
+  const existing =
+    typeof document.querySelectorAll === "function"
+      ? Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+      : [];
+
+  if (pref === "light" || pref === "dark") {
+    const color = pref === "dark" ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
+    const [first, ...rest] = existing;
+    if (first) {
+      first.removeAttribute("media");
+      first.setAttribute("content", color);
+      // Keep secondary tags attached (React/Next.js may own them in <head>)
+      // and disable them via `media="not all"` so only the pinned color matches.
+      for (const extra of rest) {
+        extra.setAttribute("media", "not all");
+        extra.setAttribute("content", color);
+      }
+      return;
+    }
+    if (document.head && typeof document.createElement === "function") {
+      const meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      meta.setAttribute("content", color);
+      document.head.appendChild(meta);
+    }
+    return;
+  }
+
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    [LIGHT_MEDIA_QUERY, LIGHT_THEME_COLOR],
+    [DARK_MEDIA_QUERY, DARK_THEME_COLOR],
+  ];
+  for (let i = pairs.length; i < existing.length; i += 1) {
+    existing[i]?.setAttribute("media", "not all");
+  }
+  pairs.forEach(([media, color], i) => {
+    const tag = existing[i];
+    if (tag) {
+      tag.setAttribute("media", media);
+      tag.setAttribute("content", color);
+    } else if (document.head && typeof document.createElement === "function") {
+      const meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      meta.setAttribute("media", media);
+      meta.setAttribute("content", color);
+      document.head.appendChild(meta);
+    }
+  });
+}
+
+export function applyColorScheme(pref: TurqThemePreference): void {
+  syncColorSchemeMeta(pref);
+  syncThemeColorMeta(pref);
 }
 
 function syncLocalStorage(pref: TurqThemePreference, storageKey: string): void {

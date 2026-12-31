@@ -6,23 +6,23 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import {
+  BRAND_LOGO_PRIMARY_ASSETS,
+  SHARED_APP_ICONS,
+  resolveWalletUiAssetPath,
+} from "@turq/wallet-ui/asset-manifest";
 
 const scriptsDir = import.meta.dirname;
 const webDir = path.resolve(scriptsDir, "..");
-const walletUiAssetsDir = path.resolve(webDir, "../../packages/wallet-ui/assets");
 
 const ASSET_MAPPINGS = [
+  ...BRAND_LOGO_PRIMARY_ASSETS.map((asset) => ({
+    src: resolveWalletUiAssetPath(asset.path),
+    dest: path.join(webDir, "public", asset.path),
+  })),
   {
-    src: path.join(walletUiAssetsDir, "brand/dark-mode-logo.png"),
-    dest: path.join(webDir, "public/brand/dark-mode-logo.png"),
-  },
-  {
-    src: path.join(walletUiAssetsDir, "brand/light-mode-logo.png"),
-    dest: path.join(webDir, "public/brand/light-mode-logo.png"),
-  },
-  {
-    src: path.join(walletUiAssetsDir, "icons/apple-icon.png"),
-    dest: path.join(webDir, "src/app/apple-icon.png"),
+    src: resolveWalletUiAssetPath(SHARED_APP_ICONS.appleIcon.path),
+    dest: path.join(webDir, "src/app", SHARED_APP_ICONS.appleIcon.publicPath),
   },
 ];
 

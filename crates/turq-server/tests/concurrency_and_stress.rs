@@ -13,6 +13,7 @@ use rmcp::{model::CallToolRequestParams, ServiceExt};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 use turq_server::{
+    test_fixtures::{contract_invocation, sc_addr, AuthEntryBuilder},
     tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
     AppState,
 };
@@ -1627,56 +1628,32 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
         .await
         .unwrap();
 
-    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
-    let other_sc = strkey_to_sc_address(&recipient).unwrap();
-    let make_recorded_auth = |method: &str, transfer_stroops: i128| {
-        vec![stellar_xdr::SorobanAuthorizationEntry {
-            credentials: stellar_xdr::SorobanCredentials::AddressV2(
-                stellar_xdr::SorobanAddressCredentials {
-                    address: wallet_sc.clone(),
-                    nonce: 777,
-                    signature_expiration_ledger: 60_000,
-                    signature: stellar_xdr::ScVal::Void,
-                },
-            ),
-            root_invocation: stellar_xdr::SorobanAuthorizedInvocation {
-                function: stellar_xdr::SorobanAuthorizedFunction::ContractFn(
-                    stellar_xdr::InvokeContractArgs {
-                        contract_address: strkey_to_sc_address(&router_contract).unwrap(),
-                        function_name: stellar_xdr::ScSymbol(method.try_into().unwrap()),
-                        args: vec![stellar_xdr::ScVal::Address(wallet_sc.clone())]
-                            .try_into()
-                            .unwrap(),
-                    },
-                ),
-                sub_invocations: vec![stellar_xdr::SorobanAuthorizedInvocation {
-                    function: stellar_xdr::SorobanAuthorizedFunction::ContractFn(
-                        stellar_xdr::InvokeContractArgs {
-                            contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
-                            function_name: stellar_xdr::ScSymbol("transfer".try_into().unwrap()),
-                            args: vec![
-                                stellar_xdr::ScVal::Address(wallet_sc.clone()),
-                                stellar_xdr::ScVal::Address(other_sc.clone()),
-                                i128_to_scval(transfer_stroops),
-                            ]
-                            .try_into()
-                            .unwrap(),
-                        },
-                    ),
-                    sub_invocations: Vec::new().try_into().unwrap(),
-                }]
-                .try_into()
-                .unwrap(),
-            },
-        }]
-    };
-
     harness
         .stellar
         .set_custom_recorded_auth(
             &router_contract,
             "swap_80m",
-            make_recorded_auth("swap_80m", 80_000_000),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_80m",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&recipient),
+                            i128_to_scval(80_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(777)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     harness
@@ -1684,7 +1661,27 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
         .set_custom_recorded_auth(
             &router_contract,
             "swap_70m",
-            make_recorded_auth("swap_70m", 70_000_000),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_70m",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&recipient),
+                            i128_to_scval(70_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(777)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
 

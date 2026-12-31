@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  BrandLogoPicture,
   CompactTextButton,
   CompactTextLink,
   CopyButton,
@@ -16,6 +17,7 @@ import {
   SegmentedControl,
   SkipLink,
   StatusMessage,
+  TestnetBadge,
   bindPopoverFallbackPositioning,
   fluidButtonClassName,
   getToggleButtonProps,
@@ -462,31 +464,15 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
         <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            {(() => {
-              const logoBase =
-                theme === "dark" ? "/brand/dark-mode-logo" : "/brand/light-mode-logo";
-              return (
-                <picture className="shrink-0">
-                  <source
-                    type="image/avif"
-                    srcSet={`${logoBase}-64.avif 1x, ${logoBase}-128.avif 2x`}
-                  />
-                  <source
-                    type="image/webp"
-                    srcSet={`${logoBase}-64.webp 1x, ${logoBase}-128.webp 2x`}
-                  />
-                  <img
-                    src={`${logoBase}.png`}
-                    srcSet={`${logoBase}-64.png 1x, ${logoBase}.png 2x`}
-                    alt="TurqPulse"
-                    width={28}
-                    height={28}
-                    fetchPriority="high"
-                    className="h-7 w-7 shrink-0 object-contain"
-                  />
-                </picture>
-              );
-            })()}
+            <BrandLogoPicture
+              src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
+              alt="TurqPulse"
+              width={28}
+              height={28}
+              fetchPriority="high"
+              pictureClassName="shrink-0"
+              className="h-7 w-7 shrink-0 object-contain"
+            />
             <span className="truncate text-sm font-semibold text-ink">TurqPulse</span>
           </div>
 
@@ -631,9 +617,12 @@ export default function App() {
           <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-display-md">
             Save XLM and USDC on Stellar Testnet.
           </h1>
-          <p className="text-sm text-muted">
-            Deposit and withdraw test funds anytime with Turq Wallet.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <TestnetBadge tone="accent" data-testid="pulse-testnet-badge" />
+            <p className="text-sm text-muted">
+              Deposit and withdraw test funds anytime with Turq Wallet.
+            </p>
+          </div>
         </div>
 
         <StatusMessage
