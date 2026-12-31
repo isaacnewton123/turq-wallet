@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod db_fixtures;
+
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
