@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
+import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -36,6 +37,7 @@ export function SendSignView() {
   const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
   >();
+  const tokenSearchRef = useRef<HTMLInputElement>(null);
   const customSacRef = useRef<HTMLInputElement>(null);
   const recipientRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -108,16 +110,29 @@ export function SendSignView() {
     return set;
   }, [approvals]);
 
+  const isStepForm = activeChoice !== null;
+  const { arm: armStepFocus } = useFocusTransition({
+    transitionKey: isStepForm,
+    requireArmed: true,
+    resolveTarget: (nextIsStepForm) => {
+      if (!nextIsStepForm) {
+        return tokenSearchRef.current;
+      }
+      return activeChoice === "custom" ? customSacRef.current : recipientRef.current;
+    },
+  });
+
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
-  const isStepForm = activeChoice !== null;
 
   const handleSelectKnownToken = (sac: string) => {
+    armStepFocus();
     setSelectedChoice(sac);
   };
 
   const handleSelectCustomToken = (prefillSac?: string) => {
+    armStepFocus();
     if (prefillSac !== undefined) {
       setCustomAssetSac(prefillSac);
     }
@@ -125,6 +140,7 @@ export function SendSignView() {
   };
 
   const handleBackToTokens = () => {
+    armStepFocus();
     clearAllErrors();
     setSelectedChoice(null);
     setDidClearInitialAsset(true);
@@ -228,6 +244,7 @@ export function SendSignView() {
               Search tokens
             </label>
             <input
+              ref={tokenSearchRef}
               id="send-token-search"
               name="tokenSearch"
               data-testid="send-token-search"

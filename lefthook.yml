@@ -46,6 +46,8 @@ pre-commit:
     ci-path-filters:
       glob:
         - ".github/workflows/ci.yml"
+        - ".github/workflows/release.yml"
+        - ".github/workflows/reusable-rust-build.yml"
         - "lefthook.yml"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-api-docs-parity.mjs"

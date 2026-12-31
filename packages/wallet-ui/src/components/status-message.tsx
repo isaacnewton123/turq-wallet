@@ -2,13 +2,21 @@
 
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 
+export type StatusMessagePoliteness = "polite" | "assertive";
+
 export interface StatusMessageProps extends HTMLAttributes<HTMLDivElement> {
   /**
-   * Status message content to announce politely. Passing `null`, `undefined`,
+   * Status message content to announce. Passing `null`, `undefined`,
    * a boolean, or an empty/whitespace-only string clears the message while
    * keeping the outer live region mounted with zero visible box chrome.
    */
   children?: ReactNode;
+  /**
+   * Live region politeness level (default `"polite"`). `"assertive"` renders
+   * `role="alert"` with `aria-live="assertive"` for urgent errors; `"polite"`
+   * renders `role="status"` with `aria-live="polite"`.
+   */
+  politeness?: StatusMessagePoliteness;
   /**
    * Optional debounce delay in milliseconds before updating the live region
    * content (default `0`; recommended `300` for live search filters).
@@ -38,11 +46,13 @@ function isEmptyStatusContent(content: ReactNode): boolean {
 export function StatusMessage({
   children,
   className,
+  politeness = "polite",
   debounceMs = 0,
   messageKey,
   ...rest
 }: StatusMessageProps) {
   const isEmpty = isEmptyStatusContent(children);
+  const isAssertive = politeness === "assertive";
   const effectiveDebounceMs = Number.isFinite(debounceMs) && debounceMs > 0 ? debounceMs : 0;
   const effectiveKey = messageKey !== undefined ? messageKey : children;
 
@@ -91,8 +101,8 @@ export function StatusMessage({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={isAssertive ? "alert" : "status"}
+      aria-live={isAssertive ? "assertive" : "polite"}
       aria-atomic="true"
       className={hasVisibleContent ? className : "sr-only"}
       {...rest}

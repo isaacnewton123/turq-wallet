@@ -47,7 +47,11 @@ export {
   type StatusBannerProps,
   type StatusBannerTone,
 } from "./components/status-banner";
-export { StatusMessage, type StatusMessageProps } from "./components/status-message";
+export {
+  StatusMessage,
+  type StatusMessagePoliteness,
+  type StatusMessageProps,
+} from "./components/status-message";
 
 export {
   buildTabId,
@@ -64,6 +68,14 @@ export {
 } from "./lib/a11y-controls";
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
+
+export {
+  useFocusTransition,
+  type FocusTransitionKey,
+  type FocusTransitionTarget,
+  type UseFocusTransitionOptions,
+  type UseFocusTransitionResult,
+} from "./lib/use-focus-transition";
 
 export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
 

@@ -241,4 +241,111 @@ describe("turqApi approval read auth and SSE client", () => {
     expect((caughtAbort as Error).cause).toBe(rawAbortCause);
     expect(formatActionableError(caughtAbort)).toMatch(/cancelled/i);
   });
+
+  it("forwards caller AbortSignal composed with timeout signal across all five read-only methods", async () => {
+    const capturedSignals: Array<AbortSignal | null | undefined> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      capturedSignals.push(init?.signal);
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/dapps")) {
+        return new Response(JSON.stringify({ dapps: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/api/v1/tokens/")) {
+        return new Response(JSON.stringify({ tokens: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const signProof: AdminProofSigner = async () => ({
+      address: "C1",
+      timestamp: 1_700_000_000,
+      nonce: "nonce_sig",
+      signatureHex: "aa".repeat(16),
+    });
+
+    const controllers = [
+      new AbortController(),
+      new AbortController(),
+      new AbortController(),
+      new AbortController(),
+      new AbortController(),
+    ];
+
+    await turqApi.auditClassicAccount("G1", controllers[0]!.signal);
+    await turqApi.listDapps("defi", controllers[1]!.signal);
+    await turqApi.listTokens("C1", signProof, controllers[2]!.signal);
+    await turqApi.getApprovalItem("apr_1", signProof, controllers[3]!.signal);
+    await turqApi.getPairingSession("pair_1", controllers[4]!.signal);
+
+    expect(capturedSignals).toHaveLength(5);
+    for (let i = 0; i < controllers.length; i += 1) {
+      const fetchSignal = capturedSignals[i];
+      const caller = controllers[i]!;
+      expect(fetchSignal).toBeInstanceOf(AbortSignal);
+      expect(fetchSignal).not.toBe(caller.signal);
+      expect(fetchSignal?.aborted).toBe(false);
+      caller.abort();
+      expect(fetchSignal?.aborted).toBe(true);
+    }
+  });
+
+  it("aborts listTokens and getApprovalItem before or during signProof without calling fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    // 1. Pre-aborted signal rejects immediately before signProof
+    const preAborted = new AbortController();
+    preAborted.abort("already-gone");
+    const preSignProof = vi.fn<AdminProofSigner>();
+
+    await expect(turqApi.listTokens("C1", preSignProof, preAborted.signal)).rejects.toSatisfy(
+      (err: unknown) => isAbortError(err) && !isTimeoutError(err),
+    );
+    await expect(
+      turqApi.getApprovalItem("apr_1", preSignProof, preAborted.signal),
+    ).rejects.toSatisfy((err: unknown) => isAbortError(err) && !isTimeoutError(err));
+    expect(preSignProof).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 2. Signal aborted while signProof is pending rejects with AbortError and makes zero fetch calls
+    const listController = new AbortController();
+    const listSignProof: AdminProofSigner = async () => {
+      listController.abort("unmounted-during-sign");
+      return {
+        address: "C1",
+        timestamp: 1_700_000_001,
+        nonce: "nonce_1",
+        signatureHex: "bb".repeat(16),
+      };
+    };
+
+    await expect(turqApi.listTokens("C1", listSignProof, listController.signal)).rejects.toSatisfy(
+      (err: unknown) => isAbortError(err) && !isTimeoutError(err),
+    );
+
+    const itemController = new AbortController();
+    const itemSignProof: AdminProofSigner = async () => {
+      itemController.abort("unmounted-during-sign");
+      return {
+        address: "C1",
+        timestamp: 1_700_000_002,
+        nonce: "nonce_2",
+        signatureHex: "cc".repeat(16),
+      };
+    };
+
+    await expect(
+      turqApi.getApprovalItem("apr_2", itemSignProof, itemController.signal),
+    ).rejects.toSatisfy((err: unknown) => isAbortError(err) && !isTimeoutError(err));
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

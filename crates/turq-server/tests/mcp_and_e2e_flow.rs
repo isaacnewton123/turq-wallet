@@ -617,14 +617,15 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
     .unwrap();
     assert_eq!(revoke_resp.status(), 200);
 
-    let revoked_call = client
+    let revoked_err = client
         .call_tool(CallToolRequestParams::new("turq_get_wallet_overview"))
         .await
-        .unwrap();
-    assert_eq!(revoked_call.is_error, Some(true));
-    let revoked_err: McpErrorPayload =
-        serde_json::from_value(revoked_call.structured_content.unwrap()).unwrap();
-    assert_eq!(revoked_err.error_code, McpErrorCode::TokenRevoked);
+        .expect_err("revoked token must be rejected at HTTP /mcp middleware");
+    let revoked_err_text = revoked_err.to_string();
+    assert!(
+        revoked_err_text.contains("401") && revoked_err_text.contains("TOKEN_REVOKED"),
+        "expected HTTP 401 TOKEN_REVOKED rejection, got: {revoked_err_text}"
+    );
 
     let _ = client.cancel().await;
 }
@@ -1572,6 +1573,409 @@ async fn mcp_sep41_contract_call_enforces_recipient_allowlist_over_streamable_ht
     assert_eq!(rec.recipient.as_deref(), Some(allowed_g.as_str()));
 
     let _ = client.cancel().await;
+}
+
+fn mcp_initialize_payload() -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "probe", "version": "0.0.1" }
+        }
+    })
+    .to_string()
+}
+
+async fn create_test_scoped_token(
+    harness: &common::TestHarness,
+    kp: &turq_crypto::TurqKeypair,
+    c_address: &str,
+    label: &str,
+) -> (String, String) {
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": c_address,
+        "label": label,
+        "scopes": ["read:balances", "read:policy"],
+        "per_tx_limit_stroops": "10000000",
+        "daily_limit_stroops": "100000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_resp: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(kp, c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    (
+        tok_resp["token"]["token_id"].as_str().unwrap().to_owned(),
+        tok_resp["raw_token"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test]
+async fn mcp_http_enforces_auth_body_limit_rate_limit_and_cors_preflight() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.mcp_ip_hourly_limit = 6;
+        cfg.mcp_global_hourly_limit = 20;
+    })
+    .await;
+
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = deploy["c_address"].as_str().unwrap().to_owned();
+
+    let (token_id, raw_token) =
+        create_test_scoped_token(&harness, &kp, &c_address, "HTTP Guard Agent").await;
+    let (expired_token_id, expired_raw_token) =
+        create_test_scoped_token(&harness, &kp, &c_address, "Expired Agent").await;
+    sqlx::query("UPDATE scoped_tokens SET expires_at = ? WHERE token_id = ?")
+        .bind("2000-01-01T00:00:00Z")
+        .bind(&expired_token_id)
+        .execute(harness.state.db.pool())
+        .await
+        .unwrap();
+
+    let mcp_url = format!("{}/mcp", harness.base_url);
+    let init_payload = mcp_initialize_payload();
+
+    // 1. CORS preflight OPTIONS /mcp succeeds without Authorization header.
+    let preflight = harness
+        .http
+        .request(reqwest::Method::OPTIONS, &mcp_url)
+        .header("Origin", "http://localhost:3000")
+        .header("Access-Control-Request-Method", "POST")
+        .header(
+            "Access-Control-Request-Headers",
+            "authorization, content-type",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(preflight.status(), 200);
+    assert_eq!(
+        preflight
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("http://localhost:3000")
+    );
+
+    // 2. Oversized POST /mcp (> 256 KiB) returns 413 Payload Too Large (even with valid bearer).
+    let oversized_padding = "a".repeat(300 * 1024);
+    let oversized_payload = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": oversized_padding, "version": "0.0.1" }
+        }
+    })
+    .to_string();
+    let oversized_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_token}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(oversized_payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(oversized_resp.status(), 413);
+
+    // 3. Unauthenticated POST /mcp initialize returns 401 Unauthorized (request #1 of 6).
+    let unauth_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth_resp.status(), 401);
+    assert!(unauth_resp.headers().get("mcp-session-id").is_none());
+    let unauth_json: Value = unauth_resp.json().await.unwrap();
+    assert_eq!(unauth_json["error"]["code"], "UNAUTHORIZED");
+
+    // 4. Invalid bearer token returns 401 Unauthorized (request #2 of 6).
+    let invalid_resp = harness
+        .http
+        .post(&mcp_url)
+        .header(
+            "Authorization",
+            "Bearer turq_tok_00000000000000000000000000",
+        )
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid_resp.status(), 401);
+    assert!(invalid_resp.headers().get("mcp-session-id").is_none());
+
+    // 5. Expired bearer token returns 401 TOKEN_EXPIRED (request #3 of 6).
+    let expired_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {expired_raw_token}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(expired_resp.status(), 401);
+    assert!(expired_resp.headers().get("mcp-session-id").is_none());
+    let expired_json: Value = expired_resp.json().await.unwrap();
+    assert_eq!(expired_json["error"]["code"], "TOKEN_EXPIRED");
+
+    // 6. Revoked bearer token returns 401 TOKEN_REVOKED (request #4 of 6).
+    let revoke_resp = apply_headers(
+        harness
+            .http
+            .delete(format!("{}/api/v1/tokens/{token_id}", harness.base_url)),
+        sign_admin_headers(
+            &kp,
+            &c_address,
+            "DELETE",
+            &format!("/api/v1/tokens/{token_id}"),
+            &[],
+        ),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(revoke_resp.status(), 200);
+
+    let revoked_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_token}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoked_resp.status(), 401);
+    assert!(revoked_resp.headers().get("mcp-session-id").is_none());
+    let revoked_json: Value = revoked_resp.json().await.unwrap();
+    assert_eq!(revoked_json["error"]["code"], "TOKEN_REVOKED");
+
+    // 7. Exhaust remaining per-IP /mcp rate limit (requests #5 and #6), then verify #7 returns 429.
+    for _ in 0..2 {
+        let resp = harness
+            .http
+            .post(&mcp_url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .body(init_payload.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401);
+    }
+
+    let rate_limited = harness
+        .http
+        .post(&mcp_url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rate_limited.status(), 429);
+    assert!(rate_limited.headers().get("retry-after").is_some());
+}
+
+#[tokio::test]
+async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots() {
+    let harness = spawn_test_server(|cfg| {
+        cfg.mcp_max_sessions_per_token = 2;
+        cfg.mcp_max_sessions_global = 3;
+        cfg.mcp_session_keep_alive_secs = 2;
+    })
+    .await;
+
+    let kp = generate_test_keypair();
+    let pk_hex = hex::encode(kp.public_key_bytes());
+    let deploy: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = deploy["c_address"].as_str().unwrap().to_owned();
+
+    let (_tok1_id, raw_tok1) =
+        create_test_scoped_token(&harness, &kp, &c_address, "Session Cap Agent 1").await;
+    let (_tok2_id, raw_tok2) =
+        create_test_scoped_token(&harness, &kp, &c_address, "Session Cap Agent 2").await;
+
+    let mcp_url = format!("{}/mcp", harness.base_url);
+    let init_payload = mcp_initialize_payload();
+
+    // Open 2 sessions with token 1 (hits per-token cap = 2).
+    let mut tok1_sessions = Vec::new();
+    for _ in 0..2 {
+        let resp = harness
+            .http
+            .post(&mcp_url)
+            .header("Authorization", format!("Bearer {raw_tok1}"))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .body(init_payload.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        let sid = resp
+            .headers()
+            .get("mcp-session-id")
+            .expect("mcp-session-id header")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        tok1_sessions.push(sid);
+    }
+
+    // 3rd concurrent session for token 1 is rejected with 429 Too Many Requests.
+    let tok1_over_cap = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok1}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tok1_over_cap.status(), 429);
+    assert!(tok1_over_cap.headers().get("retry-after").is_some());
+
+    // Cross-token use of token 1's session ID with token 2 is rejected with 401 Unauthorized.
+    let hijack_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok2}"))
+        .header("Mcp-Session-Id", &tok1_sessions[0])
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(hijack_resp.status(), 401);
+
+    // Token 2 can open 1 session (reaching global cap = 3).
+    let tok2_resp = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok2}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tok2_resp.status(), 200);
+    let tok2_sid = tok2_resp
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+
+    // 2nd session for token 2 hits global cap (3) -> 503 Service Unavailable.
+    let global_over_cap = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok2}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(global_over_cap.status(), 503);
+    assert!(global_over_cap.headers().get("retry-after").is_some());
+
+    // Closing one of token 1's sessions via DELETE /mcp immediately releases its slot.
+    let delete_resp = harness
+        .http
+        .delete(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok1}"))
+        .header("Mcp-Session-Id", &tok1_sessions[0])
+        .send()
+        .await
+        .unwrap();
+    assert!(delete_resp.status().is_success());
+
+    // Now token 2 can open its 2nd session cleanly.
+    let tok2_second = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok2}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tok2_second.status(), 200);
+
+    // Wait past the 2-second idle keep-alive timeout so all idle sessions expire and release slots.
+    tokio::time::sleep(std::time::Duration::from_millis(2_400)).await;
+
+    // After idle expiry, token 1 can open a fresh session even without explicit DELETEs.
+    let post_expiry = harness
+        .http
+        .post(&mcp_url)
+        .header("Authorization", format!("Bearer {raw_tok1}"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .body(init_payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(post_expiry.status(), 200);
+
+    // Silence unused warning if tok2_sid wasn't explicitly deleted before idle expiry.
+    assert!(!tok2_sid.is_empty());
 }
 
 fn to_obj(v: Value) -> JsonObject {

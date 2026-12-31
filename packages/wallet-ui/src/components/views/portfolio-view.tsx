@@ -287,8 +287,8 @@ export function PortfolioView() {
         <SegmentedControl
           variant="tabs"
           ariaLabel="Wallet items"
-          className="inline-flex w-full gap-1 rounded-full p-1"
-          itemClassName="flex-1 px-3 py-1.5 text-xs font-semibold @sm/wallet:px-3.5"
+          className="inline-flex w-full flex-nowrap gap-1 overflow-x-auto rounded-full p-1"
+          itemClassName="flex-1 shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold @sm/wallet:px-3.5"
           items={[
             {
               value: "tokens",
@@ -309,12 +309,12 @@ export function PortfolioView() {
 
         <div className="min-w-0">
           <div
-            {...walletTabs.getTabPanelProps("tokens")}
-            hidden={homeTab !== "tokens"}
-            className="divide-y divide-hairline"
+            {...walletTabs.getTabPanelProps("tokens", {
+              hasFocusableContent: balances.length > 0,
+            })}
           >
-            {homeTab === "tokens" &&
-              balances.map((entry) => {
+            <div className="divide-y divide-hairline">
+              {balances.map((entry) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
                   <button
@@ -352,89 +352,92 @@ export function PortfolioView() {
                   </button>
                 );
               })}
+            </div>
           </div>
 
-          <div {...walletTabs.getTabPanelProps("activity")} hidden={homeTab !== "activity"}>
-            {homeTab === "activity" &&
-              (activityRows.length === 0 ? (
-                <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
-                  <p className="text-xs font-semibold text-ink">No activity yet</p>
-                  <p className="text-xs text-muted">
-                    Your transfers, faucet drips, and AI approvals appear here.
-                  </p>
-                </div>
-              ) : (
-                <ul className="list-none m-0 p-0 divide-y divide-hairline">
-                  {activityRows.map((row, idx) => {
-                    const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
-                    const prefix =
-                      row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
-                    const formattedDate = formatActivityDate(row.created_at);
-                    return (
-                      <li
-                        key={row.id}
-                        data-testid="activity-row"
-                        className={`flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5${
-                          idx >= EAGER_ACTIVITY_ROW_COUNT ? " turq-deferred-row" : ""
-                        }`}
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
-                          <div
-                            aria-hidden="true"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary @sm/wallet:h-9 @sm/wallet:w-9"
-                          >
-                            {row.direction === "in" ? (
-                              <ArrowDownLeft className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
-                            ) : row.direction === "self" ? (
-                              <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
-                            ) : (
-                              <ArrowUpRight className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+          <div
+            {...walletTabs.getTabPanelProps("activity", {
+              hasFocusableContent: activityRows.some((row) => Boolean(row.tx_hash)),
+            })}
+          >
+            {activityRows.length === 0 ? (
+              <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
+                <p className="text-xs font-semibold text-ink">No activity yet</p>
+                <p className="text-xs text-muted">
+                  Your transfers, faucet drips, and AI approvals appear here.
+                </p>
+              </div>
+            ) : (
+              <ul className="list-none m-0 p-0 divide-y divide-hairline">
+                {activityRows.map((row, idx) => {
+                  const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
+                  const prefix = row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
+                  const formattedDate = formatActivityDate(row.created_at);
+                  return (
+                    <li
+                      key={row.id}
+                      data-testid="activity-row"
+                      className={`flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5${
+                        idx >= EAGER_ACTIVITY_ROW_COUNT ? " turq-deferred-row" : ""
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
+                        <div
+                          aria-hidden="true"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary @sm/wallet:h-9 @sm/wallet:w-9"
+                        >
+                          {row.direction === "in" ? (
+                            <ArrowDownLeft className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                          ) : row.direction === "self" ? (
+                            <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                          ) : (
+                            <ArrowUpRight className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium text-ink @sm/wallet:text-sm">
+                            {row.summary}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
+                            <span>{sourceLabel(row.source)}</span>
+                            {formattedDate && (
+                              <time dateTime={row.created_at}>{formattedDate}</time>
+                            )}
+                            {row.tx_hash && (
+                              <a
+                                href={services.stroops.stellarExpertTxUrl(row.tx_hash)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                              >
+                                Receipt
+                                <span className="sr-only"> for {row.summary}</span>
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              </a>
                             )}
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-ink @sm/wallet:text-sm">
-                              {row.summary}
-                            </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
-                              <span>{sourceLabel(row.source)}</span>
-                              {formattedDate && (
-                                <time dateTime={row.created_at}>{formattedDate}</time>
-                              )}
-                              {row.tx_hash && (
-                                <a
-                                  href={services.stroops.stellarExpertTxUrl(row.tx_hash)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                                >
-                                  Receipt
-                                  <span className="sr-only"> for {row.summary}</span>
-                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                </a>
-                              )}
-                            </div>
-                          </div>
                         </div>
+                      </div>
 
-                        <div className="shrink-0 text-right">
-                          {hasAmount && (
-                            <p className="text-xs font-semibold tabular-nums text-ink @sm/wallet:text-sm">
-                              {prefix}
-                              {services.stroops.formatFriendlyAmount(row.amount_stroops)}
-                              {row.symbol ? ` ${row.symbol}` : ""}
-                            </p>
-                          )}
-                          <p
-                            className={`text-2xs font-semibold @sm/wallet:text-caption ${statusTextStyle(row.status)}`}
-                          >
-                            {services.stroops.friendlyApprovalStatus(row.status)}
+                      <div className="shrink-0 text-right">
+                        {hasAmount && (
+                          <p className="text-xs font-semibold tabular-nums text-ink @sm/wallet:text-sm">
+                            {prefix}
+                            {services.stroops.formatFriendlyAmount(row.amount_stroops)}
+                            {row.symbol ? ` ${row.symbol}` : ""}
                           </p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ))}
+                        )}
+                        <p
+                          className={`text-2xs font-semibold @sm/wallet:text-caption ${statusTextStyle(row.status)}`}
+                        >
+                          {services.stroops.friendlyApprovalStatus(row.status)}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
       </section>

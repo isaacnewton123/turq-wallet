@@ -6,7 +6,7 @@
 
 ## 1. Visual Identity
 
-Turq (_Turing + Quantum_) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../brand/dark-mode-logo.png`](../brand/dark-mode-logo.png). The app defaults to the **`system`** theme preference via CSS `color-scheme: light dark` and `light-dark()` palette tokens (`packages/wallet-ui/src/styles/base.css`, `packages/wallet-ui/src/components/theme-toggle.tsx`), automatically following OS appearance while supporting explicit deep-slate **dark** and porcelain **light** overrides via `<meta name="color-scheme">`.
+Turq (_Turing + Quantum_) pairs everyday wallet ergonomics with a calm, high-contrast layout inspired by the geometric lattice mark in [`../packages/wallet-ui/assets/brand/dark-mode-logo.png`](../packages/wallet-ui/assets/brand/dark-mode-logo.png). The app defaults to the **`system`** theme preference via CSS `color-scheme: light dark` and `light-dark()` palette tokens (`packages/wallet-ui/src/styles/base.css`, `packages/wallet-ui/src/components/theme-toggle.tsx`), automatically following OS appearance while supporting explicit deep-slate **dark** and porcelain **light** overrides via `<meta name="color-scheme">`.
 
 ### Color Palette Tokens (`packages/wallet-ui/src/styles/base.css`)
 

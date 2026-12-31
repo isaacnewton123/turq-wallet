@@ -16,9 +16,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  STELLAR_CLI_VERSION: "30.1.0"
-  STELLAR_CLI_SHA256: "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
-  WASM_PACK_VERSION: "0.15.2"
   ACTIONLINT_VERSION: "1.7.12"
   ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 
@@ -179,6 +176,9 @@ jobs:
                   shared_e2e_mock=true
                   web=true
                   ;;
+                scripts/turq-server-harness.mjs|scripts/turq-server-harness.d.ts)
+                  shared_e2e_mock=true
+                  ;;
                 apps/web/*)
                   web=true
                   ;;
@@ -198,7 +198,7 @@ jobs:
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
                   ;;
-                .github/workflows/ci.yml|.github/workflows/reusable-*.yml|scripts/verify-ci-path-filters.mjs)
+                .github/workflows/ci.yml|.github/workflows/reusable-*.yml|.github/actions/*|scripts/verify-ci-path-filters.mjs)
                   ci_config=true
                   workflow_files=true
                   ;;
@@ -224,10 +224,14 @@ jobs:
             echo "ci_config=${ci_config}"
           } | tee -a "${GITHUB_OUTPUT}"
 
+      - name: Load pinned Rust tool versions
+        id: rust-tool-versions
+        uses: ./.github/actions/load-rust-tool-versions
+
       - name: Compute Rust artifact cache key
         id: rust-cache-key
         env:
-          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ env.STELLAR_CLI_VERSION }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
+          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
         run: echo "key=${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"
 
       - name: Check Rust build artifacts cache
@@ -306,112 +310,11 @@ jobs:
         needs.changes.outputs.ci_config == 'true' ||
         needs.changes.outputs.rust_artifacts_cached != 'true'
       )
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Read Rust toolchain version
-        id: rust-toolchain
-        run: |
-          set -euo pipefail
-          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
-          if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
-            exit 1
-          fi
-          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
-          targets: wasm32-unknown-unknown,wasm32v1-none
-
-      - name: Restore Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: rust-build-artifacts
-
-      - name: Ensure native TLS system headers
-        run: |
-          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
-            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
-        with:
-          tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
-
-      - name: Cache stellar-cli
-        id: stellar-cli-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/stellar
-          key: ${{ runner.os }}-stellar-cli-${{ env.STELLAR_CLI_VERSION }}-${{ env.STELLAR_CLI_SHA256 }}
-
-      - name: Install stellar-cli
-        if: steps.stellar-cli-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.cargo/bin"
-          archive="${RUNNER_TEMP}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          trap 'rm -f "$archive"' EXIT
-          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" -o "$archive"
-          echo "${STELLAR_CLI_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$HOME/.cargo/bin"
-          chmod +x "$HOME/.cargo/bin/stellar"
-
-      - name: Verify stellar-cli
-        run: stellar --version
-
-      - name: Build Soroban contracts and verify 128 KB limit
-        run: |
-          stellar contract build
-          for wasm in \
-            target/wasm32v1-none/release/turq_account.wasm \
-            target/wasm32v1-none/release/turq_factory.wasm \
-            target/wasm32v1-none/release/turq_pulse.wasm; do
-            test -f "$wasm"
-            size=$(wc -c < "$wasm")
-            echo "$wasm: $size bytes"
-            if [ "$size" -ge 131072 ]; then
-              echo "ERROR: $wasm exceeds 128 KB limit ($size >= 131072)" >&2
-              exit 1
-            fi
-          done
-
-      - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
-
-      - name: Build turq-server binary for E2E verification
-        run: cargo build -p turq-server --locked
-
-      - name: Save Rust, Soroban & WASM build artifacts to cache
-        if: needs.changes.outputs.rust_artifacts_cached != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
-          key: ${{ needs.changes.outputs.rust_artifacts_cache_key }}
-
-      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: turq-build-artifacts
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
-          if-no-files-found: error
-          retention-days: 7
+    uses: ./.github/workflows/reusable-rust-build.yml
+    with:
+      rust-cache-shared-key: rust-build-artifacts
+      save-artifacts-cache-key: ${{ needs.changes.outputs.rust_artifacts_cached != 'true' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
+      artifact-retention-days: 7
 
   rust-lint-and-test:
     name: Rust Lint, Unit & Browser WASM Tests
@@ -466,38 +369,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Restore Rust, Soroban & WASM build artifacts from cache
-        if: needs.rust-build-artifacts.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore and verify Rust, Soroban & WASM build artifacts
+        uses: ./.github/actions/restore-rust-artifacts
         with:
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
-          key: ${{ needs.changes.outputs.rust_artifacts_cache_key }}
-          fail-on-cache-miss: true
-
-      - name: Download Rust, Soroban & WASM build artifacts
-        if: needs.rust-build-artifacts.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: turq-build-artifacts
-          path: ${{ github.workspace }}
-
-      - name: Verify Rust build artifacts and executable bit
-        run: |
-          for artifact in \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_account.wasm" \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_factory.wasm" \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_pulse.wasm" \
-            "$GITHUB_WORKSPACE/packages/wallet-core/wasm/turq_crypto_bg.wasm" \
-            "$GITHUB_WORKSPACE/target/debug/turq-server"; do
-            test -f "$artifact"
-          done
-          chmod +x "$GITHUB_WORKSPACE/target/debug/turq-server"
-          test -x "$GITHUB_WORKSPACE/target/debug/turq-server"
+          cache-key: ${{ needs.rust-build-artifacts.result != 'success' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
+          verify-all-artifacts: "true"
+          ensure-server-executable: "true"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

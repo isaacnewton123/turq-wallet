@@ -16,6 +16,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
 import { CompactCheckbox } from "../compact-target";
@@ -97,6 +98,9 @@ export function SettingsView() {
   const rotatePkHexRef = useRef<HTMLInputElement>(null);
   const rotateAckRef = useRef<HTMLInputElement>(null);
   const revealPassphraseRef = useRef<HTMLInputElement>(null);
+  const hideMnemonicBtnRef = useRef<HTMLButtonElement>(null);
+  const removeWalletBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelWipeBtnRef = useRef<HTMLButtonElement>(null);
   const apiUrlRef = useRef<HTMLInputElement>(null);
   const rpcUrlRef = useRef<HTMLInputElement>(null);
 
@@ -136,6 +140,21 @@ export function SettingsView() {
     };
   }, [connectedSitesApi, navigation.searchParams]);
 
+  const isMnemonicRevealed = Boolean(revealedMnemonic);
+  const { arm: armMnemonicFocus } = useFocusTransition({
+    transitionKey: isMnemonicRevealed,
+    requireArmed: true,
+    resolveTarget: (revealed) =>
+      revealed ? hideMnemonicBtnRef.current : revealPassphraseRef.current,
+  });
+
+  const { arm: armWipeFocus } = useFocusTransition({
+    transitionKey: confirmWipe,
+    requireArmed: true,
+    resolveTarget: (confirming) =>
+      confirming ? cancelWipeBtnRef.current : removeWalletBtnRef.current,
+  });
+
   if (!identity) return null;
 
   const isFrozen = accountInfo?.is_frozen ?? false;
@@ -160,6 +179,7 @@ export function SettingsView() {
     revealForm.clearError("revealPassphrase");
     try {
       const phrase = await services.cryptoWorker.exportMnemonic(revealPassphrase);
+      armMnemonicFocus();
       setRevealedMnemonic(phrase);
       setRevealPassphrase("");
     } catch (err) {
@@ -567,8 +587,12 @@ export function SettingsView() {
               {revealedMnemonic}
             </p>
             <button
+              ref={hideMnemonicBtnRef}
               type="button"
-              onClick={() => setRevealedMnemonic(null)}
+              onClick={() => {
+                armMnemonicFocus();
+                setRevealedMnemonic(null);
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-card px-4 py-1.5 text-xs font-semibold text-ink"
             >
               <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -774,7 +798,7 @@ export function SettingsView() {
               <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 touch-target-24 font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
                 <span>View full 1,952-byte public key hex</span>
                 <ChevronDown
-                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open/full-pk:rotate-180"
+                  className="h-3.5 w-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-150 group-open/full-pk:rotate-180"
                   aria-hidden="true"
                 />
               </summary>
@@ -913,8 +937,12 @@ export function SettingsView() {
           </div>
           {!confirmWipe ? (
             <button
+              ref={removeWalletBtnRef}
               type="button"
-              onClick={() => setConfirmWipe(true)}
+              onClick={() => {
+                armWipeFocus();
+                setConfirmWipe(true);
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-4 py-2 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -931,8 +959,12 @@ export function SettingsView() {
                 Confirm removal
               </button>
               <button
+                ref={cancelWipeBtnRef}
                 type="button"
-                onClick={() => setConfirmWipe(false)}
+                onClick={() => {
+                  armWipeFocus();
+                  setConfirmWipe(false);
+                }}
                 className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink hover:bg-container-high"
               >
                 Cancel
