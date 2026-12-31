@@ -69,11 +69,16 @@ describe("extension session seal and origin checks", () => {
     ).toBeNull();
   });
 
-  it("restricts dApp origins to http and https", () => {
+  it("restricts dApp origins to http and https and rejects opaque null origins", () => {
     expect(isAllowedDappOrigin("https://app.turqwallet.xyz/swap?x=1")).toBe(
       "https://app.turqwallet.xyz",
     );
     expect(isAllowedDappOrigin("http://127.0.0.1:4123/test")).toBe("http://127.0.0.1:4123");
+    expect(isAllowedDappOrigin("null")).toBeNull();
+    expect(isAllowedDappOrigin("")).toBeNull();
+    expect(isAllowedDappOrigin(null)).toBeNull();
+    expect(isAllowedDappOrigin("blob:https://app.turqwallet.xyz/1234")).toBeNull();
+    expect(isAllowedDappOrigin("data:text/html,<h1>sandbox</h1>")).toBeNull();
     expect(isAllowedDappOrigin("chrome-extension://abcdef/popup.html")).toBeNull();
     expect(isAllowedDappOrigin("moz-extension://abcdef/popup.html")).toBeNull();
     expect(isAllowedDappOrigin("file:///tmp/index.html")).toBeNull();
@@ -96,6 +101,7 @@ interface BackgroundHarness {
   alarmsCreate: ReturnType<typeof vi.fn>;
   alarmsClear: ReturnType<typeof vi.fn>;
   actionSetBadgeText: ReturnType<typeof vi.fn>;
+  tabsSendMessage: ReturnType<typeof vi.fn>;
   createdWindows: Array<{ id: number; url: string; reqId: string }>;
   removedWindowIds: number[];
   sendMessage: (
@@ -122,6 +128,20 @@ const TRUSTED_EXTENSION_SENDER = {
   id: "turq-test-ext",
   url: "chrome-extension://turq-test-ext/confirm.html",
 };
+
+function makeDappSender(
+  tabId: number,
+  url: string,
+  overrides?: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    id: "turq-test-ext",
+    frameId: 0,
+    origin: new URL(url).origin,
+    tab: { id: tabId, url },
+    ...overrides,
+  };
+}
 
 function makeStorageArea(store: Record<string, unknown>) {
   return {
@@ -151,6 +171,7 @@ function makeStorageArea(store: Record<string, unknown>) {
 async function createBackgroundHarness(options?: {
   identity?: typeof TEST_IDENTITY | null;
   connectedOrigins?: string[];
+  tabs?: Array<{ id?: number; url?: string }>;
 }): Promise<BackgroundHarness> {
   vi.resetModules();
 
@@ -185,6 +206,7 @@ async function createBackgroundHarness(options?: {
   const alarmsCreate = vi.fn();
   const alarmsClear = vi.fn(async () => true);
   const actionSetBadgeText = vi.fn(async () => {});
+  const tabsSendMessage = vi.fn(async () => {});
 
   const mockBrowser = {
     runtime: {
@@ -225,8 +247,8 @@ async function createBackgroundHarness(options?: {
       setBadgeBackgroundColor: vi.fn(async () => {}),
     },
     tabs: {
-      query: vi.fn(async () => []),
-      sendMessage: vi.fn(async () => {}),
+      query: vi.fn(async () => options?.tabs ?? []),
+      sendMessage: tabsSendMessage,
     },
     windows: {
       create: vi.fn(async (opts: { url: string }) => {
@@ -311,6 +333,7 @@ async function createBackgroundHarness(options?: {
     alarmsCreate,
     alarmsClear,
     actionSetBadgeText,
+    tabsSendMessage,
     createdWindows,
     removedWindowIds,
     sendMessage,
@@ -343,10 +366,7 @@ describe("background dApp RPC authorization and popup caps", () => {
     const h = await createBackgroundHarness({ connectedOrigins: [] });
     harnesses.push(h);
 
-    const unconnectedSender = {
-      id: "turq-test-ext",
-      tab: { id: 42, url: "https://unconnected.example/probe" },
-    };
+    const unconnectedSender = makeDappSender(42, "https://unconnected.example/probe");
 
     const responses = await Promise.all([
       h.sendMessage(
@@ -376,10 +396,7 @@ describe("background dApp RPC authorization and popup caps", () => {
     const h = await createBackgroundHarness({ connectedOrigins: [] });
     harnesses.push(h);
 
-    const sender = {
-      id: "turq-test-ext",
-      tab: { id: 10, url: "https://dapp.example/app" },
-    };
+    const sender = makeDappSender(10, "https://dapp.example/app");
 
     const firstPromise = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:connect", params: { appName: "Example" } },
@@ -433,7 +450,7 @@ describe("background dApp RPC authorization and popup caps", () => {
     const h = await createBackgroundHarness({ connectedOrigins: origins });
     harnesses.push(h);
 
-    const firstSender = { id: "turq-test-ext", tab: { id: 1, url: `${origins[0]}/sign` } };
+    const firstSender = makeDappSender(1, `${origins[0]}/sign`);
     const firstSign = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "msg-1" } },
       firstSender,
@@ -461,7 +478,7 @@ describe("background dApp RPC authorization and popup caps", () => {
       otherPending.push(
         h.sendMessage(
           { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: `msg-${i}` } },
-          { id: "turq-test-ext", tab: { id: i + 1, url: `${origins[i]}/sign` } },
+          makeDappSender(i + 1, `${origins[i]}/sign`),
         ),
       );
       await flushMicrotasks();
@@ -471,7 +488,7 @@ describe("background dApp RPC authorization and popup caps", () => {
     // 6th distinct origin hits global cap and is rejected with -32002
     const sixthResp = await h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "msg-6" } },
-      { id: "turq-test-ext", tab: { id: 6, url: `${origins[5]}/sign` } },
+      makeDappSender(6, `${origins[5]}/sign`),
     );
     expect(sixthResp).toEqual({
       ok: false,
@@ -493,7 +510,7 @@ describe("background dApp RPC authorization and popup caps", () => {
 
     const signPromise = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "hello" } },
-      { id: "turq-test-ext", tab: { id: 7, url: `${origin}/trade` } },
+      makeDappSender(7, `${origin}/trade`),
     );
     await flushMicrotasks();
     expect(h.createdWindows).toHaveLength(1);
@@ -519,7 +536,7 @@ describe("background dApp RPC authorization and popup caps", () => {
 
     const signPromise = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "hello" } },
-      { id: "turq-test-ext", tab: { id: 9, url: `${origin}/sign` } },
+      makeDappSender(9, `${origin}/sign`),
     );
     await flushMicrotasks();
     expect(h.createdWindows).toHaveLength(1);
@@ -553,7 +570,7 @@ describe("background dApp RPC authorization and popup caps", () => {
 
     const signPromise = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "verify me" } },
-      { id: "turq-test-ext", tab: { id: 12, url: `${origin}/app` } },
+      makeDappSender(12, `${origin}/app`),
     );
     await flushMicrotasks();
     expect(h.createdWindows).toHaveLength(1);
@@ -572,6 +589,104 @@ describe("background dApp RPC authorization and popup caps", () => {
 
     const signResp = await signPromise;
     expect(signResp).toEqual({ ok: true, result: { signatureHex: "abcd1234" } });
+  });
+
+  it("rejects dApp RPCs with opaque null sender.origin, missing/mismatched sender.origin, or non-zero sender.frameId", async () => {
+    const origin = "https://connected.example";
+    const h = await createBackgroundHarness({ connectedOrigins: [origin] });
+    harnesses.push(h);
+
+    const invalidSenders: Array<{ label: string; sender: Record<string, unknown> }> = [
+      {
+        label: "opaque null sender.origin",
+        sender: {
+          id: "turq-test-ext",
+          frameId: 0,
+          origin: "null",
+          tab: { id: 31, url: `${origin}/sandboxed` },
+        },
+      },
+      {
+        label: "missing sender.origin",
+        sender: {
+          id: "turq-test-ext",
+          frameId: 0,
+          tab: { id: 32, url: `${origin}/app` },
+        },
+      },
+      {
+        label: "mismatched sender.origin vs sender.tab.url",
+        sender: {
+          id: "turq-test-ext",
+          frameId: 0,
+          origin: "https://attacker.example",
+          tab: { id: 33, url: `${origin}/app` },
+        },
+      },
+      {
+        label: "non-zero sender.frameId (subframe)",
+        sender: {
+          id: "turq-test-ext",
+          frameId: 1,
+          origin,
+          tab: { id: 34, url: `${origin}/app` },
+        },
+      },
+      {
+        label: "missing sender.frameId",
+        sender: {
+          id: "turq-test-ext",
+          origin,
+          tab: { id: 35, url: `${origin}/app` },
+        },
+      },
+    ];
+
+    for (const { label, sender } of invalidSenders) {
+      const resp = await h.sendMessage(
+        { type: "TURQ_DAPP_RPC", method: "turq:get_account", params: {} },
+        sender,
+      );
+      expect(resp, label).toEqual({
+        ok: false,
+        error: { code: 4100, message: "Turq Wallet only connects to http:// or https:// sites." },
+      });
+    }
+
+    expect(h.createdWindows).toHaveLength(0);
+  });
+
+  it("broadcasts dApp events only to top-level frames (frameId: 0) of matching origins", async () => {
+    const origin = "https://dapp.example";
+    const h = await createBackgroundHarness({
+      connectedOrigins: [origin],
+      tabs: [
+        { id: 101, url: `${origin}/swap` },
+        { id: 102, url: "https://other.example/swap" },
+        { id: 103, url: `${origin}/portfolio` },
+        { id: 104, url: "chrome-extension://turq-test-ext/wallet.html" },
+      ],
+    });
+    harnesses.push(h);
+
+    await h.sendMessage(
+      { type: "TURQ_INTERNAL_DISCONNECT_SITE", origin },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    expect(h.tabsSendMessage).toHaveBeenCalledTimes(2);
+    expect(h.tabsSendMessage).toHaveBeenNthCalledWith(
+      1,
+      101,
+      { type: "TURQ_DAPP_EVENT", event: "disconnect", data: { origin } },
+      { frameId: 0 },
+    );
+    expect(h.tabsSendMessage).toHaveBeenNthCalledWith(
+      2,
+      103,
+      { type: "TURQ_DAPP_EVENT", event: "disconnect", data: { origin } },
+      { frameId: 0 },
+    );
   });
 
   it("clears sealed seed on manual lock, auto-lock alarm, and browser startup, and never stores seed in local storage", async () => {
@@ -1164,7 +1279,7 @@ describe("background badge alarm removal and event-driven badge sync", () => {
     // Queuing a dApp approval popup adds waitingDappRequests.size (3 + 1 = 4)
     const signPromise = h.sendMessage(
       { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "badge-test" } },
-      { id: "turq-test-ext", tab: { id: 21, url: `${origin}/sign` } },
+      makeDappSender(21, `${origin}/sign`),
     );
     await flushMicrotasks();
     expect(h.createdWindows).toHaveLength(1);
@@ -1199,5 +1314,300 @@ describe("background badge alarm removal and event-driven badge sync", () => {
     h.triggerStartup();
     await flushMicrotasks(12);
     expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+});
+
+describe("content and inpage postMessage origin enforcement", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function loadContentScript(options: {
+    origin: string;
+    contentType?: string;
+    runtimeSendMessage?: ReturnType<typeof vi.fn>;
+  }) {
+    vi.resetModules();
+
+    const windowListeners: Array<(event: unknown) => void> = [];
+    const runtimeListeners: Array<(message: unknown) => void> = [];
+    const postMessage = vi.fn();
+    const injectScript = vi.fn(async () => {});
+    const runtimeSendMessage = options.runtimeSendMessage ?? vi.fn(async () => ({ ok: true }));
+
+    const mockWindow = {
+      location: { origin: options.origin },
+      addEventListener: vi.fn((type: string, fn: (event: unknown) => void) => {
+        if (type === "message") {
+          windowListeners.push(fn);
+        }
+      }),
+      postMessage,
+    };
+
+    vi.stubGlobal("window", mockWindow);
+    vi.stubGlobal("document", { contentType: options.contentType ?? "text/html" });
+    vi.stubGlobal("injectScript", injectScript);
+    vi.stubGlobal("browser", {
+      runtime: {
+        sendMessage: runtimeSendMessage,
+        onMessage: {
+          addListener: vi.fn((fn: (message: unknown) => void) => {
+            runtimeListeners.push(fn);
+          }),
+        },
+      },
+    });
+    vi.stubGlobal("defineContentScript", (def: { main: () => Promise<void> }) => def);
+
+    const mod = await import("@/entrypoints/content");
+    await (mod.default.main as () => Promise<void>)();
+
+    return {
+      mockWindow,
+      windowListeners,
+      runtimeListeners,
+      postMessage,
+      injectScript,
+      runtimeSendMessage,
+    };
+  }
+
+  async function loadInpageScript(origin: string) {
+    vi.resetModules();
+
+    const windowListeners: Array<(event: unknown) => void> = [];
+    const postMessage = vi.fn();
+    const dispatchEvent = vi.fn();
+
+    const mockWindow: Record<string, unknown> = {
+      location: { origin },
+      addEventListener: vi.fn((type: string, fn: (event: unknown) => void) => {
+        if (type === "message") {
+          windowListeners.push(fn);
+        }
+      }),
+      postMessage,
+      dispatchEvent,
+    };
+
+    vi.stubGlobal("window", mockWindow);
+    vi.stubGlobal("document", { title: "Test dApp" });
+    vi.stubGlobal(
+      "CustomEvent",
+      class FakeCustomEvent {
+        type: string;
+        constructor(type: string) {
+          this.type = type;
+        }
+      },
+    );
+    vi.stubGlobal("defineUnlistedScript", (fn: () => void) => {
+      fn();
+      return fn;
+    });
+
+    await import("@/entrypoints/inpage");
+
+    const turq = mockWindow.turq as {
+      request: <T = unknown>(args: {
+        method: string;
+        params?: Record<string, unknown>;
+      }) => Promise<T>;
+      on: (event: string, listener: (payload: unknown) => void) => void;
+    };
+
+    return {
+      mockWindow,
+      windowListeners,
+      postMessage,
+      dispatchEvent,
+      turq,
+    };
+  }
+
+  it("content.ts exits early on opaque null or non-HTTP(S) origins without injecting inpage.js or listeners", async () => {
+    for (const invalidOrigin of ["null", "file://", "chrome-extension://abcdef"]) {
+      const env = await loadContentScript({ origin: invalidOrigin });
+      expect(env.injectScript).not.toHaveBeenCalled();
+      expect(env.windowListeners).toHaveLength(0);
+      expect(env.runtimeListeners).toHaveLength(0);
+      expect(env.postMessage).not.toHaveBeenCalled();
+    }
+  });
+
+  it("content.ts ignores mismatched event.origin and uses explicit expectedOrigin for RPC replies and events", async () => {
+    const expectedOrigin = "https://dapp.example";
+    const runtimeSendMessage = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, result: { connected: true } })
+      .mockRejectedValueOnce(new Error("worker unavailable"));
+
+    const env = await loadContentScript({
+      origin: expectedOrigin,
+      runtimeSendMessage,
+    });
+
+    expect(env.injectScript).toHaveBeenCalledWith("/inpage.js");
+    expect(env.windowListeners).toHaveLength(1);
+    expect(env.runtimeListeners).toHaveLength(1);
+
+    const onWindowMessage = env.windowListeners[0]!;
+    const onRuntimeMessage = env.runtimeListeners[0]!;
+
+    // Mismatched or opaque origins are ignored completely
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: "https://evil.example",
+      data: { channel: "turq:inpage->content", id: "req_1", method: "turq:is_connected" },
+    });
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: "null",
+      data: { channel: "turq:inpage->content", id: "req_2", method: "turq:is_connected" },
+    });
+    expect(runtimeSendMessage).not.toHaveBeenCalled();
+    expect(env.postMessage).not.toHaveBeenCalled();
+
+    // Matching origin forwards RPC and replies with exact expectedOrigin (never "*")
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: expectedOrigin,
+      data: { channel: "turq:inpage->content", id: "req_ok", method: "turq:is_connected" },
+    });
+    await flushMicrotasks();
+    expect(env.postMessage).toHaveBeenNthCalledWith(
+      1,
+      {
+        channel: "turq:content->inpage",
+        id: "req_ok",
+        ok: true,
+        result: { connected: true },
+        error: undefined,
+      },
+      expectedOrigin,
+    );
+
+    // Runtime rejection also replies with exact expectedOrigin (never "*")
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: expectedOrigin,
+      data: { channel: "turq:inpage->content", id: "req_err", method: "turq:get_account" },
+    });
+    await flushMicrotasks();
+    expect(env.postMessage).toHaveBeenNthCalledWith(
+      2,
+      {
+        channel: "turq:content->inpage",
+        id: "req_err",
+        ok: false,
+        error: { code: -32603, message: "worker unavailable" },
+      },
+      expectedOrigin,
+    );
+
+    // TURQ_DAPP_EVENT relay uses exact expectedOrigin (never "*")
+    onRuntimeMessage({
+      type: "TURQ_DAPP_EVENT",
+      event: "disconnect",
+      data: { origin: expectedOrigin },
+    });
+    expect(env.postMessage).toHaveBeenNthCalledWith(
+      3,
+      {
+        channel: "turq:content->inpage:event",
+        event: "disconnect",
+        data: { origin: expectedOrigin },
+      },
+      expectedOrigin,
+    );
+  });
+
+  it("inpage.ts rejects sendRequest on opaque null origins without calling postMessage", async () => {
+    const env = await loadInpageScript("null");
+    const listener = vi.fn();
+    env.turq.on("disconnect", listener);
+
+    await expect(env.turq.request({ method: "turq:is_connected" })).rejects.toMatchObject({
+      code: 4100,
+    });
+    expect(env.postMessage).not.toHaveBeenCalled();
+
+    // Incoming events are also ignored when document origin is opaque
+    env.windowListeners[0]!({
+      source: env.mockWindow,
+      origin: "null",
+      data: { channel: "turq:content->inpage:event", event: "disconnect", data: {} },
+    });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("inpage.ts passes explicit expectedOrigin and ignores messages with mismatched event.origin", async () => {
+    const expectedOrigin = "https://dapp.example";
+    const env = await loadInpageScript(expectedOrigin);
+    const eventListener = vi.fn();
+    env.turq.on("accountsChanged", eventListener);
+
+    const pendingPromise = env.turq.request<{ connected: boolean }>({
+      method: "turq:is_connected",
+    });
+
+    expect(env.postMessage).toHaveBeenCalledTimes(1);
+    const [postedPayload, postedTargetOrigin] = env.postMessage.mock.calls[0] as [
+      { channel: string; id: string; method: string },
+      string,
+    ];
+    expect(postedPayload.channel).toBe("turq:inpage->content");
+    expect(postedTargetOrigin).toBe(expectedOrigin);
+
+    const onWindowMessage = env.windowListeners[0]!;
+
+    // Mismatched origins must not resolve pending RPC or trigger event listeners
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: "https://evil.example",
+      data: {
+        channel: "turq:content->inpage",
+        id: postedPayload.id,
+        ok: true,
+        result: { connected: false },
+      },
+    });
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: "null",
+      data: {
+        channel: "turq:content->inpage:event",
+        event: "accountsChanged",
+        data: { cAddress: "CSPOOFED" },
+      },
+    });
+    expect(eventListener).not.toHaveBeenCalled();
+
+    // Matching origin resolves the pending RPC and delivers events
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: expectedOrigin,
+      data: {
+        channel: "turq:content->inpage",
+        id: postedPayload.id,
+        ok: true,
+        result: { connected: true },
+      },
+    });
+    onWindowMessage({
+      source: env.mockWindow,
+      origin: expectedOrigin,
+      data: {
+        channel: "turq:content->inpage:event",
+        event: "accountsChanged",
+        data: { cAddress: "CVALID" },
+      },
+    });
+
+    await expect(pendingPromise).resolves.toEqual({ connected: true });
+    expect(eventListener).toHaveBeenCalledTimes(1);
+    expect(eventListener).toHaveBeenCalledWith({ cAddress: "CVALID" });
   });
 });
