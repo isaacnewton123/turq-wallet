@@ -37,6 +37,17 @@ const AUTO_LOCK_OPTIONS = [
   { minutes: 60, label: "60m" },
 ] as const;
 
+function isValidHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function SettingsView() {
   const { navigation, extension, services } = usePlatformAdapter();
   const autoLockGroupName = useId();
@@ -79,10 +90,17 @@ export function SettingsView() {
   const [confirmWipe, setConfirmWipe] = useState(false);
 
   type SettingsField = "maxPerTx" | "rotatePkHex" | "rotateAck";
+  type RevealField = "revealPassphrase";
+  type EndpointField = "apiUrl" | "rpcUrl";
   const { errors, setError, setErrors, clearError } = useFormErrors<SettingsField>();
+  const revealForm = useFormErrors<RevealField>();
+  const endpointsForm = useFormErrors<EndpointField>();
   const maxPerTxRef = useRef<HTMLInputElement>(null);
   const rotatePkHexRef = useRef<HTMLInputElement>(null);
   const rotateAckRef = useRef<HTMLInputElement>(null);
+  const revealPassphraseRef = useRef<HTMLInputElement>(null);
+  const apiUrlRef = useRef<HTMLInputElement>(null);
+  const rpcUrlRef = useRef<HTMLInputElement>(null);
 
   // Extension-only connected sites & endpoint overrides
   const [sites, setSites] = useState<ConnectedSiteRecord[]>([]);
@@ -121,12 +139,29 @@ export function SettingsView() {
 
   const handleExportMnemonic = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!revealPassphrase) {
+      const msg = "Enter your password to view your recovery phrase.";
+      revealForm.setError("revealPassphrase", msg);
+      focusFirstInvalidField(
+        ["revealPassphrase"],
+        { revealPassphrase: msg },
+        { revealPassphrase: revealPassphraseRef },
+      );
+      return;
+    }
+    revealForm.clearError("revealPassphrase");
     try {
       const phrase = await services.cryptoWorker.exportMnemonic(revealPassphrase);
       setRevealedMnemonic(phrase);
       setRevealPassphrase("");
     } catch (err) {
-      announceNotice("error", services.formatActionableError(err));
+      const msg = services.formatActionableError(err);
+      revealForm.setError("revealPassphrase", msg);
+      focusFirstInvalidField(
+        ["revealPassphrase"],
+        { revealPassphrase: msg },
+        { revealPassphrase: revealPassphraseRef },
+      );
     }
   };
 
@@ -220,11 +255,38 @@ export function SettingsView() {
   const handleSaveEndpoints = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!endpointsApi || endpointBusy) return;
+
+    const trimmedApiUrl = apiUrlInput.trim();
+    const trimmedRpcUrl = rpcUrlInput.trim();
+    const nextErrors: Partial<Record<EndpointField, string>> = {};
+
+    if (!trimmedApiUrl) {
+      nextErrors.apiUrl = "Enter a Turq Server API URL.";
+    } else if (!isValidHttpUrl(trimmedApiUrl)) {
+      nextErrors.apiUrl = "Turq Server API URL must start with http:// or https://.";
+    }
+
+    if (!trimmedRpcUrl) {
+      nextErrors.rpcUrl = "Enter a Soroban RPC URL.";
+    } else if (!isValidHttpUrl(trimmedRpcUrl)) {
+      nextErrors.rpcUrl = "Soroban RPC URL must start with http:// or https://.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      endpointsForm.setErrors(nextErrors);
+      focusFirstInvalidField(["apiUrl", "rpcUrl"], nextErrors, {
+        apiUrl: apiUrlRef,
+        rpcUrl: rpcUrlRef,
+      });
+      return;
+    }
+
+    endpointsForm.clearAllErrors();
     setEndpointBusy(true);
     try {
       const saved = await endpointsApi.save({
-        apiUrl: apiUrlInput,
-        rpcUrl: rpcUrlInput,
+        apiUrl: trimmedApiUrl,
+        rpcUrl: trimmedRpcUrl,
       });
       const [health] = await Promise.all([
         refreshHealth(saved.apiUrl, { throwOnError: true }),
@@ -235,7 +297,16 @@ export function SettingsView() {
         `Connected to ${saved.apiUrl} (Protocol ${health?.protocol_version ?? 30}).`,
       );
     } catch (err) {
-      announceNotice("error", `Endpoint check failed: ${services.formatActionableError(err)}`);
+      const rawMsg = services.formatActionableError(err);
+      const field: EndpointField = /\brpc\b/i.test(rawMsg) ? "rpcUrl" : "apiUrl";
+      const msg = `Endpoint check failed: ${rawMsg}`;
+      const nextErr: Partial<Record<EndpointField, string>> = { [field]: msg };
+      endpointsForm.setErrors(nextErr);
+      focusFirstInvalidField(["apiUrl", "rpcUrl"], nextErr, {
+        apiUrl: apiUrlRef,
+        rpcUrl: rpcUrlRef,
+      });
+      announceNotice("error", msg);
     } finally {
       setEndpointBusy(false);
     }
@@ -529,32 +600,43 @@ export function SettingsView() {
             </button>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => void handleExportMnemonic(e)}
-            className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3"
-          >
-            <label htmlFor="reveal-passphrase" className="sr-only">
-              Enter your password to reveal recovery phrase
-            </label>
-            <PasswordInput
+          <form noValidate onSubmit={(e) => void handleExportMnemonic(e)}>
+            <FormField
               id="reveal-passphrase"
-              name="current-password"
-              autoComplete="current-password"
-              enterKeyHint="done"
-              value={revealPassphrase}
-              onChange={(e) => setRevealPassphrase(e.target.value)}
-              placeholder="Enter password to view your 24 words"
-              required
-              wrapperClassName="min-w-0 w-full sm:flex-1"
-              className="min-w-0 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-2.5"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:py-2.5"
+              label="Wallet password"
+              error={revealForm.errors.revealPassphrase}
+              className="min-w-0 w-full"
             >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              Show recovery phrase
-            </button>
+              {(props) => (
+                <div className="mt-1.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+                  <PasswordInput
+                    {...props}
+                    ref={revealPassphraseRef}
+                    name="current-password"
+                    autoComplete="current-password"
+                    enterKeyHint="done"
+                    value={revealPassphrase}
+                    onChange={(e) => {
+                      setRevealPassphrase(e.target.value);
+                      revealForm.clearError("revealPassphrase");
+                    }}
+                    placeholder="Enter password to view your 24 words"
+                    required
+                    wrapperClassName="min-w-0 w-full sm:flex-1"
+                    className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-2.5 ${
+                      revealForm.errors.revealPassphrase ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:py-2.5"
+                  >
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    Show recovery phrase
+                  </button>
+                </div>
+              )}
+            </FormField>
           </form>
         )}
       </section>
@@ -578,6 +660,7 @@ export function SettingsView() {
                   onClick={() => {
                     setApiUrlInput(endpointsApi.defaults.prodApiUrl);
                     setRpcUrlInput(endpointsApi.defaults.testnetRpcUrl);
+                    endpointsForm.clearAllErrors();
                   }}
                   className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
                 >
@@ -588,53 +671,72 @@ export function SettingsView() {
                   onClick={() => {
                     setApiUrlInput(endpointsApi.defaults.localApiUrl);
                     setRpcUrlInput(endpointsApi.defaults.testnetRpcUrl);
+                    endpointsForm.clearAllErrors();
                   }}
                   className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
                 >
                   Local (127.0.0.1:4000)
                 </button>
               </div>
-              <form onSubmit={(e) => void handleSaveEndpoints(e)} className="space-y-2.5">
-                <div>
-                  <label
-                    htmlFor="settings-api-url"
-                    className="block text-[11px] font-medium text-muted"
-                  >
-                    Turq Server API URL
-                  </label>
-                  <input
-                    id="settings-api-url"
-                    name="apiUrl"
-                    type="url"
-                    value={apiUrlInput}
-                    onChange={(e) => setApiUrlInput(e.target.value)}
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="next"
-                    required
-                    className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="settings-rpc-url"
-                    className="block text-[11px] font-medium text-muted"
-                  >
-                    Soroban RPC URL
-                  </label>
-                  <input
-                    id="settings-rpc-url"
-                    name="rpcUrl"
-                    type="url"
-                    value={rpcUrlInput}
-                    onChange={(e) => setRpcUrlInput(e.target.value)}
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="done"
-                    required
-                    className="mt-1 w-full rounded-xl border border-input-border bg-well px-3 py-2 font-mono text-xs text-ink"
-                  />
-                </div>
+              <form
+                noValidate
+                onSubmit={(e) => void handleSaveEndpoints(e)}
+                className="space-y-2.5"
+              >
+                <FormField
+                  id="settings-api-url"
+                  label="Turq Server API URL"
+                  labelClassName="block text-[11px] font-medium text-muted"
+                  error={endpointsForm.errors.apiUrl}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      ref={apiUrlRef}
+                      name="apiUrl"
+                      type="url"
+                      value={apiUrlInput}
+                      onChange={(e) => {
+                        setApiUrlInput(e.target.value);
+                        endpointsForm.clearError("apiUrl");
+                      }}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      required
+                      className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink ${
+                        endpointsForm.errors.apiUrl ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  id="settings-rpc-url"
+                  label="Soroban RPC URL"
+                  labelClassName="block text-[11px] font-medium text-muted"
+                  error={endpointsForm.errors.rpcUrl}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      ref={rpcUrlRef}
+                      name="rpcUrl"
+                      type="url"
+                      value={rpcUrlInput}
+                      onChange={(e) => {
+                        setRpcUrlInput(e.target.value);
+                        endpointsForm.clearError("rpcUrl");
+                      }}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="done"
+                      required
+                      className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink ${
+                        endpointsForm.errors.rpcUrl ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={endpointBusy}
