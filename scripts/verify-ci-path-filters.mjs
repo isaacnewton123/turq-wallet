@@ -24,7 +24,9 @@
  *    in both `.github/workflows/ci.yml` and `lefthook.yml`, and the
  *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
  *    files, workspace manifests, local composite actions (`.github/actions/**`),
- *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`).
+ *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`), and the
+ *    `workflow-lint` hook in `lefthook.yml` covers workflow files and composite
+ *    actions while running repository-wide `actionlint` without `{staged_files}`.
  * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
  *
@@ -172,7 +174,7 @@ function stripYamlScalarQuotes(raw) {
   return trimmed.replace(/\s+#.*$/, "").trim();
 }
 
-function parseLefthookCommandGlobs(lefthookContent, commandName) {
+export function parseLefthookCommand(lefthookContent, commandName) {
   const lines = lefthookContent.split(/\r?\n/);
   const preCommitIdx = lines.findIndex((line) => /^pre-commit:\s*$/.test(line));
   if (preCommitIdx === -1) {
@@ -206,6 +208,7 @@ function parseLefthookCommandGlobs(lefthookContent, commandName) {
   }
 
   const globs = [];
+  let run = null;
   for (let i = cmdIdx + 1; i < lines.length; i += 1) {
     const line = lines[i];
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
@@ -213,32 +216,110 @@ function parseLefthookCommandGlobs(lefthookContent, commandName) {
     if (indent <= 4) break;
 
     const globMatch = line.match(/^ {6}glob:\s*(.*)$/);
-    if (!globMatch) continue;
-
-    const rest = globMatch[1].trim();
-    if (rest.startsWith("[") && rest.endsWith("]")) {
-      for (const item of rest.slice(1, -1).split(",")) {
-        const cleaned = stripYamlScalarQuotes(item);
+    if (globMatch) {
+      const rest = globMatch[1].trim();
+      if (rest.startsWith("[") && rest.endsWith("]")) {
+        for (const item of rest.slice(1, -1).split(",")) {
+          const cleaned = stripYamlScalarQuotes(item);
+          if (cleaned) globs.push(cleaned);
+        }
+      } else if (rest) {
+        const cleaned = stripYamlScalarQuotes(rest);
         if (cleaned) globs.push(cleaned);
+      } else {
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const itemLine = lines[j];
+          if (itemLine.trim() === "" || itemLine.trimStart().startsWith("#")) continue;
+          const itemMatch = itemLine.match(/^ {8}-\s+(.+)$/);
+          if (!itemMatch) break;
+          const cleaned = stripYamlScalarQuotes(itemMatch[1]);
+          if (cleaned) globs.push(cleaned);
+          i = j;
+        }
       }
-    } else if (rest) {
-      const cleaned = stripYamlScalarQuotes(rest);
-      if (cleaned) globs.push(cleaned);
-    } else {
-      for (let j = i + 1; j < lines.length; j += 1) {
-        const itemLine = lines[j];
-        if (itemLine.trim() === "" || itemLine.trimStart().startsWith("#")) continue;
-        const itemMatch = itemLine.match(/^ {8}-\s+(.+)$/);
-        if (!itemMatch) break;
-        const cleaned = stripYamlScalarQuotes(itemMatch[1]);
-        if (cleaned) globs.push(cleaned);
-        i = j;
+      continue;
+    }
+
+    const runMatch = line.match(/^ {6}run:\s*(.*)$/);
+    if (runMatch) {
+      const rest = runMatch[1].trim();
+      if (!rest || /^[|>][+-]?$/.test(rest)) {
+        const blockLines = [];
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const blockLine = lines[j];
+          if (blockLine.trim() === "") {
+            blockLines.push("");
+            i = j;
+            continue;
+          }
+          const blockIndent = blockLine.match(/^ */)[0].length;
+          if (blockIndent < 8) break;
+          blockLines.push(blockLine.trim());
+          i = j;
+        }
+        run = blockLines.join(rest.startsWith(">") ? " " : "\n").trim();
+      } else {
+        run = stripYamlScalarQuotes(rest);
       }
     }
-    break;
   }
 
-  return globs;
+  return { globs, run };
+}
+
+function parseLefthookCommandGlobs(lefthookContent, commandName) {
+  const command = parseLefthookCommand(lefthookContent, commandName);
+  return command ? command.globs : null;
+}
+
+export function validateLefthookWorkflowLint(
+  lefthookContent,
+  requiredWorkflowPaths = [CI_WORKFLOW_REL, ".github/workflows/sample.yaml"],
+  requiredActionPaths = [".github/actions/example/action.yml"],
+) {
+  const errors = [];
+  const command = parseLefthookCommand(lefthookContent, "workflow-lint");
+  if (!command) {
+    errors.push("[lefthook.yml] Pre-commit hook 'workflow-lint' is missing.");
+    return errors;
+  }
+
+  if (command.globs.length === 0) {
+    errors.push("[lefthook.yml] Pre-commit hook 'workflow-lint' has an empty 'glob' list.");
+  } else {
+    const regexes = command.globs.map(lefthookGlobToRegExp);
+    for (const workflowPath of requiredWorkflowPaths) {
+      if (!regexes.some((re) => re.test(workflowPath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'workflow-lint' glob does not cover workflow path '${workflowPath}'.`,
+        );
+      }
+    }
+    for (const actionPath of requiredActionPaths) {
+      if (!regexes.some((re) => re.test(actionPath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'workflow-lint' glob does not cover composite action path '${actionPath}'.`,
+        );
+      }
+    }
+  }
+
+  if (!command.run) {
+    errors.push("[lefthook.yml] Pre-commit hook 'workflow-lint' is missing a 'run' command.");
+  } else {
+    if (!/\bactionlint\b/.test(command.run)) {
+      errors.push(
+        `[lefthook.yml] Pre-commit hook 'workflow-lint' 'run' command must invoke 'actionlint' (found: '${command.run}').`,
+      );
+    }
+    if (command.run.includes("{staged_files}")) {
+      errors.push(
+        "[lefthook.yml] Pre-commit hook 'workflow-lint' 'run' command must not pass '{staged_files}' to 'actionlint'; run repository-wide 'actionlint' so composite action edits validate all workflow call sites.",
+      );
+    }
+  }
+
+  return errors;
 }
 
 function hasWasmExports(exportsField) {
@@ -1339,6 +1420,19 @@ function verify() {
     }
   }
 
+  // 8d. Verify pre-commit hook `workflow-lint` in `lefthook.yml` covers workflow files
+  //     and local composite actions, and runs repository-wide `actionlint` without `{staged_files}`.
+  const workflowFiles = walkFiles(path.join(REPO_ROOT, ".github", "workflows"))
+    .map((fileAbs) => toPosix(path.relative(REPO_ROOT, fileAbs)))
+    .filter((relPath) => relPath.endsWith(".yml") || relPath.endsWith(".yaml"));
+  const requiredWorkflowPaths = workflowFiles.length > 0 ? [...workflowFiles] : [CI_WORKFLOW_REL];
+  if (!requiredWorkflowPaths.some((relPath) => relPath.endsWith(".yaml"))) {
+    requiredWorkflowPaths.push(".github/workflows/sample.yaml");
+  }
+  errors.push(
+    ...validateLefthookWorkflowLint(lefthookContent, requiredWorkflowPaths, requiredActionPaths),
+  );
+
   // 9. Verify Swatinem/rust-cache shared-key parity between CI and release workflows.
   const ciRustBuildJob = workflow.jobs.get("rust-build-artifacts");
   const releaseBuildWasmLines = releaseJobBlocks.get("build-wasm");
@@ -1378,7 +1472,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
