@@ -14,6 +14,7 @@ import {
   ExploreView,
   FullReviewGateScaffold,
   FullReviewScaffold,
+  KeyRotationModal,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
   PER_TX_EXCEEDS_DAILY_ERROR,
@@ -32,6 +33,7 @@ import {
   type PlatformApiClient,
   type PlatformCryptoWorker,
 } from "../../index";
+import { AgentSetupCard } from "../agent-setup-card";
 import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../../primitives";
 import {
   FakeElement,
@@ -628,12 +630,16 @@ describe("Wallet form hardening", () => {
     expect(maxPerTxInput?.getAttribute("autocapitalize")).toBe("none");
     expect(maxPerTxInput?.getAttribute("spellcheck")).toBe("false");
     expect(maxPerTxInput?.getAttribute("autocorrect")).toBe("off");
+    expect(maxPerTxInput?.hasAttribute("required")).toBe(true);
+    expect(maxPerTxInput?.getAttribute("aria-invalid")).toBe("false");
     expect(apiUrl?.getAttribute("name")).toBe("apiUrl");
+    expect(apiUrl?.getAttribute("inputmode")).toBe("url");
     expect(apiUrl?.getAttribute("autocapitalize")).toBe("none");
     expect(apiUrl?.getAttribute("spellcheck")).toBe("false");
     expect(apiUrl?.getAttribute("autocorrect")).toBe("off");
     expect(apiUrl?.getAttribute("enterkeyhint")).toBe("next");
     expect(rpcUrl?.getAttribute("name")).toBe("rpcUrl");
+    expect(rpcUrl?.getAttribute("inputmode")).toBe("url");
     expect(rpcUrl?.getAttribute("autocapitalize")).toBe("none");
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
     expect(rpcUrl?.getAttribute("autocorrect")).toBe("off");
@@ -1501,6 +1507,7 @@ describe("Wallet form hardening", () => {
     expect(migrateInput?.getAttribute("spellcheck")).toBe("false");
     expect(migrateInput?.getAttribute("autocapitalize")).toBe("none");
     expect(migrateInput?.getAttribute("autocorrect")).toBe("off");
+    expect(migrateInput?.hasAttribute("required")).toBe(true);
     expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
     expect(
       findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
@@ -1623,6 +1630,8 @@ describe("Wallet form hardening", () => {
     expect(customSacInput?.getAttribute("spellcheck")).toBe("false");
     expect(customSacInput?.getAttribute("autocapitalize")).toBe("none");
     expect(customSacInput?.getAttribute("autocorrect")).toBe("off");
+    expect(customSacInput?.hasAttribute("required")).toBe(true);
+    expect(customSacInput?.getAttribute("aria-invalid")).toBe("false");
 
     expect(recipientInput?.getAttribute("name")).toBe("recipient");
     expect(recipientInput?.getAttribute("enterkeyhint")).toBe("next");
@@ -1630,10 +1639,11 @@ describe("Wallet form hardening", () => {
     expect(recipientInput?.getAttribute("autocapitalize")).toBe("none");
     expect(recipientInput?.getAttribute("autocorrect")).toBe("off");
 
-    // Transfer memo note remains a prose field
+    // Transfer memo note remains a prose, optional field
     expect(memoInput).not.toBeNull();
     expect(memoInput?.getAttribute("spellcheck")).toBeNull();
     expect(memoInput?.getAttribute("autocorrect")).toBeNull();
+    expect(memoInput?.hasAttribute("required")).toBe(false);
   });
 
   it('base.css defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor', () => {
@@ -1704,6 +1714,8 @@ describe("Wallet form hardening", () => {
       expect(input?.getAttribute("spellcheck")).toBe("false");
       expect(input?.getAttribute("autocapitalize")).toBe("none");
       expect(input?.getAttribute("autocorrect")).toBe("off");
+      expect(input?.hasAttribute("required")).toBe(true);
+      expect(input?.getAttribute("aria-invalid")).toBe("false");
     }
 
     const pairCheckboxes = findElements(
@@ -2481,5 +2493,173 @@ describe("Wallet form hardening", () => {
     const errText = findElement(container, (el) => el.id === submitErrorId)?.textContent ?? "";
     expect(errText).toContain("Incorrect password");
     expect(errText).not.toContain("vault encryption/decryption failed");
+  });
+
+  it("OnboardingStudio renders recoveryPhrase through FormField with required, trailing word counter, and error focus", async () => {
+    const adapter = makeAdapter();
+    const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    const importBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "onboard-import-btn",
+    );
+    await act(async () => {
+      importBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const textarea = findElement(container, (el) => el.id === "restore-mnemonic-input");
+    const label = findElement(
+      container,
+      (el) => el.tagName === "LABEL" && el.getAttribute("for") === "restore-mnemonic-input",
+    );
+    expect(textarea).not.toBeNull();
+    expect(textarea?.hasAttribute("required")).toBe(true);
+    expect(textarea?.getAttribute("aria-invalid")).toBe("false");
+    expect(label?.textContent).toBe("24-word recovery phrase");
+    expect(label?.parentNode?.textContent).toContain("0 / 24 words");
+
+    const form = findParentForm(textarea);
+    expect(form?.hasAttribute("novalidate")).toBe(true);
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit", { cancelable: true }));
+      await Promise.resolve();
+    });
+
+    expect(textarea?.getAttribute("aria-invalid")).toBe("true");
+    expect(textarea?.getAttribute("aria-describedby")).toBe("restore-mnemonic-input-error");
+    expect(
+      findElement(container, (el) => el.id === "restore-mnemonic-input-error")?.textContent,
+    ).toContain("Enter your 24-word recovery phrase to continue.");
+    expect(textarea?.focused).toBe(true);
+  });
+
+  it("AgentSetupCard, UnlockScreen reset modal, and KeyRotationModal expose native required with pristine aria-invalid=false", async () => {
+    const adapter = makeAdapter({
+      cryptoWorker: {
+        generateMnemonic: vi.fn(async () => Array(24).fill("abandon").join(" ")),
+      },
+    });
+    const wallet = createWalletTestSlices({ status: "locked" });
+
+    // 1. AgentSetupCard pairingInput
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(AgentSetupCard, {
+            promptText: "Connect to Turq Wallet",
+            onSubmitPairing: vi.fn(),
+          }),
+        ),
+      ),
+    );
+
+    const pairingInput = findElement(
+      container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("name") === "pairingInput",
+    );
+    expect(pairingInput).not.toBeNull();
+    expect(pairingInput?.hasAttribute("required")).toBe(true);
+    expect(pairingInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findParentForm(pairingInput)?.hasAttribute("novalidate")).toBe(true);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    // 2. UnlockScreen resetAck checkbox
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(UnlockScreen),
+        ),
+      ),
+    );
+
+    const openResetBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Reset wallet"),
+    );
+    act(() => {
+      openResetBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const resetAck = findElement(container, (el) => el.id === "unlock-reset-ack");
+    expect(resetAck).not.toBeNull();
+    expect(resetAck?.hasAttribute("required")).toBe(true);
+    expect(resetAck?.getAttribute("aria-invalid")).toBe("false");
+    expect(findParentForm(resetAck)?.hasAttribute("novalidate")).toBe(true);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    // 3. KeyRotationModal guidedAck, rotatePkHex, and rotateAck
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: createWalletTestSlices() },
+          React.createElement(KeyRotationModal, {
+            open: true,
+            onClose: vi.fn(),
+          }),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const guidedAck = findElement(container, (el) => el.id === "rotate-guided-ack");
+    expect(guidedAck).not.toBeNull();
+    expect(guidedAck?.hasAttribute("required")).toBe(true);
+    expect(guidedAck?.getAttribute("aria-invalid")).toBe("false");
+    expect(findParentForm(guidedAck)?.hasAttribute("novalidate")).toBe(true);
+
+    const advancedTab = findElement(
+      container,
+      (el) => el.getAttribute("role") === "tab" && el.textContent.includes("Advanced"),
+    );
+    act(() => {
+      advancedTab?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const rotatePkHex = findElement(container, (el) => el.id === "rotate-pk-hex");
+    const rotateAck = findElement(container, (el) => el.id === "rotate-ack");
+    expect(rotatePkHex).not.toBeNull();
+    expect(rotatePkHex?.hasAttribute("required")).toBe(true);
+    expect(rotatePkHex?.getAttribute("aria-invalid")).toBe("false");
+    expect(rotateAck).not.toBeNull();
+    expect(rotateAck?.hasAttribute("required")).toBe(true);
+    expect(rotateAck?.getAttribute("aria-invalid")).toBe("false");
+    expect(findParentForm(rotatePkHex)?.hasAttribute("novalidate")).toBe(true);
   });
 });

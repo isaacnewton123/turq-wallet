@@ -483,6 +483,7 @@ export function SendSignView() {
                 label="Token address"
                 hint="56-character Stellar token contract address (starts with C)."
                 error={errors.customSac}
+                required
               >
                 {(fieldProps) => (
                   <input
