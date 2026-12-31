@@ -27,6 +27,7 @@ import {
   type FakeElement,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -313,57 +314,10 @@ describe("executeDappApproval", () => {
 
 describe("DappApprovalReview", () => {
   it("preserves app-specific data-testid attributes and renders message review", () => {
-    const adapter: PlatformAdapter = {
-      navigation: {
-        pathname: "/confirm",
-        searchParams: new URLSearchParams(),
-        fullPath: "/confirm",
-        params: {},
-        push: () => {},
-        replace: () => {},
-        Link: ({ href, children, ...rest }) => (
-          <a href={href} {...rest}>
-            {children}
-          </a>
-        ),
-        approvalHref: (id) => `/approve/${id}`,
-        pairingHref: (id) => `/pair/${id}`,
-      },
-      surface: {
-        surface: "popup",
-        isCompact: true,
-      },
-      assets: {
-        resolveAssetUrl: (path) => path,
-        Image: ({ src, alt, width, height, className, "data-testid": testId }) => (
-          <img
-            src={src}
-            alt={alt}
-            width={width}
-            height={height}
-            className={className}
-            data-testid={testId}
-          />
-        ),
-      },
-      services: createDefaultPlatformServices({
-        api: {} as PlatformApiClient,
-        formatActionableError: (err) => String(err),
-        isApiError: (err): err is { message: string; status: number; code?: string } => {
-          void err;
-          return false;
-        },
-        cryptoWorker: {} as PlatformCryptoWorker,
-        runtime: {
-          getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-          getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-          getWebAppUrl: () => "https://app.turqwallet.xyz",
-        },
-        agentPrompt: {
-          buildOneLineAgentPrompt: (origin) => origin,
-        },
-      }),
-    };
+    const adapter = createMockPlatformAdapter({
+      navigation: { pathname: "/confirm", fullPath: "/confirm" },
+      surface: { surface: "popup", isCompact: true },
+    });
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
@@ -408,58 +362,11 @@ function findByTestId(node: FakeNode, testId: string): FakeElement | null {
 }
 
 function makeTestAdapter(loadStellarXdr: () => Promise<PlatformStellarXdr>): PlatformAdapter {
-  return {
-    navigation: {
-      pathname: "/confirm",
-      searchParams: new URLSearchParams(),
-      fullPath: "/confirm",
-      params: {},
-      push: () => {},
-      replace: () => {},
-      Link: ({ href, children, ...rest }) => (
-        <a href={href} {...rest}>
-          {children}
-        </a>
-      ),
-      approvalHref: (id) => `/approve/${id}`,
-      pairingHref: (id) => `/pair/${id}`,
-    },
-    surface: {
-      surface: "popup",
-      isCompact: true,
-    },
-    assets: {
-      resolveAssetUrl: (path) => path,
-      Image: ({ src, alt, width, height, className, "data-testid": testId }) => (
-        <img
-          src={src}
-          alt={alt}
-          width={width}
-          height={height}
-          className={className}
-          data-testid={testId}
-        />
-      ),
-    },
-    services: createDefaultPlatformServices({
-      api: {} as PlatformApiClient,
-      formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-      isApiError: (err): err is { message: string; status: number; code?: string } => {
-        void err;
-        return false;
-      },
-      cryptoWorker: {} as PlatformCryptoWorker,
-      loadStellarXdr,
-      runtime: {
-        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-      agentPrompt: {
-        buildOneLineAgentPrompt: (origin) => origin,
-      },
-    }),
-  };
+  return createMockPlatformAdapter({
+    navigation: { pathname: "/confirm", fullPath: "/confirm" },
+    surface: { surface: "popup", isCompact: true },
+    services: { loadStellarXdr },
+  });
 }
 
 describe("DappApprovalReview lazy Stellar XDR inspection", () => {

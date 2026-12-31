@@ -1,10 +1,11 @@
 "use client";
 
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
+import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -40,7 +41,6 @@ export function SendSignView() {
   const customSacRef = useRef<HTMLInputElement>(null);
   const recipientRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
-  const prevIsStepFormRef = useRef<boolean | null>(null);
 
   const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
@@ -111,36 +111,28 @@ export function SendSignView() {
   }, [approvals]);
 
   const isStepForm = activeChoice !== null;
-
-  useEffect(() => {
-    if (!identity) return;
-    if (prevIsStepFormRef.current === null) {
-      prevIsStepFormRef.current = isStepForm;
-      return;
-    }
-    if (prevIsStepFormRef.current !== isStepForm) {
-      prevIsStepFormRef.current = isStepForm;
-      if (isStepForm) {
-        if (activeChoice === "custom") {
-          customSacRef.current?.focus();
-        } else {
-          recipientRef.current?.focus();
-        }
-      } else {
-        tokenSearchRef.current?.focus();
+  const { arm: armStepFocus } = useFocusTransition({
+    transitionKey: isStepForm,
+    requireArmed: true,
+    resolveTarget: (nextIsStepForm) => {
+      if (!nextIsStepForm) {
+        return tokenSearchRef.current;
       }
-    }
-  }, [activeChoice, identity, isStepForm]);
+      return activeChoice === "custom" ? customSacRef.current : recipientRef.current;
+    },
+  });
 
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
 
   const handleSelectKnownToken = (sac: string) => {
+    armStepFocus();
     setSelectedChoice(sac);
   };
 
   const handleSelectCustomToken = (prefillSac?: string) => {
+    armStepFocus();
     if (prefillSac !== undefined) {
       setCustomAssetSac(prefillSac);
     }
@@ -148,6 +140,7 @@ export function SendSignView() {
   };
 
   const handleBackToTokens = () => {
+    armStepFocus();
     clearAllErrors();
     setSelectedChoice(null);
     setDidClearInitialAsset(true);

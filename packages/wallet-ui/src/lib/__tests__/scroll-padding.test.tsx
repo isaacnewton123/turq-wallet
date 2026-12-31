@@ -5,11 +5,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FullReviewScaffold } from "../../components/full-approval-screen";
-import {
-  PlatformAdapterProvider,
-  type PlatformAdapter,
-  type PlatformLinkProps,
-} from "../../context/platform-adapter";
+import { PlatformAdapterProvider, type PlatformAdapter } from "../../context/platform-adapter";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import {
   DEFAULT_SCROLL_PAD_CLEARANCE_PX,
@@ -62,30 +59,20 @@ function createMockFooter(initialHeight: number) {
 }
 
 function createTestAdapter(surface: "web" | "popup" = "web"): PlatformAdapter {
-  return {
+  return createMockPlatformAdapter({
     navigation: {
       pathname: "/approve/test",
-      searchParams: new URLSearchParams(),
       fullPath: "/approve/test",
-      params: {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link: ({ href, children, ...props }: PlatformLinkProps) =>
-        React.createElement("a", { href, ...props }, children),
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
     },
     surface: { surface, isCompact: surface === "popup" },
-    assets: {
-      resolveAssetUrl: (p: string) => p,
-      Image: ({ alt }: { alt: string }) => React.createElement("img", { alt }),
-    },
     services: {
       stroops: {
         truncateStrKey: (a: string) => a,
       },
-    } as unknown as PlatformAdapter["services"],
-  };
+    },
+  });
 }
 
 describe("shared wallet-ui CSS scroll-padding tokens (WCAG 2.2 SC 2.4.11 / C43)", () => {

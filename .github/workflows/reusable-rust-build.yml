@@ -1,0 +1,133 @@
+name: Reusable Rust Build Artifacts
+
+on:
+  workflow_call:
+    inputs:
+      rust-cache-shared-key:
+        description: "Shared key passed to Swatinem/rust-cache"
+        type: string
+        required: false
+        default: rust-build-artifacts
+      save-artifacts-cache-key:
+        description: "Optional GitHub Actions cache key to save built artifacts; when empty, skips cache saving"
+        type: string
+        required: false
+        default: ""
+      artifact-name:
+        description: "Name of the uploaded build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server"
+        type: string
+        required: false
+        default: turq-build-artifacts
+      artifact-retention-days:
+        description: "Retention period in days for the uploaded build artifact"
+        type: number
+        required: false
+        default: 7
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-build-artifacts:
+    name: Build Rust, Soroban & WASM Artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load pinned Rust tool versions
+        id: rust-tool-versions
+        uses: ./.github/actions/load-rust-tool-versions
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust-toolchain
+        with:
+          targets: wasm32-unknown-unknown,wasm32v1-none
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ${{ inputs.rust-cache-shared-key }}
+
+      - name: Ensure native TLS system headers
+        run: |
+          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: wasm-pack@${{ steps.rust-tool-versions.outputs.wasm-pack-version }}
+
+      - name: Cache stellar-cli
+        id: stellar-cli-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/stellar
+          key: ${{ runner.os }}-stellar-cli-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.stellar-cli-sha256 }}
+
+      - name: Install stellar-cli
+        if: steps.stellar-cli-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/bin"
+          archive="${RUNNER_TEMP}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          trap 'rm -f "$archive"' EXIT
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" -o "$archive"
+          echo "${STELLAR_CLI_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/stellar"
+
+      - name: Verify stellar-cli
+        run: stellar --version
+
+      - name: Build Soroban contracts and verify 128 KB limit
+        run: |
+          stellar contract build
+          for wasm in \
+            target/wasm32v1-none/release/turq_account.wasm \
+            target/wasm32v1-none/release/turq_factory.wasm \
+            target/wasm32v1-none/release/turq_pulse.wasm; do
+            test -f "$wasm"
+            size=$(wc -c < "$wasm")
+            echo "$wasm: $size bytes"
+            if [ "$size" -ge 131072 ]; then
+              echo "ERROR: $wasm exceeds 128 KB limit ($size >= 131072)" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build turq-crypto web WASM package
+        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
+
+      - name: Build turq-server binary for E2E verification
+        run: cargo build -p turq-server --locked
+
+      - name: Save Rust, Soroban & WASM build artifacts to cache
+        if: inputs.save-artifacts-cache-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            packages/wallet-core/wasm/
+            target/debug/turq-server
+          key: ${{ inputs.save-artifacts-cache-key }}
+
+      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: |
+            target/wasm32v1-none/release/turq_account.wasm
+            target/wasm32v1-none/release/turq_factory.wasm
+            target/wasm32v1-none/release/turq_pulse.wasm
+            packages/wallet-core/wasm/
+            target/debug/turq-server
+          if-no-files-found: error
+          retention-days: ${{ inputs.artifact-retention-days }}

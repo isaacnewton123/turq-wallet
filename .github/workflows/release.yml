@@ -21,9 +21,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  STELLAR_CLI_VERSION: "30.1.0"
-  STELLAR_CLI_SHA256: "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
-  WASM_PACK_VERSION: "0.15.2"
 
 jobs:
   validate-tag:
@@ -98,103 +95,32 @@ jobs:
 
           printf 'version=%s\n' "$PKG_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Verify GitHub release governance settings
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_GOVERNANCE_TOKEN: ${{ secrets.RELEASE_GOVERNANCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
+              echo "::warning::Skipping release governance drift check during workflow_dispatch dry-run because RELEASE_GOVERNANCE_TOKEN is not configured."
+              exit 0
+            fi
+            echo "Dry-run mode: verifying GitHub release governance settings with RELEASE_GOVERNANCE_TOKEN"
+          elif [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
+            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment and v* tag ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
+            exit 1
+          fi
+
+          node scripts/sync-release-governance.mjs --check
+
   build-wasm:
     name: Build Soroban, turq-crypto WASM & turq-server
     needs: validate-tag
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Read Rust toolchain version
-        id: rust-toolchain
-        run: |
-          set -euo pipefail
-          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
-          if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
-            exit 1
-          fi
-          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
-          targets: wasm32-unknown-unknown,wasm32v1-none
-
-      - name: Restore Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: rust-workspace
-
-      - name: Ensure native TLS system headers
-        run: |
-          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
-            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
-        with:
-          tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
-
-      - name: Cache stellar-cli
-        id: stellar-cli-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/stellar
-          key: ${{ runner.os }}-stellar-cli-${{ env.STELLAR_CLI_VERSION }}-${{ env.STELLAR_CLI_SHA256 }}
-
-      - name: Install stellar-cli
-        if: steps.stellar-cli-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.cargo/bin"
-          archive="${RUNNER_TEMP}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          trap 'rm -f "$archive"' EXIT
-          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" -o "$archive"
-          echo "${STELLAR_CLI_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$HOME/.cargo/bin"
-          chmod +x "$HOME/.cargo/bin/stellar"
-
-      - name: Verify stellar-cli
-        run: stellar --version
-
-      - name: Build Soroban contracts and verify 128 KB limit
-        run: |
-          stellar contract build
-          for wasm in \
-            target/wasm32v1-none/release/turq_account.wasm \
-            target/wasm32v1-none/release/turq_factory.wasm \
-            target/wasm32v1-none/release/turq_pulse.wasm; do
-            test -f "$wasm"
-            size=$(wc -c < "$wasm")
-            echo "$wasm: $size bytes"
-            if [ "$size" -ge 131072 ]; then
-              echo "ERROR: $wasm exceeds 128 KB limit ($size >= 131072)" >&2
-              exit 1
-            fi
-          done
-
-      - name: Build turq-crypto web WASM package
-        run: wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
-
-      - name: Build turq-server binary for E2E verification
-        run: cargo build -p turq-server --locked
-
-      - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: turq-build-artifacts
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
-          if-no-files-found: error
-          retention-days: 7
+    uses: ./.github/workflows/reusable-rust-build.yml
+    with:
+      rust-cache-shared-key: rust-workspace
 
   verify-rust:
     name: Rust Lint, Unit & Browser WASM Tests

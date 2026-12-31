@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
+import { useFocusTransition } from "../lib/use-focus-transition";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
@@ -51,28 +52,26 @@ export function OnboardingStudio() {
   const passwordErrorId = useId();
   const backupErrorId = useId();
   const importErrorId = useId();
-  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
-  const prevStepRef = useRef<1 | 2 | 3 | 4 | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const backupCheckboxRef = useRef<HTMLInputElement>(null);
   const restoreTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const effectiveStep: 1 | 2 | 3 | 4 = onboardingCompletePending ? 4 : step;
+  const readyStepVisible = effectiveStep === 4 && Boolean(identity);
+  const stepTransitionKey =
+    effectiveStep === 4
+      ? readyStepVisible
+        ? `${flow}:4`
+        : `${flow}:3`
+      : `${flow}:${effectiveStep}`;
 
-  useEffect(() => {
-    if (!draftHydrated) return;
-    if (prevStepRef.current === null) {
-      prevStepRef.current = effectiveStep;
-      return;
-    }
-    if (prevStepRef.current !== effectiveStep) {
-      const heading = stepHeadingRef.current;
-      if (!heading) return;
-      prevStepRef.current = effectiveStep;
-      heading.focus();
-    }
-  }, [draftHydrated, effectiveStep, identity]);
+  const { arm: armStepFocus, disarm: disarmStepFocus } = useFocusTransition({
+    transitionKey: stepTransitionKey,
+    requireArmed: true,
+    resolveTarget: () => stepHeadingRef.current,
+  });
 
   useEffect(() => {
     let active = true;
@@ -213,6 +212,7 @@ export function OnboardingStudio() {
       return;
     }
     if (flow === "create") {
+      armStepFocus();
       setStep(3);
     } else {
       void handleFinalDeploy();
@@ -235,6 +235,7 @@ export function OnboardingStudio() {
       restoreTextareaRef.current?.focus();
       return;
     }
+    armStepFocus();
     setStep(3);
   };
 
@@ -262,6 +263,7 @@ export function OnboardingStudio() {
     }
 
     setBusy(true);
+    armStepFocus();
     try {
       await createOrRestoreAndDeploy({
         mnemonicPhrase: activeMnemonic,
@@ -271,6 +273,7 @@ export function OnboardingStudio() {
       await onboardingDraft?.clear();
       setStep(4);
     } catch (err) {
+      disarmStepFocus();
       setErrorMsg(services.formatActionableError(err));
     } finally {
       setBusy(false);
@@ -278,6 +281,7 @@ export function OnboardingStudio() {
   };
 
   const startFlow = (nextFlow: FlowMode) => {
+    armStepFocus();
     setFlow(nextFlow);
     setErrorMsg(null);
     setErrorTarget(null);
@@ -285,6 +289,9 @@ export function OnboardingStudio() {
   };
 
   const goBack = () => {
+    if (step > 1) {
+      armStepFocus();
+    }
     setErrorMsg(null);
     setErrorTarget(null);
     setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : 1));
@@ -342,7 +349,6 @@ export function OnboardingStudio() {
                   <BrandLogo size={isCompact ? 38 : 40} />
                   <h1
                     ref={stepHeadingRef}
-                    tabIndex={-1}
                     className="pt-1 text-xl font-semibold tracking-tight text-ink @md/wallet:text-display-sm"
                   >
                     Your quantum-safe Stellar wallet
@@ -407,7 +413,6 @@ export function OnboardingStudio() {
                 <div>
                   <h1
                     ref={stepHeadingRef}
-                    tabIndex={-1}
                     className="text-lg font-semibold text-ink @sm/wallet:text-xl"
                   >
                     {flow === "create" ? "Create a password" : "Create a password for this device"}
@@ -541,7 +546,6 @@ export function OnboardingStudio() {
                 <div>
                   <h1
                     ref={stepHeadingRef}
-                    tabIndex={-1}
                     className="text-lg font-semibold text-ink @sm/wallet:text-xl"
                   >
                     Save your recovery phrase
@@ -666,7 +670,6 @@ export function OnboardingStudio() {
                 <div>
                   <h1
                     ref={stepHeadingRef}
-                    tabIndex={-1}
                     className="text-lg font-semibold text-ink @sm/wallet:text-xl"
                   >
                     Import your wallet
@@ -764,7 +767,6 @@ export function OnboardingStudio() {
                 <div>
                   <h1
                     ref={stepHeadingRef}
-                    tabIndex={-1}
                     className="text-xl font-semibold text-ink @sm/wallet:text-2xl"
                   >
                     {flow === "import" ? "Wallet restored" : "Your wallet is ready"}
