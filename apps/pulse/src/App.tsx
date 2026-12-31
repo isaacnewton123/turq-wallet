@@ -22,6 +22,7 @@ import {
   hideNativePopover,
   restoreFocus,
   showNativePopover,
+  useFocusTransition,
 } from "@turq/wallet-ui/primitives";
 import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -92,6 +93,12 @@ export default function App() {
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const isDisconnected = !account;
+  const { arm: armDisconnectFocus } = useFocusTransition({
+    transitionKey: isDisconnected,
+    requireArmed: true,
+    enabled: isDisconnected,
+    resolveTarget: () => connectTriggerRef.current,
+  });
 
   useEffect(() => {
     if (!isDisconnected) {
@@ -300,6 +307,7 @@ export default function App() {
   };
 
   const handleDisconnect = async () => {
+    armDisconnectFocus();
     if (walletMode === "extension" && window.turq) {
       await window.turq.disconnect().catch(() => {});
     }

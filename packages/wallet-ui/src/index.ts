@@ -195,6 +195,14 @@ export {
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
 
+export {
+  useFocusTransition,
+  type FocusTransitionKey,
+  type FocusTransitionTarget,
+  type UseFocusTransitionOptions,
+  type UseFocusTransitionResult,
+} from "./lib/use-focus-transition";
+
 export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
 
 export {
