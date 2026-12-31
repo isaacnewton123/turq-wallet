@@ -196,6 +196,22 @@ export {
   type TurqThemeStoreOptions,
 } from "./components/theme-toggle";
 export {
+  DARK_MEDIA_QUERY,
+  DARK_THEME_COLOR,
+  LIGHT_MEDIA_QUERY,
+  LIGHT_THEME_COLOR,
+  THEME_CHANGE_EVENT,
+  THEME_COLOR_META_PAIRS,
+  THEME_COLOR_SCHEME_DEFAULT,
+  THEME_STORAGE_KEY,
+  VIEWPORT_THEME_COLORS,
+  buildThemeInitScript,
+  syncColorSchemeMeta,
+  syncThemeColorMeta,
+  type ThemeBootstrapScriptOptions,
+  type ViewportThemeColor,
+} from "@turq/wallet-ui/theme-bootstrap";
+export {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
