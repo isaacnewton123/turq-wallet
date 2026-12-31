@@ -4,11 +4,13 @@ import {
   Address,
   Asset,
   hash,
+  nativeToScVal,
   Networks,
   Operation,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import { FetchTimeoutError, isAbortError, isTimeoutError } from "../fetch-with-timeout";
 import {
   buildClassicMigrationXdrAndCli,
   buildUnsignedInvokeXdr,
@@ -22,6 +24,7 @@ import {
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
   signAndEnforceEnvelope,
+  simulateContractRead,
   simulateRawRpc,
 } from "../stellar-xdr";
 import {
@@ -1193,5 +1196,141 @@ describe("Plain-language warning copy and technicalDetails separation", () => {
     expect(friendlyKnownContractLabel(USDC_SAC_TESTNET)).toBe("USD Coin (USDC)");
     expect(friendlyKnownContractLabel(WALLET_C)).toBeNull();
     expect(friendlyKnownContractLabel(RELAYER_G)).toBeNull();
+  });
+});
+
+describe("simulateContractRead", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("builds an unsigned contract call, forwards timeout/signal, and decodes ScVal return values", async () => {
+    const retvalXdr = nativeToScVal(42_500_000n, { type: "i128" }).toXDR("base64");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            latestLedger: 12345,
+            results: [{ xdr: retvalXdr, auth: [] }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const controller = new AbortController();
+    const value = await simulateContractRead({
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      sourceGAddress: RELAYER_G,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      method: "balance",
+      args: [Address.fromString(WALLET_C).toScVal()],
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      signal: controller.signal,
+    });
+
+    expect(value).toBe(42_500_000n);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0]!;
+    const reqBody = JSON.parse(String(init?.body)) as {
+      method: string;
+      params: { transaction: string; authMode?: string };
+    };
+    expect(reqBody.method).toBe("simulateTransaction");
+    expect(reqBody.params.authMode).toBeUndefined();
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
+  it("returns null for scvVoid or missing simulation results", async () => {
+    const voidXdr = xdr.ScVal.scvVoid().toXDR("base64");
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { latestLedger: 12345, results: [{ xdr: voidXdr }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { latestLedger: 12345, results: [] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const baseParams = {
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      sourceGAddress: RELAYER_G,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      method: "balance",
+      args: [Address.fromString(WALLET_C).toScVal()],
+    };
+
+    expect(await simulateContractRead(baseParams)).toBeNull();
+    expect(await simulateContractRead(baseParams)).toBeNull();
+  });
+
+  it("throws AbortError when cancelled by caller signal and FetchTimeoutError on timeout", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const controller = new AbortController();
+    const abortedPromise = simulateContractRead({
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      sourceGAddress: RELAYER_G,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      method: "balance",
+      args: [Address.fromString(WALLET_C).toScVal()],
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    let abortErr: unknown;
+    try {
+      await abortedPromise;
+    } catch (err) {
+      abortErr = err;
+    }
+    expect(isAbortError(abortErr)).toBe(true);
+    expect(isTimeoutError(abortErr)).toBe(false);
+
+    let timeoutErr: unknown;
+    try {
+      await simulateContractRead({
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        sourceGAddress: RELAYER_G,
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        method: "balance",
+        args: [Address.fromString(WALLET_C).toScVal()],
+        timeoutMs: 15,
+      });
+    } catch (err) {
+      timeoutErr = err;
+    }
+    expect(timeoutErr).toBeInstanceOf(FetchTimeoutError);
+    expect(isTimeoutError(timeoutErr)).toBe(true);
+    expect(isAbortError(timeoutErr)).toBe(false);
   });
 });

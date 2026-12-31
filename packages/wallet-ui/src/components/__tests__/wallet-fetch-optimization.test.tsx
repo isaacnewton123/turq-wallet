@@ -1,6 +1,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WalletClientError, formatWalletError } from "@turq/wallet-core/error-catalog";
 import type {
   AccountInfoResponse,
   ApprovalItemResponse,
@@ -531,9 +532,11 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     expect(harness.toastsRecorded).toEqual([
       {
         kind: "error",
-        text: "Unable to reach turq-server. Check that the backend is running on port 4000.",
+        text: formatWalletError("NETWORK_UNREACHABLE"),
       },
     ]);
+    expect(harness.toastsRecorded[0]?.text).not.toContain("turq-server");
+    expect(harness.toastsRecorded[0]?.text).not.toContain("port 4000");
   });
 
   it("keeps extension endpoint error toast when identity is absent and health fails on popup", async () => {
@@ -579,6 +582,133 @@ describe("wallet UI fetch parallelization and deduplication", () => {
         text: "Unable to reach the Turq server. Check your endpoint in Settings.",
       },
     ]);
+  });
+
+  it("throws plain WalletClientError from createOrRestoreAndDeploy when health checks fail on web and extension", async () => {
+    const webHarness = createHarnessAdapter({
+      surface: "web",
+      initialStatus: {
+        status: "no_vault",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+    webHarness.mocks.getHealth.mockRejectedValue(new Error("Offline"));
+
+    let latestWallet: WalletActionsContextValue | null = null;
+    function Capture() {
+      latestWallet = useWalletActions();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: webHarness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    let webErr: unknown;
+    await act(async () => {
+      try {
+        await latestWallet!.createOrRestoreAndDeploy({
+          mnemonicPhrase: "word ".repeat(24).trim(),
+          passphrase: "test-password",
+        });
+      } catch (err) {
+        webErr = err;
+      }
+    });
+
+    expect(webErr).toBeInstanceOf(WalletClientError);
+    expect((webErr as WalletClientError).code).toBe("NETWORK_UNREACHABLE");
+    expect((webErr as Error).message).toBe(formatWalletError("NETWORK_UNREACHABLE"));
+    expect((webErr as Error).message).not.toContain("Verify the backend is running");
+
+    const extHarness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
+      initialStatus: {
+        status: "no_vault",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+    extHarness.mocks.getHealth.mockRejectedValue(new Error("Offline"));
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: extHarness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    let extErr: unknown;
+    await act(async () => {
+      try {
+        await latestWallet!.createOrRestoreAndDeploy({
+          mnemonicPhrase: "word ".repeat(24).trim(),
+          passphrase: "test-password",
+        });
+      } catch (err) {
+        extErr = err;
+      }
+    });
+
+    expect(extErr).toBeInstanceOf(WalletClientError);
+    expect((extErr as WalletClientError).code).toBe("EXTENSION_ENDPOINT_UNREACHABLE");
+    expect((extErr as Error).message).toBe(formatWalletError("EXTENSION_ENDPOINT_UNREACHABLE"));
+    expect((extErr as Error).message).toContain("Settings");
+  });
+
+  it("throws plain WalletClientError from deployCurrentAccount when wallet is locked", async () => {
+    const harness = createHarnessAdapter({
+      surface: "web",
+      initialStatus: {
+        status: "locked",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+
+    let latestWallet: WalletActionsContextValue | null = null;
+    function Capture() {
+      latestWallet = useWalletActions();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    let lockedErr: unknown;
+    await act(async () => {
+      try {
+        await latestWallet!.deployCurrentAccount();
+      } catch (err) {
+        lockedErr = err;
+      }
+    });
+
+    expect(lockedErr).toBeInstanceOf(WalletClientError);
+    expect((lockedErr as WalletClientError).code).toBe("WALLET_LOCKED");
+    expect((lockedErr as Error).message).toBe(formatWalletError("WALLET_LOCKED"));
+    expect((lockedErr as Error).message).not.toContain("Smart Account");
   });
 
   it("issues a single post-deploy refreshWalletData wave in createOrRestoreAndDeploy and deployCurrentAccount", async () => {
