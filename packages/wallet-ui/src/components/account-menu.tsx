@@ -85,7 +85,7 @@ export function AccountMenu() {
         <span
           aria-hidden="true"
           className={`relative flex shrink-0 items-center justify-center rounded-full bg-secondary-container font-semibold tracking-tight text-on-secondary-container ${
-            isCompact ? "h-6 w-6 text-[10px]" : "h-7 w-7 text-[11px]"
+            isCompact ? "h-6 w-6 text-2xs" : "h-7 w-7 text-caption"
           }`}
         >
           <span translate="no">{avatarInitials}</span>
@@ -97,7 +97,7 @@ export function AccountMenu() {
           />
         </span>
         <span
-          className={`min-w-0 truncate font-mono text-ink ${isCompact ? "text-[11px]" : "text-xs"}`}
+          className={`min-w-0 truncate font-mono text-ink ${isCompact ? "text-caption" : "text-xs"}`}
           translate="no"
         >
           {stroops.formatAccountMenuLabel(identity.c_address)}
@@ -128,7 +128,7 @@ export function AccountMenu() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ink">Main Wallet</span>
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold ${
                 isFrozen
                   ? "bg-danger-container text-on-danger-container"
                   : "bg-secondary-container text-on-secondary-container"
@@ -152,7 +152,7 @@ export function AccountMenu() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => close({ restoreFocus: true })}
-                className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
               >
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 <span>Explorer</span>
@@ -179,7 +179,7 @@ export function AccountMenu() {
                     "Could not copy wallet address. Select and copy it manually.",
                   )
                 }
-                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
               />
             </div>
           </div>
@@ -242,7 +242,7 @@ export function AccountMenu() {
             )}
             <span>Appearance</span>
           </span>
-          <span className="rounded-full bg-well px-2 py-0.5 text-[11px] text-muted">
+          <span className="rounded-full bg-well px-2 py-0.5 text-caption text-muted">
             {preference === "system" ? "System" : isDark ? "Dark" : "Light"}
           </span>
         </button>

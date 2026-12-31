@@ -123,14 +123,14 @@ function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
     return (
       <span
         data-testid="nav-pending-badge"
-        className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary"
+        className="inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary"
       >
         {pendingCount}
       </span>
     );
   }
   return (
-    <span className="absolute right-2.5 top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-on-primary sm:right-3 sm:top-1">
+    <span className="absolute right-2.5 top-0.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-3xs font-bold text-on-primary sm:right-3 sm:top-1">
       {pendingCount}
     </span>
   );
@@ -275,7 +275,7 @@ export function WalletShell({
                 ariaLabel="Primary wallet navigation"
                 LinkComponent={Link}
                 className="hidden gap-0.5 rounded-full p-1 lg:flex"
-                itemClassName="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-1.5 text-[13px] font-semibold ease-out"
+                itemClassName="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-1.5 text-[0.8125rem] font-semibold ease-out"
                 items={NAV_ITEMS.map((item) => {
                   const active =
                     item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -331,7 +331,7 @@ export function WalletShell({
                   href={item.href}
                   data-tour={item.tourId}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[10px] font-medium transition-colors duration-150 sm:gap-1 sm:py-1.5 sm:text-[11px] ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-2xs font-medium transition-colors duration-150 sm:gap-1 sm:py-1.5 sm:text-caption ${
                     active ? "text-primary" : "text-muted hover:text-ink"
                   }`}
                 >

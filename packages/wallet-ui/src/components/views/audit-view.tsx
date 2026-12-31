@@ -213,7 +213,7 @@ export function AuditView() {
           className={
             isCompact
               ? "text-xl font-semibold text-ink"
-              : "text-2xl font-semibold text-ink sm:text-[28px]"
+              : "text-2xl font-semibold text-ink sm:text-display-sm"
           }
         >
           Safety Check &amp; Upgrade
@@ -284,7 +284,7 @@ export function AuditView() {
                 setGAddressInput(relayerGAddress);
                 void runAudit(relayerGAddress);
               }}
-              className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-primary hover:bg-container-high"
+              className="rounded-full bg-well px-3 py-1 text-caption font-medium text-primary hover:bg-container-high"
             >
               Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
             </CompactTextButton>
@@ -294,7 +294,7 @@ export function AuditView() {
               setGAddressInput(services.stroops.USDC_ISSUER_TESTNET);
               void runAudit(services.stroops.USDC_ISSUER_TESTNET);
             }}
-            className="rounded-full bg-well px-3 py-1 text-[11px] font-medium text-ink hover:bg-container-high"
+            className="rounded-full bg-well px-3 py-1 text-caption font-medium text-ink hover:bg-container-high"
           >
             USDC Issuer (
             {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
@@ -428,17 +428,17 @@ export function AuditView() {
 
                       <div className="flex flex-wrap gap-1.5">
                         {asset.flags.auth_clawback_enabled && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
                             Issuer can reclaim tokens (Clawback enabled)
                           </span>
                         )}
                         {asset.flags.auth_required && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
                             Issuer approval required
                           </span>
                         )}
                         {asset.flags.auth_revocable && (
-                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-[11px] font-medium text-caution">
+                          <span className="rounded-full border border-caution/40 bg-container px-2.5 py-0.5 text-caption font-medium text-caution">
                             Issuer can freeze transfers
                           </span>
                         )}
@@ -476,7 +476,7 @@ export function AuditView() {
                   Move funds to your Turq wallet
                 </h2>
               </div>
-              <span className="rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">
+              <span className="rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
                 Non-custodial
               </span>
             </div>
@@ -556,7 +556,7 @@ export function AuditView() {
                     onClick={() =>
                       setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
                     }
-                    className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-container-high"
+                    className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high"
                   >
                     Max
                   </CompactTextButton>
@@ -614,14 +614,14 @@ export function AuditView() {
                           iconClassName="h-3 w-3"
                           errorIconClassName="text-danger"
                           errorClassName="text-danger"
-                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
                         />
                       </div>
                       <ScrollableRegion
                         as="pre"
                         label="Migration CLI command"
                         data-testid="migration-cli-command"
-                        className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
+                        className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
                       >
                         {migrationPlan.cliCommand}
                       </ScrollableRegion>
@@ -638,14 +638,14 @@ export function AuditView() {
                           iconClassName="h-3 w-3"
                           errorIconClassName="text-danger"
                           errorClassName="text-danger"
-                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
                         />
                       </div>
                       <ScrollableRegion
                         as="pre"
                         label="Migration transaction payload XDR"
                         data-testid="migration-unsigned-xdr"
-                        className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-muted"
+                        className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"
                       >
                         {migrationPlan.unsignedXdrB64}
                       </ScrollableRegion>

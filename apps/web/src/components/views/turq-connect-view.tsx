@@ -294,7 +294,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
                 <ScrollableRegion
                   as="pre"
                   label="Signed response JSON"
-                  className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
+                  className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
                 >
                   {JSON.stringify(signedOutput, null, 2)}
                 </ScrollableRegion>
