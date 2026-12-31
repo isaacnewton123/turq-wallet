@@ -639,7 +639,9 @@ export function ApprovalReviewShell({
                     label="Balance impact"
                     value={review.balanceImpactLabel}
                     valueClassName={
-                      review.balanceImpactLabel.startsWith("+") ? "text-success" : "text-ink"
+                      review.balanceImpactLabel.startsWith("+")
+                        ? "tabular-nums text-success"
+                        : "tabular-nums text-ink"
                     }
                     compact={compact}
                     testId={review.balanceImpactTestId}

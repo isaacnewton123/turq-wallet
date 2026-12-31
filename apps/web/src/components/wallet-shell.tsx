@@ -48,13 +48,17 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-dvh flex-col bg-surface text-ink">
         <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
-          <div className="mx-auto flex min-h-16 max-w-[1040px] min-w-0 items-center justify-between gap-3 px-4 py-2 sm:px-6">
-            <Link href="/" className="shrink-0">
-              <BrandLogo size={28} subtitle="Agent Setup" />
+          <div className="mx-auto flex min-h-16 max-w-[1040px] min-w-0 items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-3 sm:px-6">
+            <Link href="/" className="min-w-0 shrink-0">
+              <BrandLogo size={28} subtitle="Assistant Setup" alwaysShowSubtitle />
             </Link>
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
               {identity?.c_address && (
-                <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
+                <AddressPill
+                  address={identity.c_address}
+                  labelPrefix="Wallet address"
+                  className="hidden sm:inline-flex"
+                />
               )}
               <ThemeToggle />
             </div>

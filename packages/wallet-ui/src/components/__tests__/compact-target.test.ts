@@ -82,6 +82,7 @@ describe("24px hit-target utility and compact primitives", () => {
     expect(html).toContain("inline-flex items-center touch-target-24");
     expect(html).toContain("gap-1.5 text-xs font-semibold text-primary hover:underline");
     expect(html).not.toContain("rounded-full");
+    expect(html).not.toContain("turq-action-control");
     expect(html).toContain(">Back to AI Assistants</a>");
   });
 

@@ -60,6 +60,9 @@ pub struct DappEntry {
     pub category: DappCategory,
     /// Short tagline.
     pub tagline: String,
+    /// Optional technical and protocol details for developers, power users, and MCP agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technical_details: Option<String>,
     /// CAIP-2 network identifier (`"stellar:testnet"`).
     pub network: String,
     /// Primary contract address (`C...`), if deployed on-chain.

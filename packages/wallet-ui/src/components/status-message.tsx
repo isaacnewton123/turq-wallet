@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { useFocusTransition, type FocusTransitionTarget } from "../lib/use-focus-transition";
 
 export type StatusMessagePoliteness = "polite" | "assertive";
+
+export type StatusMessageFocusTarget = FocusTransitionTarget | (() => FocusTransitionTarget);
 
 export interface StatusMessageProps extends HTMLAttributes<HTMLDivElement> {
   /**
@@ -30,6 +33,12 @@ export interface StatusMessageProps extends HTMLAttributes<HTMLDivElement> {
    * unrelated parent re-renders.
    */
   messageKey?: string | number | boolean | null;
+  /**
+   * Optional focus target (or resolver) to receive focus if this live region
+   * collapses from visible to empty while focus is lost (for example, when an
+   * inline Dismiss or Try again button inside the banner unmounts).
+   */
+  restoreFocusTo?: StatusMessageFocusTarget;
   "data-testid"?: string;
 }
 
@@ -49,6 +58,7 @@ export function StatusMessage({
   politeness = "polite",
   debounceMs = 0,
   messageKey,
+  restoreFocusTo,
   ...rest
 }: StatusMessageProps) {
   const isEmpty = isEmptyStatusContent(children);
@@ -98,6 +108,13 @@ export function StatusMessage({
       : (settled?.content ?? null);
 
   const hasVisibleContent = !isEmptyStatusContent(displayedContent);
+
+  useFocusTransition({
+    transitionKey: hasVisibleContent,
+    enabled: !hasVisibleContent && Boolean(restoreFocusTo),
+    requireArmed: false,
+    resolveTarget: () => (typeof restoreFocusTo === "function" ? restoreFocusTo() : restoreFocusTo),
+  });
 
   return (
     <div

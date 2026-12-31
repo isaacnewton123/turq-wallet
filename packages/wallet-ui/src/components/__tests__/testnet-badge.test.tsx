@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TESTNET_BADGE_DESCRIPTION, TESTNET_BADGE_TITLE, TestnetBadge } from "../testnet-badge";
 import { findElement, findElements, setupFakeDom, type FakeElement } from "../../testing/dom-shim";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "../../../../..");
 
 describe("TestnetBadge", () => {

@@ -7,11 +7,6 @@
  * subpath without bundling wallet cryptography or SDK code.
  */
 
-export interface SecurityHeaderEntry {
-  readonly key: string;
-  readonly value: string;
-}
-
 export const X_FRAME_OPTIONS_VALUE = "DENY";
 export const X_CONTENT_TYPE_OPTIONS_VALUE = "nosniff";
 export const REFERRER_POLICY_VALUE = "no-referrer";
@@ -61,10 +56,3 @@ export function toSecurityHeaderEntries(
 ): Array<{ key: string; value: string }> {
   return Object.entries(headers).map(([key, value]) => ({ key, value }));
 }
-
-/**
- * The six universal baseline security headers as `{ key, value }` entries for
- * static config rules.
- */
-export const UNIVERSAL_BASELINE_SECURITY_HEADER_ENTRIES: ReadonlyArray<SecurityHeaderEntry> =
-  Object.freeze(toSecurityHeaderEntries(UNIVERSAL_BASELINE_SECURITY_HEADERS));

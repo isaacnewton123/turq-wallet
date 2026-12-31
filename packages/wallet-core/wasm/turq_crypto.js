@@ -194,6 +194,43 @@ export class WasmUnlockedSigner {
         }
     }
     /**
+     * Re-keys an existing `C...` Smart Account with a replacement 24-word BIP-39 phrase,
+     * encrypting the new vault bound to `c_address` and returning vault metadata and an unlocked signer.
+     * @param {string} mnemonic_phrase
+     * @param {string} passphrase
+     * @param {string} c_address
+     * @returns {WasmImportedVault}
+     */
+    static import_for_account(mnemonic_phrase, passphrase, c_address) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passStringToWasm0(mnemonic_phrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(c_address, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.wasmunlockedsigner_import_for_account(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return WasmImportedVault.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * Drops and zeroizes the in-memory `TurqKeypair` and expanded `SigningKey<MlDsa65>`.
      */
     lock() {
@@ -645,6 +682,26 @@ export function wasm_generate_mnemonic() {
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
         wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Validates a 24-word English BIP-39 mnemonic phrase (wordlist and checksum) without deriving keys.
+ * @param {string} mnemonic_phrase
+ */
+export function wasm_validate_mnemonic(mnemonic_phrase) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(mnemonic_phrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasm_validate_mnemonic(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        if (r1) {
+            throw takeFromExternrefTable0(r0);
+        }
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
     }
 }
 
