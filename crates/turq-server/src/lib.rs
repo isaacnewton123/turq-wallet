@@ -15,6 +15,8 @@ pub mod relayer;
 pub mod routes;
 pub mod state;
 pub mod stellar_rpc;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod test_fixtures;
 pub mod tx_builder;
 pub mod xdr_guard;
 

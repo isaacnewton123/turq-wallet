@@ -12,6 +12,9 @@ path = "src/lib.rs"
 name = "turq-server"
 path = "src/main.rs"
 
+[features]
+test-utils = []
+
 [dependencies]
 axum.workspace = true
 base64.workspace = true
@@ -46,3 +49,4 @@ rmcp = { workspace = true, features = ["client", "transport-streamable-http-clie
 soroban-sdk = { workspace = true, features = ["testutils"] }
 tempfile.workspace = true
 turq-agent-demo = { path = "../turq-agent-demo" }
+turq-server = { path = ".", features = ["test-utils"] }

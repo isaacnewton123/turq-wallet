@@ -1260,53 +1260,17 @@ fn format_policy_rejection(code: McpErrorCode) -> String {
 
 #[cfg(test)]
 mod tests {
-    use stellar_xdr::{
-        InvokeContractArgs, ScSymbol, SorobanAddressCredentials,
-        SorobanAddressCredentialsWithDelegates, SorobanDelegateSignature,
-    };
-
     use super::*;
+    use crate::test_fixtures::{
+        address_v2_auth_entry, contract_invocation, delegate_signature, invocation_from_args,
+        sc_addr, AuthEntryBuilder,
+    };
 
     fn c_addr(seed: u8) -> String {
         stellar_strkey::Contract([seed; 32])
             .to_string()
             .as_str()
             .to_owned()
-    }
-
-    fn sc_addr(addr: &str) -> ScVal {
-        ScVal::Address(strkey_to_sc_address(addr).expect("valid strkey"))
-    }
-
-    fn make_invocation(
-        contract: &str,
-        method: &str,
-        args: Vec<ScVal>,
-        sub_invocations: Vec<SorobanAuthorizedInvocation>,
-    ) -> SorobanAuthorizedInvocation {
-        SorobanAuthorizedInvocation {
-            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                contract_address: strkey_to_sc_address(contract).expect("contract sc"),
-                function_name: ScSymbol(method.try_into().expect("sym")),
-                args: args.try_into().expect("args"),
-            }),
-            sub_invocations: sub_invocations.try_into().expect("subs"),
-        }
-    }
-
-    fn make_auth_entry(
-        signer: &str,
-        root_invocation: SorobanAuthorizedInvocation,
-    ) -> SorobanAuthorizationEntry {
-        SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: strkey_to_sc_address(signer).expect("signer sc"),
-                nonce: 1,
-                signature_expiration_ledger: 1000,
-                signature: ScVal::Void,
-            }),
-            root_invocation,
-        }
     }
 
     #[test]
@@ -1420,9 +1384,9 @@ mod tests {
         let token_b = c_addr(19);
 
         // Top-level transfer_muxed is counted.
-        let top_level = make_auth_entry(
+        let top_level = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &token_a,
                 "transfer_muxed",
                 vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(12_000_000)],
@@ -1437,20 +1401,20 @@ mod tests {
         );
 
         // Nested transfer_muxed sub-invocations under a router are summed.
-        let nested_router = make_auth_entry(
+        let nested_router = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &router,
                 "route_muxed",
                 vec![sc_addr(&wallet)],
                 vec![
-                    make_invocation(
+                    contract_invocation(
                         &token_a,
                         "transfer_muxed",
                         vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(4_000_000)],
                         vec![],
                     ),
-                    make_invocation(
+                    contract_invocation(
                         &token_b,
                         "transfer_muxed",
                         vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(9_000_000)],
@@ -1467,9 +1431,9 @@ mod tests {
         );
 
         // Nested transfer_muxed under a deceptive deposit wrapper takes the larger child amount.
-        let deceptive_deposit_muxed = make_auth_entry(
+        let deceptive_deposit_muxed = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &router,
                 "deposit",
                 vec![
@@ -1477,7 +1441,7 @@ mod tests {
                     sc_addr(&token_a),
                     i128_to_scval(1_000_000),
                 ],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &token_a,
                     "transfer_muxed",
                     vec![
@@ -1497,20 +1461,20 @@ mod tests {
         );
 
         // Saturating addition prevents i128 overflow across nested transfer_muxed sub-invocations.
-        let overflow_muxed = make_auth_entry(
+        let overflow_muxed = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &router,
                 "overflow_muxed_bundle",
                 vec![],
                 vec![
-                    make_invocation(
+                    contract_invocation(
                         &token_a,
                         "transfer_muxed",
                         vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(i128::MAX)],
                         vec![],
                     ),
-                    make_invocation(
+                    contract_invocation(
                         &token_b,
                         "transfer_muxed",
                         vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(10_000_000)],
@@ -1535,13 +1499,13 @@ mod tests {
         let token_a = c_addr(13);
         let token_b = c_addr(14);
 
-        let burn_sub = make_invocation(
+        let burn_sub = contract_invocation(
             &token_a,
             "burn",
             vec![sc_addr(&wallet), i128_to_scval(4_000_000)],
             vec![],
         );
-        let transfer_from_sub = make_invocation(
+        let transfer_from_sub = contract_invocation(
             &token_b,
             "transfer_from",
             vec![
@@ -1552,18 +1516,18 @@ mod tests {
             ],
             vec![],
         );
-        let root = make_invocation(
+        let root = contract_invocation(
             &router,
             "swap_bundle",
             vec![sc_addr(&wallet)],
             vec![burn_sub, transfer_from_sub],
         );
-        let entry = make_auth_entry(&wallet, root);
+        let entry = address_v2_auth_entry(&wallet, root);
 
         // Also include an unrelated signer entry that must be ignored.
-        let other_entry = make_auth_entry(
+        let other_entry = address_v2_auth_entry(
             &other,
-            make_invocation(
+            contract_invocation(
                 &token_a,
                 "burn",
                 vec![sc_addr(&other), i128_to_scval(999_000_000)],
@@ -1577,20 +1541,20 @@ mod tests {
         assert_eq!(total, 11_000_000);
 
         // Verify saturating addition prevents i128 overflow wrap-around.
-        let overflow_entry = make_auth_entry(
+        let overflow_entry = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &router,
                 "overflow_bundle",
                 vec![],
                 vec![
-                    make_invocation(
+                    contract_invocation(
                         &token_a,
                         "burn",
                         vec![sc_addr(&wallet), i128_to_scval(i128::MAX)],
                         vec![],
                     ),
-                    make_invocation(
+                    contract_invocation(
                         &token_b,
                         "burn",
                         vec![sc_addr(&wallet), i128_to_scval(10_000_000)],
@@ -1612,24 +1576,24 @@ mod tests {
         let token = c_addr(22);
 
         // 1. Nested sub-invocation targeting the bound Smart Account itself must be rejected.
-        let self_sub = make_invocation(&wallet, "set_frozen", vec![ScVal::Bool(false)], vec![]);
-        let self_entry = make_auth_entry(
+        let self_sub = contract_invocation(&wallet, "set_frozen", vec![ScVal::Bool(false)], vec![]);
+        let self_entry = address_v2_auth_entry(
             &wallet,
-            make_invocation(&router, "wrapper", vec![], vec![self_sub]),
+            contract_invocation(&router, "wrapper", vec![], vec![self_sub]),
         );
         let err = inspect_recorded_auth_entries(&[self_entry], &wallet, &[], &[]).unwrap_err();
         assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
 
         // 2. Nested sub-invocation targeting a contract outside allowed_contracts must be rejected.
-        let token_sub = make_invocation(
+        let token_sub = contract_invocation(
             &token,
             "burn",
             vec![sc_addr(&wallet), i128_to_scval(1_000)],
             vec![],
         );
-        let allowlist_entry = make_auth_entry(
+        let allowlist_entry = address_v2_auth_entry(
             &wallet,
-            make_invocation(&router, "wrapper", vec![], vec![token_sub]),
+            contract_invocation(&router, "wrapper", vec![], vec![token_sub]),
         );
         let err = inspect_recorded_auth_entries(
             std::slice::from_ref(&allowlist_entry),
@@ -1652,11 +1616,11 @@ mod tests {
         assert_eq!(ok, 1_000);
 
         // 3. Deeply nested invocation tree (> MAX_AUTH_INVOCATION_DEPTH) must be rejected.
-        let mut node = make_invocation(&router, "leaf", vec![], vec![]);
+        let mut node = contract_invocation(&router, "leaf", vec![], vec![]);
         for _ in 0..=MAX_AUTH_INVOCATION_DEPTH {
-            node = make_invocation(&router, "wrap", vec![], vec![node]);
+            node = contract_invocation(&router, "wrap", vec![], vec![node]);
         }
-        let deep_entry = make_auth_entry(&wallet, node);
+        let deep_entry = address_v2_auth_entry(&wallet, node);
         let err = inspect_recorded_auth_entries(&[deep_entry], &wallet, &[], &[]).unwrap_err();
         assert_eq!(err.0, McpErrorCode::InvalidInput);
     }
@@ -1670,13 +1634,13 @@ mod tests {
         let token = c_addr(33);
 
         // Legitimate deposit(10M) with child transfer(10M) must count as 10M, not 20M.
-        let legit_deposit = make_auth_entry(
+        let legit_deposit = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &pulse,
                 "deposit",
                 vec![sc_addr(&wallet), sc_addr(&token), i128_to_scval(10_000_000)],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &token,
                     "transfer",
                     vec![sc_addr(&wallet), sc_addr(&pulse), i128_to_scval(10_000_000)],
@@ -1692,13 +1656,13 @@ mod tests {
         );
 
         // Deceptive deposit(1M) with child transfer(50M) must count as 50M.
-        let deceptive_deposit = make_auth_entry(
+        let deceptive_deposit = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &pulse,
                 "deposit",
                 vec![sc_addr(&wallet), sc_addr(&token), i128_to_scval(1_000_000)],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &token,
                     "transfer",
                     vec![sc_addr(&wallet), sc_addr(&pulse), i128_to_scval(50_000_000)],
@@ -1714,31 +1678,18 @@ mod tests {
         );
 
         // Delegated credential referencing wallet as delegate must also be inspected.
-        let delegated_entry = SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressWithDelegates(
-                SorobanAddressCredentialsWithDelegates {
-                    address_credentials: SorobanAddressCredentials {
-                        address: strkey_to_sc_address(&other).expect("other sc"),
-                        nonce: 7,
-                        signature_expiration_ledger: 1000,
-                        signature: ScVal::Void,
-                    },
-                    delegates: vec![SorobanDelegateSignature {
-                        address: strkey_to_sc_address(&wallet).expect("wallet sc"),
-                        signature: ScVal::Void,
-                        nested_delegates: Vec::new().try_into().unwrap(),
-                    }]
-                    .try_into()
-                    .unwrap(),
-                },
-            ),
-            root_invocation: make_invocation(
+        let delegated_entry = AuthEntryBuilder::address_with_delegates(
+            &other,
+            vec![delegate_signature(&wallet, vec![])],
+            contract_invocation(
                 &token,
                 "burn",
                 vec![sc_addr(&wallet), i128_to_scval(8_000_000)],
                 vec![],
             ),
-        };
+        )
+        .with_nonce(7)
+        .build();
         assert_eq!(
             inspect_recorded_auth_entries(&[delegated_entry], &wallet, &[], &[])
                 .unwrap()
@@ -1755,9 +1706,9 @@ mod tests {
         let other_contract = c_addr(43);
         let amount = StroopAmount(25_000_000);
 
-        let valid_leaf = make_auth_entry(
+        let valid_leaf = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &custom_sac,
                 "transfer",
                 vec![
@@ -1804,9 +1755,9 @@ mod tests {
         assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
 
         // 4. Rejects wallet self-target.
-        let self_leaf = make_auth_entry(
+        let self_leaf = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &wallet,
                 "transfer",
                 vec![
@@ -1829,9 +1780,9 @@ mod tests {
         assert_eq!(err.0, McpErrorCode::ContractNotAllowlisted);
 
         // 5. Rejects nested sub-invocation (benign token call).
-        let nested_benign = make_auth_entry(
+        let nested_benign = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &custom_sac,
                 "transfer",
                 vec![
@@ -1839,7 +1790,7 @@ mod tests {
                     sc_addr(&recipient),
                     i128_to_scval(amount.as_i128()),
                 ],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &other_contract,
                     "transfer",
                     vec![
@@ -1863,9 +1814,9 @@ mod tests {
         assert_eq!(err.0, McpErrorCode::InvalidInput);
 
         // 6. Rejects nested self-call (e.g. rotate_signer) as ContractNotAllowlisted.
-        let nested_self = make_auth_entry(
+        let nested_self = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &custom_sac,
                 "transfer",
                 vec![
@@ -1873,7 +1824,7 @@ mod tests {
                     sc_addr(&recipient),
                     i128_to_scval(amount.as_i128()),
                 ],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &wallet,
                     "set_frozen",
                     vec![ScVal::Bool(false)],
@@ -1916,9 +1867,9 @@ mod tests {
         assert_eq!(err.0, McpErrorCode::InvalidInput);
 
         // 8. Rejects mismatched recipient or amount.
-        let wrong_amt = make_auth_entry(
+        let wrong_amt = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &custom_sac,
                 "transfer",
                 vec![
@@ -1941,9 +1892,9 @@ mod tests {
         assert_eq!(err.0, McpErrorCode::InvalidInput);
 
         // 9. Rejects wrong method name.
-        let wrong_method = make_auth_entry(
+        let wrong_method = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &custom_sac,
                 "approve",
                 vec![
@@ -2408,7 +2359,8 @@ mod tests {
                 ],
             ),
         ] {
-            let entry = make_auth_entry(&wallet, make_invocation(&token, method, args, vec![]));
+            let entry =
+                address_v2_auth_entry(&wallet, contract_invocation(&token, method, args, vec![]));
             let err =
                 inspect_recorded_auth_entries(&[entry], &wallet, &[], &allowlist).unwrap_err();
             assert_eq!(
@@ -2451,13 +2403,13 @@ mod tests {
                 ],
             ),
         ] {
-            let entry = make_auth_entry(
+            let entry = address_v2_auth_entry(
                 &wallet,
-                make_invocation(
+                contract_invocation(
                     &router,
                     "route",
                     vec![sc_addr(&wallet)],
-                    vec![make_invocation(&token, method, args, vec![])],
+                    vec![contract_invocation(&token, method, args, vec![])],
                 ),
             );
             let err =
@@ -2470,13 +2422,13 @@ mod tests {
         }
 
         // 3. Nested allowlisted muxed transfer succeeds and records normalized G... recipient.
-        let allowed_entry = make_auth_entry(
+        let allowed_entry = address_v2_auth_entry(
             &wallet,
-            make_invocation(
+            contract_invocation(
                 &router,
                 "route",
                 vec![sc_addr(&wallet)],
-                vec![make_invocation(
+                vec![contract_invocation(
                     &token,
                     "transfer_muxed",
                     vec![sc_addr(&wallet), muxed_allowed, i128_to_scval(5_000)],
@@ -2494,9 +2446,9 @@ mod tests {
         assert_eq!(inspected.sep41_value_contracts, vec![token]);
 
         // 4. Non-SEP-41 contract call without nested SEP-41 calls succeeds with non-empty allowlist.
-        let non_sep41 = make_auth_entry(
+        let non_sep41 = address_v2_auth_entry(
             &wallet,
-            make_invocation(&router, "attest", vec![sc_addr(&wallet)], vec![]),
+            contract_invocation(&router, "attest", vec![sc_addr(&wallet)], vec![]),
         );
         let non_sep41_res =
             inspect_recorded_auth_entries(&[non_sep41], &wallet, &[], &allowlist).unwrap();
@@ -2644,13 +2596,13 @@ mod tests {
                             }
 
                             let auth_entries: Vec<SorobanAuthorizationEntry> = match fn_name {
-                                "route_disallowed_transfer" => vec![make_auth_entry(
+                                "route_disallowed_transfer" => vec![address_v2_auth_entry(
                                     &wallet,
-                                    make_invocation(
+                                    contract_invocation(
                                         &router_c,
                                         "route_disallowed_transfer",
                                         vec![sc_addr(&wallet)],
-                                        vec![make_invocation(
+                                        vec![contract_invocation(
                                             NATIVE_XLM_SAC_TESTNET,
                                             "transfer",
                                             vec![
@@ -2662,13 +2614,13 @@ mod tests {
                                         )],
                                     ),
                                 )],
-                                "route_disallowed_muxed" => vec![make_auth_entry(
+                                "route_disallowed_muxed" => vec![address_v2_auth_entry(
                                     &wallet,
-                                    make_invocation(
+                                    contract_invocation(
                                         &router_c,
                                         "route_disallowed_muxed",
                                         vec![sc_addr(&wallet)],
-                                        vec![make_invocation(
+                                        vec![contract_invocation(
                                             NATIVE_XLM_SAC_TESTNET,
                                             "transfer_muxed",
                                             vec![
@@ -2685,14 +2637,14 @@ mod tests {
                                         )],
                                     ),
                                 )],
-                                "route_two_allowed" => vec![make_auth_entry(
+                                "route_two_allowed" => vec![address_v2_auth_entry(
                                     &wallet,
-                                    make_invocation(
+                                    contract_invocation(
                                         &router_c,
                                         "route_two_allowed",
                                         vec![sc_addr(&wallet)],
                                         vec![
-                                            make_invocation(
+                                            contract_invocation(
                                                 NATIVE_XLM_SAC_TESTNET,
                                                 "transfer",
                                                 vec![
@@ -2702,7 +2654,7 @@ mod tests {
                                                 ],
                                                 vec![],
                                             ),
-                                            make_invocation(
+                                            contract_invocation(
                                                 NATIVE_XLM_SAC_TESTNET,
                                                 "transfer",
                                                 vec![
@@ -2715,14 +2667,9 @@ mod tests {
                                         ],
                                     ),
                                 )],
-                                _ => vec![make_auth_entry(
+                                _ => vec![address_v2_auth_entry(
                                     &wallet,
-                                    SorobanAuthorizedInvocation {
-                                        function: SorobanAuthorizedFunction::ContractFn(
-                                            invoke.clone(),
-                                        ),
-                                        sub_invocations: Vec::new().try_into().unwrap(),
-                                    },
+                                    invocation_from_args(invoke.clone(), vec![]),
                                 )],
                             };
 

@@ -1,6 +1,12 @@
 "use client";
 
 export {
+  BrandLogoPicture,
+  resolveBrandLogoPictureSources,
+  type BrandLogoPictureProps,
+  type BrandLogoPictureSources,
+} from "./components/brand-logo-picture";
+export {
   COMPACT_TEXT_LINK_CLASS,
   CompactActionLink,
   CompactCheckbox,
@@ -63,6 +69,13 @@ export {
   type StatusMessagePoliteness,
   type StatusMessageProps,
 } from "./components/status-message";
+export {
+  TESTNET_BADGE_DESCRIPTION,
+  TESTNET_BADGE_TITLE,
+  TestnetBadge,
+  type TestnetBadgeProps,
+  type TestnetBadgeTone,
+} from "./components/testnet-badge";
 
 export {
   buildTabId,

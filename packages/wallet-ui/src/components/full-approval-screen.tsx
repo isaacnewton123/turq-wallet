@@ -12,6 +12,7 @@ import {
   useWalletData,
   useWalletUi,
 } from "../context/wallet-context";
+import { hasOpenTopLayerDismissibleOverlay, moveFocusToDialog } from "../lib/dialog-focus";
 import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { BrandLogo } from "./brand-logo";
@@ -39,6 +40,7 @@ interface FullReviewScaffoldProps {
   compact?: boolean;
   footer?: ReactNode;
   testId?: string;
+  autoFocusOnMount?: boolean;
   children: ReactNode;
 }
 
@@ -55,13 +57,49 @@ export function FullReviewScaffold({
   compact,
   footer,
   testId = "full-approval-screen",
+  autoFocusOnMount = false,
   children,
 }: FullReviewScaffoldProps) {
   const { services } = usePlatformServices();
   const { surface, isCompact } = useWalletAuth();
   const isPopup = surface === "popup";
   const effectiveCompact = compact ?? isCompact;
+  const mainRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+  const onBackRef = useRef(onBack);
+  const hasOnBack = Boolean(onBack);
+
+  useEffect(() => {
+    onBackRef.current = onBack;
+  }, [onBack]);
+
+  useEffect(() => {
+    if (!autoFocusOnMount) return;
+    const mainEl = mainRef.current;
+    if (!mainEl) return;
+    moveFocusToDialog(mainEl, headingRef.current);
+  }, [autoFocusOnMount]);
+
+  useEffect(() => {
+    if (!hasOnBack || backDisabled) return;
+    const doc =
+      mainRef.current?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    if (!doc) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      if (hasOpenTopLayerDismissibleOverlay(doc)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onBackRef.current?.();
+    };
+
+    doc.addEventListener("keydown", onKeyDown);
+    return () => {
+      doc.removeEventListener("keydown", onKeyDown);
+    };
+  }, [hasOnBack, backDisabled]);
 
   useStickyFooterScrollPadding({
     footerRef,
@@ -119,6 +157,7 @@ export function FullReviewScaffold({
       </header>
 
       <main
+        ref={mainRef}
         id="main-workspace"
         tabIndex={-1}
         className={`@container/wallet mx-auto flex w-full max-w-[500px] flex-1 flex-col ${
@@ -139,6 +178,8 @@ export function FullReviewScaffold({
             </div>
           )}
           <h1
+            ref={headingRef}
+            tabIndex={autoFocusOnMount ? -1 : undefined}
             className={
               effectiveCompact
                 ? "mt-1.5 text-base font-semibold tracking-tight text-ink wrap-anywhere"
@@ -343,6 +384,7 @@ function FullTxApprovalInner({
       backLabel="Cancel transaction review"
       backDisabled={submitting}
       testId="full-approval-screen"
+      autoFocusOnMount
       footer={
         <ReviewTwoButtonFooter
           cancelLabel="Cancel"
@@ -540,6 +582,7 @@ function FullPauseApprovalInner({
       backLabel="Cancel wallet pause"
       backDisabled={busy}
       testId="full-pause-screen"
+      autoFocusOnMount
       footer={
         <ReviewTwoButtonFooter
           cancelLabel="Cancel"

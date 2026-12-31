@@ -29,9 +29,11 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
     expect(appTsx).not.toMatch(/(?<!motion-safe:)animate-spin/);
   });
 
-  it("strengthens --outline-variant and --on-surface-variant tokens on :root under prefers-contrast: more", () => {
-    expect(indexCss).toMatch(
-      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--outline-variant:\s*light-dark\([^)]+\);[^}]*--on-surface-variant:\s*light-dark\([^)]+\);/s,
+  it("inherits prefers-contrast: more neutral-gray reinforcements from base.css", () => {
+    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(indexCss).not.toContain("prefers-contrast");
+    expect(baseCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--on-surface-variant:\s*light-dark\([^;]+\);[^}]*--outline-variant:\s*light-dark\([^;]+\);/s,
     );
   });
 });

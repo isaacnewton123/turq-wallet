@@ -197,7 +197,7 @@ describe("Semantic HTML and control regression checks", () => {
     expect(meter?.getAttribute("min")).toBe("0");
     expect(meter?.getAttribute("max")).toBe("100");
     expect(meter?.getAttribute("value")).toBe("25");
-    expect(meter?.getAttribute("aria-label")).toBe("Research Assistant daily budget used");
+    expect(meter?.getAttribute("aria-label")).toBe("Research Assistant daily limit used");
     expect(meter?.className).toContain("turq-meter");
     expect(findElement(container, (el) => el.tagName === "PROGRESS")).toBeNull();
   });

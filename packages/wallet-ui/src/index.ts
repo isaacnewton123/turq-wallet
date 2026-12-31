@@ -55,7 +55,14 @@ export {
   type AgentPolicyFieldsProps,
   type AgentPolicySectionOrder,
 } from "./components/agent-policy-fields";
-export { BrandLogo } from "./components/brand-logo";
+export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
+export {
+  BrandLogo,
+  BrandLogoPicture,
+  resolveBrandLogoPictureSources,
+  type BrandLogoPictureProps,
+  type BrandLogoPictureSources,
+} from "./components/brand-logo";
 export {
   COMPACT_TEXT_LINK_CLASS,
   CompactActionLink,
@@ -171,6 +178,13 @@ export {
   type StatusMessageProps,
 } from "./components/status-message";
 export { TechDetails } from "./components/tech-details";
+export {
+  TESTNET_BADGE_DESCRIPTION,
+  TESTNET_BADGE_TITLE,
+  TestnetBadge,
+  type TestnetBadgeProps,
+  type TestnetBadgeTone,
+} from "./components/testnet-badge";
 export {
   ThemeToggle,
   applyColorScheme,

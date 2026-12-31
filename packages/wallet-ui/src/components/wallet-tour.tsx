@@ -23,12 +23,12 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="action-faucet"]',
     title: "Get free test XLM",
     description:
-      "Need test funds? Tap Get free test XLM anytime to add 100 free XLM so you can try transfers and apps.",
+      "Need test funds? Tap Get free test XLM anytime to add 100 free practice XLM (no real-world value) so you can try transfers and apps.",
   },
   {
     selector: '[data-tour="action-send"]',
     title: "Send tokens for free",
-    description: "Transfer XLM or USDC with sponsored Testnet network fees.",
+    description: "Transfer practice XLM or USDC with no network fees on Testnet.",
   },
   {
     selector: '[data-tour="nav-explore"]',

@@ -8,11 +8,16 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./asset-manifest": {
+      "types": "./src/asset-manifest.d.ts",
+      "default": "./src/asset-manifest.mjs"
+    },
     "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
     "./context/wallet-context": "./src/context/wallet-context.tsx",
     "./address-pill": "./src/components/address-pill.tsx",
+    "./agent-setup-card": "./src/components/agent-setup-card.tsx",
     "./brand-logo": "./src/components/brand-logo.tsx",
     "./compact-target": "./src/components/compact-target.tsx",
     "./copy-button": "./src/components/copy-button.tsx",
@@ -27,6 +32,7 @@
     "./skip-link": "./src/components/skip-link.tsx",
     "./status-message": "./src/components/status-message.tsx",
     "./tech-details": "./src/components/tech-details.tsx",
+    "./testnet-badge": "./src/components/testnet-badge.tsx",
     "./theme-toggle": "./src/components/theme-toggle.tsx",
     "./wallet-shell": "./src/components/wallet-shell.tsx",
     "./wallet-tour": "./src/components/wallet-tour.tsx",

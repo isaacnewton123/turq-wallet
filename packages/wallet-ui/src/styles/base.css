@@ -4,22 +4,22 @@
   color-scheme: light dark;
   accent-color: var(--primary);
   --surface: light-dark(#f5f7fa, #000000);
-  --surface-card: light-dark(#ffffff, #11161d);
-  --surface-well: light-dark(#edf1f6, #171e27);
-  --surface-container: light-dark(#e6ecf3, #1a222d);
-  --surface-high: light-dark(#dce4ee, #212b38);
-  --surface-tab-active: light-dark(#ffffff, #1e293b);
+  --surface-card: light-dark(#ffffff, #0a0a0a);
+  --surface-well: light-dark(#edf1f6, #121212);
+  --surface-container: light-dark(#e6ecf3, #171717);
+  --surface-high: light-dark(#dce4ee, #1f1f1f);
+  --surface-tab-active: light-dark(#ffffff, #171717);
   --border-tab-active: light-dark(#0369a1, #38bdf8);
-  --select-bg: light-dark(#edf1f6, #171e27);
-  --on-surface: light-dark(#0f1720, #f1f5f9);
-  --on-surface-variant: light-dark(#526273, #94a3b8);
+  --select-bg: light-dark(#edf1f6, #121212);
+  --on-surface: light-dark(#0f1720, #f5f5f5);
+  --on-surface-variant: light-dark(#526273, #a3a3a3);
   --outline-variant: light-dark(rgba(15, 23, 32, 0.1), rgba(255, 255, 255, 0.1));
-  --input-border: light-dark(#6b7c8e, #64748b);
+  --input-border: light-dark(#6b7c8e, #737373);
   --primary: light-dark(#0369a1, #38bdf8);
   --on-primary: light-dark(#ffffff, #061826);
   --secondary-container: light-dark(#e0f2fe, rgba(56, 189, 248, 0.14));
   --on-secondary-container: light-dark(#0369a1, #7dd3fc);
-  --accent: light-dark(#0ea5e9, #38bdf8);
+  --accent: light-dark(#0369a1, #38bdf8);
   --success: light-dark(#047857, #34d399);
   --warning: light-dark(#92400e, #fbbf24);
   --error: light-dark(#be123c, #fb7185);
@@ -62,7 +62,7 @@ html[data-turq-surface="popup"] {
 
 @media (prefers-contrast: more) {
   :root {
-    --on-surface-variant: light-dark(#334155, #cbd5e1);
+    --on-surface-variant: light-dark(#334155, #d4d4d4);
     --outline-variant: light-dark(rgba(15, 23, 32, 0.55), rgba(255, 255, 255, 0.45));
     --scrollbar-thumb: var(--on-surface);
     --scrollbar-track: var(--surface);

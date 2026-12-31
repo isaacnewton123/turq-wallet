@@ -111,6 +111,7 @@ export interface WalletActionsContextValue {
   completeUserApproval: (receipt: SponsorTxResponse) => Promise<void>;
   openFreezeModal: () => void;
   closeFreezeModal: () => void;
+  consumeFullActionTrigger?: () => Element | null;
 }
 
 const TOUR_STORAGE_KEY = "turq_tour_v1_done";
@@ -172,6 +173,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [tourOpen, setTourOpen] = useState(false);
 
   const modalRef = useRef<ApprovalModalTarget | null>(null);
+  const freezeModalOpenRef = useRef(freezeModalOpen);
+  const fullActionTriggerRef = useRef<Element | null>(null);
   const toastSeqRef = useRef(0);
   const endpointsRef = useRef<RuntimeEndpointConfig | null>(null);
   const inFlightHealthRef = useRef<Map<string, Promise<HealthResponse>>>(new Map());
@@ -190,6 +193,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     modalRef.current = modalTarget;
   }, [modalTarget]);
+
+  useEffect(() => {
+    freezeModalOpenRef.current = freezeModalOpen;
+  }, [freezeModalOpen]);
 
   const announceNotice = useCallback(
     (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => {
@@ -571,6 +578,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setOnboardingCompletePending(false);
     setTourOpen(false);
     setReceiveModalOpen(false);
+    fullActionTriggerRef.current = null;
   }, [cryptoWorker]);
 
   const wipeVault = useCallback(async () => {
@@ -585,6 +593,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setOnboardingCompletePending(false);
     setTourOpen(false);
     setReceiveModalOpen(false);
+    fullActionTriggerRef.current = null;
     if (extension?.badge) {
       void extension.badge.syncCount(0);
     }
@@ -803,19 +812,38 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     );
   }, [announceNotice, deployCurrentAccount, isApiError, refreshWalletData, stroops, turqApi]);
 
-  const requestTxApproval = useCallback((input: UserApprovalInput) => {
-    return new Promise<SponsorTxResponse | null>((resolve) => {
-      setModalTarget({
-        mode: "user",
-        ...input,
-        resolve,
-      });
-    });
+  const captureFullActionTrigger = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (modalRef.current?.mode === "user" || freezeModalOpenRef.current) return;
+    fullActionTriggerRef.current = document.activeElement;
   }, []);
+
+  const consumeFullActionTrigger = useCallback((): Element | null => {
+    const trigger = fullActionTriggerRef.current;
+    fullActionTriggerRef.current = null;
+    return trigger;
+  }, []);
+
+  const requestTxApproval = useCallback(
+    (input: UserApprovalInput) => {
+      captureFullActionTrigger();
+      return new Promise<SponsorTxResponse | null>((resolve) => {
+        const nextTarget: ApprovalModalTarget = {
+          mode: "user",
+          ...input,
+          resolve,
+        };
+        modalRef.current = nextTarget;
+        setModalTarget(nextTarget);
+      });
+    },
+    [captureFullActionTrigger],
+  );
 
   const closeApprovalModal = useCallback(() => {
     const cur = modalRef.current;
     if (cur) {
+      modalRef.current = null;
       cur.resolve(null);
       setModalTarget(null);
     }
@@ -829,14 +857,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (currentCAddress) {
         await refreshWalletData(currentCAddress);
       }
+      modalRef.current = null;
       cur.resolve(receipt);
       setModalTarget(null);
     },
     [refreshWalletData],
   );
 
-  const openFreezeModal = useCallback(() => setFreezeModalOpen(true), []);
-  const closeFreezeModal = useCallback(() => setFreezeModalOpen(false), []);
+  const openFreezeModal = useCallback(() => {
+    captureFullActionTrigger();
+    freezeModalOpenRef.current = true;
+    setFreezeModalOpen(true);
+  }, [captureFullActionTrigger]);
+
+  const closeFreezeModal = useCallback(() => {
+    freezeModalOpenRef.current = false;
+    setFreezeModalOpen(false);
+  }, []);
 
   const pendingCount = useMemo(
     () => approvals.filter((a) => a.status === "PENDING_APPROVAL").length,
@@ -917,6 +954,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       completeUserApproval,
       openFreezeModal,
       closeFreezeModal,
+      consumeFullActionTrigger,
     }),
     [
       announceNotice,
@@ -925,6 +963,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       closeReceiveModal,
       closeTour,
       completeUserApproval,
+      consumeFullActionTrigger,
       createOrRestoreAndDeploy,
       deployCurrentAccount,
       finishOnboarding,

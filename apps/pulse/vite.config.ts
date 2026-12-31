@@ -1,54 +1,31 @@
 import fs from "node:fs";
-import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import {
+  APP_ICON_ASSETS,
+  BRAND_LOGO_ASSETS,
+  FONT_ASSETS,
+  resolveWalletUiAssetPath,
+} from "@turq/wallet-ui/asset-manifest";
 import { defineConfig, type Plugin } from "vite";
 import { PULSE_SECURITY_HEADERS } from "./src/lib/security-headers";
 
-const pulseRootDir = import.meta.dirname;
-const walletUiAssetsDir = path.resolve(pulseRootDir, "../../packages/wallet-ui/assets");
-
-const BRAND_LOGO_ASSETS = [
-  { file: "brand/dark-mode-logo.png", contentType: "image/png" },
-  { file: "brand/dark-mode-logo-64.png", contentType: "image/png" },
-  { file: "brand/dark-mode-logo-64.avif", contentType: "image/avif" },
-  { file: "brand/dark-mode-logo-128.avif", contentType: "image/avif" },
-  { file: "brand/dark-mode-logo-64.webp", contentType: "image/webp" },
-  { file: "brand/dark-mode-logo-128.webp", contentType: "image/webp" },
-  { file: "brand/light-mode-logo.png", contentType: "image/png" },
-  { file: "brand/light-mode-logo-64.png", contentType: "image/png" },
-  { file: "brand/light-mode-logo-64.avif", contentType: "image/avif" },
-  { file: "brand/light-mode-logo-128.avif", contentType: "image/avif" },
-  { file: "brand/light-mode-logo-64.webp", contentType: "image/webp" },
-  { file: "brand/light-mode-logo-128.webp", contentType: "image/webp" },
-] as const;
-
 const CANONICAL_STATIC_ASSETS = [
-  ...BRAND_LOGO_ASSETS.map(({ file, contentType }) => ({
-    src: path.join(walletUiAssetsDir, file),
-    dest: file,
+  ...BRAND_LOGO_ASSETS.map(({ path: assetPath, contentType }) => ({
+    src: resolveWalletUiAssetPath(assetPath),
+    dest: assetPath,
     contentType,
   })),
-  {
-    src: path.join(walletUiAssetsDir, "fonts/plus-jakarta-sans-400-normal.woff2"),
-    dest: "fonts/plus-jakarta-sans-400-normal.woff2",
-    contentType: "font/woff2",
-  },
-  {
-    src: path.join(walletUiAssetsDir, "fonts/jetbrains-mono-400-normal.woff2"),
-    dest: "fonts/jetbrains-mono-400-normal.woff2",
-    contentType: "font/woff2",
-  },
-  {
-    src: path.join(walletUiAssetsDir, "icons/icon.png"),
-    dest: "icon.png",
-    contentType: "image/png",
-  },
-  {
-    src: path.join(walletUiAssetsDir, "icons/apple-icon.png"),
-    dest: "apple-icon.png",
-    contentType: "image/png",
-  },
+  ...FONT_ASSETS.map(({ path: assetPath, contentType }) => ({
+    src: resolveWalletUiAssetPath(assetPath),
+    dest: assetPath,
+    contentType,
+  })),
+  ...APP_ICON_ASSETS.map(({ path: assetPath, publicPath, contentType }) => ({
+    src: resolveWalletUiAssetPath(assetPath),
+    dest: publicPath,
+    contentType,
+  })),
 ] as const;
 
 const staticAssetsByUrl = new Map(

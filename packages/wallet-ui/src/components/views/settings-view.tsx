@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { restoreFocus } from "../../lib/dialog-focus";
@@ -56,6 +56,7 @@ function isValidHttpUrl(raw: string): boolean {
 
 export function SettingsView() {
   const navigation = usePlatformNavigation();
+  const Link = navigation.Link;
   const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
@@ -82,7 +83,29 @@ export function SettingsView() {
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
 
   // Per-transaction cap
-  const [maxPerTxInput, setMaxPerTxInput] = useState("250");
+  const formatEditableLimit = useCallback(
+    (stroops: string | null | undefined): string => {
+      if (!stroops) return "";
+      try {
+        if (BigInt(stroops.trim() || "0") <= 0n) return "";
+        return services.stroops.formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+      } catch {
+        return "";
+      }
+    },
+    [services.stroops],
+  );
+  const liveMaxPerTxStroops = accountInfo?.max_per_tx_stroops ?? null;
+  const formattedLiveLimit = formatEditableLimit(liveMaxPerTxStroops);
+  const hasActiveSpendingLimit = Boolean(formattedLiveLimit);
+  const [maxPerTxDraft, setMaxPerTxDraft] = useState<{
+    source: string;
+    value: string;
+  } | null>(null);
+  const maxPerTxInput =
+    maxPerTxDraft && maxPerTxDraft.source === formattedLiveLimit
+      ? maxPerTxDraft.value
+      : formattedLiveLimit;
 
   // Key rotation (advanced)
   const [rotatePkHex, setRotatePkHex] = useState("");
@@ -358,9 +381,9 @@ export function SettingsView() {
     }
 
     if (!trimmedRpcUrl) {
-      nextErrors.rpcUrl = "Enter a Soroban RPC URL.";
+      nextErrors.rpcUrl = "Enter a Stellar network URL.";
     } else if (!isValidHttpUrl(trimmedRpcUrl)) {
-      nextErrors.rpcUrl = "Soroban RPC URL must start with http:// or https://.";
+      nextErrors.rpcUrl = "Stellar network URL must start with http:// or https://.";
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -514,6 +537,24 @@ export function SettingsView() {
             {isFrozen ? "Unpause wallet" : "Pause wallet"}
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-ink">Safety Check &amp; Upgrade</h2>
+              <p className="text-xs text-muted">
+                Check an older Stellar account and move funds into your Turq wallet.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/audit"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
+          >
+            Check account
+          </Link>
+        </div>
       </section>
 
       {/* Connected Websites (Extension only) */}
@@ -543,8 +584,8 @@ export function SettingsView() {
 
           {sites.length === 0 ? (
             <p className="rounded-2xl bg-well p-3.5 text-xs text-muted">
-              No websites connected yet. When an app connects via{" "}
-              <code className="font-mono text-ink">window.turq</code>, it will appear here.
+              No websites connected yet. When you connect Turq to a website or app, it will appear
+              here.
             </p>
           ) : (
             <div className="divide-y divide-hairline rounded-2xl bg-well px-3.5">
@@ -624,12 +665,13 @@ export function SettingsView() {
                 type="text"
                 inputMode="decimal"
                 enterKeyHint="done"
+                placeholder="e.g. 250 XLM"
                 value={maxPerTxInput}
                 onChange={(e) => {
-                  setMaxPerTxInput(e.target.value);
+                  setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
                   clearError("maxPerTx");
                 }}
-                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink @sm/wallet:px-4 @sm/wallet:py-2.5 ${
+                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                   errors.maxPerTx ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -641,13 +683,15 @@ export function SettingsView() {
           >
             Set limit
           </button>
-          <button
-            type="button"
-            onClick={() => void handleSetMaxPerTx(true)}
-            className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            Remove limit
-          </button>
+          {hasActiveSpendingLimit && (
+            <button
+              type="button"
+              onClick={() => void handleSetMaxPerTx(true)}
+              className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+            >
+              Remove limit
+            </button>
+          )}
         </form>
       </section>
 
@@ -912,6 +956,12 @@ export function SettingsView() {
           >
             <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
               Rotate ML-DSA-65 signing key
+            </p>
+            <p className="text-xs leading-relaxed text-muted">
+              Replacing your signing key changes which key can approve transactions for this
+              account. Once rotated, your old signing key immediately stops working. Pasting a raw
+              3,904-character hex public key is intended for advanced recovery workflows where you
+              have already generated and backed up a replacement key.
             </p>
             <FormField
               id="rotate-pk-hex"

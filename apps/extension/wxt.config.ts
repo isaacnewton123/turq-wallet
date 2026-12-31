@@ -1,5 +1,10 @@
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
+import {
+  BRAND_LOGO_ASSETS,
+  FONT_ASSETS,
+  resolveWalletUiAssetPath,
+} from "@turq/wallet-ui/asset-manifest";
 import { defineConfig } from "wxt";
 
 const WALLET_CORE_WASM_PATH = path.resolve(
@@ -7,37 +12,14 @@ const WALLET_CORE_WASM_PATH = path.resolve(
   "../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
 );
 
-const WALLET_UI_ASSETS_DIR = path.resolve(__dirname, "../../packages/wallet-ui/assets");
+const WALLET_UI_PUBLIC_ASSET_ENTRIES = [...BRAND_LOGO_ASSETS, ...FONT_ASSETS] as const;
 
-const BRAND_LOGO_FILES = [
-  "brand/dark-mode-logo.png",
-  "brand/dark-mode-logo-64.png",
-  "brand/dark-mode-logo-64.avif",
-  "brand/dark-mode-logo-128.avif",
-  "brand/dark-mode-logo-64.webp",
-  "brand/dark-mode-logo-128.webp",
-  "brand/light-mode-logo.png",
-  "brand/light-mode-logo-64.png",
-  "brand/light-mode-logo-64.avif",
-  "brand/light-mode-logo-128.avif",
-  "brand/light-mode-logo-64.webp",
-  "brand/light-mode-logo-128.webp",
-] as const;
+const WALLET_UI_PUBLIC_ASSET_PATHS = WALLET_UI_PUBLIC_ASSET_ENTRIES.map((asset) => asset.path);
 
-const WALLET_UI_PUBLIC_ASSETS = [
-  ...BRAND_LOGO_FILES.map((relativeDest) => ({
-    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, relativeDest),
-    relativeDest,
-  })),
-  {
-    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "fonts/plus-jakarta-sans-400-normal.woff2"),
-    relativeDest: "fonts/plus-jakarta-sans-400-normal.woff2",
-  },
-  {
-    absoluteSrc: path.join(WALLET_UI_ASSETS_DIR, "fonts/jetbrains-mono-400-normal.woff2"),
-    relativeDest: "fonts/jetbrains-mono-400-normal.woff2",
-  },
-] as const;
+const WALLET_UI_PUBLIC_ASSETS = WALLET_UI_PUBLIC_ASSET_ENTRIES.map((asset) => ({
+  absoluteSrc: resolveWalletUiAssetPath(asset.path),
+  relativeDest: asset.path,
+}));
 
 const turqWasmViteIgnorePlugin = {
   name: "turq-wasm-vite-ignore",
@@ -80,9 +62,7 @@ export default defineConfig({
         "inpage.js",
         "theme-init.js",
         "wasm/turq_crypto_bg.wasm",
-        ...BRAND_LOGO_FILES,
-        "fonts/plus-jakarta-sans-400-normal.woff2",
-        "fonts/jetbrains-mono-400-normal.woff2",
+        ...WALLET_UI_PUBLIC_ASSET_PATHS,
       );
     },
   },
@@ -102,7 +82,8 @@ export default defineConfig({
       "https://horizon-testnet.stellar.org/*",
     ],
     content_security_policy: {
-      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+      extension_pages:
+        "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none';",
     },
     web_accessible_resources: [
       {

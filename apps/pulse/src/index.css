@@ -6,33 +6,9 @@
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
 @source "../../../packages/wallet-ui/src/components/status-message.tsx";
+@source "../../../packages/wallet-ui/src/components/testnet-badge.tsx";
 @import "@turq/wallet-ui/styles/base.css";
 @import "@turq/wallet-ui/styles/fonts.css";
-
-:root {
-  --surface: light-dark(#f4f7fa, #0a0e14);
-  --surface-card: light-dark(#ffffff, #10161f);
-  --surface-well: light-dark(#ebf0f5, #161e29);
-  --surface-high: light-dark(#e0e8f0, #1e2836);
-  --outline-variant: light-dark(#d6e0ea, #222e3d);
-  --on-surface: light-dark(#0f172a, #eef3f7);
-  --on-surface-variant: light-dark(#516173, #8fa3b8);
-  --on-primary: light-dark(#ffffff, #062133);
-  --secondary-container: light-dark(#e0f2fe, #0c2c42);
-  --on-secondary-container: light-dark(#075985, #7dd3fc);
-  --accent: light-dark(#059669, #34d399);
-  --warning: light-dark(#92400e, #f59e0b);
-  --error: light-dark(#b91c1c, #f87171);
-  --error-container: light-dark(#fee2e2, #38181b);
-  --on-error-container: light-dark(#991b1b, #fecaca);
-}
-
-@media (prefers-contrast: more) {
-  :root {
-    --outline-variant: light-dark(#516173, #8fa3b8);
-    --on-surface-variant: light-dark(#334155, #cbd5e1);
-  }
-}
 
 @theme inline {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
