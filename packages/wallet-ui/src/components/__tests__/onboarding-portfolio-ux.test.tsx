@@ -224,7 +224,7 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
 
     expect(banner?.textContent).toContain("Activate wallet");
     expect(banner?.textContent).not.toContain("Smart Account");
-    expect(faucetBtn?.textContent).toContain("Get free test XLM");
+    expect(faucetBtn?.textContent).toContain("Free XLM");
     expect(faucetBtn?.getAttribute("disabled")).toBeNull();
 
     await act(async () => {
@@ -281,7 +281,9 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
     expect(emptyHtml).not.toContain("Deploy Smart Account");
     expect(emptyHtml).toContain("Your transfers, test funds, and AI approvals appear here.");
     expect(emptyHtml).toContain('data-tour="action-receive"');
-    expect(emptyHtml).toContain("Get free test XLM");
+    expect(emptyHtml).toContain("Free XLM");
+    expect(emptyHtml).toContain("@xl/wallet:grid-cols-4");
+    expect(emptyHtml).not.toContain("@md/wallet:grid-cols-4");
 
     // Savings external link has ExternalLink icon and screen-reader cue.
     const savingsMatch = emptyHtml.match(
@@ -341,8 +343,7 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
       ? findElement(
           faucetBtn,
           (el) =>
-            el.tagName.toLowerCase() === "span" &&
-            (el.textContent ?? "").includes("Get free test XLM"),
+            el.tagName.toLowerCase() === "span" && (el.textContent ?? "").includes("Free XLM"),
         )
       : null;
     expect(labelSpan).not.toBeNull();

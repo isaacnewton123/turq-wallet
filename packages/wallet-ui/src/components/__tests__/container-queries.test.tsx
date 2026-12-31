@@ -261,7 +261,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     const popupHtml = renderInSurface(createElement(PortfolioView), "popup", true);
 
     expect(webHtml).toContain("@sm/wallet:");
-    expect(webHtml).toContain("@md/wallet:grid-cols-4");
+    expect(webHtml).toContain("@xl/wallet:grid-cols-4");
     expect(popupHtml).toBe(webHtml);
   });
 

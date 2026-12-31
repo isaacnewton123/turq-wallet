@@ -335,7 +335,7 @@ async function main() {
         );
         return (
           rows.some((t) => /12\.5\s*XLM/i.test(t) && /Sent/i.test(t)) &&
-          rows.some((t) => /100\s*XLM/i.test(t) && /faucet/i.test(t))
+          rows.some((t) => /Added 100 free test XLM/i.test(t))
         );
       },
       undefined,
