@@ -1300,6 +1300,329 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     // Failed hydration must clear the invalid background session envelope
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });
+
+  it("posts UNLOCK_VAULT while getBackgroundSession is still pending, applies bg.autoLockMinutes, and zeroes seeds", async () => {
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+    const events: string[] = [];
+    const sentMessages: Array<Record<string, unknown>> = [];
+
+    let resolveBgSession!: (val: Record<string, unknown>) => void;
+    const bgSessionPromise = new Promise<Record<string, unknown>>((resolve) => {
+      resolveBgSession = resolve;
+    });
+
+    let resolveWorkerUnlock!: () => void;
+    const workerUnlockGate = new Promise<void>((resolve) => {
+      resolveWorkerUnlock = resolve;
+    });
+
+    const unlockSeed = new Uint8Array(32).fill(0x5a);
+    const workerMessages: Array<{ type: string; minutes?: number }> = [];
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async (msg: Record<string, unknown>) => {
+          sentMessages.push(msg);
+          if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
+            events.push("bg_session_get");
+            return bgSessionPromise;
+          }
+          return { ok: true };
+        }),
+      },
+      storage: { local: localArea },
+    });
+
+    class FakeWorker {
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage(msg: { id: string; type: string; minutes?: number }) {
+        workerMessages.push({ type: msg.type, minutes: msg.minutes });
+        if (msg.type === "UNLOCK_VAULT") {
+          events.push("unlock_vault_posted");
+          void workerUnlockGate.then(() => {
+            this.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  status: "unlocked",
+                  identity: TEST_IDENTITY,
+                  autoLockMinutes: 15,
+                  wasmVersion: "0.1.0",
+                  signingSeed: unlockSeed,
+                },
+              },
+            });
+          });
+        } else if (msg.type === "SET_AUTO_LOCK_MINUTES") {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: {
+                status: "unlocked",
+                identity: TEST_IDENTITY,
+                autoLockMinutes: msg.minutes ?? 15,
+                wasmVersion: "0.1.0",
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+
+    const { ExtensionCryptoWorkerClient } = await import("@/lib/crypto/worker-client");
+    const client = new ExtensionCryptoWorkerClient();
+
+    const unlockPromise = client.unlockVault("secret-pass");
+    await flushMicrotasks(4);
+
+    // UNLOCK_VAULT must be dispatched while getBackgroundSession is still pending
+    expect(events).toEqual(["unlock_vault_posted", "bg_session_get"]);
+
+    resolveWorkerUnlock();
+    resolveBgSession({
+      ok: true,
+      unlocked: true,
+      passphrase: "old",
+      signingSeed: Array.from({ length: 32 }, (_, i) => i + 1),
+      publicKeyHex: TEST_IDENTITY.public_key_hex,
+      autoLockMinutes: 45,
+    });
+
+    const snap = await unlockPromise;
+    expect(snap.status).toBe("unlocked");
+    expect(snap.autoLockMinutes).toBe(45);
+    expect(workerMessages).toEqual([
+      { type: "UNLOCK_VAULT", minutes: undefined },
+      { type: "SET_AUTO_LOCK_MINUTES", minutes: 45 },
+    ]);
+    const setMsg = sentMessages.find((m) => m.type === "TURQ_INTERNAL_SESSION_SET");
+    expect(setMsg).toBeDefined();
+    expect(setMsg?.autoLockMinutes).toBe(45);
+    expect(setMsg?.publicKeyHex).toBe(TEST_IDENTITY.public_key_hex);
+    expect(unlockSeed.every((b) => b === 0)).toBe(true);
+  });
+
+  it("zeroes bg.signingSeed when UNLOCK_VAULT rejects and zeroes res.signingSeed when getBackgroundSession rejects", async () => {
+    vi.stubGlobal("window", globalThis);
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async () => ({ ok: true })),
+      },
+      storage: { local: localArea },
+    });
+
+    try {
+      // Case 1: UNLOCK_VAULT rejects while getBackgroundSession resolves with a signingSeed
+      vi.resetModules();
+      const bgSigningSeed = new Uint8Array(32).fill(0xab);
+      let resolveBg!: (val: {
+        unlocked: boolean;
+        passphrase: string | null;
+        signingSeed: Uint8Array | null;
+        publicKeyHex: string | null;
+        autoLockMinutes: number;
+      }) => void;
+      const bgPromise = new Promise<{
+        unlocked: boolean;
+        passphrase: string | null;
+        signingSeed: Uint8Array | null;
+        publicKeyHex: string | null;
+        autoLockMinutes: number;
+      }>((resolve) => {
+        resolveBg = resolve;
+      });
+      const events: string[] = [];
+
+      vi.doMock("@/lib/extension-bridge", async () => {
+        const actual =
+          await vi.importActual<typeof import("@/lib/extension-bridge")>("@/lib/extension-bridge");
+        return {
+          ...actual,
+          getBackgroundSession: vi.fn(() => {
+            events.push("bg_session_get");
+            return bgPromise;
+          }),
+        };
+      });
+
+      class RejectingUnlockWorker {
+        onmessage: ((ev: { data: unknown }) => void) | null = null;
+        onerror: ((ev: unknown) => void) | null = null;
+        postMessage(msg: { id: string; type: string }) {
+          if (msg.type === "UNLOCK_VAULT") {
+            events.push("unlock_vault_posted");
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: { id: msg.id, ok: false, error: "Invalid passphrase" },
+              });
+            });
+          }
+        }
+      }
+      vi.stubGlobal("Worker", RejectingUnlockWorker);
+
+      const { ExtensionCryptoWorkerClient: ClientCase1 } =
+        await import("@/lib/crypto/worker-client");
+      const client1 = new ClientCase1();
+      const unlockRejectPromise = client1.unlockVault("wrong-pass");
+      await flushMicrotasks(4);
+
+      expect(events).toEqual(["unlock_vault_posted", "bg_session_get"]);
+
+      resolveBg({
+        unlocked: true,
+        passphrase: "old",
+        signingSeed: bgSigningSeed,
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+        autoLockMinutes: 30,
+      });
+
+      await expect(unlockRejectPromise).rejects.toThrow("Invalid passphrase");
+      expect(bgSigningSeed.every((b) => b === 0)).toBe(true);
+
+      // Case 2: getBackgroundSession rejects while UNLOCK_VAULT resolves with a signingSeed
+      vi.resetModules();
+      const resSigningSeed = new Uint8Array(32).fill(0xcd);
+      vi.doMock("@/lib/extension-bridge", async () => {
+        const actual =
+          await vi.importActual<typeof import("@/lib/extension-bridge")>("@/lib/extension-bridge");
+        return {
+          ...actual,
+          getBackgroundSession: vi.fn(() => Promise.reject(new Error("Background IPC failed"))),
+        };
+      });
+
+      class ResolvingUnlockWorker {
+        onmessage: ((ev: { data: unknown }) => void) | null = null;
+        onerror: ((ev: unknown) => void) | null = null;
+        postMessage(msg: { id: string; type: string }) {
+          if (msg.type === "UNLOCK_VAULT") {
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: {
+                  id: msg.id,
+                  ok: true,
+                  result: {
+                    status: "unlocked",
+                    identity: TEST_IDENTITY,
+                    autoLockMinutes: 15,
+                    wasmVersion: "0.1.0",
+                    signingSeed: resSigningSeed,
+                  },
+                },
+              });
+            });
+          }
+        }
+      }
+      vi.stubGlobal("Worker", ResolvingUnlockWorker);
+
+      const { ExtensionCryptoWorkerClient: ClientCase2 } =
+        await import("@/lib/crypto/worker-client");
+      const client2 = new ClientCase2();
+      await expect(client2.unlockVault("secret-pass")).rejects.toThrow("Background IPC failed");
+      expect(resSigningSeed.every((b) => b === 0)).toBe(true);
+    } finally {
+      vi.doUnmock("@/lib/extension-bridge");
+      vi.resetModules();
+    }
+  });
+
+  it("overlaps UNLOCK_VAULT and getBackgroundSession latency instead of summing sequentially", async () => {
+    vi.useFakeTimers();
+    const BG_IPC_DELAY_MS = 100;
+    const UNLOCK_DELAY_MS = 100;
+    const localStore: Record<string, unknown> = {};
+    const localArea = makeStorageArea(localStore);
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("browser", {
+      runtime: {
+        getURL: vi.fn((p: string) => `chrome-extension://ext${p}`),
+        sendMessage: vi.fn(async (msg: Record<string, unknown>) => {
+          if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
+            await new Promise((resolve) => setTimeout(resolve, BG_IPC_DELAY_MS));
+            return {
+              ok: true,
+              unlocked: false,
+              passphrase: null,
+              signingSeed: null,
+              publicKeyHex: null,
+              autoLockMinutes: 25,
+            };
+          }
+          return { ok: true };
+        }),
+      },
+      storage: { local: localArea },
+    });
+
+    class DelayedUnlockWorker {
+      onmessage: ((ev: { data: unknown }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage(msg: { id: string; type: string; minutes?: number }) {
+        if (msg.type === "UNLOCK_VAULT") {
+          setTimeout(() => {
+            this.onmessage?.({
+              data: {
+                id: msg.id,
+                ok: true,
+                result: {
+                  status: "unlocked",
+                  identity: TEST_IDENTITY,
+                  autoLockMinutes: 15,
+                  wasmVersion: "0.1.0",
+                  signingSeed: new Uint8Array(32).fill(0x11),
+                },
+              },
+            });
+          }, UNLOCK_DELAY_MS);
+        } else if (msg.type === "SET_AUTO_LOCK_MINUTES") {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: {
+                status: "unlocked",
+                identity: TEST_IDENTITY,
+                autoLockMinutes: msg.minutes ?? 15,
+                wasmVersion: "0.1.0",
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal("Worker", DelayedUnlockWorker);
+
+    try {
+      const { ExtensionCryptoWorkerClient } = await import("@/lib/crypto/worker-client");
+      const client = new ExtensionCryptoWorkerClient();
+      const startedAt = Date.now();
+      const unlockPromise = client.unlockVault("secret-pass");
+      await vi.advanceTimersByTimeAsync(Math.max(BG_IPC_DELAY_MS, UNLOCK_DELAY_MS));
+      const snap = await unlockPromise;
+      const elapsed = Date.now() - startedAt;
+
+      expect(snap.status).toBe("unlocked");
+      expect(snap.autoLockMinutes).toBe(25);
+      // Overlapped execution finishes in max(bg, unlock) rather than bg + unlock
+      expect(elapsed).toBe(Math.max(BG_IPC_DELAY_MS, UNLOCK_DELAY_MS));
+      expect(elapsed).toBeLessThan(BG_IPC_DELAY_MS + UNLOCK_DELAY_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("session touch throttling, reseal gating, and mutation serialization", () => {

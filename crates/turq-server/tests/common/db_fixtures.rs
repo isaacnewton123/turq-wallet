@@ -126,6 +126,78 @@ pub async fn seed_wallet_and_token(db: &TurqDb, seed: &TokenSeed<'_>) {
     seed_token(db, seed).await;
 }
 
+pub async fn seed_benchmark_approval_db(
+    db_filename: &str,
+    token_id: &str,
+    risk_flags_json: &str,
+    summary_prefix: &str,
+) -> (tempfile::TempDir, TurqDb) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join(db_filename);
+    let db = TurqDb::connect(db_path.to_str().expect("utf8 path"))
+        .await
+        .expect("connect");
+
+    seed_wallet_and_token(&db, &TokenSeed::new(TEST_WALLET, token_id)).await;
+
+    let now = Utc::now();
+    let future_exp = format_rfc3339(now + TimeDelta::hours(12));
+
+    // Realistic multi-kilobyte unsigned_xdr (~8 KiB) and args_json (~2.5 KiB) payloads.
+    let realistic_xdr = "AAAAAgAAAAB".to_owned() + &"QmFzZTY0WGRyUGF5bG9hZA==".repeat(340);
+    let realistic_args = serde_json::json!({
+        "contract": SAMPLE_CONTRACT,
+        "method": "swap_exact_tokens_for_tokens",
+        "path": [XLM_SAC, SAMPLE_CONTRACT, XLM_SAC],
+        "deadline": 1_900_000_000u64,
+        "slippage_bps": 50,
+        "notes": "x".repeat(2048),
+        "route_hops": (0..16).map(|h| serde_json::json!({
+            "pool": format!("CPOOL{h:051}"),
+            "fee_bps": 30,
+            "expected_out": "1234567890"
+        })).collect::<Vec<_>>()
+    })
+    .to_string();
+
+    let num_rows = 100i64;
+    let mut tx = db.pool().begin().await.expect("begin seed tx");
+    for i in 0..num_rows {
+        let ts = format_rfc3339(now - TimeDelta::seconds(num_rows - i));
+        let approval_id = format!("apr_bench_{i:03}");
+        let summary = format!("{summary_prefix} #{i}");
+        insert_approval(
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id,
+                kind: if i % 2 == 0 {
+                    "transfer"
+                } else {
+                    "contract_call"
+                },
+                status: "APPROVED_SETTLED",
+                asset_or_contract: if i % 2 == 0 { XLM_SAC } else { SAMPLE_CONTRACT },
+                method: if i % 2 == 0 { "transfer" } else { "swap" },
+                amount_stroops: "10000000",
+                args_json: &realistic_args,
+                unsigned_xdr: &realistic_xdr,
+                risk_flags_json,
+                summary: &summary,
+                tx_hash: Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+                expires_at: &future_exp,
+                created_at: &ts,
+                ..Default::default()
+            },
+        )
+        .await;
+    }
+    tx.commit().await.expect("commit 100 benchmark rows");
+
+    (dir, db)
+}
+
 pub async fn insert_approval<'e, E>(executor: E, row: &ApprovalRowSeed<'_>)
 where
     E: SqliteExecutor<'e>,
