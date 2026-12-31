@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../..");
 const ALLOWED_SHIM_PATH = "packages/wallet-ui/src/testing/dom-shim.ts";
 const SCAN_ROOTS = ["packages", "apps"] as const;
 const SKIP_DIRS = new Set([

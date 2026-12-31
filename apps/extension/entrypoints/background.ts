@@ -6,9 +6,12 @@ import {
 } from "@/lib/extension-bridge";
 import { isAllowedDappOrigin, resolveValidatedDappSenderOrigin } from "@/lib/dapp-origin";
 import {
+  createIndexedDbSessionKeyStore,
   ML_DSA_65_SEED_LEN,
+  SEALED_SESSION_ENVELOPE_VERSION,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
+  type SessionKeyStore,
   type SessionSeedMetadata,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
@@ -45,6 +48,19 @@ interface WaitingDappResolver {
 const waitingDappRequests = new Map<string, WaitingDappResolver>();
 let lastServerPendingCount = 0;
 let sessionMutationQueue: Promise<void> = Promise.resolve();
+let sessionKeyStore: SessionKeyStore = createIndexedDbSessionKeyStore();
+
+export function setSessionKeyStore(store: SessionKeyStore): void {
+  sessionKeyStore = store;
+}
+
+async function clearSessionKey(): Promise<void> {
+  try {
+    await sessionKeyStore.clear();
+  } catch {
+    // Best-effort cleanup when IndexedDB is unavailable
+  }
+}
 
 function enqueueSessionMutation<T>(task: () => Promise<T>): Promise<T> {
   const next = sessionMutationQueue.then(task, task);
@@ -134,6 +150,8 @@ function shouldSkipSessionTouchReseal(envelope: SealedSessionEnvelope, now: numb
   if (
     typeof envelope !== "object" ||
     envelope === null ||
+    envelope.version !== SEALED_SESSION_ENVELOPE_VERSION ||
+    "keyB64" in envelope ||
     typeof envelope.ciphertextB64 !== "string"
   ) {
     return false;
@@ -172,8 +190,19 @@ async function saveSessionEnvelope(
     await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: safeMinutes });
   }
   if (area) {
-    const envelope = await sealSessionPassphrase(passphrase, safeMinutes, Date.now(), seedMeta);
-    await area.set({ [SESSION_ENVELOPE_KEY]: envelope });
+    const envelope = await sealSessionPassphrase(
+      passphrase,
+      safeMinutes,
+      Date.now(),
+      seedMeta,
+      sessionKeyStore,
+    );
+    try {
+      await area.set({ [SESSION_ENVELOPE_KEY]: envelope });
+    } catch (err) {
+      await clearSessionKey();
+      throw err;
+    }
   }
   await browser.alarms.clear(AUTO_LOCK_ALARM);
   if (safeMinutes > 0) {
@@ -201,11 +230,12 @@ async function readSessionEnvelope(): Promise<{
   }
   const res = await area.get(SESSION_ENVELOPE_KEY);
   const envelope = res[SESSION_ENVELOPE_KEY] as SealedSessionEnvelope | undefined;
-  const unsealed = await unsealSessionPassphrase(envelope);
+  const unsealed = await unsealSessionPassphrase(envelope, Date.now(), sessionKeyStore);
   if (!unsealed) {
     if (envelope) {
       await area.remove(SESSION_ENVELOPE_KEY);
     }
+    await clearSessionKey();
     return {
       unlocked: false,
       passphrase: null,
@@ -228,6 +258,7 @@ async function clearSessionEnvelope(broadcast = true): Promise<void> {
   if (area) {
     await area.remove(SESSION_ENVELOPE_KEY);
   }
+  await clearSessionKey();
   await browser.alarms.clear(AUTO_LOCK_ALARM);
   lastServerPendingCount = 0;
   await updateBadge();
@@ -553,6 +584,7 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(() => {
     void restrictSessionStorage();
     void browser.alarms.clear(LEGACY_BADGE_POLL_ALARM);
+    void enqueueSessionMutation(() => clearSessionEnvelope(false));
   });
 
   browser.runtime.onStartup.addListener(() => {
@@ -619,7 +651,7 @@ export default defineBackground(() => {
     void (async () => {
       switch (msg.type) {
         case "TURQ_INTERNAL_SESSION_GET": {
-          const state = await readSessionEnvelope();
+          const state = await enqueueSessionMutation(() => readSessionEnvelope());
           const signingSeed = state.signingSeed ? Array.from(state.signingSeed) : null;
           state.signingSeed?.fill(0);
           return {
@@ -664,9 +696,10 @@ export default defineBackground(() => {
             if (shouldSkipSessionTouchReseal(envelope, now)) {
               return;
             }
-            const unsealed = await unsealSessionPassphrase(envelope, now);
+            const unsealed = await unsealSessionPassphrase(envelope, now, sessionKeyStore);
             if (!unsealed) {
               await area.remove(SESSION_ENVELOPE_KEY);
+              await clearSessionKey();
               return;
             }
             try {

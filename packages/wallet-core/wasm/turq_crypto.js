@@ -532,52 +532,6 @@ export function wasm_compute_offchain_digest(domain, c_address, timestamp_unix_s
 }
 
 /**
- * Generates a fresh 24-word BIP-39 wallet, derives ML-DSA-65 + `C...`, and encrypts the vault.
- * @param {string} passphrase
- * @param {string} factory_c_address
- * @param {string} network_passphrase
- * @returns {string}
- */
-export function wasm_create_wallet(passphrase, factory_c_address, network_passphrase) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(factory_c_address, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(network_passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_create_wallet(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr4 = r0;
-        var len4 = r1;
-        if (r3) {
-            ptr4 = 0; len4 = 0;
-            throw takeFromExternrefTable0(r2);
-        }
-        deferred5_0 = ptr4;
-        deferred5_1 = len4;
-        return getStringFromWasm0(ptr4, len4);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export3(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
  * Derives the deterministic ML-DSA-65 public identity and `C...` Smart Account address from 24 words.
  * @param {string} mnemonic_phrase
  * @param {string} factory_c_address
@@ -691,56 +645,6 @@ export function wasm_generate_mnemonic() {
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
         wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * Imports an existing 24-word BIP-39 phrase, derives deterministic ML-DSA-65 + `C...`, and encrypts the vault.
- * @param {string} mnemonic_phrase
- * @param {string} passphrase
- * @param {string} factory_c_address
- * @param {string} network_passphrase
- * @returns {string}
- */
-export function wasm_import_wallet(mnemonic_phrase, passphrase, factory_c_address, network_passphrase) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(mnemonic_phrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(factory_c_address, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(network_passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_import_wallet(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeFromExternrefTable0(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export3(deferred6_0, deferred6_1, 1);
     }
 }
 

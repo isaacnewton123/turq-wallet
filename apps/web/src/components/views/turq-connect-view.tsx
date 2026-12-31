@@ -298,6 +298,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               <TechDetails label="View signed response">
                 <ScrollableRegion
                   as="pre"
+                  code
                   label="Signed response JSON"
                   className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
                 >

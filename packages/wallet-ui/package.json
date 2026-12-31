@@ -43,6 +43,8 @@
     "./styles/fonts.css": "./src/styles/fonts.css",
     "./testing/dom-shim": "./src/testing/dom-shim.ts",
     "./testing/platform-adapter": "./src/testing/platform-adapter.ts",
+    "./testing/review-test-mocks": "./src/testing/review-test-mocks.tsx",
+    "./testing/soroban-fixtures": "./src/testing/soroban-fixtures.ts",
     "./testing/wallet-test-provider": "./src/testing/wallet-test-provider.tsx"
   },
   "scripts": {
@@ -54,7 +56,6 @@
     "@turq/wallet-core": "workspace:*"
   },
   "peerDependencies": {
-    "@stellar/stellar-sdk": "^17.0.0",
     "lucide-react": "^1.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

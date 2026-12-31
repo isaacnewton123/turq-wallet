@@ -222,4 +222,146 @@ describe("TurqPulse disconnect focus transition", () => {
     ).not.toBeNull();
     expect(doc.activeElement).toBe(amountInput);
   });
+
+  it("moves focus to #pulse-vault-amount when Dismiss on pulse-action-error is activated, without stealing focus when typing clears the error", async () => {
+    const mockTurqProvider = {
+      isTurq: true,
+      getAccount: vi.fn(async () => ({
+        cAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+        network: "testnet",
+      })),
+      disconnect: vi.fn(async () => {}),
+      on: vi.fn(),
+      off: vi.fn(),
+    };
+
+    dom = setupFakeDom({
+      windowOverrides: {
+        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
+        matchMedia: () => ({
+          matches: false,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        CSS: { supports: () => false },
+        turq: mockTurqProvider,
+      },
+    });
+    const { container, doc } = dom;
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          rpc_healthy: true,
+          protocol_version: 23,
+          latest_ledger: 6500123,
+          relayer_address: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+          pulse_contract_id: DEFAULT_PULSE_CONTRACT_ID,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement);
+      root.render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const amountInput = findElement(container, (el) => el.id === "pulse-vault-amount");
+    const submitBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-submit-btn",
+    );
+    const form = findElement(container, (el) => el.tagName === "FORM");
+    expect(amountInput).not.toBeNull();
+    expect(submitBtn).not.toBeNull();
+    expect(form).not.toBeNull();
+
+    // Trigger an action error by submitting an empty amount.
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+    });
+
+    const errorBanner = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    );
+    const dismissBtn = errorBanner
+      ? findElement(
+          errorBanner,
+          (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Dismiss",
+        )
+      : null;
+    expect(dismissBtn).not.toBeNull();
+
+    // Focus Dismiss and activate it -> focus returns to #pulse-vault-amount (never document.body).
+    dismissBtn?.focus();
+    expect(doc.activeElement).toBe(dismissBtn);
+
+    await act(async () => {
+      dismissBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(
+      findElement(
+        errorBanner!,
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Dismiss",
+      ),
+    ).toBeNull();
+    expect(doc.activeElement).toBe(amountInput);
+    expect(doc.activeElement).not.toBe(doc.body);
+
+    // Re-trigger action error, then clear it by typing in #pulse-vault-amount -> focus stays on input.
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+    });
+    expect(
+      findElement(
+        errorBanner!,
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Dismiss",
+      ),
+    ).not.toBeNull();
+
+    const otherBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pulse-asset-usdc",
+    );
+    expect(otherBtn).not.toBeNull();
+    otherBtn?.focus();
+
+    // Simulate input onChange while focus is on another control -> unarmed clear must not steal focus.
+    const reactPropsKey = Object.keys(amountInput!).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onChange = (
+      amountInput as unknown as Record<
+        string,
+        { onChange?: (e: { target: { value: string } }) => void }
+      >
+    )[reactPropsKey!]?.onChange;
+
+    await act(async () => {
+      amountInput!.value = "10";
+      onChange?.({ target: { value: "10" } });
+    });
+
+    expect(
+      findElement(
+        errorBanner!,
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Dismiss",
+      ),
+    ).toBeNull();
+    expect(doc.activeElement).toBe(otherBtn);
+  });
 });

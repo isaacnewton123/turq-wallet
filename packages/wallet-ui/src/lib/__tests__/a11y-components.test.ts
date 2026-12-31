@@ -179,7 +179,7 @@ describe("wallet-ui accessibility semantics", () => {
     expect(exploreHtml).toMatch(/<input\b[^>]*id="dapp-search-input"[^>]*type="search"/);
   });
 
-  it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
+  it("renders a native meter element with accessible label for agent daily budget in AgentsView", async () => {
     const dom = setupFakeDom();
     const { container } = dom;
     const root = createRoot(container as unknown as Element);
@@ -238,11 +238,13 @@ describe("wallet-ui accessibility semantics", () => {
         );
       });
 
-      const progressBars = container.findAll((el) => el.tagName === "PROGRESS");
-      expect(progressBars).toHaveLength(1);
-      expect(progressBars[0]!.getAttribute("value")).toBe("35");
-      expect(progressBars[0]!.getAttribute("max")).toBe("100");
-      expect(progressBars[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
+      const meters = container.findAll((el) => el.tagName === "METER");
+      expect(meters).toHaveLength(1);
+      expect(meters[0]!.getAttribute("min")).toBe("0");
+      expect(meters[0]!.getAttribute("max")).toBe("100");
+      expect(meters[0]!.getAttribute("value")).toBe("35");
+      expect(meters[0]!.className).toContain("turq-meter");
+      expect(meters[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
     } finally {
       await act(async () => {
         root.unmount();
