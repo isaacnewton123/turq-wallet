@@ -319,26 +319,27 @@ export function ExploreView() {
           {dappsLoading ? "Loading apps…" : hasNoMatches ? "No apps matched your search." : null}
         </StatusMessage>
         {!dappsLoading && filteredDapps.length > 0 && (
-          <div className="divide-y divide-hairline">
+          <ul className="m-0 list-none divide-y divide-hairline p-0">
             {filteredDapps.map((entry) => {
               const primaryHref = entry.app_url || entry.explorer_url;
               return (
-                <a
-                  key={entry.id}
-                  href={primaryHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 @sm/wallet:gap-4 @sm/wallet:py-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-ink">{entry.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
-                  </div>
-                  <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-                </a>
+                <li key={entry.id}>
+                  <a
+                    href={primaryHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 @sm/wallet:gap-4 @sm/wallet:py-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-ink">{entry.name}</p>
+                      <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
+                    </div>
+                    <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  </a>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
     </div>

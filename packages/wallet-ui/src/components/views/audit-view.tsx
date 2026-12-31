@@ -720,7 +720,7 @@ export function AuditView() {
                     </legend>
                     <div className="flex flex-wrap gap-2">
                       <label
-                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
+                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
                           selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
@@ -749,7 +749,7 @@ export function AuditView() {
                         return (
                           <label
                             key={a.sac_address}
-                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
+                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
                               active
                                 ? "border-primary bg-secondary-container text-on-secondary-container"
                                 : "border-hairline bg-well text-ink hover:bg-container-high"

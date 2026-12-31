@@ -323,7 +323,24 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
       xlm_balance_stroops: "100000000",
       xlm_reserve_stroops: "10000000",
       xlm_migratable_stroops: "90000000",
-      assets: [],
+      assets: [
+        {
+          code: "USDC",
+          issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          sac_address: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          sac_deployed: true,
+          balance_stroops: "250000000",
+          migratable_stroops: "250000000",
+          flags: {
+            auth_required: false,
+            auth_revocable: false,
+            auth_clawback_enabled: false,
+            auth_immutable: false,
+          },
+          trustline_authorized: true,
+          blocking_reasons: [],
+        },
+      ],
       recommended_action: "Move funds into your Turq wallet.",
     };
 
@@ -382,6 +399,17 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
     expect(primaryText).toContain("Copy unsigned transfer");
     expect(primaryText).toContain("Open Stellar Lab");
     expect(primaryText).toContain("never asks for your secret key");
+
+    const tokenPills = findElements(
+      dom.container,
+      (el) =>
+        el.tagName === "LABEL" &&
+        (el.textContent.includes("XLM (9.00)") || el.textContent.includes("USDC (25.00)")),
+    );
+    expect(tokenPills.length).toBe(2);
+    for (const pill of tokenPills) {
+      expect(pill.getAttribute("class")).toContain("tabular-nums");
+    }
   });
 
   it("AuditView renders server plain copy and blocker details, keeps raw codes in TechDetails, and falls back for older servers", async () => {

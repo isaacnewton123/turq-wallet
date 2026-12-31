@@ -103,15 +103,28 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
   }
 
   override async unlockVault(passphrase: string): Promise<VaultStatusSnapshot> {
-    const bg = await getBackgroundSession();
-    bg.signingSeed?.fill(0);
-    const res = await this.call<VaultStatusWithSeed>({
+    const unlockPromise = this.call<VaultStatusWithSeed>({
       type: "UNLOCK_VAULT",
       passphrase,
       includeSigningSeed: true,
     });
-    const { signingSeed, ...snap } = res;
+    const bgPromise = getBackgroundSession();
+    const [bgResult, unlockResult] = await Promise.allSettled([bgPromise, unlockPromise]);
+
+    if (bgResult.status === "fulfilled") {
+      bgResult.value.signingSeed?.fill(0);
+    }
+
+    if (unlockResult.status === "rejected") {
+      throw unlockResult.reason;
+    }
+
+    const { signingSeed, ...snap } = unlockResult.value;
     try {
+      if (bgResult.status === "rejected") {
+        throw bgResult.reason;
+      }
+      const bg = bgResult.value;
       await this.rawCall({ type: "SET_AUTO_LOCK_MINUTES", minutes: bg.autoLockMinutes });
       const seedMeta =
         signingSeed && snap.identity?.public_key_hex
@@ -121,10 +134,10 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
         mirrorPublicIdentity(snap.identity),
         setBackgroundUnlockedSession(passphrase, bg.autoLockMinutes, seedMeta),
       ]);
+      return { ...snap, autoLockMinutes: bg.autoLockMinutes };
     } finally {
       signingSeed?.fill(0);
     }
-    return { ...snap, autoLockMinutes: bg.autoLockMinutes };
   }
 
   override async lockVault(): Promise<VaultStatusSnapshot> {

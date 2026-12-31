@@ -577,6 +577,9 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     expect(html).toContain('data-compact="true"');
     expect(aboveFold).toContain("Send 1.00 XLM");
     expect(aboveFold).toContain("-1.00 XLM");
+    const balanceImpactEl = findByTestId(container, "dapp-review-balance-impact");
+    expect(balanceImpactEl?.textContent).toBe("-1.00 XLM");
+    expect(balanceImpactEl?.getAttribute("class")).toContain("tabular-nums");
     expect(aboveFold).toContain("Stellar Testnet (Verified)");
     expect(aboveFold).toContain("Free (Sponsored)");
     expect(aboveFold).toContain("App-provided note (unverified)");

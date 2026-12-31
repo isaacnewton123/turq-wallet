@@ -13,6 +13,8 @@ import {
   PortfolioView,
   ReviewRow,
   ReviewSummaryWell,
+  TechDetailsList,
+  TechDetailsRow,
   TokenDetailSheet,
   type ApprovalRecord,
   type BalanceEntry,
@@ -506,10 +508,13 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
   it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
     const source = readFileSync(new URL("../views/portfolio-view.tsx", import.meta.url), "utf8");
 
-    const listBlockMatch = source.match(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/);
-    expect(listBlockMatch).not.toBeNull();
-    const ulClasses = listBlockMatch?.[1] ?? "";
-    const ulBody = listBlockMatch?.[2] ?? "";
+    const listBlocks = [...source.matchAll(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/g)];
+    const activityListMatch = listBlocks.find((match) =>
+      (match[2] ?? "").includes('data-testid="activity-row"'),
+    );
+    expect(activityListMatch).toBeDefined();
+    const ulClasses = activityListMatch?.[1] ?? "";
+    const ulBody = activityListMatch?.[2] ?? "";
 
     expect(ulClasses).toMatch(/\blist-none\b/);
     expect(ulClasses).toMatch(/\bm-0\b/);
@@ -796,5 +801,231 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
         ).not.toContain("p");
       }
     }
+  });
+
+  it("renders TechDetailsList and TechDetailsRow with <dl>/<dt>/<dd>, layouts, auto translate='no', testId, and trailing actions", () => {
+    const stackedMarkup = renderWithWallet(
+      createElement(TechDetailsList, {
+        layout: "stacked",
+        children: [
+          createElement(TechDetailsRow, {
+            key: "contract",
+            label: "Token contract",
+            value: TEST_C_ADDRESS,
+            code: true,
+            breakAll: true,
+            testId: "token-detail-contract-address",
+            actions: createElement("button", { type: "button" }, "Copy"),
+          }),
+          createElement(TechDetailsRow, {
+            key: "plain",
+            label: "Status",
+            value: "Metered on confirmation",
+          }),
+        ],
+      }),
+    );
+
+    const stackedDl = stackedMarkup.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(stackedDl).not.toBeNull();
+    expect(stackedDl?.[1]).toMatch(/\bm-0\b/);
+    const stackedInner = stackedDl?.[2] ?? "";
+    expect(getDirectChildTags(stackedInner)).toEqual(["div", "div"]);
+    expect(stackedInner).toContain("<dt ");
+    expect(stackedInner).toMatch(/<dd\b[^>]*class="[^"]*\bm-0\b[^"]*"/);
+    expect(stackedInner).toMatch(
+      /<code\b[^>]*data-testid="token-detail-contract-address"[^>]*translate="no"[^>]*>/,
+    );
+    expect(stackedInner).toContain(">Copy</button>");
+    expect(stackedInner).toContain(">Metered on confirmation</dd>");
+    expect(stackedInner).not.toMatch(/<dd\b[^>]*translate="no"[^>]*>Metered on confirmation/);
+
+    const inlineMarkup = renderWithWallet(
+      createElement(TechDetailsList, {
+        layout: "inline",
+        children: [
+          createElement(TechDetailsRow, {
+            key: "sig",
+            label: "Signature",
+            value: "CAP-0087, ML-DSA-65",
+            mono: true,
+          }),
+          createElement(TechDetailsRow, {
+            key: "entries",
+            label: "Auth Entries",
+            value: "2 (1 matching your Smart Account)",
+            mono: true,
+            translateNo: false,
+          }),
+        ],
+      }),
+    );
+
+    const inlineDl = inlineMarkup.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(inlineDl).not.toBeNull();
+    expect(inlineDl?.[1]).toMatch(/\bm-0\b/);
+    const inlineInner = inlineDl?.[2] ?? "";
+    expect(getDirectChildTags(inlineInner)).toEqual(["div", "div"]);
+    expect(inlineInner).toMatch(/<dd\b[^>]*translate="no"[^>]*>CAP-0087, ML-DSA-65<\/dd>/);
+    expect(inlineInner).not.toMatch(
+      /<dd\b[^>]*translate="no"[^>]*>2 \(1 matching your Smart Account\)/,
+    );
+
+    const gridMarkup = renderWithWallet(
+      createElement(TechDetailsList, {
+        layout: "grid",
+        children: [
+          createElement(TechDetailsRow, {
+            key: "method",
+            label: "Method",
+            value: "transfer",
+            code: true,
+            breakAll: true,
+          }),
+        ],
+      }),
+    );
+
+    const gridDl = gridMarkup.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(gridDl).not.toBeNull();
+    expect(gridDl?.[1]).toMatch(/\bm-0\b/);
+    expect(gridDl?.[1]).toContain("@sm/wallet:grid-cols-2");
+    expect(gridDl?.[2]).toMatch(/<code\b[^>]*translate="no"[^>]*>transfer<\/code>/);
+  });
+
+  it("uses TechDetailsList (<dl>/<dt>/<dd>) and translate='no' across all five migrated TechDetails panels and mismatch addresses", () => {
+    const extractTechDetailsListBlocks = (source: string): string[] =>
+      [...source.matchAll(/<TechDetailsList\b[^>]*>([\s\S]*?)<\/TechDetailsList>/g)].map(
+        (match) => match[1] ?? "",
+      );
+
+    // 1. DappApprovalReview
+    const dappSource = readFileSync(
+      new URL("../dapp-approval-review.tsx", import.meta.url),
+      "utf8",
+    );
+    const dappLists = extractTechDetailsListBlocks(dappSource);
+    expect(dappLists.length).toBeGreaterThan(0);
+    const dappListInner = dappLists[0] ?? "";
+    expect(getDirectChildTags(dappListInner)).not.toContain("p");
+    expect(dappListInner).not.toContain("<ScrollableRegion");
+    expect(dappListInner).toContain('label="Method"');
+    expect(dappListInner).toContain('label="Signature"');
+    expect(dappListInner).toContain('label="Payload SHA-256"');
+    expect(dappListInner).toContain('testId="soroban-auth-payload-hex"');
+    expect(dappListInner).toContain('label="Network ID"');
+    expect(dappListInner).toContain('label="Network Passphrase"');
+    expect(dappListInner).toContain('label="Auth Entries"');
+
+    // 2. ApproveDetailView (TechDetails + wallet mismatch addresses)
+    const approveSource = readFileSync(
+      new URL("../views/approve-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(approveSource).toMatch(
+      /<code\b[^>]*translate="no"[^>]*>\s*\{item\.c_address\}\s*<\/code>/,
+    );
+    expect(approveSource).toMatch(
+      /<code\b[^>]*translate="no"[^>]*>\s*\{identity\.c_address\}\s*<\/code>/,
+    );
+    const approveLists = extractTechDetailsListBlocks(approveSource);
+    expect(approveLists.length).toBeGreaterThan(0);
+    const approveListInner = approveLists[0] ?? "";
+    expect(getDirectChildTags(approveListInner)).not.toContain("p");
+    expect(approveListInner).not.toContain("<ScrollableRegion");
+    expect(approveListInner).toContain('label="Request ID"');
+    expect(approveListInner).toContain('label="Contract / Method"');
+    expect(approveListInner).toContain('label="Verification"');
+
+    // 3. FullTxApprovalView (full-approval-screen.tsx)
+    const fullApprovalSource = readFileSync(
+      new URL("../full-approval-screen.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(fullApprovalSource).toContain('<TechDetailsList layout="grid">');
+    const fullLists = extractTechDetailsListBlocks(fullApprovalSource);
+    expect(fullLists.length).toBeGreaterThan(0);
+    const fullListInner = fullLists[0] ?? "";
+    expect(getDirectChildTags(fullListInner)).not.toContain("p");
+    expect(fullListInner).toContain('label="Contract"');
+    expect(fullListInner).toContain('label="Method"');
+    expect(fullListInner).toContain('label="Verification"');
+    expect(fullListInner).toContain('label="Sponsored resource fee"');
+
+    // 4. TokenDetailSheet
+    const tokenSheetSource = readFileSync(
+      new URL("../token-detail-sheet.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(tokenSheetSource).toContain('<TechDetailsList layout="stacked">');
+    const tokenLists = extractTechDetailsListBlocks(tokenSheetSource);
+    expect(tokenLists.length).toBeGreaterThan(0);
+    const tokenListInner = tokenLists[0] ?? "";
+    expect(getDirectChildTags(tokenListInner)).not.toContain("p");
+    expect(tokenListInner).toContain('label="Token contract"');
+    expect(tokenListInner).toContain('testId="token-detail-contract-address"');
+    expect(tokenListInner).toMatch(/\bcode\b/);
+
+    // 5. SettingsView TechDetails
+    const settingsSource = readFileSync(
+      new URL("../views/settings-view.tsx", import.meta.url),
+      "utf8",
+    );
+    const settingsLists = extractTechDetailsListBlocks(settingsSource);
+    expect(settingsLists.length).toBeGreaterThan(0);
+    const settingsListInner = settingsLists[0] ?? "";
+    expect(getDirectChildTags(settingsListInner)).not.toContain("p");
+    expect(settingsListInner).not.toContain("<details");
+    expect(settingsListInner).toContain('label="Smart Account (C…)"');
+    expect(settingsListInner).toContain('label="TurqFactory"');
+    expect(settingsListInner).toContain('label="ML-DSA-65 PK SHA-256"');
+  });
+
+  it("renders SendSignView, PortfolioView, ExploreView, and SettingsView interactive lists as <ul>/<li> with m-0 list-none p-0 and translate='no' on site origins", () => {
+    const assertSemanticUl = (source: string, marker: string, label: string): string => {
+      const matches = [...source.matchAll(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/g)];
+      const match = matches.find((entry) => (entry[2] ?? "").includes(marker));
+      expect(match, `${label} should render a <ul> containing ${marker}`).toBeDefined();
+      const ulClasses = match?.[1] ?? "";
+      const ulBody = match?.[2] ?? "";
+      expect(ulClasses, `${label} <ul> should include m-0`).toMatch(/\bm-0\b/);
+      expect(ulClasses, `${label} <ul> should include list-none`).toMatch(/\blist-none\b/);
+      expect(ulClasses, `${label} <ul> should include p-0`).toMatch(/\bp-0\b/);
+      expect(ulBody, `${label} <ul> should contain <li> items`).toContain("<li");
+      return ulBody;
+    };
+
+    const sendSource = readFileSync(
+      new URL("../views/send-sign-view.tsx", import.meta.url),
+      "utf8",
+    );
+    assertSemanticUl(sendSource, "select-token-${entry.sac_address}", "SendSignView token picker");
+
+    const portfolioSource = readFileSync(
+      new URL("../views/portfolio-view.tsx", import.meta.url),
+      "utf8",
+    );
+    assertSemanticUl(
+      portfolioSource,
+      "balance-card-${entry.sac_address}",
+      "PortfolioView token balances",
+    );
+
+    const exploreSource = readFileSync(
+      new URL("../views/explore-view.tsx", import.meta.url),
+      "utf8",
+    );
+    assertSemanticUl(exploreSource, "filteredDapps.map", "ExploreView dApp directory");
+
+    const settingsSource = readFileSync(
+      new URL("../views/settings-view.tsx", import.meta.url),
+      "utf8",
+    );
+    const sitesListBody = assertSemanticUl(
+      settingsSource,
+      "sites.map",
+      "SettingsView connected websites",
+    );
+    expect(sitesListBody).toMatch(/<p\b[^>]*translate="no"[^>]*>\s*\{site\.origin\}\s*<\/p>/);
   });
 });
