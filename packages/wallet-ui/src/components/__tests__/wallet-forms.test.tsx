@@ -557,7 +557,7 @@ describe("Wallet form hardening", () => {
     });
   };
 
-  it("PasswordInput renders required attributes and toggles visibility with aria-pressed and aria-label", () => {
+  it("PasswordInput renders required attributes and keeps static aria-label while toggling aria-pressed", () => {
     mount(
       React.createElement(PasswordInput, {
         id: "test-pw",
@@ -590,7 +590,7 @@ describe("Wallet form hardening", () => {
 
     expect(input?.getAttribute("type")).toBe("text");
     expect(toggle?.getAttribute("aria-pressed")).toBe("true");
-    expect(toggle?.getAttribute("aria-label")).toBe("Hide password");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show password");
 
     act(() => {
       toggle?.dispatchEvent(new FakeEvent("click"));
@@ -599,6 +599,42 @@ describe("Wallet form hardening", () => {
     expect(input?.getAttribute("type")).toBe("password");
     expect(toggle?.getAttribute("aria-pressed")).toBe("false");
     expect(toggle?.getAttribute("aria-label")).toBe("Show password");
+  });
+
+  it("PasswordInput keeps a custom showLabel unchanged when toggled", () => {
+    mount(
+      React.createElement(PasswordInput, {
+        id: "test-confirm-pw",
+        name: "confirm-password",
+        autoComplete: "new-password",
+        showLabel: "Show confirm password",
+        value: "secret123",
+        onChange: () => {},
+      }),
+    );
+
+    const input = findElement(container, (el) => el.tagName === "INPUT");
+    const toggle = findElement(container, (el) => el.tagName === "BUTTON");
+
+    expect(input?.getAttribute("type")).toBe("password");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
+
+    act(() => {
+      toggle?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(input?.getAttribute("type")).toBe("text");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
+
+    act(() => {
+      toggle?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(input?.getAttribute("type")).toBe("password");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
   });
 
   it("UnlockScreen uses PasswordInput, keeps empty submit enabled, and shows inline error with focus routing", () => {
