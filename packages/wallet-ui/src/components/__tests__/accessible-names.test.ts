@@ -10,6 +10,9 @@ import {
   AgentsView,
   ExploreView,
   PlatformAdapterProvider,
+  PortfolioView,
+  ReviewRow,
+  ReviewSummaryWell,
   TokenDetailSheet,
   WalletContext,
   type ApprovalRecord,
@@ -564,5 +567,260 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
     expect(anchor.indexOf("truncateStrKey(report.g_address, 6, 6)")).toBeLessThan(
       anchor.indexOf('<span className="sr-only"> on StellarExpert</span>'),
     );
+  });
+});
+
+function getDirectChildTags(innerHtml: string): string[] {
+  const tokenRegex = /<\/?([a-zA-Z0-9-]+)(?:\s+[^<>]*)?\/?>/g;
+  const voidTags = new Set(["br", "hr", "img", "input", "meta", "link", "source", "track", "wbr"]);
+  const directChildren: string[] = [];
+  let depth = 0;
+
+  for (const match of innerHtml.matchAll(tokenRegex)) {
+    const full = match[0];
+    const tagName = (match[1] ?? "").toLowerCase();
+    const isClosing = full.startsWith("</");
+    const isSelfClosing = full.endsWith("/>") || voidTags.has(tagName);
+
+    if (isClosing) {
+      depth = Math.max(0, depth - 1);
+    } else {
+      if (depth === 0) {
+        directChildren.push(tagName);
+      }
+      if (!isSelfClosing) {
+        depth += 1;
+      }
+    }
+  }
+
+  return directChildren;
+}
+
+describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
+  it("renders PortfolioView activity timestamps in <time dateTime> and omits <time> for invalid dates", async () => {
+    const dom = setupFakeDom();
+    const activity: WalletActivityItem[] = [
+      {
+        id: "act-valid",
+        kind: "transfer",
+        summary: "Sent 10 XLM to Alice",
+        status: "APPROVED_SETTLED",
+        direction: "out",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "100000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: "a".repeat(64),
+        ledger: 100,
+        approval_id: null,
+        on_chain: true,
+        created_at: "2026-01-15T14:30:00Z",
+      },
+      {
+        id: "act-invalid",
+        kind: "transfer",
+        summary: "Pending transfer with bad timestamp",
+        status: "PENDING_APPROVAL",
+        direction: "out",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "50000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: null,
+        ledger: null,
+        approval_id: "apr_invalid_ts",
+        on_chain: false,
+        created_at: "not-a-valid-date",
+      },
+    ];
+
+    const walletValue = {
+      ...mockWallet,
+      accountInfo: { is_frozen: false, deployed: true, balances: [] },
+      activity,
+      fundFromFaucet: vi.fn(),
+      deployCurrentAccount: vi.fn(),
+      refreshWalletState: vi.fn(),
+    } as unknown as WalletContextValue;
+
+    let root: Root | null = null;
+    try {
+      await act(async () => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter: mockAdapter },
+            createElement(WalletContext, { value: walletValue }, createElement(PortfolioView)),
+          ),
+        );
+      });
+
+      const activityTab = findElement(
+        dom.container,
+        (el) =>
+          el.tagName === "BUTTON" &&
+          el.getAttribute("role") === "tab" &&
+          normalizeWhitespace(extractNodeText(el, false)).startsWith("Activity"),
+      );
+      expect(activityTab).not.toBeNull();
+
+      await act(async () => {
+        activityTab?.click();
+      });
+
+      const rows: FakeElement[] = [];
+      const collectRows = (node: FakeNode) => {
+        if (node instanceof FakeElement) {
+          if (node.getAttribute("data-testid") === "activity-row") {
+            rows.push(node);
+          }
+          for (const child of node.childNodes) collectRows(child);
+        }
+      };
+      collectRows(dom.container);
+
+      expect(rows).toHaveLength(2);
+
+      const validTime = findElement(rows[0]!, (el) => el.tagName === "TIME");
+      expect(validTime).not.toBeNull();
+      expect(validTime?.getAttribute("datetime")).toBe("2026-01-15T14:30:00Z");
+      expect(normalizeWhitespace(extractNodeText(validTime!, false)).length).toBeGreaterThan(0);
+
+      const invalidTime = findElement(rows[1]!, (el) => el.tagName === "TIME");
+      expect(invalidTime).toBeNull();
+    } finally {
+      if (root) {
+        await act(async () => {
+          root?.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
+  it("renders ReviewSummaryWell with <dl>/<dt>/<dd> and keeps header/footer <p> outside <dl>", () => {
+    const markup = renderWithWallet(
+      createElement(ReviewSummaryWell, {
+        header: createElement("p", { className: "py-2.5" }, "Transfer 10 XLM to Alice"),
+        footer: createElement("p", { className: "py-2" }, "Truncated note"),
+        children: [
+          createElement(ReviewRow, { key: "r1", label: "Recipient", value: "CDEST1", mono: true }),
+          createElement(ReviewRow, {
+            key: "r2",
+            label: "Network fee",
+            value: "Free (Sponsored)",
+          }),
+        ],
+      }),
+    );
+
+    const dlMatch = markup.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(dlMatch).not.toBeNull();
+    const dlAttrs = dlMatch?.[1] ?? "";
+    const dlInner = dlMatch?.[2] ?? "";
+
+    expect(dlAttrs).toMatch(/\bm-0\b/);
+    const directChildren = getDirectChildTags(dlInner);
+    expect(directChildren.length).toBeGreaterThan(0);
+    expect(directChildren).not.toContain("p");
+    expect(directChildren.every((tag) => tag === "div" || tag === "dt" || tag === "dd")).toBe(true);
+
+    expect(dlInner).toContain("<dt ");
+    expect(dlInner).toMatch(/<dd\b[^>]*class="[^"]*\bm-0\b[^"]*"/);
+    expect(markup).toContain('<p class="py-2.5">Transfer 10 XLM to Alice</p><dl');
+    expect(markup).toContain('</dl><p class="py-2">Truncated note</p>');
+  });
+
+  it("uses semantic <dl>/<dt>/<dd> in AuditView security details and AgentPairView limits", () => {
+    const auditSource = readFileSync(new URL("../views/audit-view.tsx", import.meta.url), "utf8");
+    const auditTechMatch = auditSource.match(
+      /<TechDetails\s+label="Account security details"[^>]*>([\s\S]*?)<\/TechDetails>/,
+    );
+    expect(auditTechMatch).not.toBeNull();
+    const auditDlMatch = (auditTechMatch?.[1] ?? "").match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(auditDlMatch).not.toBeNull();
+    expect(auditDlMatch?.[1]).toMatch(/\bm-0\b/);
+    const auditDlInner = auditDlMatch?.[2] ?? "";
+    expect(getDirectChildTags(auditDlInner)).toEqual(["div", "div", "div", "div"]);
+    expect(auditDlInner).toContain('<dt className="text-muted">Classification</dt>');
+    expect(auditDlInner).toContain('<dt className="text-muted">Master key weight</dt>');
+    expect(auditDlInner).toContain('<dt className="text-muted">Ed25519 signers</dt>');
+    expect(auditDlInner).toContain('<dt className="text-muted">Thresholds (L/M/H)</dt>');
+    expect(auditDlInner).toMatch(/<dd\b[^>]*\bm-0\b/);
+
+    const pairSource = readFileSync(
+      new URL("../views/agent-pair-view.tsx", import.meta.url),
+      "utf8",
+    );
+    const pairDlMatch = pairSource.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(pairDlMatch).not.toBeNull();
+    expect(pairDlMatch?.[1]).toMatch(/\bm-0\b/);
+    const pairDlInner = pairDlMatch?.[2] ?? "";
+    expect(getDirectChildTags(pairDlInner)).toEqual(["div", "div", "div"]);
+    expect(pairDlInner).toContain('<dt className="text-muted">Daily Limit</dt>');
+    expect(pairDlInner).toContain('<dt className="text-muted">Per-request Limit</dt>');
+    expect(pairDlInner).toContain('<dt className="text-muted">Network</dt>');
+    expect(pairDlInner).toMatch(/<dd\b[^>]*\bm-0\b/);
+  });
+
+  it("keeps <p> elements out of ReviewSummaryWell children in approval views", () => {
+    const extractSummaryWellChildren = (source: string): string[] => {
+      const blocks: string[] = [];
+      const openMarker = "<ReviewSummaryWell";
+      const closeMarker = "</ReviewSummaryWell>";
+      let searchFrom = 0;
+
+      while (true) {
+        const start = source.indexOf(openMarker, searchFrom);
+        if (start === -1) break;
+
+        let pos = start + openMarker.length;
+        let braceDepth = 0;
+        while (pos < source.length) {
+          const ch = source[pos];
+          if (ch === "{") braceDepth += 1;
+          else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+          else if (ch === ">" && braceDepth === 0) {
+            pos += 1;
+            break;
+          }
+          pos += 1;
+        }
+
+        const end = source.indexOf(closeMarker, pos);
+        if (end === -1) break;
+        blocks.push(source.slice(pos, end));
+        searchFrom = end + closeMarker.length;
+      }
+
+      return blocks;
+    };
+
+    const files = [
+      "../views/approve-detail-view.tsx",
+      "../full-approval-screen.tsx",
+      "../dapp-approval-review.tsx",
+      "../soroban-auth-review.tsx",
+    ];
+    for (const relPath of files) {
+      const source = readFileSync(new URL(relPath, import.meta.url), "utf8");
+      const childBlocks = extractSummaryWellChildren(source);
+      expect(childBlocks.length, `${relPath} should render ReviewSummaryWell`).toBeGreaterThan(0);
+      for (const inner of childBlocks) {
+        const directChildren = getDirectChildTags(inner);
+        expect(
+          directChildren,
+          `${relPath} should not place <p> directly inside ReviewSummaryWell`,
+        ).not.toContain("p");
+      }
+    }
   });
 });
