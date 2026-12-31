@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { LiveAnnouncerContext, type LiveAnnouncerContextValue } from "../context/live-announcer";
 import {
   WalletActionsContext,
   WalletAuthContext,
@@ -121,8 +122,12 @@ export function WalletTestProvider({
       (actions ? { ...value, ...actions } : (value ?? EMPTY_SLICE)) as WalletActionsContextValue,
     [value, actions],
   );
+  const liveAnnouncerValue = useMemo<LiveAnnouncerContextValue | null>(
+    () => (actionsValue.announceLive ? { announceLive: actionsValue.announceLive } : null),
+    [actionsValue.announceLive],
+  );
 
-  return (
+  const content = (
     <WalletAuthContext value={authValue}>
       <WalletDataContext value={dataValue}>
         <WalletUiContext value={uiValue}>
@@ -130,5 +135,11 @@ export function WalletTestProvider({
         </WalletUiContext>
       </WalletDataContext>
     </WalletAuthContext>
+  );
+
+  return liveAnnouncerValue ? (
+    <LiveAnnouncerContext value={liveAnnouncerValue}>{content}</LiveAnnouncerContext>
+  ) : (
+    content
   );
 }

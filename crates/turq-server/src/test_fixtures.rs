@@ -116,19 +116,6 @@ pub fn source_account_auth_entry(
     }
 }
 
-/// Builds a [`SorobanAuthorizationEntry`] using [`SorobanCredentials::Address`]
-/// with default nonce (`1`), expiration ledger (`1000`), and `ScVal::Void` signature.
-///
-/// # Panics
-///
-/// Panics if `signer` is not a valid Stellar StrKey.
-pub fn address_auth_entry(
-    signer: &str,
-    root_invocation: SorobanAuthorizedInvocation,
-) -> SorobanAuthorizationEntry {
-    AuthEntryBuilder::address(signer, root_invocation).build()
-}
-
 /// Builds a [`SorobanAuthorizationEntry`] using [`SorobanCredentials::AddressV2`]
 /// with default nonce (`1`), expiration ledger (`1000`), and `ScVal::Void` signature.
 ///
@@ -260,13 +247,6 @@ impl AuthEntryBuilder {
     /// Overrides the credential `signature`.
     pub fn with_signature(mut self, signature: ScVal) -> Self {
         self.signature = signature;
-        self
-    }
-
-    /// Converts the entry into [`SorobanCredentials::AddressWithDelegates`] with the
-    /// provided delegates.
-    pub fn with_delegates(mut self, delegates: Vec<SorobanDelegateSignature>) -> Self {
-        self.kind = CredentialKind::AddressWithDelegates(delegates);
         self
     }
 
