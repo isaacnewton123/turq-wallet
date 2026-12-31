@@ -21,7 +21,9 @@
  *    `.github/workflows/ci.yml` and `lefthook.yml`, every path in
  *    `SECURITY_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
- *    in both `.github/workflows/ci.yml` and `lefthook.yml`, and the
+ *    in both `.github/workflows/ci.yml` and `lefthook.yml`, every path in
+ *    `UX_DOCS_PARITY_PATHS` triggers `shared-packages` in
+ *    `.github/workflows/ci.yml` and `ux-docs-parity` in `lefthook.yml`, and the
  *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
  *    files, workspace manifests, local composite actions (`.github/actions/**`),
  *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`).
@@ -57,6 +59,13 @@ const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
 const LEFTHOOK_REL = "lefthook.yml";
+
+export const UX_DOCS_PARITY_PATHS = [
+  "docs/ux-and-design-system.md",
+  "packages/wallet-ui/src/styles/base.css",
+  "packages/wallet-ui/package.json",
+  "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts",
+];
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join("/");
@@ -1025,6 +1034,49 @@ function classifyPath(relPath, caseRules) {
   return [];
 }
 
+export function verifyUxDocsParity(workflow, lefthookContent) {
+  const errors = [];
+  const sharedPackagesJob = workflow.jobs.get("shared-packages");
+  if (!sharedPackagesJob) {
+    errors.push(
+      "[ux-docs-parity] Job 'shared-packages' does not exist in .github/workflows/ci.yml.",
+    );
+  } else {
+    for (const parityPath of UX_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      const flags = classifyPath(probePath, workflow.changes.caseRules);
+      if (flags.length === 0) {
+        errors.push(
+          `[changes] UX docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
+        );
+      } else if (!flags.some((flag) => sharedPackagesJob.changeFlags.has(flag))) {
+        errors.push(
+          `[ux-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'shared-packages'.`,
+        );
+      }
+    }
+  }
+
+  const lefthookUxDocsGlobs = parseLefthookCommandGlobs(lefthookContent, "ux-docs-parity");
+  if (!lefthookUxDocsGlobs || lefthookUxDocsGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'ux-docs-parity' is missing or has an empty 'glob' list.",
+    );
+  } else {
+    const lefthookRegexes = lefthookUxDocsGlobs.map(lefthookGlobToRegExp);
+    for (const parityPath of UX_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      if (!lefthookRegexes.some((re) => re.test(probePath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'ux-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
+        );
+      }
+    }
+  }
+
+  return errors;
+}
+
 function verify() {
   const { ciFile, releaseFile, lefthookFile } = parseArgs(process.argv.slice(2));
   const ciContent = fs.readFileSync(ciFile, "utf8");
@@ -1299,7 +1351,11 @@ function verify() {
     }
   }
 
-  // 8c. Verify pre-commit hook `ci-path-filters` in `lefthook.yml` covers core
+  // 8c. Verify every path in UX_DOCS_PARITY_PATHS triggers `shared-packages`
+  //     in `.github/workflows/ci.yml` and `ux-docs-parity` in `lefthook.yml`.
+  errors.push(...verifyUxDocsParity(workflow, lefthookContent));
+
+  // 8d. Verify pre-commit hook `ci-path-filters` in `lefthook.yml` covers core
   //     workflow/parity files, workspace manifests, composite actions, and app scripts/tests.
   const lefthookCiPathFilterGlobs = parseLefthookCommandGlobs(lefthookContent, "ci-path-filters");
   if (!lefthookCiPathFilterGlobs || lefthookCiPathFilterGlobs.length === 0) {
@@ -1378,7 +1434,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ${UX_DOCS_PARITY_PATHS.length} ux-docs-parity paths, and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 

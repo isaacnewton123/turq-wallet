@@ -56,6 +56,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       api_docs_parity: ${{ steps.filter.outputs.api_docs_parity }}
       security_docs_parity: ${{ steps.filter.outputs.security_docs_parity }}
+      ux_docs_parity: ${{ steps.filter.outputs.ux_docs_parity }}
       dependency_audit: ${{ steps.filter.outputs.dependency_audit }}
       workflow_files: ${{ steps.filter.outputs.workflow_files }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
@@ -91,6 +92,7 @@ jobs:
           docs=false
           api_docs_parity=false
           security_docs_parity=false
+          ux_docs_parity=false
           dependency_audit=false
           workflow_files=false
           ci_config=false
@@ -150,6 +152,7 @@ jobs:
             docs=true
             api_docs_parity=true
             security_docs_parity=true
+            ux_docs_parity=true
             dependency_audit=true
             workflow_files=true
             ci_config=true
@@ -195,6 +198,9 @@ jobs:
                 docs/cryptography.md|docs/security-and-testing.md|scripts/verify-security-docs-parity.mjs)
                   security_docs_parity=true
                   ;;
+                docs/ux-and-design-system.md)
+                  ux_docs_parity=true
+                  ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
                   ;;
@@ -224,6 +230,7 @@ jobs:
             echo "docs=${docs}"
             echo "api_docs_parity=${api_docs_parity}"
             echo "security_docs_parity=${security_docs_parity}"
+            echo "ux_docs_parity=${ux_docs_parity}"
             echo "dependency_audit=${dependency_audit}"
             echo "workflow_files=${workflow_files}"
             echo "ci_config=${ci_config}"
@@ -308,6 +315,7 @@ jobs:
         needs.changes.outputs.web == 'true' ||
         needs.changes.outputs.shared_e2e_mock == 'true' ||
         needs.changes.outputs.extension == 'true' ||
+        needs.changes.outputs.ux_docs_parity == 'true' ||
         needs.changes.outputs.ci_config == 'true'
       ) && (
         needs.changes.outputs.rust == 'true' ||
@@ -341,6 +349,7 @@ jobs:
         needs.changes.outputs.wallet_core == 'true' ||
         needs.changes.outputs.wallet_ui == 'true' ||
         needs.changes.outputs.workspace_js == 'true' ||
+        needs.changes.outputs.ux_docs_parity == 'true' ||
         needs.changes.outputs.ci_config == 'true'
       )
     uses: ./.github/workflows/reusable-shared-packages.yml
