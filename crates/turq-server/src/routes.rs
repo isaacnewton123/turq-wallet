@@ -4,13 +4,14 @@ use std::{
     convert::Infallible,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
     body::Bytes,
     extract::{
-        ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, Request, State,
+        ConnectInfo, DefaultBodyLimit, Extension, FromRequestParts, OriginalUri, Path, Query,
+        Request, State,
     },
     http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     middleware::{self, Next},
@@ -346,8 +347,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(RequestBodyLimitLayer::new(MCP_MAX_REQUEST_BODY_BYTES))
         .layer(DefaultBodyLimit::max(MCP_MAX_REQUEST_BODY_BYTES));
 
+    let health_cache: HealthCache = Arc::new(tokio::sync::Mutex::new(None));
+
     let api = Router::new()
-        .route("/api/v1/health", get(health_handler))
+        .route(
+            "/api/v1/health",
+            get(health_handler).layer(Extension(health_cache)),
+        )
         .route("/api/v1/accounts/deploy", post(deploy_account_handler))
         .route(
             "/api/v1/accounts/{c_address}/fund",
@@ -495,24 +501,30 @@ struct HealthResponse {
     pulse_contract_id: Option<String>,
 }
 
-async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
-    let (rpc_health_res, latest_res, relayer_status_res, factory_id_res, pulse_id_res) = tokio::join!(
+#[derive(Debug, Clone)]
+struct CachedHealthSnapshot {
+    fetched_at: Instant,
+    rpc_healthy: bool,
+    protocol_version: Option<u32>,
+    latest_ledger: Option<u32>,
+    relayer_balance_stroops: Option<StroopAmount>,
+}
+
+type HealthCache = Arc<tokio::sync::Mutex<Option<CachedHealthSnapshot>>>;
+
+async fn fetch_upstream_health_snapshot(state: &AppState) -> CachedHealthSnapshot {
+    let (rpc_health_res, latest_res, relayer_status_res) = tokio::join!(
         state.rpc.get_health(),
         state.rpc.get_latest_ledger(),
         state.relayer.relayer_status(),
-        state.relayer.current_factory_id(),
-        state.relayer.current_pulse_id(),
     );
 
     let rpc_health = rpc_health_res.ok();
     let latest = latest_res.ok();
     let relayer_bal = relayer_status_res.ok().flatten().map(|(_, bal)| bal);
-    let factory_contract_id = factory_id_res.ok().flatten();
-    let pulse_contract_id = pulse_id_res.ok().flatten();
 
-    Json(HealthResponse {
-        status: "ok",
-        network: STELLAR_TESTNET_CAIP2,
+    CachedHealthSnapshot {
+        fetched_at: Instant::now(),
         rpc_healthy: rpc_health
             .as_ref()
             .is_some_and(|h| h.status.eq_ignore_ascii_case("healthy")),
@@ -520,11 +532,52 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthRespon
         latest_ledger: latest
             .map(|l| l.sequence)
             .or_else(|| rpc_health.and_then(|h| h.latest_ledger)),
-        relayer_address: state.relayer.g_address().to_owned(),
         relayer_balance_stroops: relayer_bal,
+    }
+}
+
+async fn health_handler(
+    State(state): State<Arc<AppState>>,
+    Extension(health_cache): Extension<HealthCache>,
+    ClientIp(ip): ClientIp,
+) -> Result<Json<HealthResponse>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
+
+    let cache_ttl = Duration::from_secs(state.config.health_cache_ttl_secs);
+    let snapshot = if cache_ttl.is_zero() {
+        fetch_upstream_health_snapshot(&state).await
+    } else {
+        let mut cache_guard = health_cache.lock().await;
+        if let Some(cached) = cache_guard
+            .as_ref()
+            .filter(|snap| snap.fetched_at.elapsed() < cache_ttl)
+        {
+            cached.clone()
+        } else {
+            let fresh = fetch_upstream_health_snapshot(&state).await;
+            *cache_guard = Some(fresh.clone());
+            fresh
+        }
+    };
+
+    let (factory_id_res, pulse_id_res) = tokio::join!(
+        state.relayer.current_factory_id(),
+        state.relayer.current_pulse_id(),
+    );
+    let factory_contract_id = factory_id_res.ok().flatten();
+    let pulse_contract_id = pulse_id_res.ok().flatten();
+
+    Ok(Json(HealthResponse {
+        status: "ok",
+        network: STELLAR_TESTNET_CAIP2,
+        rpc_healthy: snapshot.rpc_healthy,
+        protocol_version: snapshot.protocol_version,
+        latest_ledger: snapshot.latest_ledger,
+        relayer_address: state.relayer.g_address().to_owned(),
+        relayer_balance_stroops: snapshot.relayer_balance_stroops,
         factory_contract_id,
         pulse_contract_id,
-    })
+    }))
 }
 
 #[derive(Deserialize)]
@@ -546,7 +599,17 @@ async fn deploy_account_handler(
     ClientIp(ip): ClientIp,
     Json(req): Json<DeployAccountRequest>,
 ) -> Result<Json<DeployAccountResponse>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
     let pk_arr = decode_user_ml_dsa_pk_hex(&req.ml_dsa_public_key_hex)?;
+
+    // Reject deploy-rate-limited callers before issuing any outbound Soroban RPC preflight
+    // unless this account is already registered locally (preserving idempotent retries).
+    if let Err(rate_limit_err) = state.rate_limiter.peek_deploy(ip) {
+        if !state.relayer.is_account_locally_registered(&pk_arr).await? {
+            return Err(rate_limit_err);
+        }
+    }
+
     let preflight = state.relayer.preflight_deploy_account(&pk_arr).await?;
 
     if let Some(prefetched) = preflight.already_deployed {
@@ -615,10 +678,16 @@ async fn fund_account_handler(
     ClientIp(ip): ClientIp,
     Path(c_address): Path<String>,
 ) -> Result<Json<FundAccountResponse>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
     validate_c_address(&c_address)?;
-    if state.db.get_wallet(&c_address).await?.is_none()
-        || !state.rpc.is_contract_deployed(&c_address).await?
-    {
+    if state.db.get_wallet(&c_address).await?.is_none() {
+        return Err(AppError::not_found(
+            "ACCOUNT_NOT_DEPLOYED",
+            "smart account must be deployed via Turq before requesting Testnet XLM faucet funding",
+        ));
+    }
+    state.rate_limiter.peek_fund(ip, &c_address)?;
+    if !state.rpc.is_contract_deployed(&c_address).await? {
         return Err(AppError::not_found(
             "ACCOUNT_NOT_DEPLOYED",
             "smart account must be deployed via Turq before requesting Testnet XLM faucet funding",
@@ -669,8 +738,10 @@ struct AccountInfoResponse {
 
 async fn get_account_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Path(c_address): Path<String>,
 ) -> Result<Json<AccountInfoResponse>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
     validate_c_address(&c_address)?;
     let (overview, wallet, max_per_tx_stroops) = state.fetch_account_snapshot(&c_address).await?;
 
@@ -698,9 +769,11 @@ struct AccountActivityResponse {
 
 async fn get_account_activity_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Path(c_address): Path<String>,
     Query(query): Query<AccountActivityQuery>,
 ) -> Result<Json<AccountActivityResponse>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
     validate_c_address(&c_address)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let items = crate::activity::fetch_wallet_activity(&state, &c_address, limit).await?;
@@ -881,8 +954,10 @@ async fn sponsor_tx_handler(
 
 async fn audit_account_handler(
     State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
     Path(g_address): Path<String>,
 ) -> Result<Json<ClassicAuditReport>, AppError> {
+    state.rate_limiter.check_public_rpc(ip)?;
     validate_g_address(&g_address)?;
     let report = state.auditor.audit(&g_address).await?;
     Ok(Json(report))

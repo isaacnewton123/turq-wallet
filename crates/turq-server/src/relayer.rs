@@ -485,6 +485,27 @@ impl Relayer {
             .await
     }
 
+    /// Returns `true` if the deterministic `C...` account for `ml_dsa_pk` is already registered
+    /// in local SQLite under the currently known `TurqFactory` contract ID, without issuing any
+    /// outbound Soroban RPC requests.
+    pub async fn is_account_locally_registered(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    ) -> Result<bool, AppError> {
+        let factory_id = if let Some(pinned_factory) = &self.config.factory_contract_id {
+            Some(pinned_factory.clone())
+        } else {
+            self.db.get_meta("factory_contract_id").await?
+        };
+        let Some(factory_id) = factory_id else {
+            return Ok(false);
+        };
+        let c_address =
+            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
+        Ok(self.db.get_wallet(&c_address).await?.is_some())
+    }
+
     /// Performs batched deploy preflight checks (verifying `TurqFactory`, any required unpinned
     /// `TurqPulse`, and `c_address` in a single `getLedgerEntries` RPC call in steady state),
     /// falling back to locked `ensure_contracts_bootstrapped` only when bootstrap metadata is
