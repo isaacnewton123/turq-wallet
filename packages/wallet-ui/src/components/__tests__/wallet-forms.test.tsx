@@ -938,16 +938,6 @@ describe("Wallet form hardening", () => {
         await Promise.resolve();
       });
 
-      const setControlledInput = (el: FakeElement, nextValue: string) => {
-        el.value = nextValue;
-        const reactPropsKey = Object.keys(el).find((key) => key.startsWith("__reactProps$"));
-        expect(reactPropsKey).toBeTruthy();
-        const onChange = (
-          el as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-        )[reactPropsKey!]?.onChange;
-        onChange?.({ target: { value: nextValue } });
-      };
-
       const searchLandmark = findElement(container, (el) => el.tagName === "SEARCH");
       const searchForm = searchLandmark
         ? findElement(searchLandmark, (el) => el.tagName === "FORM")
@@ -970,7 +960,7 @@ describe("Wallet form hardening", () => {
 
       // Typing a plain word and pressing Enter (submitting search form) never calls window.open()
       act(() => {
-        setControlledInput(searchInput!, "TurqPulse");
+        setInputValue(searchInput, "TurqPulse");
       });
       act(() => {
         searchForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1033,7 +1023,7 @@ describe("Wallet form hardening", () => {
 
       // Typing clears the error
       act(() => {
-        setControlledInput(customUrlInput!, "https://savings");
+        setInputValue(customUrlInput, "https://savings");
       });
       expect(findElement(disclosure!, (el) => el.getAttribute("role") === "alert")).toBeNull();
       expect(customUrlInput?.getAttribute("aria-invalid")).toBe("false");
@@ -1049,7 +1039,7 @@ describe("Wallet form hardening", () => {
 
       // Non-HTTP(S) protocol is rejected
       act(() => {
-        setControlledInput(customUrlInput!, "javascript:alert(1)");
+        setInputValue(customUrlInput, "javascript:alert(1)");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1060,7 +1050,7 @@ describe("Wallet form hardening", () => {
 
       // Valid HTTPS URL opens in a new tab with noopener,noreferrer
       act(() => {
-        setControlledInput(customUrlInput!, "https://pulse.turqwallet.xyz");
+        setInputValue(customUrlInput, "https://pulse.turqwallet.xyz");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1074,7 +1064,7 @@ describe("Wallet form hardening", () => {
 
       // Valid localhost URL is also accepted
       act(() => {
-        setControlledInput(customUrlInput!, "http://localhost:3000");
+        setInputValue(customUrlInput, "http://localhost:3000");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
