@@ -551,6 +551,10 @@ export interface SorobanRiskWarningTechnicalDetails {
   contractMethod?: string;
   contractId?: string;
   isNested?: boolean;
+  technicalDetail?: string;
+  credentialType?: string;
+  authorizingAddress?: string;
+  walletAuthCount?: number;
 }
 
 export interface SorobanAuthRiskWarning {
@@ -1001,8 +1005,13 @@ export function evaluateSorobanAuthRisks(params: {
     pushWarning({
       code: "AUTHORIZING_ADDRESS_MISMATCH",
       severity: "warning",
-      title: "Authorizing address differs from your wallet",
-      description: `This preimage specifies ${params.authorizingAddress}, which does not match your active Smart Account.`,
+      title: "Request targets a different wallet",
+      description:
+        "This approval request is addressed to a different wallet than the one you currently have unlocked.",
+      technicalDetails: {
+        authorizingAddress: params.authorizingAddress,
+        technicalDetail: `This preimage specifies ${params.authorizingAddress}, which does not match your active Smart Account.`,
+      },
     });
   }
 
@@ -1356,9 +1365,14 @@ export function inspectSorobanTransactionAuthXdr(
         pushAggregateWarning({
           code: "SOURCE_ACCOUNT_AUTH",
           severity: "danger",
-          title: "Unexpected SourceAccount authorization",
+          title: "Unusual signing method detected",
           description:
-            "This transaction contains a SourceAccount authorization entry instead of a Smart Account credential.",
+            "This transaction uses a non-standard signing method instead of your normal wallet approval. Only continue if you trust the app.",
+          technicalDetails: {
+            credentialType: entry.credentials.type,
+            technicalDetail:
+              "This transaction contains a SourceAccount authorization entry instead of a Smart Account credential.",
+          },
         });
       }
 
@@ -1366,9 +1380,14 @@ export function inspectSorobanTransactionAuthXdr(
         pushAggregateWarning({
           code: "DELEGATED_CREDENTIALS",
           severity: "warning",
-          title: "Delegated authorization credentials",
+          title: "Shared approval across accounts",
           description:
-            "This entry uses delegated authorization credentials referencing your Smart Account. Verify every authorized call carefully.",
+            "This request shares approval rights with another account alongside your wallet. Review every action carefully before signing.",
+          technicalDetails: {
+            credentialType: entry.credentials.type,
+            technicalDetail:
+              "This entry uses delegated authorization credentials referencing your Smart Account.",
+          },
         });
       }
 
@@ -1392,9 +1411,14 @@ export function inspectSorobanTransactionAuthXdr(
       pushAggregateWarning({
         code: "NESTED_SUB_INVOCATIONS",
         severity: "warning",
-        title: "Nested sub-invocations detected",
+        title: "Additional follow-up actions included",
         description:
-          "This request authorizes nested contract calls in addition to the top-level action. Review every action in the Bundled actions breakdown below before signing.",
+          "This request triggers extra follow-up actions in addition to the main action. Review every step in the Bundled actions breakdown below before signing.",
+        technicalDetails: {
+          isNested: true,
+          technicalDetail:
+            "Nested sub-invocations detected: this request authorizes nested contract calls in addition to the top-level action.",
+        },
       });
     }
 
@@ -1402,8 +1426,12 @@ export function inspectSorobanTransactionAuthXdr(
       pushAggregateWarning({
         code: "MULTIPLE_WALLET_AUTHS",
         severity: "warning",
-        title: `Multiple wallet authorizations (${walletAuthCount})`,
-        description: `Approving signs ${walletAuthCount} separate authorization entries with your Smart Account. Review every action in the Bundled actions breakdown below before signing.`,
+        title: `Multiple wallet approvals (${walletAuthCount})`,
+        description: `Approving signs ${walletAuthCount} separate actions with your wallet. Review every step in the Bundled actions breakdown below before signing.`,
+        technicalDetails: {
+          walletAuthCount,
+          technicalDetail: `Approving signs ${walletAuthCount} separate Soroban authorization entries with your Smart Account.`,
+        },
       });
     }
 
@@ -1411,9 +1439,13 @@ export function inspectSorobanTransactionAuthXdr(
       pushAggregateWarning({
         code: "NO_WALLET_AUTH",
         severity: "warning",
-        title: "No wallet authorization entry found",
+        title: "No approval needed from this wallet",
         description:
-          "This pending transaction does not contain a recorded authorization entry for your unlocked Smart Account.",
+          "This pending transaction does not ask for an approval from your currently unlocked wallet.",
+        technicalDetails: {
+          technicalDetail:
+            "This pending transaction does not contain a recorded Soroban authorization entry for your unlocked Smart Account.",
+        },
       });
     }
 

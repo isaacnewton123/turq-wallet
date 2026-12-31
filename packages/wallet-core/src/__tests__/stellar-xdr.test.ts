@@ -18,6 +18,7 @@ import {
   decodeScValReadable,
   deriveBootstrapFactoryId,
   encodeTypedScVal,
+  evaluateSorobanAuthRisks,
   hexToBytes,
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
@@ -30,6 +31,8 @@ import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
+  friendlyKnownContractLabel,
+  friendlyRiskMeta,
   isValidCAddress,
 } from "../stroops-format";
 
@@ -1024,6 +1027,175 @@ describe("simulateRawRpc timeout guard", () => {
     expect(result.latestLedger).toBe(12345);
     expect(seenSignal).toBeInstanceOf(AbortSignal);
     expect(seenSignal?.aborted).toBe(false);
+  });
+});
+
+describe("Plain-language warning copy and technicalDetails separation", () => {
+  const FORBIDDEN_PRIMARY_TERMS = [
+    "preimage",
+    "SourceAccount",
+    "Smart Account",
+    "delegated authorization credentials",
+    "Nested sub-invocations",
+    "ML-DSA-65",
+  ];
+
+  const assertPlainPrimaryText = (title: string, description: string) => {
+    const combined = `${title} ${description}`;
+    for (const term of FORBIDDEN_PRIMARY_TERMS) {
+      expect(combined).not.toContain(term);
+    }
+  };
+
+  it("returns plain primary copy and structured technicalDetails for AUTHORIZING_ADDRESS_MISMATCH", () => {
+    const assessment = evaluateSorobanAuthRisks({
+      networkIdHex: bytesToHex(hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE))),
+      networkName: "Stellar Testnet",
+      expectedNetworkName: "Stellar Testnet",
+      networkMatchesExpected: true,
+      authorizingAddress: NATIVE_XLM_SAC_TESTNET,
+      calls: [],
+      walletCAddress: WALLET_C,
+    });
+
+    const warning = assessment.warnings.find((w) => w.code === "AUTHORIZING_ADDRESS_MISMATCH");
+    expect(warning).toBeDefined();
+    expect(warning?.severity).toBe("warning");
+    assertPlainPrimaryText(warning!.title, warning!.description);
+    expect(warning!.description).not.toContain(NATIVE_XLM_SAC_TESTNET);
+    expect(warning?.technicalDetails?.authorizingAddress).toBe(NATIVE_XLM_SAC_TESTNET);
+    expect(warning?.technicalDetails?.technicalDetail).toContain("preimage");
+    expect(warning?.technicalDetails?.technicalDetail).toContain(NATIVE_XLM_SAC_TESTNET);
+  });
+
+  it("returns plain primary copy and technicalDetails for SOURCE_ACCOUNT_AUTH, DELEGATED_CREDENTIALS, NESTED_SUB_INVOCATIONS, MULTIPLE_WALLET_AUTHS, and NO_WALLET_AUTH", () => {
+    const nestedSub = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+          functionName: "transfer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const sourceAccountEntry = new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    });
+
+    const delegatedEntry = new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+        new xdr.SorobanAddressCredentialsWithDelegates({
+          addressCredentials: new xdr.SorobanAddressCredentials({
+            address: Address.fromString(WALLET_C).toScAddress(),
+            nonce: 10n,
+            signatureExpirationLedger: 7_000_000,
+            signature: xdr.ScVal.scvVoid(),
+          }),
+          delegates: [],
+        }),
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [nestedSub],
+      }),
+    });
+
+    const txWithMultipleRisks = buildInvokeTxWithAuthEntries({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      authEntries: [
+        sourceAccountEntry,
+        delegatedEntry,
+        makeAddressAuthEntry({
+          signerAddress: WALLET_C,
+          contractId: USDC_SAC_TESTNET,
+          functionName: "transfer",
+          nonce: 11n,
+        }),
+      ],
+    });
+
+    const res = inspectSorobanTransactionAuthXdr(txWithMultipleRisks, { walletCAddress: WALLET_C });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const byCode = new Map(res.data.risks.warnings.map((w) => [w.code, w]));
+    for (const code of [
+      "SOURCE_ACCOUNT_AUTH",
+      "DELEGATED_CREDENTIALS",
+      "NESTED_SUB_INVOCATIONS",
+      "MULTIPLE_WALLET_AUTHS",
+    ] as const) {
+      const warning = byCode.get(code);
+      expect(warning).toBeDefined();
+      assertPlainPrimaryText(warning!.title, warning!.description);
+      expect(warning?.technicalDetails?.technicalDetail).toBeTruthy();
+    }
+
+    expect(byCode.get("SOURCE_ACCOUNT_AUTH")?.severity).toBe("danger");
+    expect(byCode.get("SOURCE_ACCOUNT_AUTH")?.technicalDetails?.credentialType).toBe(
+      "sorobanCredentialsSourceAccount",
+    );
+    expect(byCode.get("SOURCE_ACCOUNT_AUTH")?.technicalDetails?.technicalDetail).toContain(
+      "SourceAccount",
+    );
+    expect(byCode.get("DELEGATED_CREDENTIALS")?.technicalDetails?.credentialType).toBe(
+      "sorobanCredentialsAddressWithDelegates",
+    );
+    expect(byCode.get("DELEGATED_CREDENTIALS")?.technicalDetails?.technicalDetail).toContain(
+      "delegated authorization credentials",
+    );
+    expect(byCode.get("NESTED_SUB_INVOCATIONS")?.technicalDetails?.isNested).toBe(true);
+    expect(byCode.get("MULTIPLE_WALLET_AUTHS")?.technicalDetails?.walletAuthCount).toBe(2);
+
+    const noWalletAuthTx = buildInvokeTxWithAuthEntries({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      authEntries: [],
+    });
+    const noWalletRes = inspectSorobanTransactionAuthXdr(noWalletAuthTx, {
+      walletCAddress: WALLET_C,
+    });
+    expect(noWalletRes.ok).toBe(true);
+    if (!noWalletRes.ok) return;
+
+    const noWalletWarning = noWalletRes.data.risks.warnings.find(
+      (w) => w.code === "NO_WALLET_AUTH",
+    );
+    expect(noWalletWarning).toBeDefined();
+    expect(noWalletWarning?.severity).toBe("warning");
+    assertPlainPrimaryText(noWalletWarning!.title, noWalletWarning!.description);
+    expect(noWalletWarning?.technicalDetails?.technicalDetail).toContain("Smart Account");
+  });
+
+  it("omits ML-DSA-65 from friendlyRiskMeta(SIGNER_ROTATION) and labels known contracts via friendlyKnownContractLabel", () => {
+    const signerRisk = friendlyRiskMeta("SIGNER_ROTATION");
+    expect(signerRisk.title).toContain("Signing key rotation");
+    expect(signerRisk.description).not.toContain("ML-DSA-65");
+    expect(signerRisk.description).toContain("previous signing key will immediately stop working");
+
+    expect(friendlyKnownContractLabel(NATIVE_XLM_SAC_TESTNET)).toBe("Stellar Lumens (XLM)");
+    expect(friendlyKnownContractLabel(USDC_SAC_TESTNET)).toBe("USD Coin (USDC)");
+    expect(friendlyKnownContractLabel(WALLET_C)).toBeNull();
+    expect(friendlyKnownContractLabel(RELAYER_G)).toBeNull();
   });
 });
 
