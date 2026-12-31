@@ -110,18 +110,28 @@ export function SettingsView() {
   useEffect(() => {
     if (!connectedSitesApi) return;
     let active = true;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
     void connectedSitesApi.list().then((list) => {
       if (active) setSites(list);
     });
     if (navigation.searchParams.get("section") === "sites") {
-      setTimeout(() => {
-        document
-          .getElementById("connected-sites")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        const prefersReducedMotion =
+          typeof window !== "undefined" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        document.getElementById("connected-sites")?.scrollIntoView({
+          behavior: prefersReducedMotion ? "instant" : "smooth",
+          block: "start",
+        });
       }, 60);
     }
     return () => {
       active = false;
+      if (scrollTimer !== null) {
+        clearTimeout(scrollTimer);
+      }
     };
   }, [connectedSitesApi, navigation.searchParams]);
 

@@ -64,12 +64,14 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const { isCompact } = useWalletAuth();
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
+  const [animateSpotlight, setAnimateSpotlight] = useState(true);
 
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
 
   useEffect(() => {
     const controller = new AbortController();
     let rafId: number | null = null;
+    let shouldAnimate = true;
 
     const measure = () => {
       rafId = null;
@@ -78,6 +80,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       for (const el of candidates) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
+          setAnimateSpotlight(shouldAnimate);
           setTargetRect({
             top: r.top,
             left: r.left,
@@ -95,12 +98,17 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       rafId = window.requestAnimationFrame(measure);
     };
 
+    const handleViewportChange = () => {
+      shouldAnimate = false;
+      scheduleMeasure();
+    };
+
     scheduleMeasure();
-    window.addEventListener("resize", scheduleMeasure, {
+    window.addEventListener("resize", handleViewportChange, {
       passive: true,
       signal: controller.signal,
     });
-    window.addEventListener("scroll", scheduleMeasure, {
+    window.addEventListener("scroll", handleViewportChange, {
       capture: true,
       passive: true,
       signal: controller.signal,
@@ -122,10 +130,12 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       {targetRect && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight] motion-safe:transition-[top,left,width,height] motion-safe:duration-150"
+          data-testid="wallet-tour-spotlight"
+          className={`pointer-events-none fixed top-0 left-0 z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight]${
+            animateSpotlight ? " motion-safe:transition-transform motion-safe:duration-150" : ""
+          }`}
           style={{
-            top: Math.max(4, targetRect.top - pad),
-            left: Math.max(4, targetRect.left - pad),
+            transform: `translate3d(${Math.max(4, targetRect.left - pad)}px, ${Math.max(4, targetRect.top - pad)}px, 0)`,
             width: targetRect.width + pad * 2,
             height: targetRect.height + pad * 2,
           }}

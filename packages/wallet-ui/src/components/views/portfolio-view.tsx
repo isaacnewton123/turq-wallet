@@ -20,6 +20,7 @@ import { TokenDetailSheet } from "../token-detail-sheet";
 
 type HomeTab = "tokens" | "activity";
 const HOME_TABS: readonly HomeTab[] = ["tokens", "activity"];
+const EAGER_ACTIVITY_ROW_COUNT = 8;
 
 function sourceLabel(source: ActivitySource): string {
   switch (source) {
@@ -367,7 +368,7 @@ export function PortfolioView() {
                 </div>
               ) : (
                 <ul className="list-none m-0 p-0 divide-y divide-hairline">
-                  {activityRows.map((row) => {
+                  {activityRows.map((row, idx) => {
                     const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
                     const prefix =
                       row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
@@ -375,7 +376,9 @@ export function PortfolioView() {
                       <li
                         key={row.id}
                         data-testid="activity-row"
-                        className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5"
+                        className={`flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5${
+                          idx >= EAGER_ACTIVITY_ROW_COUNT ? " turq-deferred-row" : ""
+                        }`}
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
                           <div

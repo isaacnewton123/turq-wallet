@@ -13,7 +13,15 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import {
@@ -31,6 +39,8 @@ import {
 } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
+
+const EAGER_LIST_ROW_COUNT = 8;
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "read:balances", label: "View balances" },
@@ -546,11 +556,13 @@ export function AgentsView() {
                     Past requests
                   </h2>
                   <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
-                    {historyApprovals.map((item) => (
+                    {historyApprovals.map((item, idx) => (
                       <li
                         key={item.approval_id}
                         data-testid={`history-approval-${item.approval_id}`}
-                        className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between"
+                        className={`flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between${
+                          idx >= EAGER_LIST_ROW_COUNT ? " turq-deferred-row" : ""
+                        }`}
                       >
                         <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
                           {item.summary}
@@ -617,18 +629,26 @@ export function AgentsView() {
                 </div>
               ) : (
                 <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
-                  {tokens.map((tok) => {
+                  {tokens.map((tok, idx) => {
                     const dailyMax = BigInt(tok.daily_limit_stroops || "0");
                     const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
                     const pct =
                       dailyMax > 0n
                         ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
                         : 0;
+                    const isDeferred = idx >= EAGER_LIST_ROW_COUNT;
                     return (
                       <div
                         key={tok.token_id}
                         data-testid={`token-row-${tok.token_id}`}
-                        className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
+                        className={`space-y-2.5 py-4 text-xs first:pt-1 last:pb-1${
+                          isDeferred ? " turq-deferred-row" : ""
+                        }`}
+                        style={
+                          isDeferred
+                            ? ({ "--turq-row-intrinsic-height": "104px" } as CSSProperties)
+                            : undefined
+                        }
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
