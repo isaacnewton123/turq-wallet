@@ -419,7 +419,7 @@ describe("StatusMessage", () => {
     expect(liveNode.getAttribute("aria-live")).toBe("polite");
     expect(liveNode.getAttribute("aria-atomic")).toBe("true");
     expect(liveNode.textContent).toBe("Loading apps…");
-    expect(liveNode.className).toBe("py-4 text-xs text-muted sm:py-5");
+    expect(liveNode.className).toBe("py-4 text-xs text-muted @sm/wallet:py-5");
 
     await act(async () => {
       resolveDapps([
@@ -465,7 +465,7 @@ describe("StatusMessage", () => {
     });
     expect(env.container.findAll((el) => el.getAttribute("role") === "status")[0]).toBe(liveNode);
     expect(liveNode.textContent).toBe("No apps matched your search.");
-    expect(liveNode.className).toBe("py-4 text-center text-xs text-muted sm:py-5");
+    expect(liveNode.className).toBe("py-4 text-center text-xs text-muted @sm/wallet:py-5");
   });
 
   it("keeps the StatusMessage live region persistently mounted in SendSignView and debounces empty search announcements", async () => {
@@ -539,7 +539,7 @@ describe("StatusMessage", () => {
       vi.advanceTimersByTime(100);
     });
     expect(liveNode.className).toBe(
-      "rounded-2xl bg-well p-4 text-center text-xs text-muted sm:p-5",
+      "rounded-2xl bg-well p-4 text-center text-xs text-muted @sm/wallet:p-5",
     );
     expect(liveNode.textContent).toContain("No tokens matched “zzz”.");
 

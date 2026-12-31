@@ -12,7 +12,7 @@ const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pul
 
 export function ExploreView() {
   const { services } = usePlatformServices();
-  const { isCompact, identity, pulseContractId } = useWalletAuth();
+  const { identity, pulseContractId } = useWalletAuth();
   const { announceNotice } = useWalletActions();
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
@@ -61,23 +61,20 @@ export function ExploreView() {
   if (!identity) return null;
 
   return (
-    <div
-      className={`mx-auto w-full min-w-0 max-w-[640px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}
-    >
-      <div className="space-y-0.5 sm:space-y-1">
-        <h1
-          className={
-            isCompact
-              ? "text-xl font-semibold text-ink"
-              : "text-2xl font-semibold text-ink sm:text-display-sm"
-          }
-        >
+    <div className="mx-auto w-full min-w-0 max-w-[640px] space-y-3.5 @sm/wallet:space-y-5">
+      <div className="space-y-0.5 @sm/wallet:space-y-1">
+        <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl @md/wallet:text-display-sm">
           Explore
         </h1>
-        <p className="text-xs text-muted sm:text-sm">Launch Stellar apps directly in a new tab.</p>
+        <p className="text-xs text-muted @sm/wallet:text-sm">
+          Launch Stellar apps directly in a new tab.
+        </p>
       </div>
 
-      <search aria-label="Search and open dApp site" className="surface-sheet block p-3 sm:p-3.5">
+      <search
+        aria-label="Search and open dApp site"
+        className="surface-sheet block p-3 @sm/wallet:p-3.5"
+      >
         <form
           noValidate
           onSubmit={(e) => {
@@ -110,10 +107,8 @@ export function ExploreView() {
             }
           }}
         >
-          <div
-            className={`flex gap-2 ${isCompact ? "flex-col" : "flex-col sm:flex-row sm:items-center"}`}
-          >
-            <div className="relative flex min-w-0 w-full items-center sm:flex-1">
+          <div className="flex flex-col gap-2 @md/wallet:flex-row @md/wallet:items-center">
+            <div className="relative flex min-w-0 w-full items-center @md/wallet:flex-1">
               <Search
                 className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted"
                 aria-hidden="true"
@@ -138,14 +133,14 @@ export function ExploreView() {
                 required
                 aria-invalid={Boolean(searchError)}
                 aria-describedby={searchError ? searchErrorId : undefined}
-                className={`w-full rounded-full border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted sm:py-2.5 sm:pr-4 sm:text-sm ${
+                className={`w-full rounded-full border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted @sm/wallet:py-2.5 @sm/wallet:pr-4 @sm/wallet:text-sm ${
                   searchError ? "border-danger" : "border-input-border"
                 }`}
               />
             </div>
             <button
               type="submit"
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-10 sm:px-5"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-10 @sm/wallet:px-5"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               Open
@@ -161,20 +156,18 @@ export function ExploreView() {
 
       <section
         data-testid="turq-pulse-featured-card"
-        className={`surface-sheet flex min-w-0 flex-col justify-between gap-3.5 ${
-          isCompact ? "p-4" : "gap-4 p-6 sm:flex-row sm:items-center"
-        }`}
+        className="surface-sheet flex min-w-0 flex-col justify-between gap-3.5 p-4 @sm/wallet:gap-4 @sm/wallet:p-6 @md/wallet:flex-row @md/wallet:items-center"
       >
-        <div className="min-w-0 space-y-1 sm:space-y-1.5">
+        <div className="min-w-0 space-y-1 @sm/wallet:space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-ink sm:text-lg">TurqPulse</h2>
+            <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">TurqPulse</h2>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
               Testnet
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-muted sm:text-sm">
+          <p className="text-xs leading-relaxed text-muted @sm/wallet:text-sm">
             Post-quantum XLM and USDC savings vault on Stellar Protocol 30.
           </p>
         </div>
@@ -184,7 +177,7 @@ export function ExploreView() {
             href={pulseExplorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:h-10 sm:gap-1.5 sm:px-4"
+            className="inline-flex h-9 items-center gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-10 @sm/wallet:gap-1.5 @sm/wallet:px-4"
           >
             Contract
             <span className="sr-only"> for TurqPulse on StellarExpert</span>
@@ -195,7 +188,7 @@ export function ExploreView() {
             target="_blank"
             rel="noopener noreferrer"
             data-testid="launch-turq-pulse-link"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-10 sm:px-5"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-10 @sm/wallet:px-5"
           >
             Open
             <span className="sr-only"> TurqPulse</span>
@@ -204,13 +197,13 @@ export function ExploreView() {
         </div>
       </section>
 
-      <section className="surface-sheet overflow-hidden px-4 py-1 sm:px-5">
+      <section className="surface-sheet overflow-hidden px-4 py-1 @sm/wallet:px-5">
         <StatusMessage
           debounceMs={dappsLoading || !searchQuery.trim() ? 0 : 300}
           className={
             dappsLoading
-              ? "py-4 text-xs text-muted sm:py-5"
-              : "py-4 text-center text-xs text-muted sm:py-5"
+              ? "py-4 text-xs text-muted @sm/wallet:py-5"
+              : "py-4 text-center text-xs text-muted @sm/wallet:py-5"
           }
         >
           {dappsLoading
@@ -229,7 +222,7 @@ export function ExploreView() {
                   href={primaryHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 sm:gap-4 sm:py-4"
+                  className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 @sm/wallet:gap-4 @sm/wallet:py-4"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-ink">{entry.name}</p>

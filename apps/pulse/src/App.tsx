@@ -520,7 +520,7 @@ export default function App() {
                   role="region"
                   aria-labelledby={connectTriggerId}
                   data-testid="pulse-connect-dropdown"
-                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100vw-2rem)] space-y-2 p-3 text-ink"
+                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
                 >
                   <button
                     type="button"

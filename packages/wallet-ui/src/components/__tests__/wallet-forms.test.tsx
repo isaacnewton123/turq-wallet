@@ -1096,7 +1096,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(OnboardingStudio),
         ),
@@ -1125,11 +1125,7 @@ describe("Wallet form hardening", () => {
       React.createElement(
         PlatformAdapterProvider,
         { adapter },
-        React.createElement(
-          WalletContext.Provider,
-          { value: wallet },
-          React.createElement(AuditView),
-        ),
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AuditView)),
       ),
     );
 
@@ -1169,11 +1165,7 @@ describe("Wallet form hardening", () => {
       React.createElement(
         PlatformAdapterProvider,
         { adapter },
-        React.createElement(
-          WalletContext.Provider,
-          { value: wallet },
-          React.createElement(AgentsView),
-        ),
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AgentsView)),
       ),
     );
 
@@ -1233,7 +1225,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SendSignView),
         ),
@@ -1260,7 +1252,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter: adapterWithAsset },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SendSignView),
         ),

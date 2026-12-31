@@ -237,7 +237,7 @@ export function ApproveDetailView() {
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
       >
-        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted sm:p-6">
+        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted @sm/wallet:p-6">
           Fetching AI assistant request details…
         </div>
       </FullReviewScaffold>
@@ -290,7 +290,7 @@ export function ApproveDetailView() {
       statusBadge={
         <span
           data-testid="approval-detail-status"
-          className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-semibold sm:px-3 sm:py-1 sm:text-xs ${
+          className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-semibold @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs ${
             item.status === "APPROVED_SETTLED"
               ? "text-success"
               : item.status === "PENDING_APPROVAL" || item.status === "SUBMITTING"
@@ -331,16 +331,16 @@ export function ApproveDetailView() {
         </ReviewErrorBox>
       )}
 
-      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center sm:p-4">
-        <p className="text-caption font-medium text-muted sm:text-xs">Requested amount</p>
-        <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary sm:mt-1 sm:text-2xl">
+      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
+        <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl">
           {services.stroops.formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
         </p>
       </div>
 
       <ReviewSummaryWell
         header={
-          <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
+          <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
             {item.summary}
           </p>
         }
@@ -404,7 +404,7 @@ export function ApproveDetailView() {
           <ScrollableRegion
             as="pre"
             label="Approval arguments JSON"
-            className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink sm:p-3"
+            className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
           >
             {JSON.stringify(item.args_json, null, 2)}
           </ScrollableRegion>
@@ -414,7 +414,7 @@ export function ApproveDetailView() {
       {item.tx_hash && (
         <div
           data-testid="approval-settled-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container sm:p-4"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
         >
           <span className="inline-flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />

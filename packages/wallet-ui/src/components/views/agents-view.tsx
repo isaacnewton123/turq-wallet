@@ -85,7 +85,7 @@ export function AgentsView() {
   const navigation = usePlatformNavigation();
   const { extension, services } = usePlatformServices();
   const Link = navigation.Link;
-  const { isCompact, identity } = useWalletAuth();
+  const { identity } = useWalletAuth();
   const { accountInfo, approvals } = useWalletData();
   const { openFreezeModal, refreshWalletState, announceNotice } = useWalletActions();
 
@@ -383,13 +383,13 @@ export function AgentsView() {
   const cliCommand = `claude mcp add --transport http turq-wallet ${mcpHttpUrl} --header "Authorization: Bearer ${activeBearer}"`;
 
   return (
-    <div
-      className={`mx-auto w-full min-w-0 max-w-[680px] ${isCompact ? "space-y-4" : "space-y-5"}`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+    <div className="mx-auto w-full min-w-0 max-w-[680px] space-y-4 @sm/wallet:space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 @sm/wallet:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-ink sm:text-display-sm">AI Assistants</h1>
-          <p className="mt-1 max-w-xl text-xs text-muted sm:text-sm">
+          <h1 className="text-xl font-semibold text-ink @sm/wallet:text-display-sm">
+            AI Assistants
+          </h1>
+          <p className="mt-1 max-w-xl text-xs text-muted @sm/wallet:text-sm">
             Scoped access with daily limits. Nothing moves without your approval.
           </p>
         </div>
@@ -397,7 +397,7 @@ export function AgentsView() {
         <button
           type="button"
           onClick={openFreezeModal}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 sm:px-4 ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-4 ${
             isFrozen ? "bg-primary text-on-primary" : "bg-danger-container text-on-danger-container"
           }`}
         >
@@ -411,7 +411,7 @@ export function AgentsView() {
         variant="tabs"
         ariaLabel="AI Assistant sections"
         className="inline-flex max-w-full flex-wrap gap-1 rounded-full p-1"
-        itemClassName="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold sm:px-4"
+        itemClassName="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold @sm/wallet:px-4"
         items={[
           {
             value: "requests",
@@ -460,15 +460,15 @@ export function AgentsView() {
         {/* Tab 1: Requests (Pending + Past) */}
         <div {...sectionTabs.getTabPanelProps("requests")} hidden={activeTab !== "requests"}>
           {activeTab === "requests" && (
-            <div className="min-w-0 space-y-4 sm:space-y-6">
+            <div className="min-w-0 space-y-4 @sm/wallet:space-y-6">
               <section
                 data-testid="agent-pending-queue"
-                className={`surface-sheet min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
+                className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <h2 className="text-base font-semibold text-ink sm:text-lg">
+                    <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
                       Waiting for your approval
                     </h2>
                   </div>
@@ -481,7 +481,7 @@ export function AgentsView() {
                 </div>
 
                 {pendingApprovals.length === 0 ? (
-                  <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
+                  <div className="space-y-3 rounded-2xl bg-well p-4 text-center @sm/wallet:p-5">
                     <p className="text-xs leading-relaxed text-muted">
                       No pending requests right now. When a connected AI assistant proposes a
                       transfer or app call, it appears here for your approval.
@@ -507,7 +507,7 @@ export function AgentsView() {
                           data-testid={`pending-approval-${item.approval_id}`}
                           className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-caution/40 bg-well p-4"
                         >
-                          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="flex min-w-0 flex-col gap-3 @sm/wallet:flex-row @sm/wallet:items-start @sm/wallet:justify-between">
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-semibold text-ink wrap-anywhere">
                                 {item.summary}
@@ -553,16 +553,16 @@ export function AgentsView() {
               </section>
 
               {historyApprovals.length > 0 && (
-                <section
-                  className={`surface-sheet min-w-0 space-y-3 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
-                >
-                  <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
+                <section className="surface-sheet min-w-0 space-y-3 p-4 @sm/wallet:p-6 @md/wallet:p-7">
+                  <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
+                    Past requests
+                  </h2>
                   <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
                     {historyApprovals.map((item, idx) => (
                       <li
                         key={item.approval_id}
                         data-testid={`history-approval-${item.approval_id}`}
-                        className={`flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between${
+                        className={`flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between${
                           idx >= EAGER_LIST_ROW_COUNT ? " turq-deferred-row" : ""
                         }`}
                       >
@@ -598,9 +598,9 @@ export function AgentsView() {
         {/* Tab 2: Connected Assistants */}
         <div {...sectionTabs.getTabPanelProps("connected")} hidden={activeTab !== "connected"}>
           {activeTab === "connected" && (
-            <section className={`surface-sheet space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+            <section className="surface-sheet space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-ink sm:text-lg">
+                <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
                   Connected assistants
                 </h2>
                 <button
@@ -618,7 +618,7 @@ export function AgentsView() {
               </div>
 
               {tokens.length === 0 ? (
-                <div className="space-y-3 rounded-2xl bg-well p-4 text-center sm:p-5">
+                <div className="space-y-3 rounded-2xl bg-well p-4 text-center @sm/wallet:p-5">
                   <p className="text-xs text-muted">No AI assistants connected yet.</p>
                   <button
                     type="button"
@@ -715,9 +715,7 @@ export function AgentsView() {
         {/* Tab 3: Connect New Assistant */}
         <div {...sectionTabs.getTabPanelProps("new")} hidden={activeTab !== "new"}>
           {activeTab === "new" && (
-            <section
-              className={`surface-sheet min-w-0 space-y-5 ${isCompact ? "p-4" : "space-y-6 p-6 sm:p-7"}`}
-            >
+            <section className="surface-sheet min-w-0 space-y-5 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -725,7 +723,7 @@ export function AgentsView() {
                       <Bot className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-base font-semibold text-ink sm:text-lg">
+                      <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">
                         One-line AI setup
                       </h2>
                       <p className="text-xs text-muted">
@@ -748,13 +746,13 @@ export function AgentsView() {
                   )}
                 </div>
 
-                <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 sm:p-5">
+                <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 @sm/wallet:p-5">
                   <p className="text-xs text-muted">
                     Paste this prompt into your AI assistant. It configures Turq MCP automatically
                     and gives you a browser approval link, with no JSON or key copy-pasting.
                   </p>
 
-                  <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                  <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4">
                     <code
                       data-testid="agent-setup-prompt"
                       className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary wrap-anywhere"
@@ -787,7 +785,7 @@ export function AgentsView() {
                         error={errors.pairingInput}
                       >
                         {(fieldProps) => (
-                          <div className="flex flex-col gap-2 sm:flex-row">
+                          <div className="flex flex-col gap-2 @sm/wallet:flex-row">
                             <input
                               {...fieldProps}
                               {...NON_PROSE_INPUT_PROPS}
@@ -830,12 +828,8 @@ export function AgentsView() {
                     noValidate
                     className="space-y-4"
                   >
-                    <div
-                      className={`grid grid-cols-1 gap-4 ${
-                        isCompact ? "" : "sm:grid-cols-2 lg:grid-cols-4"
-                      }`}
-                    >
-                      <div className={isCompact ? "" : "lg:col-span-2"}>
+                    <div className="grid grid-cols-1 gap-4 @sm/wallet:grid-cols-2 @lg/wallet:grid-cols-4">
+                      <div className="@lg/wallet:col-span-2">
                         <label htmlFor="agent-label" className="block text-xs font-medium text-ink">
                           Assistant name
                         </label>
@@ -903,7 +897,7 @@ export function AgentsView() {
                         <label
                           key={item.scope}
                           htmlFor={`scope-${item.scope}`}
-                          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1.5 text-xs text-ink sm:px-3.5"
+                          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1.5 text-xs text-ink @sm/wallet:px-3.5"
                         >
                           <input
                             ref={idx === 0 ? firstScopeRef : undefined}
@@ -925,7 +919,7 @@ export function AgentsView() {
                       legend="Access expires after"
                       legendClassName="mb-2 block text-xs font-medium text-ink"
                       className="inline-flex flex-wrap gap-1.5 rounded-2xl p-1.5"
-                      itemClassName="px-3 py-1.5 text-xs font-semibold sm:px-3.5"
+                      itemClassName="px-3 py-1.5 text-xs font-semibold @sm/wallet:px-3.5"
                       items={EXPIRATION_OPTIONS.map((opt) => ({
                         value: opt.seconds,
                         label: opt.label,
@@ -938,7 +932,7 @@ export function AgentsView() {
                       label="Optional recipient &amp; app restrictions"
                       detailsRef={restrictionsDetailsRef}
                     >
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 @sm/wallet:grid-cols-2">
                         <FormField
                           id="agent-recipients"
                           label="Only allow sending to (G… / C…)"
@@ -1006,9 +1000,9 @@ export function AgentsView() {
                   {issuedToken && (
                     <div
                       data-testid="issued-token-panel"
-                      className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-4 sm:p-5"
+                      className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-4 @sm/wallet:p-5"
                     >
-                      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 flex-col gap-2 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between">
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-semibold text-primary">
                             Connection key created (copy it now)
@@ -1042,7 +1036,7 @@ export function AgentsView() {
                           <SegmentedControl
                             variant="toggle"
                             ariaLabel="Configuration snippet format"
-                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-caption sm:rounded-full"
+                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-caption @sm/wallet:rounded-full"
                             itemClassName="px-3 py-1 font-semibold"
                             items={(
                               [
