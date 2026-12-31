@@ -42,7 +42,7 @@ export function CompactActionLink({ className, ...props }: ComponentProps<"a">) 
   return (
     <a
       className={joinClasses(
-        "inline-flex shrink-0 items-center justify-center touch-target-24 rounded-full transition-colors duration-150",
+        "turq-action-control inline-flex shrink-0 items-center justify-center touch-target-24 rounded-full transition-colors duration-150",
         className,
       )}
       {...props}
