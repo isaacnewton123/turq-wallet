@@ -654,7 +654,9 @@ pub struct TurqDb {
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
     /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
+    #[cfg(any(test, feature = "test-utils"))]
     policy_load_count: Arc<AtomicU64>,
+    #[cfg(any(test, feature = "test-utils"))]
     recipient_lookup_query_count: Arc<AtomicU64>,
 }
 
@@ -704,7 +706,9 @@ impl TurqDb {
             next_owner_pk_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            #[cfg(any(test, feature = "test-utils"))]
             policy_load_count: Arc::new(AtomicU64::new(0)),
+            #[cfg(any(test, feature = "test-utils"))]
             recipient_lookup_query_count: Arc::new(AtomicU64::new(0)),
         };
         db.init_schema().await?;
@@ -712,18 +716,21 @@ impl TurqDb {
     }
 
     /// Exposes the underlying `SqlitePool` for read-only diagnostic/test assertions.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 
     /// Returns the total number of `load_policy_guardrails` SQLite snapshot loads performed.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn policy_load_count(&self) -> u64 {
         self.policy_load_count.load(Ordering::Relaxed)
     }
 
     /// Returns the total number of batched SQLite queries executed by `has_unknown_recipient`.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn recipient_lookup_query_count(&self) -> u64 {
         self.recipient_lookup_query_count.load(Ordering::Relaxed)
@@ -1290,6 +1297,7 @@ impl TurqDb {
         token_id: &str,
         now: DateTime<Utc>,
     ) -> Result<PolicyGuardrails, McpErrorCode> {
+        #[cfg(any(test, feature = "test-utils"))]
         self.policy_load_count.fetch_add(1, Ordering::Relaxed);
         let row = sqlx::query(
             "SELECT t.c_address, t.scopes_json, t.per_tx_limit_stroop, t.daily_limit_stroop,
@@ -1381,6 +1389,7 @@ impl TurqDb {
         }
 
         for chunk in unique_recipients.chunks(SQLITE_IN_CHUNK_SIZE) {
+            #[cfg(any(test, feature = "test-utils"))]
             self.recipient_lookup_query_count
                 .fetch_add(1, Ordering::Relaxed);
 
