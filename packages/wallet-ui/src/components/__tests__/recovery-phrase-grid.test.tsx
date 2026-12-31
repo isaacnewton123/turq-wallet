@@ -5,6 +5,7 @@ import {
   KeyRotationModal,
   OnboardingStudio,
   PlatformAdapterProvider,
+  RecoveryPhraseGrid,
   RecoveryPhraseModal,
   type PlatformAdapter,
   type PlatformCryptoWorker,
@@ -25,7 +26,6 @@ import {
   createWalletTestSlices,
   type WalletTestSlices,
 } from "../../testing/wallet-test-provider";
-import { RecoveryPhraseGrid } from "../recovery-phrase-grid";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const VALID_24_WORDS =
@@ -176,8 +176,10 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       (el) => el.getAttribute("data-testid") === "custom-grid",
     );
     expect(containerGrid?.tagName).toBe("OL");
-    expect(containerGrid?.className).toContain("@xs/wallet:grid-cols-3");
-    expect(containerGrid?.className).toContain("@md/wallet:grid-cols-4");
+    expect(containerGrid?.className).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]",
+    );
+    expect(containerGrid?.className).not.toContain("@md/wallet:grid-cols-4");
 
     const items = findElements(containerGrid!, (el) => el.tagName === "LI");
     expect(items.length).toBe(24);
@@ -188,9 +190,17 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     expect(items[23]?.textContent).toContain("24.");
     expect(items[23]?.textContent).toContain("art");
 
-    const indexSpan = findElement(items[0]!, (el) => el.tagName === "SPAN");
+    const itemSpans = findElements(items[0]!, (el) => el.tagName === "SPAN");
+    const indexSpan = itemSpans[0];
+    const wordSpan = itemSpans[1];
     expect(indexSpan?.getAttribute("aria-hidden")).toBe("true");
     expect(indexSpan?.className).toContain("@sm/wallet:text-caption");
+    expect(wordSpan?.className).toContain("min-w-0");
+    expect(wordSpan?.className).toContain("whitespace-normal");
+    expect(wordSpan?.className).toContain("break-words");
+    expect(wordSpan?.className).toContain("font-medium");
+    expect(wordSpan?.className).toContain("text-ink");
+    expect(wordSpan?.className).not.toContain("truncate");
 
     // Empty / whitespace-only mnemonic renders 0 items
     await act(async () => {
@@ -202,8 +212,10 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       dom.container,
       (el) => el.getAttribute("data-testid") === "empty-grid",
     );
-    expect(viewportGrid?.className).toContain("sm:grid-cols-3");
-    expect(viewportGrid?.className).toContain("md:grid-cols-4");
+    expect(viewportGrid?.className).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]",
+    );
+    expect(viewportGrid?.className).not.toContain("md:grid-cols-4");
     expect(findElements(viewportGrid!, (el) => el.tagName === "LI").length).toBe(0);
 
     // Loading state replaces grid with message while keeping action slots
@@ -422,12 +434,16 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       (el) => el.getAttribute("data-testid") === "mnemonic-grid",
     );
     expect(grid).not.toBeNull();
-    expect(grid?.className).toContain("@xs/wallet:grid-cols-3");
-    expect(grid?.className).toContain("@md/wallet:grid-cols-4");
+    expect(grid?.className).toContain("grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]");
     const wordItems = findElements(grid!, (el) => el.tagName === "LI");
     expect(wordItems).toHaveLength(24);
+    expect(wordItems[0]?.getAttribute("translate")).toBe("no");
     expect(wordItems[0]?.textContent).toContain("abandon");
     expect(wordItems[23]?.textContent).toContain("art");
+    const firstWordSpan = findElements(wordItems[0]!, (el) => el.tagName === "SPAN")[1];
+    expect(firstWordSpan?.className).toContain("whitespace-normal");
+    expect(firstWordSpan?.className).toContain("break-words");
+    expect(firstWordSpan?.className).not.toContain("truncate");
 
     await assertCopySuccessAndFailure({
       buttonLabel: "Copy phrase",

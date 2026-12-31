@@ -26,6 +26,9 @@ export interface RecoveryPhraseGridProps {
   responsiveMode?: RecoveryPhraseGridResponsiveMode;
 }
 
+const INTRINSIC_GRID_CLASS =
+  "m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-1.5 p-0";
+
 const RESPONSIVE_CLASSES: Record<
   RecoveryPhraseGridResponsiveMode,
   {
@@ -40,7 +43,7 @@ const RESPONSIVE_CLASSES: Record<
     wrapper: "space-y-4",
     copyButton:
       "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5",
-    grid: "m-0 grid list-none grid-cols-2 gap-1.5 p-0 sm:grid-cols-3 md:grid-cols-4",
+    grid: INTRINSIC_GRID_CLASS,
     item: "flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption sm:gap-1.5 sm:px-2.5 sm:py-2 sm:text-xs",
     index: "shrink-0 text-2xs text-muted sm:text-caption",
   },
@@ -48,7 +51,7 @@ const RESPONSIVE_CLASSES: Record<
     wrapper: "space-y-4 @sm/wallet:space-y-5",
     copyButton:
       "inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5",
-    grid: "m-0 grid list-none grid-cols-2 gap-1.5 p-0 @xs/wallet:grid-cols-3 @md/wallet:grid-cols-4",
+    grid: INTRINSIC_GRID_CLASS,
     item: "flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption @sm/wallet:gap-1.5 @sm/wallet:px-2.5 @sm/wallet:py-2 @sm/wallet:text-xs",
     index: "shrink-0 text-2xs text-muted @sm/wallet:text-caption",
   },
@@ -123,7 +126,9 @@ export function RecoveryPhraseGrid({
               <span aria-hidden="true" className={classes.index}>
                 {idx + 1}.
               </span>
-              <span className="min-w-0 truncate font-medium text-ink">{word}</span>
+              <span className="min-w-0 whitespace-normal break-words font-medium text-ink">
+                {word}
+              </span>
             </li>
           ))}
         </ol>

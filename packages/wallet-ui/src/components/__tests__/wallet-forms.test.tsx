@@ -275,17 +275,23 @@ describe("Wallet form hardening", () => {
 
     expect(footerWithFormHtml).toContain('type="submit"');
     expect(footerWithFormHtml).toContain('form="agent-pair-form"');
+    expect(footerWithFormHtml).toContain("min-w-0 whitespace-normal break-words text-center");
+    expect(footerWithFormHtml).not.toContain("truncate");
 
     const footerWithoutFormHtml = renderToStaticMarkup(
       React.createElement(ReviewTwoButtonFooter, {
         cancelLabel: "Cancel",
         onCancel: () => {},
-        confirmLabel: "Confirm",
+        confirmLabel: "Pause wallet now",
         onConfirm: () => {},
       }),
     );
 
     expect(footerWithoutFormHtml).not.toContain('type="submit"');
+    expect(footerWithoutFormHtml).toContain("min-w-0 rounded-full border border-hairline");
+    expect(footerWithoutFormHtml).toContain("min-w-0 gap-1.5 rounded-full");
+    expect(footerWithoutFormHtml).toContain("min-w-0 whitespace-normal break-words text-center");
+    expect(footerWithoutFormHtml).not.toContain("truncate");
   });
 
   it("ReviewCard renders h1 by default and h2 when headingLevel='h2' is passed", () => {
