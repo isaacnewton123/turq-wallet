@@ -614,10 +614,7 @@ impl OwnerPkLookupLeader {
             return;
         }
         self.active = false;
-        let mut map = self
-            .registry
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.registry);
         if map
             .get(&self.c_address)
             .is_some_and(|entry| entry.flight_id == self.flight_id)
@@ -731,45 +728,37 @@ impl TurqDb {
         Ok(())
     }
 
-    /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
-    pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
-        let mut map = self
-            .wallet_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.entry(c_address.to_owned())
+    fn get_or_create_address_lock(
+        locks: &std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+        c_address: &str,
+    ) -> Arc<Mutex<()>> {
+        crate::lock_or_recover(locks)
+            .entry(c_address.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
+    pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
+        Self::get_or_create_address_lock(&self.wallet_locks, c_address)
     }
 
     /// Returns the dedicated async mutex serializing SQLite `OwnerPk` key writes for `c_address`.
     /// Always acquired strictly inside `wallet_lock` when both are held, and never held across
     /// network/RPC `.await` calls.
     pub async fn pk_sync_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
-        let mut map = self
-            .pk_sync_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.entry(c_address.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        Self::get_or_create_address_lock(&self.pk_sync_locks, c_address)
     }
 
     /// Returns the current monotonic SQLite `OwnerPk` write generation for `c_address`.
     #[must_use]
     pub fn pk_sync_generation(&self, c_address: &str) -> u64 {
-        let map = self
-            .pk_sync_generations
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let map = crate::lock_or_recover(&self.pk_sync_generations);
         map.get(c_address).copied().unwrap_or(0)
     }
 
     fn bump_pk_sync_generation(&self, c_address: &str) {
-        let mut map = self
-            .pk_sync_generations
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.pk_sync_generations);
         let entry = map.entry(c_address.to_owned()).or_insert(0);
         *entry = entry.wrapping_add(1);
     }
@@ -778,10 +767,7 @@ impl TurqDb {
     /// an already in-flight lookup so concurrent callers share a single Soroban RPC request.
     #[must_use]
     pub fn claim_or_join_owner_pk_lookup(&self, c_address: &str) -> OwnerPkLookupSlot {
-        let mut map = self
-            .in_flight_owner_pk
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.in_flight_owner_pk);
         if let Some(entry) = map.get(c_address) {
             return OwnerPkLookupSlot::Follower(entry.rx.clone());
         }
