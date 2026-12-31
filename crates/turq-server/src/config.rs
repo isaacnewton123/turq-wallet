@@ -216,6 +216,12 @@ pub struct ServerConfig {
     pub mcp_ip_hourly_limit: usize,
     /// Global hourly cap on Streamable HTTP `/mcp` requests.
     pub mcp_global_hourly_limit: usize,
+    /// Per-IP hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
+    pub public_rpc_ip_hourly_limit: usize,
+    /// Global hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
+    pub public_rpc_global_hourly_limit: usize,
+    /// Cache TTL in seconds for upstream RPC probes in `GET /api/v1/health` (`0` disables caching).
+    pub health_cache_ttl_secs: u64,
     /// Maximum concurrent Streamable HTTP `/mcp` sessions across all tokens.
     pub mcp_max_sessions_global: usize,
     /// Maximum concurrent Streamable HTTP `/mcp` sessions per scoped agent token.
@@ -265,6 +271,9 @@ impl Default for ServerConfig {
             pairing_global_hourly_limit: 300,
             mcp_ip_hourly_limit: 600,
             mcp_global_hourly_limit: 3_000,
+            public_rpc_ip_hourly_limit: 300,
+            public_rpc_global_hourly_limit: 3_000,
+            health_cache_ttl_secs: 5,
             mcp_max_sessions_global: 128,
             mcp_max_sessions_per_token: 32,
             mcp_session_keep_alive_secs: 60,
@@ -468,6 +477,18 @@ impl ServerConfig {
             mcp_global_hourly_limit: env_parse(
                 "TURQ_MCP_GLOBAL_HOURLY_LIMIT",
                 defaults.mcp_global_hourly_limit,
+            ),
+            public_rpc_ip_hourly_limit: env_parse(
+                "TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT",
+                defaults.public_rpc_ip_hourly_limit,
+            ),
+            public_rpc_global_hourly_limit: env_parse(
+                "TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT",
+                defaults.public_rpc_global_hourly_limit,
+            ),
+            health_cache_ttl_secs: env_parse(
+                "TURQ_HEALTH_CACHE_TTL_SECS",
+                defaults.health_cache_ttl_secs,
             ),
             mcp_max_sessions_global: env_parse(
                 "TURQ_MCP_MAX_SESSIONS_GLOBAL",
