@@ -208,7 +208,10 @@ describe("Fluid button helpers and static fixed-height guard", () => {
     expect(fluidButtonSizeClassName("lg-to-xl-wallet")).toBe(
       "min-h-10 py-2 leading-snug @sm/wallet:min-h-11",
     );
-    expect(Object.keys(FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES)).toHaveLength(8);
+    expect(fluidButtonSizeClassName("lg-to-xl-dialog")).toBe(
+      "min-h-10 py-2 leading-snug @sm/dialog:min-h-11",
+    );
+    expect(Object.keys(FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES)).toHaveLength(9);
   });
 
   it("composes centered flex alignment and fluid height classes via fluidButtonClassName and FluidButton", () => {
