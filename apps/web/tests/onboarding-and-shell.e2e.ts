@@ -292,6 +292,12 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     await expect(screen.getByTestId("token-detail-sheet")).toBeVisible();
     await expect(screen.getByTestId("token-detail-balance")).toContainText("100.00");
+    const techDetails = screen.getByTestId("token-detail-tech-details");
+    await expect(techDetails).not.toHaveAttribute("open", "");
+    await expect(screen.getByTestId("token-detail-contract-address")).toBeHidden();
+    await techDetails.getByText("Technical details").tap();
+    await expect(techDetails).toHaveAttribute("open", "");
+    await expect(screen.getByTestId("token-detail-contract-address")).toBeVisible();
     await expect(screen.getByTestId("token-detail-contract-address")).toHaveText(
       NATIVE_XLM_SAC_TESTNET,
     );
