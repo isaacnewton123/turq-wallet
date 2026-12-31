@@ -7,8 +7,13 @@ import {
   FONT_ASSETS,
   resolveWalletUiAssetPath,
 } from "@turq/wallet-ui/asset-manifest";
+import { buildThemeInitScript } from "@turq/wallet-ui/theme-bootstrap";
 import { defineConfig, type Plugin } from "vite";
 import { PULSE_SECURITY_HEADERS } from "./src/lib/security-headers";
+
+const PULSE_THEME_INIT_SCRIPT = buildThemeInitScript({ storageKey: "turq_pulse_theme" });
+const PULSE_THEME_INIT_DEST = "theme-init.js";
+const PULSE_THEME_INIT_CONTENT_TYPE = "application/javascript; charset=utf-8";
 
 const CANONICAL_STATIC_ASSETS = [
   ...BRAND_LOGO_ASSETS.map(({ path: assetPath, contentType }) => ({
@@ -38,6 +43,11 @@ function turqWalletUiAssetsPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const pathname = req.url?.split("?")[0];
+        if (pathname === `/${PULSE_THEME_INIT_DEST}`) {
+          res.setHeader("Content-Type", PULSE_THEME_INIT_CONTENT_TYPE);
+          res.end(PULSE_THEME_INIT_SCRIPT);
+          return;
+        }
         const asset = pathname ? staticAssetsByUrl.get(pathname) : undefined;
         if (!asset) {
           next();
@@ -48,6 +58,11 @@ function turqWalletUiAssetsPlugin(): Plugin {
       });
     },
     generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: PULSE_THEME_INIT_DEST,
+        source: PULSE_THEME_INIT_SCRIPT,
+      });
       for (const asset of CANONICAL_STATIC_ASSETS) {
         this.emitFile({
           type: "asset",

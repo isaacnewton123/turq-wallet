@@ -1091,7 +1091,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(gateAlert.textContent).toContain("Enter your password to unlock your wallet.");
     expect(gateInput.getAttribute("aria-describedby")).toBe(gateAlert.id);
 
-    // 3. ExploreView
+    // 3. ExploreView (custom URL disclosure form)
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={adapter}>
@@ -1107,17 +1107,20 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     const exploreAlert = exploreAlerts[0]!;
     expect(exploreAlert.className).toBe("sr-only");
     expect(exploreAlert.textContent).toBe("");
-    const searchInput = dom.container.findAll((el) => el.id === "dapp-search-input")[0]!;
-    expect(searchInput.getAttribute("aria-describedby")).toBeNull();
+    const customUrlInput = dom.container.findAll((el) => el.id === "custom-app-url-input")[0]!;
+    expect(customUrlInput.getAttribute("aria-describedby") ?? "").not.toContain(exploreAlert.id);
 
-    const exploreForm = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
+    const customUrlDisclosure = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "custom-app-url-disclosure",
+    )[0]!;
+    const customUrlForm = customUrlDisclosure.findAll((el) => el.tagName === "FORM")[0]!;
     await act(async () => {
-      exploreForm.dispatchEvent(new FakeEvent("submit"));
+      customUrlForm.dispatchEvent(new FakeEvent("submit"));
     });
     expect(findAlertNodes(dom.container)).toEqual([exploreAlert]);
     expect(exploreAlert.className).toContain("text-danger");
     expect(exploreAlert.textContent.length).toBeGreaterThan(0);
-    expect(searchInput.getAttribute("aria-describedby")).toBe(exploreAlert.id);
+    expect(customUrlInput.getAttribute("aria-describedby")).toContain(exploreAlert.id);
 
     // 4. OnboardingStudio (password step + import step)
     await act(async () => {
