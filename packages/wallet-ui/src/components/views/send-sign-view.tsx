@@ -307,36 +307,37 @@ export function SendSignView() {
           </search>
 
           {filteredTokens.length > 0 ? (
-            <div className="divide-y divide-hairline">
+            <ul className="m-0 list-none divide-y divide-hairline p-0">
               {filteredTokens.map((entry) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <button
-                    key={entry.sac_address}
-                    type="button"
-                    data-testid={`select-token-${entry.sac_address}`}
-                    onClick={() => handleSelectKnownToken(entry.sac_address)}
-                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
-                        {meta.symbol.slice(0, 4)}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="truncate text-xs text-muted">{meta.symbol}</p>
+                  <li key={entry.sac_address}>
+                    <button
+                      type="button"
+                      data-testid={`select-token-${entry.sac_address}`}
+                      onClick={() => handleSelectKnownToken(entry.sac_address)}
+                      className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
+                          {meta.symbol.slice(0, 4)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
+                          <p className="truncate text-xs text-muted">{meta.symbol}</p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
-                      <span className="text-sm font-semibold tabular-nums text-ink">
-                        {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
-                    </div>
-                  </button>
+                      <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
+                        <span className="text-sm font-semibold tabular-nums text-ink">
+                          {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                      </div>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           ) : searchMatchesCustomCAddress ? (
             <button
               type="button"

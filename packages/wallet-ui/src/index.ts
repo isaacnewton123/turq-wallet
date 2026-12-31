@@ -194,7 +194,15 @@ export {
   type StatusMessagePoliteness,
   type StatusMessageProps,
 } from "./components/status-message";
-export { TechDetails } from "./components/tech-details";
+export {
+  TechDetails,
+  TechDetailsList,
+  TechDetailsRow,
+  type TechDetailsListLayout,
+  type TechDetailsListProps,
+  type TechDetailsProps,
+  type TechDetailsRowProps,
+} from "./components/tech-details";
 export {
   TESTNET_BADGE_DESCRIPTION,
   TESTNET_BADGE_TITLE,
