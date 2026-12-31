@@ -314,7 +314,7 @@ export function AgentPairView() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-ink">See your balances and activity</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                <p className="mt-0.5 text-caption leading-relaxed text-muted">
                   Read-only access to token balances, audit checks, and transaction status.
                 </p>
               </div>
@@ -330,7 +330,7 @@ export function AgentPairView() {
                     ? "Propose actions for your approval"
                     : "Read-only assistant session"}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                <p className="mt-0.5 text-caption leading-relaxed text-muted">
                   {hasProposeScope
                     ? "Any transfer or app action waits for your explicit ML-DSA-65 signature."
                     : "This assistant can inspect state but cannot propose outgoing transactions."}
@@ -344,7 +344,7 @@ export function AgentPairView() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-ink">Your recovery words stay private</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                <p className="mt-0.5 text-caption leading-relaxed text-muted">
                   Your 24-word seed phrase and ML-DSA-65 private key never leave this browser.
                 </p>
               </div>
@@ -396,7 +396,7 @@ export function AgentPairView() {
                 <div>
                   <label
                     htmlFor="pair-label-input"
-                    className="block text-[11px] font-medium text-ink"
+                    className="block text-caption font-medium text-ink"
                   >
                     Assistant label
                   </label>
@@ -417,7 +417,7 @@ export function AgentPairView() {
                   <FormField
                     id="pair-pertx-input"
                     label="Max per request (XLM)"
-                    labelClassName="block text-[11px] font-medium text-ink"
+                    labelClassName="block text-caption font-medium text-ink"
                     error={errors.perTx}
                   >
                     {(fieldProps) => (
@@ -444,7 +444,7 @@ export function AgentPairView() {
                   <FormField
                     id="pair-daily-input"
                     label="Daily limit (XLM)"
-                    labelClassName="block text-[11px] font-medium text-ink"
+                    labelClassName="block text-caption font-medium text-ink"
                     error={errors.daily}
                   >
                     {(fieldProps) => (
@@ -474,9 +474,9 @@ export function AgentPairView() {
                   variant="radio"
                   name={expirationGroupName}
                   legend="Expires after"
-                  legendClassName="mb-1.5 block text-[11px] font-medium text-ink"
+                  legendClassName="mb-1.5 block text-caption font-medium text-ink"
                   className="inline-flex flex-wrap gap-1 rounded-2xl p-1"
-                  itemClassName="px-2.5 py-1 text-[11px] font-semibold sm:px-3"
+                  itemClassName="px-2.5 py-1 text-caption font-semibold sm:px-3"
                   items={EXPIRATION_OPTIONS.map((opt) => ({
                     value: opt.seconds,
                     label: opt.label,
@@ -487,21 +487,21 @@ export function AgentPairView() {
 
                 <FieldsetGroup
                   legend="Granted scopes"
-                  legendClassName="block text-[11px] font-medium text-ink"
+                  legendClassName="block text-caption font-medium text-ink"
                   contentClassName="mt-1.5 flex flex-wrap gap-1.5"
                   error={errors.scopes}
                 >
                   {ALL_SCOPES.map((item, idx) => (
                     <label
                       key={item.scope}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-[11px] text-ink"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-caption text-ink"
                     >
                       <input
                         ref={idx === 0 ? firstScopeRef : undefined}
                         type="checkbox"
                         checked={scopes.includes(item.scope)}
                         onChange={() => toggleScope(item.scope)}
-                        className="h-3 w-3 accent-[var(--primary)]"
+                        className="h-3 w-3"
                       />
                       {item.label}
                     </label>
@@ -521,7 +521,7 @@ export function AgentPairView() {
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0 space-y-0.5 sm:space-y-1">
               <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
-              <p className="text-[11px] opacity-90">
+              <p className="text-caption opacity-90">
                 {session.status === "CLAIMED"
                   ? "Your assistant has retrieved its scoped connection key."
                   : "Your assistant is picking up its scoped connection key now."}

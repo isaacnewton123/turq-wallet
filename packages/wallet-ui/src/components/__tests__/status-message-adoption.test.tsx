@@ -14,7 +14,6 @@ import {
   PlatformAdapterProvider,
   ReviewInlineGateCard,
   StatusMessage,
-  WalletContext,
   createDefaultPlatformServices,
   type ApprovalItemResponse,
   type PairingSessionPublic,
@@ -22,10 +21,10 @@ import {
   type PlatformApiClient,
   type PlatformCryptoWorker,
   type PlatformStellarXdr,
-  type WalletContextValue,
 } from "../../index";
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
 import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -152,15 +151,14 @@ function createTestAdapter(overrides?: {
   };
 }
 
-function createTestWallet(overrides?: Partial<WalletContextValue>): WalletContextValue {
+function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {
   return {
-    surface: "web",
-    isCompact: false,
     status: "unlocked",
     identity: {
       c_address: WALLET_C,
       public_key_sha256_hex: "aa".repeat(32),
       public_key_hex: "bb".repeat(32),
+      deploy_salt_hex: "cc".repeat(32),
     },
     approvals: [],
     activity: [],
@@ -168,7 +166,7 @@ function createTestWallet(overrides?: Partial<WalletContextValue>): WalletContex
     announceNotice: vi.fn(),
     unlock: vi.fn(),
     ...overrides,
-  } as unknown as WalletContextValue;
+  };
 }
 
 function findStatusNodes(container: FakeElement): FakeElement[] {
@@ -212,7 +210,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={txAdapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <DappApprovalReview
               request={{ method: "turq:sign_transaction", unsignedXdr: makeTxXdrB64() }}
               requestingOrigin="https://pulse.turqwallet.xyz"
@@ -223,7 +221,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
               approveTestId="approve-btn"
               originTestId="origin"
             />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -264,7 +262,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={authAdapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <DappApprovalReview
               request={{ method: "turq:sign_auth_entry", preimageXdr: makePreimageB64() }}
               requestingOrigin="https://pulse.turqwallet.xyz"
@@ -275,7 +273,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
               approveTestId="approve-btn"
               originTestId="origin"
             />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -303,9 +301,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await act(async () => {
         root!.render(
           <PlatformAdapterProvider adapter={adapter}>
-            <WalletContext value={wallet}>
+            <WalletTestProvider value={wallet}>
               <ReviewInlineGateCard status={status} loadingText="Loading wallet gate…" />
-            </WalletContext>
+            </WalletTestProvider>
           </PlatformAdapterProvider>,
         );
       });
@@ -346,9 +344,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={createTestWallet({ status: "locked", identity: null })}>
+          <WalletTestProvider value={createTestWallet({ status: "locked", identity: null })}>
             <ApproveDetailView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -363,9 +361,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={createTestWallet({ status: "unlocked" })}>
+          <WalletTestProvider value={createTestWallet({ status: "unlocked" })}>
             <ApproveDetailView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -425,9 +423,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={createTestWallet({ status: "locked", identity: null })}>
+          <WalletTestProvider value={createTestWallet({ status: "locked", identity: null })}>
             <AgentPairView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -441,9 +439,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     await act(async () => {
       root!.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={createTestWallet({ status: "unlocked" })}>
+          <WalletTestProvider value={createTestWallet({ status: "unlocked" })}>
             <AgentPairView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });

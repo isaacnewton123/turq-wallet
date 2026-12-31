@@ -418,6 +418,9 @@ export default function App() {
             <img
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
               alt="TurqPulse"
+              width={28}
+              height={28}
+              fetchPriority="high"
               className="h-7 w-7 shrink-0 object-contain"
             />
             <span className="truncate text-sm font-semibold text-ink">TurqPulse</span>
@@ -428,7 +431,7 @@ export default function App() {
               href={stellarExpertContractUrl(pulseContractId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-[11px] text-muted transition-colors hover:text-ink sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-caption text-muted transition-colors hover:text-ink sm:inline-flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
               <span>{truncateAddress(pulseContractId, 5, 4)}</span>
@@ -528,7 +531,7 @@ export default function App() {
                     className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
                     <span>Browser Extension</span>
-                    <span className="text-[11px] font-medium text-muted">
+                    <span className="text-caption font-medium text-muted">
                       {extensionReady ? "Detected" : "Not installed"}
                     </span>
                   </button>
@@ -540,7 +543,7 @@ export default function App() {
                     className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
                     <span>Turq Web Wallet</span>
-                    <span className="text-[11px] font-medium text-muted">
+                    <span className="text-caption font-medium text-muted">
                       {new URL(getWebWalletUrl()).host}
                     </span>
                   </button>
@@ -550,7 +553,7 @@ export default function App() {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => closeConnectMenu({ restoreFocus: true })}
-                      className="flex items-center justify-between rounded-xl px-2 py-1.5 text-[11px] font-medium text-primary hover:underline"
+                      className="flex items-center justify-between rounded-xl px-2 py-1.5 text-caption font-medium text-primary hover:underline"
                     >
                       <span>Install Turq Wallet extension</span>
                       <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -569,7 +572,7 @@ export default function App() {
         className="mx-auto w-full max-w-[680px] flex-1 space-y-5 px-4 py-8 sm:px-6 sm:py-12"
       >
         <div className="space-y-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-[32px]">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-display-md">
             Save XLM and USDC with post-quantum security.
           </h1>
           <p className="text-sm text-muted">
@@ -670,7 +673,7 @@ export default function App() {
                     >
                       {account ? formatBalanceDisplay(vaultBal) : "—"}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-muted">
+                    <p className="mt-0.5 text-caption text-muted">
                       Saved · Wallet:{" "}
                       {account ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}` : "—"}
                     </p>
@@ -749,7 +752,7 @@ export default function App() {
                     type="button"
                     disabled={!account || maxForAction <= 0n}
                     onClick={() => handlePreset(pct)}
-                    className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high disabled:opacity-40"
+                    className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high disabled:opacity-40"
                   >
                     {pct === 100 ? "Max" : `${pct}%`}
                   </button>

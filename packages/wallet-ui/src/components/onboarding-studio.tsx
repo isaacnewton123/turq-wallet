@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, KeyRound, Maximize2, RefreshCw } from "lucide-
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
@@ -283,7 +284,7 @@ export function OnboardingStudio() {
       <header className="mx-auto flex h-14 w-full min-w-0 max-w-[1040px] shrink-0 items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
         <BrandLogo size={isCompact ? 24 : 26} />
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          <span className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-[11px] font-medium text-muted sm:px-3 sm:py-1 sm:text-xs">
+          <span className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-medium text-muted sm:px-3 sm:py-1 sm:text-xs">
             Step {effectiveStep} of 4
           </span>
           {showOpenFullTab && (
@@ -325,7 +326,7 @@ export function OnboardingStudio() {
               <div className="space-y-6 sm:space-y-7">
                 <header className="flex flex-col items-center space-y-2.5 text-center sm:space-y-3">
                   <BrandLogo size={isCompact ? 38 : 40} />
-                  <h1 className="pt-1 text-xl font-semibold tracking-tight text-ink sm:text-[28px]">
+                  <h1 className="pt-1 text-xl font-semibold tracking-tight text-ink sm:text-display-sm">
                     Your quantum-safe Stellar wallet
                   </h1>
                   <p className="max-w-sm text-xs leading-relaxed text-muted sm:text-sm">
@@ -561,12 +562,12 @@ export function OnboardingStudio() {
                     <div
                       key={`${idx}-${word}`}
                       className={`flex min-w-0 items-center rounded-xl bg-well font-mono ${
-                        isCompact ? "gap-1 px-2 py-1.5 text-[11px]" : "gap-1.5 px-2.5 py-2 text-xs"
+                        isCompact ? "gap-1 px-2 py-1.5 text-caption" : "gap-1.5 px-2.5 py-2 text-xs"
                       }`}
                       translate="no"
                     >
                       <span
-                        className={`shrink-0 text-muted ${isCompact ? "text-[10px]" : "text-[11px]"}`}
+                        className={`shrink-0 text-muted ${isCompact ? "text-2xs" : "text-caption"}`}
                       >
                         {idx + 1}.
                       </span>
@@ -595,7 +596,7 @@ export function OnboardingStudio() {
                         setErrorTarget(null);
                       }
                     }}
-                    className="h-4 w-4 accent-[var(--primary)]"
+                    className="h-4 w-4"
                   />
                   <span>I saved my 24-word recovery phrase in a safe place</span>
                 </label>
@@ -659,6 +660,7 @@ export function OnboardingStudio() {
                   <textarea
                     ref={restoreTextareaRef}
                     id="restore-mnemonic-input"
+                    name="recoveryPhrase"
                     rows={4}
                     value={restorePhrase}
                     onChange={(e) => {
@@ -669,7 +671,7 @@ export function OnboardingStudio() {
                       }
                     }}
                     placeholder="Paste or type your 24 words…"
-                    spellCheck={false}
+                    {...NON_PROSE_INPUT_PROPS}
                     autoComplete="off"
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? importErrorId : undefined}
@@ -740,7 +742,7 @@ export function OnboardingStudio() {
                   <p
                     data-testid="ready-c-address"
                     className={`mt-2 break-all font-mono leading-relaxed text-ink sm:mt-2.5 ${
-                      isCompact ? "text-[11px]" : "text-xs"
+                      isCompact ? "text-caption" : "text-xs"
                     }`}
                     translate="no"
                   >

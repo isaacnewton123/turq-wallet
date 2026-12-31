@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+
+async function readTextFile(relativePath: string): Promise<string> {
+  const fsModule = "node:fs";
+  const fs = (await import(/* @vite-ignore */ fsModule)) as {
+    readFileSync: (path: URL, encoding: string) => string;
+  };
+  return fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
+}
+
+const pulseIndexHtml = await readTextFile("../../../index.html");
+const pulseIndexCss = await readTextFile("../../index.css");
+const pulseAppTsx = await readTextFile("../../App.tsx");
+const walletUiBaseCss = await readTextFile("../../../../../packages/wallet-ui/src/styles/base.css");
+const walletUiCheckboxFiles = [
+  "../../../../../packages/wallet-ui/src/components/compact-target.tsx",
+  "../../../../../packages/wallet-ui/src/components/full-approval-screen.tsx",
+  "../../../../../packages/wallet-ui/src/components/onboarding-studio.tsx",
+  "../../../../../packages/wallet-ui/src/components/views/agent-pair-view.tsx",
+  "../../../../../packages/wallet-ui/src/components/views/agents-view.tsx",
+];
+
+describe("TurqPulse and wallet-ui theming and loading hints", () => {
+  it("declares light and dark theme-color meta tags matching --surface in apps/pulse/index.html", () => {
+    expect(pulseIndexHtml).toMatch(
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f4f7fa"\s*\/>/,
+    );
+    expect(pulseIndexHtml).toMatch(
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#0a0e14"\s*\/>/,
+    );
+    expect(pulseIndexHtml).toContain('<meta name="color-scheme" content="light dark" />');
+  });
+
+  it("preloads all three self-hosted woff2 fonts with crossorigin in apps/pulse/index.html", () => {
+    const fonts = [
+      "/fonts/plus-jakarta-sans-400-normal.woff2",
+      "/fonts/plus-jakarta-sans-600-normal.woff2",
+      "/fonts/jetbrains-mono-400-normal.woff2",
+    ];
+    for (const href of fonts) {
+      const escapedHref = href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const preloadRegex = new RegExp(
+        `<link\\s+[^>]*rel="preload"[^>]*href="${escapedHref}"[^>]*as="font"[^>]*type="font/woff2"[^>]*crossorigin[^>]*/>`,
+        "s",
+      );
+      expect(pulseIndexHtml, `Expected preload link for ${href}`).toMatch(preloadRegex);
+    }
+  });
+
+  it("preconnects to Turq API and Stellar Testnet RPC origins with crossorigin in apps/pulse/index.html", () => {
+    expect(pulseIndexHtml).toContain(
+      '<link rel="preconnect" href="https://api.turqwallet.xyz" crossorigin />',
+    );
+    expect(pulseIndexHtml).toContain(
+      '<link rel="preconnect" href="https://soroban-testnet.stellar.org" crossorigin />',
+    );
+  });
+
+  it("adds accent-color, ::selection, heading balance, touch-action, and scrollbar rules to apps/pulse/src/index.css", () => {
+    expect(pulseIndexCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
+    expect(pulseIndexCss).toMatch(
+      /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
+    );
+    expect(pulseIndexCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
+    expect(pulseIndexCss).toMatch(
+      /button,\s*a,\s*\[role="button"\]\s*\{[^}]*touch-action:\s*manipulation;/s,
+    );
+    expect(pulseIndexCss).toMatch(
+      /html\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
+    );
+    expect(pulseIndexCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[^}]*html\s*\{[^}]*--scrollbar-thumb:\s*var\(--ink\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+    );
+  });
+
+  it("sets explicit dimensions and high fetchPriority on the TurqPulse header logo", () => {
+    expect(pulseAppTsx).toMatch(
+      /<img[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"/s,
+    );
+  });
+
+  it("declares global accent-color and ::selection in wallet-ui base.css without redundant checkbox accent classes", async () => {
+    expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
+    expect(walletUiBaseCss).toMatch(
+      /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
+    );
+
+    for (const file of walletUiCheckboxFiles) {
+      const content = await readTextFile(file);
+      expect(content, `Expected no redundant accent-[var(--primary)] in ${file}`).not.toContain(
+        "accent-[var(--primary)]",
+      );
+    }
+  });
+});

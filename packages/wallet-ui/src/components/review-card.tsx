@@ -56,7 +56,7 @@ export function ReviewCard({
 
       <header className="flex flex-col items-center text-center">
         <BrandLogo size={32} showWordmark={false} />
-        <HeadingTag className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
+        <HeadingTag className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[1.375rem]">
           {title}
         </HeadingTag>
         {subtitle && (
@@ -66,7 +66,7 @@ export function ReviewCard({
         )}
 
         {accountAddress && (
-          <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-[11px] sm:mt-3.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
+          <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption sm:mt-3.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
             <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
             <span className="font-medium text-ink">{accountLabel}</span>
             <span className="font-mono text-muted" translate="no">

@@ -2,6 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToastMessage } from "@turq/wallet-core";
+import {
+  PlatformNavigationContext,
+  type PlatformLinkProps,
+  type PlatformNavigationAdapter,
+} from "../../context/platform-adapter";
 import { StatusBanner } from "../status-banner";
 import {
   REPEAT_ANNOUNCE_DELAY_MS,
@@ -144,6 +149,39 @@ describe("ToastViewport", () => {
     expect(assertive.textContent).toBe("Network timeout.");
 
     announcer.dispose();
+  });
+
+  it("renders toast action links with anchor fallback without navigation context and custom Link when mounted", () => {
+    const actionToast = makeToast({
+      id: "t-link",
+      kind: "info",
+      text: "Approval requested.",
+      action: {
+        href: "/approve/apr_1",
+        label: "Review",
+      },
+    });
+
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(ToastViewport, { toasts: [actionToast], onDismiss: () => {} }),
+    );
+    expect(fallbackHtml).toContain('<a href="/approve/apr_1"');
+    expect(fallbackHtml).toContain("Review");
+
+    const mockNavigation = {
+      Link: ({ href, children, ...rest }: PlatformLinkProps) =>
+        createElement("a", { href, "data-custom-nav-link": "true", ...rest }, children),
+    } as unknown as PlatformNavigationAdapter;
+
+    const navHtml = renderToStaticMarkup(
+      createElement(
+        PlatformNavigationContext,
+        { value: mockNavigation },
+        createElement(ToastViewport, { toasts: [actionToast], onDismiss: () => {} }),
+      ),
+    );
+    expect(navHtml).toContain('data-custom-nav-link="true"');
+    expect(navHtml).toContain('href="/approve/apr_1"');
   });
 });
 

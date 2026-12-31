@@ -291,7 +291,7 @@ export function ApproveDetailView() {
         statusBadge={
           <span
             data-testid="approval-detail-status"
-            className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-[11px] font-semibold sm:px-3 sm:py-1 sm:text-xs ${
+            className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-semibold sm:px-3 sm:py-1 sm:text-xs ${
               item.status === "APPROVED_SETTLED"
                 ? "text-success"
                 : item.status === "PENDING_APPROVAL" || item.status === "SUBMITTING"
@@ -333,7 +333,7 @@ export function ApproveDetailView() {
         )}
 
         <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center sm:p-4">
-          <p className="text-[11px] font-medium text-muted sm:text-xs">Requested amount</p>
+          <p className="text-caption font-medium text-muted sm:text-xs">Requested amount</p>
           <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary sm:mt-1 sm:text-2xl">
             {services.stroops.formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
           </p>
@@ -408,7 +408,7 @@ export function ApproveDetailView() {
             <ScrollableRegion
               as="pre"
               label="Approval arguments JSON"
-              className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink sm:p-3"
+              className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink sm:p-3"
             >
               {JSON.stringify(item.args_json, null, 2)}
             </ScrollableRegion>

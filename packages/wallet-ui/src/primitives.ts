@@ -65,6 +65,8 @@ export {
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
 
+export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
+
 export {
   DEFAULT_POPOVER_GAP_PX,
   DEFAULT_POPOVER_VIEWPORT_PADDING_PX,

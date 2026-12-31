@@ -54,12 +54,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
 wasm-pack test --headless --chrome crates/turq-crypto
+pnpm verify:api-docs
 ```
 
 For shared packages, web, extension, and pulse changes:
 
 ```bash
-pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck && pnpm --filter @turq/wallet-core test
 pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck && pnpm --filter @turq/wallet-ui test
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
@@ -77,9 +78,10 @@ For GitHub Actions workflow and tooling (`.github/workflows/`, `lefthook.yml`) c
 actionlint -shellcheck "$(command -v shellcheck)"
 ```
 
-For Mintlify documentation (`mintlify/`) changes:
+For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) changes:
 
 ```bash
+pnpm verify:api-docs
 cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
 ```
 

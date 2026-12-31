@@ -23,6 +23,7 @@ import {
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import { CopyButton } from "../copy-button";
@@ -387,7 +388,7 @@ export function AgentsView() {
     >
       <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-ink sm:text-[28px]">AI Assistants</h1>
+          <h1 className="text-xl font-semibold text-ink sm:text-display-sm">AI Assistants</h1>
           <p className="mt-1 max-w-xl text-xs text-muted sm:text-sm">
             Scoped access with daily limits. Nothing moves without your approval.
           </p>
@@ -422,7 +423,7 @@ export function AgentsView() {
               <>
                 <span>Requests</span>
                 {pendingApprovals.length > 0 && (
-                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary">
                     {pendingApprovals.length}
                   </span>
                 )}
@@ -438,7 +439,7 @@ export function AgentsView() {
             label: (
               <>
                 <span>Connected</span>
-                <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+                <span className="rounded-full bg-well px-1.5 py-0.5 text-2xs tabular-nums text-muted">
                   {activeTokensCount}
                 </span>
               </>
@@ -537,7 +538,7 @@ export function AgentsView() {
                               {item.risk_flags.map((flag) => (
                                 <span
                                   key={flag}
-                                  className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
+                                  className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-caption font-medium text-caution"
                                 >
                                   {services.stroops.friendlyRiskMeta(flag).title}
                                 </span>
@@ -569,7 +570,7 @@ export function AgentsView() {
                           {item.summary}
                         </span>
                         <div className="flex shrink-0 items-center gap-2.5">
-                          <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                          <span className="rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-ink">
                             {services.stroops.friendlyApprovalStatus(item.status)}
                           </span>
                           {item.tx_hash && (
@@ -658,7 +659,7 @@ export function AgentsView() {
                             )}
                             <span className="text-sm font-semibold text-ink">{tok.label}</span>
                             <span
-                              className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
+                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
                                 tok.revoked_at ? "text-danger" : "text-success"
                               }`}
                             >
@@ -789,7 +790,9 @@ export function AgentsView() {
                           <div className="flex flex-col gap-2 sm:flex-row">
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={pairingInputRef}
+                              name="pairingInput"
                               type="text"
                               value={pairingInput}
                               onChange={(e) => {
@@ -797,6 +800,7 @@ export function AgentsView() {
                                 clearError("pairingInput");
                               }}
                               placeholder="Paste pairing link or pair_… ID"
+                              enterKeyHint="go"
                               className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.pairingInput ? "border-danger" : "border-input-border"
                               }`}
@@ -853,9 +857,12 @@ export function AgentsView() {
                         {(fieldProps) => (
                           <input
                             {...fieldProps}
+                            {...NON_PROSE_INPUT_PROPS}
                             ref={perTxRef}
+                            name="perTxXlm"
                             type="text"
                             inputMode="decimal"
+                            enterKeyHint="next"
                             value={perTxXlm}
                             onChange={(e) => {
                               setPerTxXlm(e.target.value);
@@ -872,9 +879,12 @@ export function AgentsView() {
                         {(fieldProps) => (
                           <input
                             {...fieldProps}
+                            {...NON_PROSE_INPUT_PROPS}
                             ref={dailyRef}
+                            name="dailyXlm"
                             type="text"
                             inputMode="decimal"
+                            enterKeyHint="next"
                             value={dailyXlm}
                             onChange={(e) => {
                               setDailyXlm(e.target.value);
@@ -901,7 +911,7 @@ export function AgentsView() {
                             type="checkbox"
                             checked={scopes.includes(item.scope)}
                             onChange={() => toggleScope(item.scope)}
-                            className="h-3.5 w-3.5 accent-[var(--primary)]"
+                            className="h-3.5 w-3.5"
                           />
                           {item.label}
                         </label>
@@ -937,7 +947,9 @@ export function AgentsView() {
                           {(fieldProps) => (
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={recipientsRef}
+                              name="allowedRecipients"
                               type="text"
                               value={allowedRecipientsText}
                               onChange={(e) => {
@@ -945,6 +957,7 @@ export function AgentsView() {
                                 clearError("recipients");
                               }}
                               placeholder="Optional"
+                              enterKeyHint="next"
                               className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.recipients ? "border-danger" : "border-input-border"
                               }`}
@@ -960,7 +973,9 @@ export function AgentsView() {
                           {(fieldProps) => (
                             <input
                               {...fieldProps}
+                              {...NON_PROSE_INPUT_PROPS}
                               ref={contractsRef}
+                              name="allowedContracts"
                               type="text"
                               value={allowedContractsText}
                               onChange={(e) => {
@@ -968,6 +983,7 @@ export function AgentsView() {
                                 clearError("contracts");
                               }}
                               placeholder="Optional"
+                              enterKeyHint="done"
                               className={`mt-1.5 w-full rounded-xl border bg-card px-3 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                                 errors.contracts ? "border-danger" : "border-input-border"
                               }`}
@@ -997,7 +1013,7 @@ export function AgentsView() {
                           <p className="text-xs font-semibold text-primary">
                             Connection key created (copy it now)
                           </p>
-                          <p className="text-[11px] text-muted">
+                          <p className="text-caption text-muted">
                             For your safety, Turq only shows this secret key once. You can
                             disconnect it anytime under Connected.
                           </p>
@@ -1026,7 +1042,7 @@ export function AgentsView() {
                           <SegmentedControl
                             variant="toggle"
                             ariaLabel="Configuration snippet format"
-                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-[11px] sm:rounded-full"
+                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-caption sm:rounded-full"
                             itemClassName="px-3 py-1 font-semibold"
                             items={(
                               [
@@ -1060,7 +1076,7 @@ export function AgentsView() {
                             copiedIconClassName="text-success"
                             errorIconClassName="text-danger"
                             errorClassName="text-danger"
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink"
                           />
                         </div>
                         <ScrollableRegion
@@ -1072,7 +1088,7 @@ export function AgentsView() {
                                 ? "Stdio MCP configuration JSON"
                                 : "Agent CLI command"
                           }
-                          className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink"
+                          className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-caption text-ink"
                         >
                           {snippetTab === "http"
                             ? httpConfigJson

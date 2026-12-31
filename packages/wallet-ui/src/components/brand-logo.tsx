@@ -32,7 +32,7 @@ export function BrandLogo({ size = 28, showWordmark = true, subtitle }: BrandLog
         <div className={`flex items-center ${isWeb ? "gap-2" : "gap-1.5"}`}>
           <span
             className={`text-base font-semibold tracking-tight text-ink ${
-              isWeb ? "sm:text-[17px]" : ""
+              isWeb ? "sm:text-[1.0625rem]" : ""
             }`}
           >
             Turq
@@ -41,7 +41,7 @@ export function BrandLogo({ size = 28, showWordmark = true, subtitle }: BrandLog
             <span
               className={`${
                 isWeb ? "hidden sm:inline" : ""
-              } rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-semibold tracking-wide text-on-secondary-container`}
+              } rounded-full bg-secondary-container px-2 py-0.5 text-2xs font-semibold tracking-wide text-on-secondary-container`}
             >
               {subtitle}
             </span>
