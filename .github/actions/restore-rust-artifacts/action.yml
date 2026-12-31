@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ""
   verify-all-artifacts:
-    description: When 'true', verify all five build artifacts; when 'false', verify only turq_crypto_bg.wasm
+    description: When 'true', verify all manifest build artifacts; when 'false', verify only turq_crypto_bg.wasm
     required: false
     default: "true"
   ensure-server-executable:
@@ -22,16 +22,15 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Load Rust artifact paths
+      id: rust-artifact-paths
+      uses: ./.github/actions/load-rust-artifact-paths
+
     - name: Restore Rust, Soroban & WASM build artifacts from cache
       if: inputs.cache-key != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          target/wasm32v1-none/release/turq_account.wasm
-          target/wasm32v1-none/release/turq_factory.wasm
-          target/wasm32v1-none/release/turq_pulse.wasm
-          packages/wallet-core/wasm/
-          target/debug/turq-server
+        path: ${{ steps.rust-artifact-paths.outputs.paths }}
         key: ${{ inputs.cache-key }}
         fail-on-cache-miss: true
 
@@ -45,19 +44,23 @@ runs:
     - name: Verify Rust build artifacts
       shell: bash
       env:
+        ARTIFACT_PATHS: ${{ steps.rust-artifact-paths.outputs.paths }}
         VERIFY_ALL_ARTIFACTS: ${{ inputs.verify-all-artifacts }}
         ENSURE_SERVER_EXECUTABLE: ${{ inputs.ensure-server-executable }}
       run: |
         set -euo pipefail
         if [[ "$VERIFY_ALL_ARTIFACTS" == "true" ]]; then
-          for artifact in \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_account.wasm" \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_factory.wasm" \
-            "$GITHUB_WORKSPACE/target/wasm32v1-none/release/turq_pulse.wasm" \
-            "$GITHUB_WORKSPACE/packages/wallet-core/wasm/turq_crypto_bg.wasm" \
-            "$GITHUB_WORKSPACE/target/debug/turq-server"; do
-            test -f "$artifact"
-          done
+          while IFS= read -r entry; do
+            [[ -z "$entry" ]] && continue
+            if [[ "$entry" == "packages/wallet-core/wasm/" ]]; then
+              test -d "$GITHUB_WORKSPACE/$entry"
+              test -f "$GITHUB_WORKSPACE/packages/wallet-core/wasm/turq_crypto_bg.wasm"
+            elif [[ "$entry" == */ ]]; then
+              test -d "$GITHUB_WORKSPACE/$entry"
+            else
+              test -f "$GITHUB_WORKSPACE/$entry"
+            fi
+          done <<< "$ARTIFACT_PATHS"
         else
           test -f "$GITHUB_WORKSPACE/packages/wallet-core/wasm/turq_crypto_bg.wasm"
         fi

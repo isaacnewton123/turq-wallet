@@ -1,5 +1,5 @@
 name: Setup Rust Toolchain
-description: Read and validate toolchain.channel from rust-toolchain.toml and install dtolnay/rust-toolchain
+description: Read and validate toolchain.channel from rust-toolchain.toml, install dtolnay/rust-toolchain, and optionally ensure native TLS headers
 
 inputs:
   targets:
@@ -10,6 +10,10 @@ inputs:
     description: Optional comma-separated rustup components to install
     required: false
     default: ""
+  install-native-tls-headers:
+    description: When 'true', ensure pkg-config and libssl-dev are installed for native TLS builds
+    required: false
+    default: "false"
 
 outputs:
   channel:
@@ -37,3 +41,11 @@ runs:
         toolchain: ${{ steps.read-toolchain.outputs.channel }}
         targets: ${{ inputs.targets }}
         components: ${{ inputs.components }}
+
+    - name: Ensure native TLS system headers
+      if: inputs.install-native-tls-headers == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+          (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)

@@ -1159,7 +1159,9 @@ pub async fn fetch_wallet_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stellar_xdr::{Int128Parts, ScMapEntry};
+    use crate::test_fixtures::{sc_addr, sc_sym};
+    use crate::tx_builder::i128_to_scval;
+    use stellar_xdr::ScMapEntry;
 
     fn test_contract_addr(byte: u8) -> String {
         contract_strkey([byte; 32])
@@ -1172,26 +1174,11 @@ mod tests {
             .to_owned()
     }
 
-    fn addr_scval(addr: &str) -> ScVal {
-        ScVal::Address(strkey_to_sc_address(addr).expect("valid strkey"))
-    }
-
-    fn sym_scval(name: &str) -> ScVal {
-        ScVal::Symbol(ScSymbol(name.try_into().expect("valid symbol")))
-    }
-
-    fn i128_scval(v: i128) -> ScVal {
-        ScVal::I128(Int128Parts {
-            hi: (v >> 64) as i64,
-            lo: v as u64,
-        })
-    }
-
     fn map_scval(entries: Vec<(&str, ScVal)>) -> ScVal {
         let map_entries: Vec<ScMapEntry> = entries
             .into_iter()
             .map(|(k, v)| ScMapEntry {
-                key: sym_scval(k),
+                key: sc_sym(k),
                 val: v,
             })
             .collect();
@@ -1241,20 +1228,20 @@ mod tests {
             &pulse,
             "deposit",
             &[
-                addr_scval(&wallet),
-                addr_scval(USDC_SAC_TESTNET),
-                i128_scval(25_000_000),
+                sc_addr(&wallet),
+                sc_addr(USDC_SAC_TESTNET),
+                i128_to_scval(25_000_000),
             ],
         );
         let ev_dep = parse_single_event(
             &decoded_event(
                 &pulse,
                 vec![
-                    sym_scval("Deposited"),
-                    addr_scval(&wallet),
-                    addr_scval(USDC_SAC_TESTNET),
+                    sc_sym("Deposited"),
+                    sc_addr(&wallet),
+                    sc_addr(USDC_SAC_TESTNET),
                 ],
-                map_scval(vec![("amount", i128_scval(25_000_000))]),
+                map_scval(vec![("amount", i128_to_scval(25_000_000))]),
             ),
             &wallet,
             &relayer,
@@ -1278,20 +1265,16 @@ mod tests {
             &pulse,
             "withdraw",
             &[
-                addr_scval(&wallet),
-                addr_scval(&custom_sac),
-                i128_scval(10_000_000),
+                sc_addr(&wallet),
+                sc_addr(&custom_sac),
+                i128_to_scval(10_000_000),
             ],
         );
         let ev_wd = parse_single_event(
             &decoded_event(
                 &pulse,
-                vec![
-                    sym_scval("withdrawn"),
-                    addr_scval(&wallet),
-                    addr_scval(&custom_sac),
-                ],
-                map_scval(vec![("amount", i128_scval(10_000_000))]),
+                vec![sc_sym("withdrawn"), sc_addr(&wallet), sc_addr(&custom_sac)],
+                map_scval(vec![("amount", i128_to_scval(10_000_000))]),
             ),
             &wallet,
             &relayer,
@@ -1312,12 +1295,12 @@ mod tests {
             Some(&pulse),
             &pulse,
             "attest",
-            &[addr_scval(&wallet)],
+            &[sc_addr(&wallet)],
         );
         let ev_att = parse_single_event(
             &decoded_event(
                 &pulse,
-                vec![sym_scval("Attested"), addr_scval(&wallet)],
+                vec![sc_sym("Attested"), sc_addr(&wallet)],
                 ScVal::Void,
             ),
             &wallet,
@@ -1352,7 +1335,7 @@ mod tests {
         let ev_deploy = parse_single_event(
             &decoded_event(
                 &factory,
-                vec![sym_scval("account_deployed"), addr_scval(&wallet)],
+                vec![sc_sym("account_deployed"), sc_addr(&wallet)],
                 ScVal::Void,
             ),
             &wallet,
@@ -1369,7 +1352,7 @@ mod tests {
         assert!(parse_single_event(
             &decoded_event(
                 &factory,
-                vec![sym_scval("account_deployed"), addr_scval(&other)],
+                vec![sc_sym("account_deployed"), sc_addr(&other)],
                 ScVal::Void,
             ),
             &wallet,
@@ -1396,7 +1379,7 @@ mod tests {
             let ev_freeze = parse_single_event(
                 &decoded_event(
                     &wallet,
-                    vec![sym_scval("FreezeToggled")],
+                    vec![sc_sym("FreezeToggled")],
                     map_scval(vec![("frozen", ScVal::Bool(frozen))]),
                 ),
                 &wallet,
@@ -1418,10 +1401,10 @@ mod tests {
             Some(&pulse),
             &wallet,
             "set_max_per_tx",
-            &[i128_scval(50_000_000)],
+            &[i128_to_scval(50_000_000)],
         );
         let ev_limit = parse_single_event(
-            &decoded_event(&wallet, vec![sym_scval("policy_updated")], ScVal::Void),
+            &decoded_event(&wallet, vec![sc_sym("policy_updated")], ScVal::Void),
             &wallet,
             &relayer,
             Some(&factory),
@@ -1442,7 +1425,7 @@ mod tests {
             &[],
         );
         let ev_rot = parse_single_event(
-            &decoded_event(&wallet, vec![sym_scval("SignerRotated")], ScVal::Void),
+            &decoded_event(&wallet, vec![sc_sym("SignerRotated")], ScVal::Void),
             &wallet,
             &relayer,
             Some(&factory),
@@ -1469,20 +1452,16 @@ mod tests {
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
             &[
-                addr_scval(&relayer),
-                addr_scval(&wallet),
-                i128_scval(100_000_000),
+                sc_addr(&relayer),
+                sc_addr(&wallet),
+                i128_to_scval(100_000_000),
             ],
         );
         let ev_faucet = parse_single_event(
             &decoded_event(
                 NATIVE_XLM_SAC_TESTNET,
-                vec![
-                    sym_scval("transfer"),
-                    addr_scval(&relayer),
-                    addr_scval(&wallet),
-                ],
-                i128_scval(100_000_000),
+                vec![sc_sym("transfer"), sc_addr(&relayer), sc_addr(&wallet)],
+                i128_to_scval(100_000_000),
             ),
             &wallet,
             &relayer,
@@ -1503,21 +1482,13 @@ mod tests {
             None,
             USDC_SAC_TESTNET,
             "transfer",
-            &[
-                addr_scval(&peer),
-                addr_scval(&wallet),
-                i128_scval(5_000_000),
-            ],
+            &[sc_addr(&peer), sc_addr(&wallet), i128_to_scval(5_000_000)],
         );
         let ev_in = parse_single_event(
             &decoded_event(
                 USDC_SAC_TESTNET,
-                vec![
-                    sym_scval("transfer"),
-                    addr_scval(&peer),
-                    addr_scval(&wallet),
-                ],
-                i128_scval(5_000_000),
+                vec![sc_sym("transfer"), sc_addr(&peer), sc_addr(&wallet)],
+                i128_to_scval(5_000_000),
             ),
             &wallet,
             &relayer,
@@ -1541,21 +1512,13 @@ mod tests {
             None,
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
-            &[
-                addr_scval(&wallet),
-                addr_scval(&peer),
-                i128_scval(20_000_000),
-            ],
+            &[sc_addr(&wallet), sc_addr(&peer), i128_to_scval(20_000_000)],
         );
         let ev_out = parse_single_event(
             &decoded_event(
                 NATIVE_XLM_SAC_TESTNET,
-                vec![
-                    sym_scval("transfer"),
-                    addr_scval(&wallet),
-                    addr_scval(&peer),
-                ],
-                i128_scval(20_000_000),
+                vec![sc_sym("transfer"), sc_addr(&wallet), sc_addr(&peer)],
+                i128_to_scval(20_000_000),
             ),
             &wallet,
             &relayer,
@@ -1579,20 +1542,16 @@ mod tests {
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
             &[
-                addr_scval(&wallet),
-                addr_scval(&wallet),
-                i128_scval(10_000_000),
+                sc_addr(&wallet),
+                sc_addr(&wallet),
+                i128_to_scval(10_000_000),
             ],
         );
         let ev_self = parse_single_event(
             &decoded_event(
                 NATIVE_XLM_SAC_TESTNET,
-                vec![
-                    sym_scval("transfer"),
-                    addr_scval(&wallet),
-                    addr_scval(&wallet),
-                ],
-                i128_scval(10_000_000),
+                vec![sc_sym("transfer"), sc_addr(&wallet), sc_addr(&wallet)],
+                i128_to_scval(10_000_000),
             ),
             &wallet,
             &relayer,
@@ -1611,17 +1570,13 @@ mod tests {
             None,
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
-            &[addr_scval(&wallet), addr_scval(&peer), i128_scval(-42)],
+            &[sc_addr(&wallet), sc_addr(&peer), i128_to_scval(-42)],
         );
         let ev_neg = parse_single_event(
             &decoded_event(
                 NATIVE_XLM_SAC_TESTNET,
-                vec![
-                    sym_scval("transfer"),
-                    addr_scval(&wallet),
-                    addr_scval(&peer),
-                ],
-                i128_scval(-42),
+                vec![sc_sym("transfer"), sc_addr(&wallet), sc_addr(&peer)],
+                i128_to_scval(-42),
             ),
             &wallet,
             &relayer,
@@ -1640,8 +1595,8 @@ mod tests {
         assert!(parse_single_event(
             &decoded_event(
                 NATIVE_XLM_SAC_TESTNET,
-                vec![sym_scval("transfer"), addr_scval(&peer), addr_scval(&other)],
-                i128_scval(10_000_000),
+                vec![sc_sym("transfer"), sc_addr(&peer), sc_addr(&other)],
+                i128_to_scval(10_000_000),
             ),
             &wallet,
             &relayer,
@@ -1656,11 +1611,7 @@ mod tests {
             None,
             NATIVE_XLM_SAC_TESTNET,
             "transfer",
-            &[
-                addr_scval(&peer),
-                addr_scval(&other),
-                i128_scval(10_000_000),
-            ],
+            &[sc_addr(&peer), sc_addr(&other), i128_to_scval(10_000_000)],
         );
         assert_eq!(fallback.kind, WalletActivityKind::ContractCall);
         assert_eq!(
@@ -1671,16 +1622,16 @@ mod tests {
 
     #[test]
     fn extract_transfer_amount_supports_i128_and_map() {
-        assert_eq!(extract_transfer_amount(&i128_scval(12345)), Some(12345));
+        assert_eq!(extract_transfer_amount(&i128_to_scval(12345)), Some(12345));
         assert_eq!(
             extract_transfer_amount(&map_scval(vec![
                 ("to_muxed_id", ScVal::U64(7)),
-                ("amount", i128_scval(98765)),
+                ("amount", i128_to_scval(98765)),
             ])),
             Some(98765)
         );
         assert_eq!(
-            extract_transfer_amount(&map_scval(vec![("other", i128_scval(1))])),
+            extract_transfer_amount(&map_scval(vec![("other", i128_to_scval(1))])),
             None
         );
         assert_eq!(extract_transfer_amount(&ScVal::Void), None);
@@ -1830,13 +1781,9 @@ mod tests {
                         host_function: HostFunction::InvokeContract(InvokeContractArgs {
                             contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
                             function_name: "transfer".try_into().unwrap(),
-                            args: vec![
-                                addr_scval(&sender),
-                                addr_scval(&wallet),
-                                i128_scval(amount),
-                            ]
-                            .try_into()
-                            .unwrap(),
+                            args: vec![sc_addr(&sender), sc_addr(&wallet), i128_to_scval(amount)]
+                                .try_into()
+                                .unwrap(),
                         }),
                         auth: Default::default(),
                     }),
@@ -1858,14 +1805,14 @@ mod tests {
                 type_: ContractEventType::Contract,
                 body: ContractEventBody::V0(ContractEventV0 {
                     topics: vec![
-                        sym_scval("transfer"),
-                        addr_scval(&sender),
-                        addr_scval(&wallet),
+                        sc_sym("transfer"),
+                        sc_addr(&sender),
+                        sc_addr(&wallet),
                         ScVal::String(ScString("native".try_into().unwrap())),
                     ]
                     .try_into()
                     .unwrap(),
-                    data: i128_scval(amount),
+                    data: i128_to_scval(amount),
                 }),
             };
             let meta_b64 = TransactionMeta::V4(TransactionMetaV4 {

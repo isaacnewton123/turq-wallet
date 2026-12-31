@@ -1,0 +1,34 @@
+name: Load Rust Artifact Paths
+description: Load the shared Rust, Soroban & WASM build artifact paths manifest as a multiline step output
+
+outputs:
+  paths:
+    description: Newline-delimited Rust build artifact paths loaded from the shared manifest
+    value: ${{ steps.manifest.outputs.paths }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read Rust artifact paths manifest
+      id: manifest
+      shell: bash
+      run: |
+        set -euo pipefail
+        manifest="${GITHUB_ACTION_PATH}/../rust-artifacts-manifest.txt"
+        if [[ ! -f "$manifest" ]]; then
+          echo "ERROR: Missing Rust artifact manifest at $manifest" >&2
+          exit 1
+        fi
+
+        paths="$(tr -d '\r' < "$manifest" | grep -Ev '^[[:space:]]*(#|$)' || true)"
+        if [[ -z "$paths" ]]; then
+          echo "ERROR: Rust artifact manifest at $manifest is empty" >&2
+          exit 1
+        fi
+
+        delimiter="RUST_ARTIFACT_PATHS_EOF_$$_${RANDOM}"
+        {
+          printf 'paths<<%s\n' "$delimiter"
+          printf '%s\n' "$paths"
+          printf '%s\n' "$delimiter"
+        } >> "$GITHUB_OUTPUT"

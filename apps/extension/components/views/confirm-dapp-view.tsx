@@ -7,8 +7,8 @@ import {
   type DappApprovalRequest,
 } from "@turq/wallet-ui/dapp-approval-review";
 import { fluidButtonClassName } from "@turq/wallet-ui/fluid-button";
-import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
-import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
+import { FullReviewGateScaffold, FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
+import { ReviewErrorBox } from "@turq/wallet-ui/review-card";
 import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -176,27 +176,14 @@ export function ConfirmDappView({
       </FullReviewScaffold>
     );
   } else if (status !== "unlocked" || !identity) {
-    const lockedTitle =
-      status === "no_vault"
-        ? "Set up your wallet first"
-        : status === "loading"
-          ? "Loading request…"
-          : "Unlock your wallet";
-    const lockedSubtitle =
-      status === "no_vault"
-        ? "Set up your Turq wallet before approving website requests."
-        : status === "loading"
-          ? undefined
-          : `Unlock your wallet to review this request from ${request.origin}.`;
     view = (
-      <FullReviewScaffold
+      <FullReviewGateScaffold
+        status={status}
         headerLabel="Wallet Review"
-        title={lockedTitle}
-        subtitle={lockedSubtitle}
+        noVaultSubtitle="Set up your Turq wallet before approving website requests."
+        lockedSubtitle={`Unlock your wallet to review this request from ${request.origin}.`}
         compact
-      >
-        <ReviewInlineGateCard status={status} embedded compact />
-      </FullReviewScaffold>
+      />
     );
   } else {
     view = (

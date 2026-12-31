@@ -519,7 +519,6 @@ mod batch_and_parallel_tests {
         routing::{get, post},
         Json, Router,
     };
-    use serde::Deserialize;
     use serde_json::{json, Value};
     use stellar_xdr::{
         ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
@@ -533,7 +532,7 @@ mod batch_and_parallel_tests {
     };
     use turq_types::{AssetFlags, ExposureTier, StroopAmount, STELLAR_TESTNET_PASSPHRASE};
 
-    use crate::common::{dummy_g_address, InFlightGuard};
+    use crate::common::{dummy_g_address, InFlightGuard, RpcReq};
 
     #[derive(Default)]
     struct InstrumentedMockState {
@@ -567,14 +566,6 @@ mod batch_and_parallel_tests {
                 None
             }
         }
-    }
-
-    #[derive(Deserialize)]
-    struct RpcReq {
-        id: Value,
-        method: String,
-        #[serde(default)]
-        params: Value,
     }
 
     async fn spawn_instrumented_mock(

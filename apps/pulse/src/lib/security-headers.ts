@@ -1,10 +1,4 @@
-import {
-  BASELINE_SECURITY_HEADERS,
-  COOP_ALLOW_POPUPS_VALUE,
-  CORP_HEADER_VALUE,
-  HSTS_HEADER_VALUE,
-  PERMISSIONS_POLICY_VALUE,
-} from "@turq/wallet-core/security-headers";
+import { BASELINE_SECURITY_HEADERS } from "@turq/wallet-core/security-headers";
 
 /**
  * Canonical HTTP security headers and strict static Content Security Policy
@@ -36,11 +30,6 @@ export const PULSE_CSP_DIRECTIVES = [
 ] as const;
 
 export const PULSE_CSP_HEADER_VALUE = PULSE_CSP_DIRECTIVES.join("; ");
-
-export const PULSE_HSTS_HEADER_VALUE = HSTS_HEADER_VALUE;
-export const PULSE_CORP_HEADER_VALUE = CORP_HEADER_VALUE;
-export const PULSE_PERMISSIONS_POLICY_VALUE = PERMISSIONS_POLICY_VALUE;
-export const PULSE_COOP_HEADER_VALUE = COOP_ALLOW_POPUPS_VALUE;
 
 export const PULSE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": PULSE_CSP_HEADER_VALUE,

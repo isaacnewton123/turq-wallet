@@ -61,6 +61,28 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(a11yCss).not.toContain("forced-color-adjust: none");
   });
 
+  it("defines shared forced-colors button, hover/active, and disabled boundary rules in a11y.css", () => {
+    const componentsForcedColorsMatch = a11yCss.match(
+      /@layer\s+components\s*\{\s*@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{([\s\S]*)\}\s*\}\s*$/,
+    );
+    expect(componentsForcedColorsMatch).not.toBeNull();
+    const block = componentsForcedColorsMatch?.[1] ?? "";
+
+    expect(block).toMatch(
+      /:where\(button,\s*\[role="button"\],\s*\.turq-action-control\):not\([^)]*\[role="tab"\][^)]*\[role="menuitem"\][^)]*\[role="option"\][^)]*\)\s*\{[^}]*background-color:\s*ButtonFace;[^}]*color:\s*ButtonText;[^}]*border:\s*1px solid ButtonBorder;/s,
+    );
+    expect(block).toMatch(
+      /:where\(button,\s*\[role="button"\],\s*\.turq-action-control\):not\([^)]*:disabled[^)]*\[aria-disabled="true"\][^)]*\):is\(:hover,\s*:active\)\s*\{[^}]*border-color:\s*Highlight;/s,
+    );
+    expect(block).toMatch(
+      /:where\(button,\s*\[role="button"\],\s*\.turq-action-control\):not\([^)]*\[role="tab"\][^)]*\[role="menuitem"\][^)]*\[role="option"\][^)]*\):is\(:disabled,\s*\[aria-disabled="true"\]\)\s*\{[^}]*border-color:\s*GrayText;[^}]*color:\s*GrayText;/s,
+    );
+    expect(a11yCss).toMatch(
+      /@layer\s+base\s*\{\s*@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[^}]*:focus-visible\s*\{[^}]*outline:\s*2px solid Highlight;[^}]*outline-offset:\s*2px;/s,
+    );
+    expect(a11yCss).not.toContain("forced-color-adjust: none");
+  });
+
   it("gates animate-spin and spatial/transform transitions with motion-safe: across all wallet-ui components", () => {
     const componentFiles = collectComponentTsxFiles(componentsDir);
     expect(componentFiles.length).toBeGreaterThan(0);
