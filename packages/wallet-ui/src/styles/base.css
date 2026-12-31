@@ -210,6 +210,33 @@ html[data-turq-surface="popup"] {
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      opacity: 0;
+      transition-property: opacity, content-visibility;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-behavior: allow-discrete;
+    }
+
+    details[open]::details-content {
+      opacity: 1;
+    }
+
+    @supports (interpolate-size: allow-keywords) {
+      details::details-content {
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        contain: layout;
+        transition-property: block-size, opacity, content-visibility;
+      }
+
+      details:not([open])::details-content {
+        block-size: 0;
+      }
+    }
+  }
 }
 
 @layer components {

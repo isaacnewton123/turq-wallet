@@ -33,7 +33,7 @@ Running `pnpm install` automatically configures the Lefthook `pre-commit` hook d
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `scripts/`: Repository verification and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `stitch-loop-sync.mjs`).
+- `scripts/`: Repository verification and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `sync-release-governance.mjs`, `stitch-loop-sync.mjs`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
@@ -85,6 +85,15 @@ CI triggers and Merge Queue notes:
 - `merge_group` runs diff `github.event.merge_group.base_sha` against `HEAD` (falling back to full CI if the base commit is unavailable) in an isolated concurrency group so GitHub Merge Queue can validate queued PRs against the latest `main` before merging.
 - `workflow_dispatch` lets maintainers run the full CI matrix on demand on any branch via GitHub Actions or `gh workflow run ci.yml` without pushing an empty commit.
 - Repository rulesets on `main` using **Merge Queue** should require the `CI Status` check (enabled only after `.github/workflows/ci.yml` with `merge_group:` is merged on `main`).
+
+For release governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
+
+```bash
+pnpm release:governance:check # read-only audit against live GitHub settings (uses gh auth token or RELEASE_GOVERNANCE_TOKEN with Administration: read)
+pnpm release:governance:apply # idempotently create/update the release environment and v* tag ruleset (requires admin gh session or Administration: write)
+```
+
+In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using a repository secret named `RELEASE_GOVERNANCE_TOKEN` scoped only to `Administration: read` (`workflow_dispatch` dry-runs skip with a warning when that secret is unset).
 
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) changes:
 

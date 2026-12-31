@@ -1,6 +1,55 @@
 "use client";
 
-import { useCallback, useId, useRef, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type FocusEvent,
+  type KeyboardEvent,
+} from "react";
+import { findFirstFocusableElement } from "./dialog-focus";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+interface NearestContainerScrollIntoViewOptions extends ScrollIntoViewOptions {
+  container?: "all" | "nearest";
+}
+
+function scrollTabIntoView(el: HTMLButtonElement | null | undefined): void {
+  if (!el || typeof el.scrollIntoView !== "function") return;
+  const options: NearestContainerScrollIntoViewOptions = {
+    block: "nearest",
+    inline: "nearest",
+    container: "nearest",
+  };
+  el.scrollIntoView(options);
+}
+
+function syncPanelDomAttributes(
+  el: HTMLElement,
+  isActive: boolean,
+  untilFound: boolean,
+  hasFocusableContent?: boolean,
+): void {
+  if (isActive) {
+    el.removeAttribute("hidden");
+    const hasFocusable =
+      hasFocusableContent !== undefined
+        ? hasFocusableContent
+        : findFirstFocusableElement(el) !== null;
+    if (hasFocusable) {
+      el.removeAttribute("tabindex");
+    } else {
+      el.setAttribute("tabindex", "0");
+    }
+    return;
+  }
+
+  el.setAttribute("hidden", untilFound ? "until-found" : "");
+  el.removeAttribute("tabindex");
+}
 
 /**
  * Computes the next active index for a horizontal roving-tabindex group
@@ -83,13 +132,31 @@ export interface RovingTabProps {
   tabIndex: 0 | -1;
   ref: (el: HTMLButtonElement | null) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onFocus: (event: FocusEvent<HTMLButtonElement>) => void;
+}
+
+export interface TabPanelPropsOptions {
+  /**
+   * Whether the panel currently contains focusable interactive controls.
+   * When `true`, `tabIndex` is omitted so Tab moves directly to the first control.
+   * When `false`, `tabIndex: 0` is applied while the panel is active.
+   * When omitted, the mounted panel DOM is inspected via `findFirstFocusableElement`.
+   */
+  hasFocusableContent?: boolean;
+  /**
+   * Whether an inactive panel should use `hidden="until-found"` (default: `true`)
+   * or plain boolean `hidden` (`false`, e.g. for transient sensitive credentials).
+   */
+  untilFound?: boolean;
 }
 
 export interface RovingTabPanelProps {
   id: string;
   role: "tabpanel";
   "aria-labelledby": string;
-  tabIndex: 0;
+  tabIndex?: 0;
+  hidden?: boolean;
+  ref: (el: HTMLElement | null) => void;
 }
 
 export function useRovingTablist<T extends string>({
@@ -101,11 +168,58 @@ export function useRovingTablist<T extends string>({
   const reactId = useId();
   const baseId = idPrefix ? `${idPrefix}-${reactId}` : reactId;
   const tabRefs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const panelRefs = useRef<Partial<Record<T, HTMLElement | null>>>({});
+  const panelCleanupRefs = useRef<Partial<Record<T, () => void>>>({});
+  const panelConfigRefs = useRef<
+    Partial<Record<T, { untilFound: boolean; hasFocusableContent?: boolean }>>
+  >({});
+  const onChangeRef = useRef(onChange);
 
   const activeItem = items.includes(value) ? value : items[0];
+  const prevActiveItemRef = useRef<T | undefined>(activeItem);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    if (prevActiveItemRef.current !== activeItem) {
+      prevActiveItemRef.current = activeItem;
+      if (activeItem !== undefined) {
+        scrollTabIntoView(tabRefs.current[activeItem]);
+      }
+    }
+  }, [activeItem]);
+
+  useIsomorphicLayoutEffect(() => {
+    for (const item of items) {
+      const panel = panelRefs.current[item];
+      if (!panel) continue;
+      const config = panelConfigRefs.current[item];
+      syncPanelDomAttributes(
+        panel,
+        activeItem === item,
+        config?.untilFound ?? true,
+        config?.hasFocusableContent,
+      );
+    }
+  }, [activeItem, items]);
+
+  useEffect(() => {
+    const cleanups = panelCleanupRefs.current;
+    return () => {
+      for (const key of Object.keys(cleanups) as T[]) {
+        cleanups[key]?.();
+        delete cleanups[key];
+      }
+    };
+  }, []);
 
   const focusTab = useCallback((item: T) => {
-    tabRefs.current[item]?.focus();
+    const tab = tabRefs.current[item];
+    if (!tab) return;
+    tab.focus();
+    scrollTabIntoView(tab);
   }, []);
 
   const getTabId = useCallback((item: T) => buildTabId(baseId, item), [baseId]);
@@ -127,19 +241,57 @@ export function useRovingTablist<T extends string>({
         onKeyDown: (event) => {
           handleRovingTabKeyDown(event, items, item, onChange, focusTab);
         },
+        onFocus: (event) => {
+          scrollTabIntoView(event.currentTarget);
+        },
       };
     },
     [activeItem, baseId, focusTab, items, onChange],
   );
 
   const getTabPanelProps = useCallback(
-    (item: T): RovingTabPanelProps => ({
-      id: buildTabPanelId(baseId, item),
-      role: "tabpanel",
-      "aria-labelledby": buildTabId(baseId, item),
-      tabIndex: 0,
-    }),
-    [baseId],
+    (item: T, options?: TabPanelPropsOptions): RovingTabPanelProps => {
+      const selected = activeItem === item;
+      const untilFound = options?.untilFound ?? true;
+      const hasFocusableContent = options?.hasFocusableContent;
+      const props: RovingTabPanelProps = {
+        id: buildTabPanelId(baseId, item),
+        role: "tabpanel",
+        "aria-labelledby": buildTabId(baseId, item),
+        ref: (el) => {
+          const prevCleanup = panelCleanupRefs.current[item];
+          if (prevCleanup) {
+            prevCleanup();
+            delete panelCleanupRefs.current[item];
+          }
+          panelRefs.current[item] = el;
+          if (!el) {
+            delete panelConfigRefs.current[item];
+            return;
+          }
+          panelConfigRefs.current[item] = { untilFound, hasFocusableContent };
+          syncPanelDomAttributes(el, selected, untilFound, hasFocusableContent);
+          const onBeforeMatch = () => {
+            onChangeRef.current(item);
+          };
+          el.addEventListener("beforematch", onBeforeMatch);
+          panelCleanupRefs.current[item] = () => {
+            el.removeEventListener("beforematch", onBeforeMatch);
+          };
+        },
+      };
+
+      if (selected) {
+        if (hasFocusableContent !== true) {
+          props.tabIndex = 0;
+        }
+      } else {
+        props.hidden = true;
+      }
+
+      return props;
+    },
+    [activeItem, baseId],
   );
 
   return {
