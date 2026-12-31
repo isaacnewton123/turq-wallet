@@ -64,6 +64,12 @@ html[data-turq-surface="popup"] {
 }
 
 @theme inline {
+  --text-3xs: 0.5625rem;
+  --text-2xs: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-display-sm: 1.75rem;
+  --text-display-md: 2rem;
+  --text-display-lg: 2.75rem;
   --color-surface: var(--surface);
   --color-card: var(--surface-card);
   --color-well: var(--surface-well);
@@ -107,6 +113,7 @@ html,
 body {
   background-color: var(--surface);
   color: var(--on-surface);
+  font-size-adjust: from-font;
   overflow-x: clip;
   -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
 }
@@ -127,6 +134,10 @@ body {
 .font-mono,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-mono {
+  font-size-adjust: from-font;
 }
 
 button,

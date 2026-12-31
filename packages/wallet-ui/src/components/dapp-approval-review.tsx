@@ -452,7 +452,7 @@ export function DappApprovalReview({
                 <ScrollableRegion
                   as="pre"
                   label="Message to sign"
-                  className={`mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card ${isCompact ? "p-2.5 text-[11px]" : "p-3 text-xs"} font-mono text-ink`}
+                  className={`mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card ${isCompact ? "p-2.5 text-caption" : "p-3 text-xs"} font-mono text-ink`}
                 >
                   {request.message}
                 </ScrollableRegion>
@@ -494,7 +494,7 @@ export function DappApprovalReview({
                     as="pre"
                     label="Preimage XDR"
                     data-testid="soroban-auth-raw-xdr"
-                    className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-[10px] text-muted`}
+                    className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-2xs text-muted`}
                   >
                     {request.preimageXdr}
                   </ScrollableRegion>
@@ -523,7 +523,7 @@ export function DappApprovalReview({
                 <ScrollableRegion
                   as="pre"
                   label="Unsigned transaction XDR"
-                  className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-[10px] text-muted`}
+                  className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-2xs text-muted`}
                 >
                   {request.unsignedXdr}
                 </ScrollableRegion>

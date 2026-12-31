@@ -15,7 +15,7 @@
 @font-face {
   font-family: "Plus Jakarta Sans";
   font-style: normal;
-  font-weight: 600;
+  font-weight: 500 700;
   font-display: swap;
   src: url("/fonts/plus-jakarta-sans-600-normal.woff2") format("woff2");
 }
@@ -23,7 +23,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400;
+  font-weight: 400 600;
   font-display: swap;
   src: url("/fonts/jetbrains-mono-400-normal.woff2") format("woff2");
 }
@@ -63,6 +63,12 @@
 @theme inline {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --text-3xs: 0.5625rem;
+  --text-2xs: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-display-sm: 1.75rem;
+  --text-display-md: 2rem;
+  --text-display-lg: 2.75rem;
   --color-surface: var(--surface);
   --color-card: var(--card);
   --color-well: var(--well);
@@ -94,6 +100,7 @@
     background-color: var(--surface);
     color: var(--ink);
     font-family: var(--font-sans);
+    font-size-adjust: from-font;
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
@@ -111,6 +118,10 @@
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
+}
+
+.font-mono {
+  font-size-adjust: from-font;
 }
 
 .pulse-sheet {

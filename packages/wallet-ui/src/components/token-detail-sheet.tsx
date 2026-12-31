@@ -186,7 +186,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               type="button"
               data-testid="token-detail-copy-contract"
               onClick={() => void handleCopyContract()}
-              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
             >
               {copiedContract ? (
                 <Check className="h-3 w-3 text-success" aria-hidden="true" />
@@ -202,7 +202,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
               href={stroops.stellarExpertContractUrl(token.sac_address)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
             >
               Explorer
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -211,7 +211,7 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
         </div>
         <p
           data-testid="token-detail-contract-address"
-          className="break-all font-mono text-[11px] leading-relaxed text-ink"
+          className="break-all font-mono text-caption leading-relaxed text-ink"
           translate="no"
         >
           {token.sac_address}

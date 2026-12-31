@@ -85,7 +85,7 @@ function SubInvocationTree({
         return (
           <li
             key={`${depth}-${idx}-${inv.functionName}-${inv.contractId ?? inv.kind}`}
-            className={`rounded-xl border border-hairline bg-card ${compact ? "p-2" : "p-2.5"} text-[11px]`}
+            className={`rounded-xl border border-hairline bg-card ${compact ? "p-2" : "p-2.5"} text-caption`}
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span
@@ -96,7 +96,7 @@ function SubInvocationTree({
               </span>
               {inv.contractId ? (
                 <span
-                  className={`font-mono text-[10px] ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
+                  className={`font-mono text-2xs ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
                   title={inv.contractId}
                   translate="no"
                 >
@@ -104,12 +104,12 @@ function SubInvocationTree({
                   {isSelfCall ? " (Your Smart Account)" : ""}
                 </span>
               ) : (
-                <span className="font-mono text-[10px] text-muted">{inv.kind}</span>
+                <span className="font-mono text-2xs text-muted">{inv.kind}</span>
               )}
             </div>
             {inv.args.length > 0 && (
               <ol
-                className={`${compact ? "mt-1" : "mt-1.5"} space-y-0.5 font-mono text-[10px] text-muted`}
+                className={`${compact ? "mt-1" : "mt-1.5"} space-y-0.5 font-mono text-2xs text-muted`}
               >
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="wrap-anywhere">
@@ -128,7 +128,7 @@ function SubInvocationTree({
               />
             )}
             {inv.subInvocationsTruncated && (
-              <p className="mt-1 text-[10px] text-caution">
+              <p className="mt-1 text-2xs text-caution">
                 Additional nested sub-invocations truncated — see View Details.
               </p>
             )}
@@ -215,14 +215,14 @@ export function SorobanAuthReviewRows({
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
             {rootInvocation.argsTruncated && (
-              <span className="text-[10px] font-medium text-caution">Truncated</span>
+              <span className="text-2xs font-medium text-caution">Truncated</span>
             )}
           </div>
           <ScrollableRegion
             label="Contract arguments"
             className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
           >
-            <ol className="space-y-1 font-mono text-[11px] text-ink">
+            <ol className="space-y-1 font-mono text-caption text-ink">
               {rootInvocation.args.map((arg, idx) => (
                 <li key={idx} className="wrap-anywhere">
                   <span className="text-muted">#{idx + 1}:</span> {arg}
@@ -249,7 +249,7 @@ export function SorobanAuthReviewRows({
             compact={isCompact}
           />
           {rootInvocation.subInvocationsTruncated && (
-            <p className="mt-1.5 text-[10px] text-caution">
+            <p className="mt-1.5 text-2xs text-caution">
               Additional sub-invocations were truncated. Inspect the raw XDR in View Details.
             </p>
           )}
@@ -267,7 +267,7 @@ export function SorobanAuthReviewRows({
 
       {inspected.hasTruncatedValues && (
         <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+          className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
           data-testid="soroban-auth-truncated-note"
         >
           Some deep or large values were truncated for safe display. Inspect the raw XDR in View
@@ -358,14 +358,14 @@ export function SorobanTransactionReviewRows({
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({outerInvocation.args.length})</span>
             {outerInvocation.argsTruncated && (
-              <span className="text-[10px] font-medium text-caution">Truncated</span>
+              <span className="text-2xs font-medium text-caution">Truncated</span>
             )}
           </div>
           <ScrollableRegion
             label="Transaction arguments"
             className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
           >
-            <ol className="space-y-1 font-mono text-[11px] text-ink">
+            <ol className="space-y-1 font-mono text-caption text-ink">
               {outerInvocation.args.map((arg, idx) => (
                 <li key={idx} className="wrap-anywhere">
                   <span className="text-muted">#{idx + 1}:</span> {arg}
@@ -386,7 +386,7 @@ export function SorobanTransactionReviewRows({
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-muted">Authorizations ({inspected.totalAuthEntryCount})</span>
             {inspected.matchingWalletAuthEntryCount > 0 && (
-              <span className="text-[10px] font-semibold text-primary">
+              <span className="text-2xs font-semibold text-primary">
                 {inspected.matchingWalletAuthEntryCount} for your Smart Account
               </span>
             )}
@@ -398,7 +398,7 @@ export function SorobanTransactionReviewRows({
                 className={`space-y-1.5 rounded-xl border border-hairline bg-well/60 ${isCompact ? "p-2" : "p-2.5"}`}
                 data-testid={`soroban-tx-auth-entry-${idx}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-2xs">
                   <span className="font-semibold text-muted">
                     Auth #{idx + 1}
                     {entry.matchesWallet ? " · Your Smart Account" : ""}
@@ -424,7 +424,7 @@ export function SorobanTransactionReviewRows({
             ))}
           </div>
           {inspected.authEntriesTruncated && (
-            <p className="mt-1.5 text-[10px] text-caution">
+            <p className="mt-1.5 text-2xs text-caution">
               Additional authorization entries were truncated. Inspect the raw XDR in View Details.
             </p>
           )}
@@ -435,7 +435,7 @@ export function SorobanTransactionReviewRows({
 
       {inspected.hasTruncatedValues && (
         <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+          className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
           data-testid="soroban-tx-truncated-note"
         >
           Some deep or large values were truncated for safe display. Inspect the raw XDR in View
@@ -462,7 +462,7 @@ export function UnverifiedAppSummaryNote({
       className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}
       data-testid="unverified-app-summary"
     >
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+      <span className="text-2xs font-semibold uppercase tracking-wide text-muted">
         App-provided note (unverified)
       </span>
       <p
@@ -490,7 +490,7 @@ function InvocationSubtree({
         return (
           <li
             key={`${depth}-${idx}-${inv.functionName}-${inv.contractId ?? inv.kind}`}
-            className="rounded-xl border border-hairline bg-card p-2.5 text-[11px]"
+            className="rounded-xl border border-hairline bg-card p-2.5 text-caption"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span
@@ -501,7 +501,7 @@ function InvocationSubtree({
               </span>
               {inv.contractId ? (
                 <span
-                  className={`font-mono text-[10px] ${
+                  className={`font-mono text-2xs ${
                     isSelfCall ? "font-semibold text-danger" : "text-muted"
                   }`}
                   title={inv.contractId}
@@ -511,11 +511,11 @@ function InvocationSubtree({
                   {isSelfCall ? " (Your Smart Account)" : ""}
                 </span>
               ) : (
-                <span className="font-mono text-[10px] text-muted">{inv.kind}</span>
+                <span className="font-mono text-2xs text-muted">{inv.kind}</span>
               )}
             </div>
             {inv.args.length > 0 && (
-              <ol className="mt-1.5 space-y-0.5 font-mono text-[10px] text-muted">
+              <ol className="mt-1.5 space-y-0.5 font-mono text-2xs text-muted">
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="wrap-anywhere">
                     <span className="text-muted">#{argIdx + 1}:</span>{" "}
@@ -532,7 +532,7 @@ function InvocationSubtree({
               />
             )}
             {inv.subInvocationsTruncated && (
-              <p className="mt-1 text-[10px] text-caution">
+              <p className="mt-1 text-2xs text-caution">
                 Additional nested sub-invocations truncated.
               </p>
             )}
@@ -563,14 +563,14 @@ function TxAuthEntryCard({
   return (
     <ReviewSummaryWell className="space-y-0">
       <div
-        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[11px] sm:py-3"
+        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-caption sm:py-3"
         data-testid={`approval-auth-entry-${entry.index}`}
       >
         <span className="font-semibold text-ink">
           Authorization {totalEntries > 1 ? `#${entry.index + 1}` : "entry"}
         </span>
         <span
-          className={`font-mono text-[10px] ${entry.matchesWallet ? "font-semibold text-primary" : "text-muted"}`}
+          className={`font-mono text-2xs ${entry.matchesWallet ? "font-semibold text-primary" : "text-muted"}`}
           title={entry.authorizingAddress ?? undefined}
           translate="no"
         >
@@ -607,7 +607,7 @@ function TxAuthEntryCard({
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
             {rootInvocation.argsTruncated && (
-              <span className="text-[10px] font-medium text-caution">Truncated</span>
+              <span className="text-2xs font-medium text-caution">Truncated</span>
             )}
           </div>
           <ScrollableRegion
@@ -618,7 +618,7 @@ function TxAuthEntryCard({
             }
             className="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2.5"
           >
-            <ol className="space-y-1 font-mono text-[11px] text-ink">
+            <ol className="space-y-1 font-mono text-caption text-ink">
               {rootInvocation.args.map((arg, idx) => (
                 <li key={idx} className="wrap-anywhere">
                   <span className="text-muted">#{idx + 1}:</span> {arg}
@@ -644,7 +644,7 @@ function TxAuthEntryCard({
             walletCAddress={walletCAddress}
           />
           {rootInvocation.subInvocationsTruncated && (
-            <p className="mt-1.5 text-[10px] text-caution">
+            <p className="mt-1.5 text-2xs text-caution">
               Additional nested sub-invocations were truncated.
             </p>
           )}
@@ -654,7 +654,7 @@ function TxAuthEntryCard({
       )}
 
       {entry.hasTruncatedValues && (
-        <p className="py-2 text-[11px] text-caution">
+        <p className="py-2 text-caption text-caution">
           Some deep or large values were truncated for safe display.
         </p>
       )}
@@ -697,7 +697,7 @@ export function SorobanTxAuthReview({
 
       {inspected.entries.length > 0 && (
         <div className="space-y-2.5" data-testid="approval-auth-tree">
-          <div className="flex items-center justify-between px-1 text-[11px]">
+          <div className="flex items-center justify-between px-1 text-caption">
             <span className="font-semibold text-ink">
               Decoded authorizations ({inspected.entries.length})
             </span>

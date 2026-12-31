@@ -69,7 +69,7 @@ export function ExploreView() {
           className={
             isCompact
               ? "text-xl font-semibold text-ink"
-              : "text-2xl font-semibold text-ink sm:text-[28px]"
+              : "text-2xl font-semibold text-ink sm:text-display-sm"
           }
         >
           Explore
@@ -169,7 +169,7 @@ export function ExploreView() {
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
             <h2 className="text-base font-semibold text-ink sm:text-lg">TurqPulse</h2>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
               Testnet
             </span>

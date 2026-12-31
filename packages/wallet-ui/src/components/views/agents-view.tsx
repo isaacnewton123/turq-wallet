@@ -377,7 +377,7 @@ export function AgentsView() {
     >
       <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-ink sm:text-[28px]">AI Assistants</h1>
+          <h1 className="text-xl font-semibold text-ink sm:text-display-sm">AI Assistants</h1>
           <p className="mt-1 max-w-xl text-xs text-muted sm:text-sm">
             Scoped access with daily limits. Nothing moves without your approval.
           </p>
@@ -412,7 +412,7 @@ export function AgentsView() {
         >
           <span>Requests</span>
           {pendingApprovals.length > 0 && (
-            <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
+            <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-2xs font-semibold tabular-nums text-on-primary">
               {pendingApprovals.length}
             </span>
           )}
@@ -428,7 +428,7 @@ export function AgentsView() {
           }`}
         >
           <span>Connected</span>
-          <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+          <span className="rounded-full bg-well px-1.5 py-0.5 text-2xs tabular-nums text-muted">
             {activeTokensCount}
           </span>
         </button>
@@ -528,7 +528,7 @@ export function AgentsView() {
                               {item.risk_flags.map((flag) => (
                                 <span
                                   key={flag}
-                                  className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-[11px] font-medium text-caution"
+                                  className="rounded-full border border-caution/40 bg-card px-2.5 py-0.5 text-caption font-medium text-caution"
                                 >
                                   {services.stroops.friendlyRiskMeta(flag).title}
                                 </span>
@@ -558,7 +558,7 @@ export function AgentsView() {
                           {item.summary}
                         </span>
                         <div className="flex shrink-0 items-center gap-2.5">
-                          <span className="rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                          <span className="rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-ink">
                             {services.stroops.friendlyApprovalStatus(item.status)}
                           </span>
                           {item.tx_hash && (
@@ -639,7 +639,7 @@ export function AgentsView() {
                             )}
                             <span className="text-sm font-semibold text-ink">{tok.label}</span>
                             <span
-                              className={`rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium ${
+                              className={`rounded-full bg-well px-2.5 py-0.5 text-caption font-medium ${
                                 tok.revoked_at ? "text-danger" : "text-success"
                               }`}
                             >
@@ -995,7 +995,7 @@ export function AgentsView() {
                           <p className="text-xs font-semibold text-primary">
                             Connection key created (copy it now)
                           </p>
-                          <p className="text-[11px] text-muted">
+                          <p className="text-caption text-muted">
                             For your safety, Turq only shows this secret key once. You can
                             disconnect it anytime under Connected.
                           </p>
@@ -1026,7 +1026,7 @@ export function AgentsView() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div
                             {...getToggleGroupProps("Configuration snippet format")}
-                            className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
+                            className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-caption sm:rounded-full"
                           >
                             {(
                               [
@@ -1062,7 +1062,7 @@ export function AgentsView() {
                                 "snippet",
                               )
                             }
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink"
                           >
                             {copiedKey === "snippet" ? (
                               <Check className="h-3 w-3 text-success" aria-hidden="true" />
@@ -1081,7 +1081,7 @@ export function AgentsView() {
                                 ? "Stdio MCP configuration JSON"
                                 : "Agent CLI command"
                           }
-                          className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink"
+                          className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-caption text-ink"
                         >
                           {snippetTab === "http"
                             ? httpConfigJson

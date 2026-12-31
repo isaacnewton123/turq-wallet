@@ -162,7 +162,7 @@ function ToastCard({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: 
               href={toast.action.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex touch-target-24 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+              className="inline-flex touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
             >
               <span>{toast.action.label}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -171,7 +171,7 @@ function ToastCard({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: 
             <LinkComponent
               href={toast.action.href}
               onClick={() => onDismiss(toast.id)}
-              className="inline-flex touch-target-24 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+              className="inline-flex touch-target-24 items-center gap-1 text-caption font-semibold text-primary hover:underline"
             >
               {toast.action.label}
             </LinkComponent>
