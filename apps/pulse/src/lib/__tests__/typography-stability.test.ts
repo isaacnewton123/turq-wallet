@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const pulseSrcDir = resolve(currentDir, "../..");
 const pulseIndexCssPath = resolve(pulseSrcDir, "index.css");
 const walletUiFontsCssPath = resolve(

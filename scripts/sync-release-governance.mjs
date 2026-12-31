@@ -17,9 +17,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT_DIR = import.meta.dirname;
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 const DEFAULT_POLICY_PATH = path.join(REPO_ROOT, ".github", "release-governance.json");
 const DEFAULT_API_BASE_URL = "https://api.github.com";
@@ -817,8 +816,7 @@ export async function main(argv = process.argv.slice(2)) {
   return result.ok ? 0 : 1;
 }
 
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isDirectExecution = process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectExecution) {
   main()

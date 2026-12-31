@@ -6,9 +6,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
+const scriptsDir = import.meta.dirname;
 const webDir = path.resolve(scriptsDir, "..");
 const walletUiAssetsDir = path.resolve(webDir, "../../packages/wallet-ui/assets");
 

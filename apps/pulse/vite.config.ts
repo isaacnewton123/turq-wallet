@@ -1,12 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { PULSE_SECURITY_HEADERS } from "./src/lib/security-headers";
 
-const pulseRootDir = path.dirname(fileURLToPath(import.meta.url));
+const pulseRootDir = import.meta.dirname;
 const walletUiAssetsDir = path.resolve(pulseRootDir, "../../packages/wallet-ui/assets");
 
 const BRAND_LOGO_ASSETS = [

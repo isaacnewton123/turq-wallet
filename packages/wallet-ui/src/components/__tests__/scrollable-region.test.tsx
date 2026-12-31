@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type {
@@ -21,7 +20,7 @@ import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import { ScrollableRegion } from "../scrollable-region";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const walletUiRoot = resolve(currentDir, "../../..");
 const a11yCss = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
 const packageJson = JSON.parse(readFileSync(resolve(walletUiRoot, "package.json"), "utf8")) as {

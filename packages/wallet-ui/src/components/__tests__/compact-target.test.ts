@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -14,7 +13,7 @@ import {
   compactTextLinkClassName,
 } from "../compact-target";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 
 describe("24px hit-target utility and compact primitives", () => {
   it("defines @utility touch-target-24 in shared a11y.css imported by base.css", () => {
