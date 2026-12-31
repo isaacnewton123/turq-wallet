@@ -26,16 +26,12 @@ jobs:
         with:
           targets: wasm32-unknown-unknown,wasm32v1-none
           components: rustfmt,clippy
+          install-native-tls-headers: "true"
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-lint
-
-      - name: Ensure native TLS system headers
-        run: |
-          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
-            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -64,16 +60,12 @@ jobs:
         uses: ./.github/actions/setup-rust-toolchain
         with:
           targets: wasm32v1-none
+          install-native-tls-headers: "true"
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-workspace-test
-
-      - name: Ensure native TLS system headers
-        run: |
-          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
-            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
 
       - name: Build Soroban contract WASMs for workspace tests
         run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked

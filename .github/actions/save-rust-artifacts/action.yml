@@ -1,0 +1,38 @@
+name: Save Rust Build Artifacts
+description: Save Rust, Soroban & WASM build artifacts from the shared manifest to cache and upload them as a workflow artifact
+
+inputs:
+  cache-key:
+    description: Optional GitHub Actions cache key to save built artifacts; when empty, skips cache saving
+    required: false
+    default: ""
+  artifact-name:
+    description: Name of the uploaded build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server
+    required: false
+    default: turq-build-artifacts
+  retention-days:
+    description: Retention period in days for the uploaded build artifact
+    required: false
+    default: "7"
+
+runs:
+  using: composite
+  steps:
+    - name: Load Rust artifact paths
+      id: rust-artifact-paths
+      uses: ./.github/actions/load-rust-artifact-paths
+
+    - name: Save Rust, Soroban & WASM build artifacts to cache
+      if: inputs.cache-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.rust-artifact-paths.outputs.paths }}
+        key: ${{ inputs.cache-key }}
+
+    - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.rust-artifact-paths.outputs.paths }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
