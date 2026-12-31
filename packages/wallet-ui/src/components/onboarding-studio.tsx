@@ -7,7 +7,6 @@ import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
 import { useFocusTransition } from "../lib/use-focus-transition";
 import type { PublicWalletIdentity } from "../types";
-import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
 import { CopyButton } from "./copy-button";
@@ -17,6 +16,18 @@ import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 type FlowMode = "create" | "import";
+
+function formatRecoveryWordCountError(wordCount: number): string {
+  if (wordCount === 0) {
+    return "Enter your 24-word recovery phrase to continue.";
+  }
+  if (wordCount < 24) {
+    const missing = 24 - wordCount;
+    return `You entered ${wordCount} ${wordCount === 1 ? "word" : "words"}. Add ${missing} more ${missing === 1 ? "word" : "words"} to reach 24.`;
+  }
+  const extra = wordCount - 24;
+  return `You entered ${wordCount} words. Remove ${extra} extra ${extra === 1 ? "word" : "words"} so there are 24.`;
+}
 
 export function OnboardingStudio() {
   const { extension, services } = usePlatformServices();
@@ -225,7 +236,7 @@ export function OnboardingStudio() {
     setErrorMsg(null);
     setErrorTarget(null);
     if (importWordCount !== 24) {
-      setErrorMsg(`Enter all 24 recovery words (${importWordCount} entered so far).`);
+      setErrorMsg(formatRecoveryWordCountError(importWordCount));
       setErrorTarget("restore");
       restoreTextareaRef.current?.focus();
       return;
@@ -253,7 +264,7 @@ export function OnboardingStudio() {
     }
     const wordCount = activeMnemonic.split(/\s+/).filter(Boolean).length;
     if (wordCount !== 24) {
-      setErrorMsg(`Expected 24 recovery words (found ${wordCount}).`);
+      setErrorMsg(formatRecoveryWordCountError(wordCount));
       return;
     }
     if (passphrase.length < 8 || passphrase !== confirmPassphrase) {
@@ -347,10 +358,9 @@ export function OnboardingStudio() {
             {effectiveStep === 1 && (
               <div className="space-y-6 @sm/wallet:space-y-7">
                 <header className="flex flex-col items-center space-y-2.5 text-center @sm/wallet:space-y-3">
-                  <BrandLogo size={isCompact ? 38 : 40} />
                   <h1
                     ref={stepHeadingRef}
-                    className="pt-1 text-xl font-semibold tracking-tight text-ink @md/wallet:text-display-sm"
+                    className="text-xl font-semibold tracking-tight text-ink @md/wallet:text-display-sm"
                   >
                     Your quantum-safe Stellar wallet
                   </h1>
@@ -384,16 +394,6 @@ export function OnboardingStudio() {
                     I already have a recovery phrase
                   </button>
                 </div>
-
-                {surface === "popup" && extension?.openFullTab && (
-                  <CompactTextButton
-                    onClick={() => void extension.openFullTab?.("/")}
-                    className="mx-auto flex gap-1.5 rounded-md text-xs font-medium text-muted hover:text-ink"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Open setup in full tab</span>
-                  </CompactTextButton>
-                )}
 
                 <p className="text-center text-xs text-muted">
                   Encrypted on this device. Testnet fees are sponsored.
@@ -797,7 +797,27 @@ export function OnboardingStudio() {
                 <div className="min-w-0 rounded-2xl bg-well p-3.5 text-left @sm/wallet:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted">Your wallet address</span>
-                    <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
+                    <CopyButton
+                      text={identity.c_address}
+                      label="Copy address"
+                      copiedLabel="Copied"
+                      errorLabel="Copy failed"
+                      iconClassName="h-3.5 w-3.5"
+                      idleIconClassName="text-muted"
+                      copiedIconClassName="text-success"
+                      errorIconClassName="text-danger"
+                      errorClassName="text-danger"
+                      onCopySuccess={() =>
+                        announceNotice("success", "Wallet address copied.", { durationMs: 2400 })
+                      }
+                      onCopyError={() =>
+                        announceNotice(
+                          "error",
+                          "Could not copy wallet address. Select and copy it manually.",
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high sm:px-3"
+                    />
                   </div>
                   <p
                     data-testid="ready-c-address"

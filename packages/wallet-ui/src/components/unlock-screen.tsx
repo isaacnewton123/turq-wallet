@@ -68,8 +68,8 @@ export function UnlockScreen() {
             <button
               type="button"
               onClick={() => void extension?.openFullTab?.("/")}
-              aria-label="Open full view"
-              title="Open full view"
+              aria-label="Open in full tab"
+              title="Open in full tab"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink"
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -86,10 +86,7 @@ export function UnlockScreen() {
       >
         <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
           <header className="flex flex-col items-center space-y-2 text-center @sm/wallet:space-y-2.5">
-            <BrandLogo size={isCompact ? 36 : 38} />
-            <h1 className="pt-1 text-xl font-semibold text-ink @sm/wallet:text-2xl">
-              Welcome back
-            </h1>
+            <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl">Welcome back</h1>
             <p className="text-xs text-muted @sm/wallet:text-sm">
               Enter your password to unlock Turq
             </p>
