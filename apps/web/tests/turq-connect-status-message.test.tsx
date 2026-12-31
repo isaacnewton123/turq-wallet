@@ -4,48 +4,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 import { TurqConnectView } from "@/components/views/turq-connect-view";
 
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
 let mockedSearchParams = new URLSearchParams();
-const mockAnnounceNotice = vi.fn();
+const mockAnnounceNotice = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => mockedSearchParams,
 }));
 
 vi.mock("@turq/wallet-ui/full-approval-screen", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@turq/wallet-ui/full-approval-screen")>();
+  const [actual, { MockFullReviewScaffold }] = await Promise.all([
+    importOriginal<typeof import("@turq/wallet-ui/full-approval-screen")>(),
+    import("@turq/wallet-ui/testing/review-test-mocks"),
+  ]);
   return {
     ...actual,
-    FullReviewScaffold: ({
-      children,
-      footer,
-      testId = "full-approval-screen",
-    }: {
-      children: React.ReactNode;
-      footer?: React.ReactNode;
-      testId?: string;
-    }) => (
-      <div data-testid={testId}>
-        {children}
-        {footer}
-      </div>
-    ),
+    FullReviewScaffold: MockFullReviewScaffold,
   };
 });
 
 vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>();
+  const [actual, { createUnlockedWalletContextMock }] = await Promise.all([
+    importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>(),
+    import("@turq/wallet-ui/testing/review-test-mocks"),
+  ]);
   return {
     ...actual,
-    useWalletAuth: () => ({
-      status: "unlocked",
-      identity: {
-        c_address: WALLET_C,
-        public_key_hex: "aa".repeat(32),
-      },
-    }),
-    useWalletActions: () => ({
+    ...createUnlockedWalletContextMock({
       announceNotice: mockAnnounceNotice,
     }),
   };

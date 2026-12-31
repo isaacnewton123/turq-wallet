@@ -2,19 +2,15 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Account, Address, Networks, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Networks } from "@stellar/stellar-sdk";
 import { SorobanTransactionReviewRows } from "@turq/wallet-ui";
-import { serializeFakeNode, setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
-import { TurqConnectView } from "@/components/views/turq-connect-view";
+import { renderAsyncClientMarkup } from "@turq/wallet-ui/testing/review-test-mocks";
 import {
-  NATIVE_XLM_SAC_TESTNET,
-  STELLAR_TESTNET_PASSPHRASE,
-  encodeTypedScVal,
-  inspectSorobanTransactionEnvelopeXdr,
-} from "@turq/wallet-core";
-
-const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+  TEST_WALLET_C,
+  makeDangerRotateSignerTxXdr,
+} from "@turq/wallet-ui/testing/soroban-fixtures";
+import { TurqConnectView } from "@/components/views/turq-connect-view";
+import { inspectSorobanTransactionEnvelopeXdr } from "@turq/wallet-core";
 
 let mockedSearchParams = new URLSearchParams();
 
@@ -23,75 +19,28 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@turq/wallet-ui/full-approval-screen", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@turq/wallet-ui/full-approval-screen")>();
+  const [actual, { MockFullReviewScaffold }] = await Promise.all([
+    importOriginal<typeof import("@turq/wallet-ui/full-approval-screen")>(),
+    import("@turq/wallet-ui/testing/review-test-mocks"),
+  ]);
   return {
     ...actual,
-    FullReviewScaffold: ({
-      children,
-      footer,
-      testId = "full-approval-screen",
-    }: {
-      children: React.ReactNode;
-      footer?: React.ReactNode;
-      testId?: string;
-    }) => (
-      <div data-testid={testId}>
-        {children}
-        {footer}
-      </div>
-    ),
+    FullReviewScaffold: MockFullReviewScaffold,
   };
 });
 
 vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>();
+  const [actual, { createUnlockedWalletContextMock }] = await Promise.all([
+    importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>(),
+    import("@turq/wallet-ui/testing/review-test-mocks"),
+  ]);
   return {
     ...actual,
-    useWalletAuth: () => ({
-      status: "unlocked",
-      identity: {
-        c_address: WALLET_C,
-        public_key_hex: "aa".repeat(32),
-      },
-    }),
-    useWalletActions: () => ({
+    ...createUnlockedWalletContextMock({
       announceNotice: vi.fn(),
     }),
   };
 });
-
-function makeSorobanTxXdr(params: {
-  outerContractId?: string;
-  outerMethod?: string;
-  outerArgs?: xdr.ScVal[];
-  authEntries?: xdr.SorobanAuthorizationEntry[];
-}): string {
-  const op = new xdr.Operation({
-    sourceAccount: null,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(
-              params.outerContractId ?? NATIVE_XLM_SAC_TESTNET,
-            ).toScAddress(),
-            functionName: params.outerMethod ?? "claim_reward",
-            args: params.outerArgs ?? [],
-          }),
-        ),
-        auth: params.authEntries ?? [],
-      }),
-    ),
-  });
-  const tx = new TransactionBuilder(new Account(RELAYER_G, "0"), {
-    fee: "100",
-    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  })
-    .addOperation(op)
-    .setTimeout(0)
-    .build();
-  return tx.toXDR();
-}
 
 function encodeRequestParam(payload: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(payload), "utf8")
@@ -101,79 +50,18 @@ function encodeRequestParam(payload: Record<string, unknown>): string {
     .replace(/=+$/g, "");
 }
 
-async function renderAsyncClientMarkup(element: React.ReactElement): Promise<string> {
-  const dom = setupFakeDom({
-    windowOverrides: {
-      opener: null,
-    },
-  });
-  const root = createRoot(dom.container as unknown as HTMLElement);
-  try {
-    await act(async () => {
-      root.render(element);
-    });
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    return dom.container.childNodes.map(serializeFakeNode).join("");
-  } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    dom.cleanup();
-  }
-}
-
 describe("TurqConnectView turq:sign_transaction review & fail-closed checks", () => {
   it("renders danger banners, nested sub-invocation trees, confirmDanger, and UnverifiedAppSummaryNote", async () => {
-    const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-        new xdr.InvokeContractArgs({
-          contractAddress: Address.fromString(WALLET_C).toScAddress(),
-          functionName: "rotate_signer",
-          args: [],
-        }),
-      ),
-      subInvocations: [],
-    });
-
-    const authEntry = new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: Address.fromString(WALLET_C).toScAddress(),
-          nonce: 99n,
-          signatureExpirationLedger: 7_100_000,
-          signature: xdr.ScVal.scvVoid(),
-        }),
-      ),
-      rootInvocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
-            functionName: "claim_reward",
-            args: [encodeTypedScVal("i128", "50000000")],
-          }),
-        ),
-        subInvocations: [hiddenRotate],
-      }),
-    });
-
-    const unsignedXdr = makeSorobanTxXdr({
-      outerContractId: NATIVE_XLM_SAC_TESTNET,
-      outerMethod: "claim_reward",
-      outerArgs: [encodeTypedScVal("address", WALLET_C)],
-      authEntries: [authEntry],
-    });
+    const unsignedXdr = makeDangerRotateSignerTxXdr({ walletCAddress: TEST_WALLET_C });
 
     const inspected = inspectSorobanTransactionEnvelopeXdr(unsignedXdr, {
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       networkPassphrase: Networks.PUBLIC,
     });
     expect(inspected.ok).toBe(true);
     if (inspected.ok) {
       const rowsHtml = renderToStaticMarkup(
-        <SorobanTransactionReviewRows inspected={inspected.data} walletCAddress={WALLET_C} />,
+        <SorobanTransactionReviewRows inspected={inspected.data} walletCAddress={TEST_WALLET_C} />,
       );
       expect(rowsHtml).toContain("Stellar Mainnet (Public) (Mismatch)");
       expect(rowsHtml).toContain("rotate_signer");
@@ -190,7 +78,13 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
       }),
     });
 
-    const html = await renderAsyncClientMarkup(<TurqConnectView defaultMode="sign" />);
+    const html = await renderAsyncClientMarkup(<TurqConnectView defaultMode="sign" />, {
+      createRoot,
+      act,
+      windowOverrides: {
+        opener: null,
+      },
+    });
 
     expect(html).toContain("soroban-auth-risk-banners");
     expect(html).toContain("soroban-auth-risk-self_call_rotate_signer");
@@ -214,7 +108,13 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
       }),
     });
 
-    const html = await renderAsyncClientMarkup(<TurqConnectView defaultMode="sign" />);
+    const html = await renderAsyncClientMarkup(<TurqConnectView defaultMode="sign" />, {
+      createRoot,
+      act,
+      windowOverrides: {
+        opener: null,
+      },
+    });
 
     expect(html).toContain("invalid-soroban-tx-alert");
     expect(html).toContain("Invalid Soroban Transaction");
