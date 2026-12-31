@@ -9,6 +9,24 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 
 <Update
   label="2026-12-31"
+  description="MCP & Extension Security, UI & Accessibility Hardening, Asset Optimization & CI Governance"
+  tags={["Security", "MCP", "Accessibility", "UI", "Performance", "CI"]}
+  rss={{
+    title: "MCP & Extension Security, UI & Accessibility Hardening, Asset Optimization & CI Governance",
+    description: "Hardened /mcp HTTP auth and extension postMessage validation, added SEP-41 recipient allowlists and TurqPulse CSP headers, shipped UI focus/accessibility and asset optimizations, and added cargo-deny, pnpm audit, Vitest 5, and release governance CI gates.",
+    date: "2026-12-31"
+  }}
+>
+  Consolidated 79 post-`v0.1.5` commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, docs, and CI/release governance (PRs `#150`–`#233` through `0881128`):
+
+  - **Security & MCP:** Enforced `/mcp` HTTP authentication, rate limits, request body limits, and session caps (`#229`), strict extension `postMessage` origin and sender validation (`#228`), SEP-41 recipient allowlist enforcement and risk flags on contract calls (`#186`), externalized TurqPulse theme script with strict CSP and security headers (`#164`), and `PasswordInput` hardening with shared non-prose input props (`#168`).
+  - **Web, Extension & TurqPulse UI & Accessibility:** Aligned form error styling with `aria-invalid`, autofill styles, and form hardening (`#226`), added `useFocusTransition` and step-transition focus management with a semantic progress bar (`#224`, `#225`), added `ariaNotify` with live-region fallback and dismiss focus recovery (`#219`), persisted `StatusMessage` live regions across approval, pairing, and TurqPulse views (`#190`, `#205`), shipped a single-row scrolling tablist with `hidden="until-found"` panels (`#231`), progressive CSS transitions for native `<details>` disclosures and top-layer elements (`#232`, `#163`), `@container/wallet` queries and `100dvw` layout rules (`#185`), optional `AbortSignal` threading across read-only API methods and views (`#215`), shared UI primitives, theming, semantic `<time>`/`<dl>` markup, and agent policy module extraction (`#161`, `#166`, `#169`, `#180`, `#184`, `#188`, `#209`, `#222`, `#227`), layered stylesheets with a Vitest cascade guard (`#217`), and dead-code, duplicate-helper, and monolithic-context cleanup (`#157`, `#158`, `#170`).
+  - **Performance & Assets:** Shipped sized AVIF/WebP brand logos and PNG favicons (`#230`), centralized brand, icon, and variable font assets with build-time sync (`#207`), switched `turq-server` to in-memory preflight and batched recipient lookups (`#221`), overlapped and parallelized regulated-asset checks with negative caching (`#220`), reused loaded transfer policy guardrails (`#177`), added cross-origin preconnect links to the web root layout (`#199`), and adopted compositor spotlight motion, guarded scrolling, and deferred rows (`#172`).
+  - **CI, Governance & Tooling:** Added reusable `cargo-deny` and `pnpm audit` CI gates with scheduled scans (`#210`), repo-as-code release governance script and drift checks (`#203`), Vitest 5 workspace upgrades (`#201`), single-source API docs parity triggers and path-scoped Lefthook hooks (`#200`, `#173`), reusable Rust build workflows, cache alignment, `merge_group` triggers, pinned `wasm-pack` `0.15.2`, and immutable release tag enforcement (`#150`, `#155`, `#156`, `#159`, `#160`, `#162`, `#182`, `#187`, `#195`, `#196`, `#197`, `#204`), shared server/UI test harnesses, fixtures, and static ESM/DOM test shims (`#151`, `#165`, `#167`, `#175`, `#178`, `#194`, `#198`, `#202`, `#206`, `#212`, `#213`, `#214`, `#218`, `#233`), and synced technical, design-system, MCP, OpenAPI, security, and contributor docs (`#174`, `#179`, `#181`, `#183`, `#189`, `#191`, `#192`, `#193`, `#208`, `#211`, `#216`, `#223`).
+</Update>
+
+<Update
+  label="2026-12-31"
   description="v0.1.5: Fail-Closed Security, Relayer & WASM Performance, Native Controls & CI Hardening"
   tags={["Security", "Performance", "Accessibility", "UI", "CI", "Extension"]}
   rss={{
