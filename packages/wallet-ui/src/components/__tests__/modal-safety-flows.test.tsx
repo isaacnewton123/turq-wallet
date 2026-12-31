@@ -165,13 +165,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal announces 20-second pre-expiry warning once inside dialog without moving focus", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -225,7 +223,7 @@ describe("Modal safety flows & guided key rotation", () => {
 
     // Short duration uses Math.min(20, Math.floor(autoHideSeconds / 2)) -> 5s for 10s timer
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={10} />,
       );
     });
@@ -240,13 +238,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal supports 10 consecutive +60s extensions and resets the 20s warning threshold", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -297,13 +293,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal pauses and resumes the countdown and still closes on visibilitychange while paused", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -372,13 +366,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal treats autoHideSeconds={0} as timer disabled while keeping visibilitychange auto-hide", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={0} />,
       );
     });
@@ -685,9 +677,8 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("SettingsView Remove wallet opens shared ResetWalletModal, validates checkbox, resets state on close, and locks controls while wiping", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     let resolveWipe: (() => void) | null = null;
     const wipeVault = vi.fn(
       () =>
@@ -695,11 +686,14 @@ describe("Modal safety flows & guided key rotation", () => {
           resolveWipe = resolve;
         }),
     );
-    const wallet = makeWalletContext({ status: "unlocked", wipeVault });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+      wipeVault,
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <SettingsView />
@@ -833,14 +827,15 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("SettingsView ResetWalletModal 'View recovery phrase' shortcut closes modal, scrolls to heading, and focuses password input", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "unlocked" });
+    const dom = mountDom();
+    const adapter = createModalAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <SettingsView />

@@ -805,7 +805,7 @@ export function OnboardingStudio() {
                           "Could not copy wallet address. Select and copy it manually.",
                         )
                       }
-                      className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high sm:px-3"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-2.5 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high @sm/wallet:px-3"
                     />
                   </div>
                   <p
