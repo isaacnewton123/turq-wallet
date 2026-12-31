@@ -1,0 +1,28 @@
+{
+  "repository": "isaacnewton123/turq-wallet",
+  "environment": {
+    "name": "release",
+    "waitTimer": 0,
+    "preventSelfReview": false,
+    "reviewers": [
+      {
+        "type": "User",
+        "handle": "isaacnewton123"
+      }
+    ],
+    "deploymentBranchPolicy": {
+      "protectedBranches": false,
+      "customBranchPolicies": true,
+      "tagPatterns": ["v*"]
+    }
+  },
+  "tagRuleset": {
+    "name": "Protect release tags (v*)",
+    "target": "tag",
+    "enforcement": "active",
+    "include": ["refs/tags/v*"],
+    "exclude": [],
+    "rules": ["deletion", "non_fast_forward"],
+    "bypassActors": []
+  }
+}
