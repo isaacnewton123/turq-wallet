@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   contrastRatio,
@@ -7,15 +8,7 @@ import {
   requireToken,
 } from "../../../../../packages/wallet-ui/src/test-utils/css-contrast";
 
-async function readCssFile(relativePath: string): Promise<string> {
-  const fsModule = "node:fs";
-  const fs = (await import(/* @vite-ignore */ fsModule)) as {
-    readFileSync: (path: URL, encoding: string) => string;
-  };
-  return fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
-}
-
-const indexCss = await readCssFile("../../index.css");
+const indexCss = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
 
 describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
   const rootBody = extractBlockBody(indexCss, ":root");

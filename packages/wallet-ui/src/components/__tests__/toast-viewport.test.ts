@@ -1,4 +1,5 @@
-import { createElement } from "react";
+import { act, createElement, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToastMessage } from "@turq/wallet-core";
@@ -7,11 +8,14 @@ import {
   type PlatformLinkProps,
   type PlatformNavigationAdapter,
 } from "../../context/platform-adapter";
+import { FakeEvent, findElement, setupFakeDom } from "../../testing/dom-shim";
 import { StatusBanner } from "../status-banner";
 import {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
+  formatToastAnnouncement,
+  type AriaNotifyFn,
   type LiveRegionNode,
 } from "../toast-viewport";
 
@@ -182,6 +186,323 @@ describe("ToastViewport", () => {
     );
     expect(navHtml).toContain('data-custom-nav-link="true"');
     expect(navHtml).toContain('href="/approve/apr_1"');
+  });
+
+  it("formats toast announcements from visible text only and appends Actions available when toast.action exists", () => {
+    expect(
+      formatToastAnnouncement(
+        makeToast({ id: "plain", kind: "success", text: "Wallet address copied." }),
+      ),
+    ).toBe("Wallet address copied.");
+
+    const withPeriod = formatToastAnnouncement(
+      makeToast({
+        id: "act-1",
+        kind: "info",
+        text: "Approval requested.",
+        action: { href: "/approve/apr_1", label: "Review now" },
+      }),
+    );
+    expect(withPeriod).toBe("Approval requested. Actions available");
+    expect(withPeriod).not.toContain("Review now");
+
+    const withoutPeriod = formatToastAnnouncement(
+      makeToast({
+        id: "act-2",
+        kind: "success",
+        text: "Transfer submitted",
+        action: {
+          href: "https://stellar.expert/tx/123",
+          label: "View transaction",
+          external: true,
+        },
+      }),
+    );
+    expect(withoutPeriod).toBe("Transfer submitted. Actions available");
+    expect(withoutPeriod).not.toContain("View transaction");
+  });
+
+  it("routes announcements through injectable ariaNotify with priority mapping and skips live-region mutations and 20ms timers", () => {
+    const schedule = vi.fn(() => 1 as unknown as ReturnType<typeof setTimeout>);
+    const cancel = vi.fn();
+    const ariaNotify = vi.fn<AriaNotifyFn>();
+    const polite: LiveRegionNode = { textContent: "" };
+    const assertive: LiveRegionNode = { textContent: "" };
+    const announcer = createToastLiveAnnouncer(schedule, cancel, ariaNotify);
+
+    announcer.sync(
+      [
+        makeToast({ id: "s1", kind: "success", text: "Wallet address copied." }),
+        makeToast({
+          id: "i1",
+          kind: "info",
+          text: "Approval requested.",
+          action: { href: "/approve/apr_1", label: "Review" },
+        }),
+        makeToast({ id: "e1", kind: "error", text: "Insufficient XLM balance." }),
+      ],
+      { polite, assertive },
+    );
+
+    expect(ariaNotify).toHaveBeenNthCalledWith(1, "Wallet address copied.", {
+      priority: "normal",
+    });
+    expect(ariaNotify).toHaveBeenNthCalledWith(2, "Approval requested. Actions available", {
+      priority: "normal",
+    });
+    expect(ariaNotify).toHaveBeenNthCalledWith(3, "Insufficient XLM balance.", {
+      priority: "high",
+    });
+
+    // Repeated identical messages announce directly via ariaNotify without 20ms repeat timers.
+    announcer.sync([makeToast({ id: "s2", kind: "success", text: "Wallet address copied." })], {
+      polite,
+      assertive,
+    });
+    expect(ariaNotify).toHaveBeenNthCalledWith(4, "Wallet address copied.", {
+      priority: "normal",
+    });
+    expect(schedule).not.toHaveBeenCalled();
+    expect(polite.textContent).toBe("");
+    expect(assertive.textContent).toBe("");
+
+    announcer.dispose();
+  });
+
+  it("feature-detects document.ariaNotify with document receiver binding and falls back to live regions when absent", () => {
+    const dom = setupFakeDom();
+    try {
+      const docAriaNotify = vi.fn<AriaNotifyFn>();
+      (dom.doc as unknown as { ariaNotify?: AriaNotifyFn }).ariaNotify = docAriaNotify;
+
+      const polite: LiveRegionNode = { textContent: "" };
+      const assertive: LiveRegionNode = { textContent: "" };
+      const announcer = createToastLiveAnnouncer();
+
+      announcer.sync([makeToast({ id: "doc-1", kind: "error", text: "Network timeout." })], {
+        polite,
+        assertive,
+      });
+
+      expect(docAriaNotify).toHaveBeenCalledWith("Network timeout.", { priority: "high" });
+      expect(docAriaNotify.mock.contexts[0]).toBe(dom.doc);
+      expect(polite.textContent).toBe("");
+      expect(assertive.textContent).toBe("");
+
+      // Remove document.ariaNotify to verify automatic fallback to live regions with action cues.
+      delete (dom.doc as unknown as { ariaNotify?: AriaNotifyFn }).ariaNotify;
+      announcer.sync(
+        [
+          makeToast({
+            id: "fallback-1",
+            kind: "info",
+            text: "New request ready.",
+            action: { href: "/approve/apr_2", label: "Open request" },
+          }),
+        ],
+        { polite, assertive },
+      );
+
+      expect(polite.textContent).toBe("New request ready. Actions available");
+      expect(polite.textContent).not.toContain("Open request");
+      announcer.dispose();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("moves focus to the next remaining toast (or previous when dismissing the last) on manual dismiss", () => {
+    const dom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      const initialToasts: ToastMessage[] = [
+        makeToast({ id: "t1", kind: "info", text: "First notice.", durationMs: 0 }),
+        makeToast({
+          id: "t2",
+          kind: "success",
+          text: "Second notice.",
+          durationMs: 0,
+          action: { href: "/approve/apr_2", label: "Review" },
+        }),
+        makeToast({ id: "t3", kind: "error", text: "Third notice.", durationMs: 0 }),
+      ];
+
+      function Harness() {
+        const [items, setItems] = useState<ToastMessage[]>(initialToasts);
+        return createElement(ToastViewport, {
+          toasts: items,
+          onDismiss: (id: string) => setItems((prev) => prev.filter((item) => item.id !== id)),
+        });
+      }
+
+      root = createRoot(dom.container as unknown as Element);
+      act(() => {
+        root!.render(createElement(Harness));
+      });
+
+      const getCard = (id: string) =>
+        findElement(dom.container, (el) => el.getAttribute("data-toast-id") === id)!;
+      const getDismissBtn = (id: string) =>
+        findElement(getCard(id), (el) => el.getAttribute("data-testid") === "toast-dismiss-btn")!;
+
+      // Focus first toast's dismiss button and manually dismiss -> moves to second toast's action link.
+      const firstDismiss = getDismissBtn("t1");
+      firstDismiss.focus();
+      act(() => {
+        firstDismiss.click();
+      });
+
+      const secondActionLink = findElement(getCard("t2"), (el) => el.tagName === "A")!;
+      expect(dom.doc.activeElement).toBe(secondActionLink);
+
+      // Focus last toast ("t3") and manually dismiss -> moves to previous remaining toast ("t2") action link.
+      const thirdDismiss = getDismissBtn("t3");
+      thirdDismiss.focus();
+      act(() => {
+        thirdDismiss.click();
+      });
+
+      expect(dom.doc.activeElement).toBe(secondActionLink);
+    } finally {
+      if (root) {
+        act(() => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
+  it("restores focus to the captured external element when manual dismissal empties the stack, or falls back to #main-workspace", () => {
+    const dom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      const mainWorkspace = dom.doc.createElement("main");
+      mainWorkspace.id = "main-workspace";
+      mainWorkspace.setAttribute("tabindex", "-1");
+      const externalBtn = dom.doc.createElement("button");
+      externalBtn.id = "copy-address-btn";
+      mainWorkspace.appendChild(externalBtn);
+      dom.doc.body.appendChild(mainWorkspace);
+
+      let setToastsExternal: ((next: ToastMessage[]) => void) | null = null;
+      function Harness() {
+        const [items, setItems] = useState<ToastMessage[]>([
+          makeToast({ id: "only-1", kind: "success", text: "Copied.", durationMs: 0 }),
+        ]);
+        setToastsExternal = setItems;
+        return createElement(ToastViewport, {
+          toasts: items,
+          onDismiss: (id: string) => setItems((prev) => prev.filter((item) => item.id !== id)),
+        });
+      }
+
+      root = createRoot(dom.container as unknown as Element);
+      act(() => {
+        root!.render(createElement(Harness));
+      });
+
+      // Focus external button (fires focusin on document), then move focus into toast dismiss button.
+      externalBtn.focus();
+      externalBtn.dispatchEvent(new FakeEvent("focusin", { bubbles: true }));
+
+      const firstDismiss = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "toast-dismiss-btn",
+      )!;
+      firstDismiss.focus();
+      act(() => {
+        firstDismiss.click();
+      });
+
+      expect(dom.doc.activeElement).toBe(externalBtn);
+
+      // Show another toast, capture a removable external button, disconnect it, then dismiss.
+      const ephemeralBtn = dom.doc.createElement("button");
+      mainWorkspace.appendChild(ephemeralBtn);
+      act(() => {
+        setToastsExternal!([
+          makeToast({ id: "only-2", kind: "info", text: "Saved.", durationMs: 0 }),
+        ]);
+      });
+
+      ephemeralBtn.focus();
+      ephemeralBtn.dispatchEvent(new FakeEvent("focusin", { bubbles: true }));
+      mainWorkspace.removeChild(ephemeralBtn);
+
+      const secondDismiss = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "toast-dismiss-btn",
+      )!;
+      secondDismiss.focus();
+      act(() => {
+        secondDismiss.click();
+      });
+
+      expect(dom.doc.activeElement).toBe(mainWorkspace);
+    } finally {
+      if (root) {
+        act(() => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
+  it("does not steal or move focus when a toast auto-dismisses while focus is outside ToastViewport", () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom({
+      windowOverrides: {
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      },
+    });
+    let root: Root | null = null;
+    try {
+      const mainWorkspace = dom.doc.createElement("main");
+      mainWorkspace.id = "main-workspace";
+      mainWorkspace.setAttribute("tabindex", "-1");
+      const externalInput = dom.doc.createElement("input");
+      externalInput.id = "recipient-input";
+      mainWorkspace.appendChild(externalInput);
+      dom.doc.body.appendChild(mainWorkspace);
+
+      function Harness() {
+        const [items, setItems] = useState<ToastMessage[]>([
+          makeToast({ id: "auto-1", kind: "info", text: "Synced.", durationMs: 2000 }),
+        ]);
+        return createElement(ToastViewport, {
+          toasts: items,
+          onDismiss: (id: string) => setItems((prev) => prev.filter((item) => item.id !== id)),
+        });
+      }
+
+      root = createRoot(dom.container as unknown as Element);
+      act(() => {
+        root!.render(createElement(Harness));
+      });
+
+      externalInput.focus();
+      externalInput.dispatchEvent(new FakeEvent("focusin", { bubbles: true }));
+      expect(dom.doc.activeElement).toBe(externalInput);
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+
+      expect(
+        findElement(dom.container, (el) => el.getAttribute("data-toast-id") === "auto-1"),
+      ).toBeNull();
+      expect(dom.doc.activeElement).toBe(externalInput);
+    } finally {
+      if (root) {
+        act(() => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
   });
 });
 

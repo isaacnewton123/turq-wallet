@@ -9,25 +9,34 @@ use std::{
 
 use axum::{
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, Method, Uri},
-    response::sse::{Event, KeepAlive, Sse},
+    extract::{
+        ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, Request, State,
+    },
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    middleware::{self, Next},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     routing::{get, post},
     Json, Router,
 };
+use chrono::Utc;
 use futures::stream::Stream;
+use rmcp::transport::streamable_http_server::session::SessionManager;
 use serde::{Deserialize, Serialize};
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
+    limit::RequestBodyLimitLayer,
     set_header::SetResponseHeaderLayer,
     trace::TraceLayer,
 };
 use turq_crypto::hash_scoped_token;
 use turq_types::{
     validate_c_address, validate_g_address, validate_recipient_address, ApprovalStatus,
-    BalanceEntry, ClassicAuditReport, DappEntry, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET,
-    STELLAR_TESTNET_CAIP2,
+    BalanceEntry, ClassicAuditReport, DappEntry, McpErrorCode, StroopAmount, TokenScope,
+    NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2,
 };
 use zeroize::Zeroizing;
 
@@ -45,7 +54,11 @@ use crate::{
         ScopedTokenSummary, TurqDb,
     },
     error::AppError,
-    mcp::build_mcp_http_service,
+    mcp::{
+        build_mcp_http_service_with_session_manager, extract_bearer_token,
+        with_mcp_session_reservation, BoundedSessionManager, McpSessionCapError,
+        MCP_MAX_REQUEST_BODY_BYTES,
+    },
     state::{stellar_lab_tx_url, AppState},
     xdr_guard::{
         extract_self_rotate_signer_pk, validate_sponsored_xdr, verify_approval_submission_xdr,
@@ -131,6 +144,156 @@ fn resolve_client_ip(
     }
 }
 
+const HEADER_MCP_SESSION_ID: &str = "mcp-session-id";
+
+#[derive(Clone)]
+struct McpHttpGuardState {
+    app: Arc<AppState>,
+    session_manager: Arc<BoundedSessionManager>,
+}
+
+fn mcp_service_unavailable_response(retry_after_secs: u64, message: &str) -> Response {
+    let mut resp = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(serde_json::json!({
+            "error": {
+                "code": "MCP_SESSION_CAPACITY_EXCEEDED",
+                "message": message,
+            }
+        })),
+    )
+        .into_response();
+    if let Ok(val) = HeaderValue::from_str(&retry_after_secs.max(1).to_string()) {
+        resp.headers_mut().insert(header::RETRY_AFTER, val);
+    }
+    resp
+}
+
+async fn mcp_http_guard_middleware(
+    State(guard_state): State<McpHttpGuardState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let client_ip = resolve_client_ip(
+        req.headers(),
+        req.extensions().get::<ConnectInfo<SocketAddr>>(),
+        &guard_state.app.config,
+    );
+    if let Err(err) = guard_state.app.rate_limiter.check_mcp(client_ip) {
+        return err.into_response();
+    }
+
+    let Some(raw_bearer) = extract_bearer_token(req.headers()) else {
+        return AppError::from_mcp(
+            McpErrorCode::Unauthorized,
+            "missing Authorization: Bearer turq_tok_... header",
+        )
+        .into_response();
+    };
+
+    let token = match guard_state
+        .app
+        .db
+        .authenticate_bearer_token(&raw_bearer)
+        .await
+    {
+        Ok(tok) => tok,
+        Err(code) => {
+            return AppError::from_mcp(code, "invalid or unrecognized turq_tok_... agent token")
+                .into_response();
+        }
+    };
+
+    let session_id_header = req
+        .headers()
+        .get(HEADER_MCP_SESSION_ID)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    if token.revoked_at.is_some() {
+        if let Some(ref sid) = session_id_header {
+            if guard_state
+                .session_manager
+                .tracker()
+                .session_owner(sid)
+                .as_deref()
+                == Some(token.token_id.as_str())
+            {
+                let sid_arc: Arc<str> = Arc::from(sid.as_str());
+                let _ = guard_state.session_manager.close_session(&sid_arc).await;
+            }
+        }
+        return AppError::from_mcp(
+            McpErrorCode::TokenRevoked,
+            "agent token has been revoked by the wallet owner",
+        )
+        .into_response();
+    }
+
+    if token.is_expired_at(Utc::now()) {
+        if let Some(ref sid) = session_id_header {
+            if guard_state
+                .session_manager
+                .tracker()
+                .session_owner(sid)
+                .as_deref()
+                == Some(token.token_id.as_str())
+            {
+                let sid_arc: Arc<str> = Arc::from(sid.as_str());
+                let _ = guard_state.session_manager.close_session(&sid_arc).await;
+            }
+        }
+        return AppError::from_mcp(McpErrorCode::TokenExpired, "agent token TTL has expired")
+            .into_response();
+    }
+
+    if let Some(ref sid) = session_id_header {
+        if let Some(owner_token_id) = guard_state.session_manager.tracker().session_owner(sid) {
+            if owner_token_id != token.token_id {
+                return AppError::from_mcp(
+                    McpErrorCode::Unauthorized,
+                    "MCP session does not belong to the authenticated agent token",
+                )
+                .into_response();
+            }
+        }
+        return next.run(req).await;
+    }
+
+    if req.method() == Method::POST {
+        let reservation = match guard_state
+            .session_manager
+            .tracker()
+            .try_reserve(&token.token_id)
+        {
+            Ok(res) => res,
+            Err(McpSessionCapError::GlobalFull) => {
+                return mcp_service_unavailable_response(
+                    guard_state.app.config.mcp_session_keep_alive_secs.min(30),
+                    "server concurrent MCP session capacity reached; retry shortly",
+                );
+            }
+            Err(McpSessionCapError::TokenFull) => {
+                return AppError::RateLimited {
+                    retry_after_secs: guard_state
+                        .app
+                        .config
+                        .mcp_session_keep_alive_secs
+                        .clamp(1, 30),
+                    message: "per-token concurrent MCP session limit exceeded".to_owned(),
+                }
+                .into_response();
+            }
+        };
+
+        return with_mcp_session_reservation(reservation, next.run(req)).await;
+    }
+
+    next.run(req).await
+}
+
 async fn verify_admin(
     state: &AppState,
     headers: &HeaderMap,
@@ -165,9 +328,23 @@ async fn verify_wallet_read_admin(
 
 /// Builds the Axum router serving the REST/SSE API and `/mcp`.
 pub fn build_router(state: Arc<AppState>) -> Router {
-    let mcp_service = build_mcp_http_service(state.clone());
+    let (mcp_service, mcp_session_manager) =
+        build_mcp_http_service_with_session_manager(state.clone());
 
     let cors = build_cors_layer(&state.config);
+    let mcp_guard_state = McpHttpGuardState {
+        app: state.clone(),
+        session_manager: mcp_session_manager,
+    };
+
+    let mcp_router = Router::new()
+        .route_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(
+            mcp_guard_state,
+            mcp_http_guard_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(MCP_MAX_REQUEST_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(MCP_MAX_REQUEST_BODY_BYTES));
 
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
@@ -230,7 +407,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .merge(api)
-        .route_service("/mcp", mcp_service)
+        .merge(mcp_router)
         .layer(SetResponseHeaderLayer::overriding(
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("DENY"),
