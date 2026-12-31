@@ -19,6 +19,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "../review-card";
+import { SegmentedControl } from "../segmented-control";
 import { StatusBanner } from "../status-banner";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
@@ -467,36 +468,20 @@ export function AgentPairView() {
                 </FormField>
               </div>
 
-              <fieldset className="min-w-0 border-0 p-0">
-                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
-                  Expires after
-                </legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXPIRATION_OPTIONS.map((opt) => {
-                    const active = ttlSeconds === opt.seconds;
-                    return (
-                      <label
-                        key={opt.seconds}
-                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
-                          active
-                            ? "bg-tab-active text-ink"
-                            : "border border-hairline bg-card text-muted hover:text-ink"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={expirationGroupName}
-                          value={opt.seconds}
-                          checked={active}
-                          onChange={() => setTtlSeconds(opt.seconds)}
-                          className="sr-only"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
+              <SegmentedControl
+                variant="radio"
+                name={expirationGroupName}
+                legend="Expires after"
+                legendClassName="mb-1.5 block text-[11px] font-medium text-ink"
+                className="inline-flex flex-wrap gap-1 rounded-2xl p-1"
+                itemClassName="px-2.5 py-1 text-[11px] font-semibold sm:px-3"
+                items={EXPIRATION_OPTIONS.map((opt) => ({
+                  value: opt.seconds,
+                  label: opt.label,
+                  checked: ttlSeconds === opt.seconds,
+                  onChange: () => setTtlSeconds(opt.seconds),
+                }))}
+              />
 
               <FieldsetGroup
                 legend="Granted scopes"

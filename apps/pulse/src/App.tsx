@@ -12,6 +12,7 @@ import {
   CompactTextButton,
   CompactTextLink,
   CopyButton,
+  SegmentedControl,
   SkipLink,
   StatusBanner,
   bindPopoverFallbackPositioning,
@@ -679,35 +680,27 @@ export default function App() {
 
         <section className="pulse-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              {...getToggleGroupProps("Vault action")}
-              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1"
-            >
-              <button
-                type="button"
-                {...getToggleButtonProps(vaultAction === "deposit")}
-                data-testid="pulse-action-deposit"
-                onClick={() => setVaultAction("deposit")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
-                  vaultAction === "deposit" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-                }`}
-              >
-                Deposit
-              </button>
-              <button
-                type="button"
-                {...getToggleButtonProps(vaultAction === "withdraw")}
-                data-testid="pulse-action-withdraw"
-                onClick={() => setVaultAction("withdraw")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold ${
-                  vaultAction === "withdraw"
-                    ? "bg-tab-active text-ink"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                Withdraw
-              </button>
-            </div>
+            <SegmentedControl
+              variant="toggle"
+              ariaLabel="Vault action"
+              itemClassName="px-4 py-1.5 text-xs font-semibold"
+              items={[
+                {
+                  value: "deposit",
+                  label: "Deposit",
+                  active: vaultAction === "deposit",
+                  dataTestId: "pulse-action-deposit",
+                  onSelect: () => setVaultAction("deposit"),
+                },
+                {
+                  value: "withdraw",
+                  label: "Withdraw",
+                  active: vaultAction === "withdraw",
+                  dataTestId: "pulse-action-withdraw",
+                  onSelect: () => setVaultAction("withdraw"),
+                },
+              ]}
+            />
 
             <span className="font-mono text-xs text-muted">
               Available:{" "}
