@@ -199,6 +199,32 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     expect(viewportGrid?.className).not.toContain("md:grid-cols-4");
     expect(findElements(viewportGrid!, (el) => el.tagName === "LI").length).toBe(0);
 
+    // Dialog responsive mode keeps @sm/dialog item classes while using the intrinsic auto-fit grid
+    await act(async () => {
+      dom.root.render(
+        <RecoveryPhraseGrid
+          mnemonic={PADDED_24_WORDS}
+          testId="dialog-grid"
+          responsiveMode="dialog"
+        />,
+      );
+    });
+    const dialogGrid = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "dialog-grid",
+    );
+    expect(dialogGrid?.className).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]",
+    );
+    expect(dialogGrid?.className).not.toContain("@sm/dialog:grid-cols-3");
+    expect(dialogGrid?.className).not.toContain("@md/dialog:grid-cols-4");
+    const dialogItems = findElements(dialogGrid!, (el) => el.tagName === "LI");
+    expect(dialogItems).toHaveLength(24);
+    expect(dialogItems[0]?.className).toContain("@sm/dialog:px-2.5");
+    expect(findElements(dialogItems[0]!, (el) => el.tagName === "SPAN")[0]?.className).toContain(
+      "@sm/dialog:text-caption",
+    );
+
     // Loading state replaces grid with message while keeping action slots
     await act(async () => {
       dom.root.render(

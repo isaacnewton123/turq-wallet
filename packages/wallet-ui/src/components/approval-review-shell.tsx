@@ -289,11 +289,11 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
   const backToWalletLabel = terminalState.backToWalletLabel ?? "Back to Wallet";
 
   const secondaryClass = fluidButtonClassName(
-    "lg-to-xl",
+    "lg-to-xl-wallet",
     "w-full rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
   );
   const primaryClass = fluidButtonClassName(
-    "lg-to-xl",
+    "lg-to-xl-wallet",
     "w-full rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
   );
 
@@ -323,7 +323,10 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
 
   if (terminalState.returnUrl && terminalState.backToWalletHref) {
     return (
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3" data-testid="approval-terminal-footer">
+      <div
+        className="grid grid-cols-2 gap-2.5 @sm/wallet:gap-3"
+        data-testid="approval-terminal-footer"
+      >
         {renderBackLink(secondaryClass)}
         <a
           href={terminalState.returnUrl}
@@ -352,7 +355,10 @@ function ApprovalTerminalFooter({ terminalState }: { terminalState: ApprovalTerm
 
   if (terminalState.onCloseWindow && terminalState.backToWalletHref) {
     return (
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3" data-testid="approval-terminal-footer">
+      <div
+        className="grid grid-cols-2 gap-2.5 @sm/wallet:gap-3"
+        data-testid="approval-terminal-footer"
+      >
         {renderBackLink(secondaryClass)}
         <button
           type="button"
@@ -544,7 +550,7 @@ export function ApprovalReviewShell({
             >
               <summary
                 className={`flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden ${
-                  compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
+                  compact ? "px-3 py-2" : "px-3.5 py-2.5 @sm/wallet:px-4"
                 }`}
               >
                 <span>Bundled actions ({bundledActions.length})</span>
@@ -555,7 +561,7 @@ export function ApprovalReviewShell({
               </summary>
               <div
                 className={`border-t border-hairline ${
-                  compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
+                  compact ? "px-3 py-2" : "px-3.5 py-2.5 @sm/wallet:px-4"
                 }`}
               >
                 <ul className="space-y-2" data-testid="approval-bundled-actions-list">
