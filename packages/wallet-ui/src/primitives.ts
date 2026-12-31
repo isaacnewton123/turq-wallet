@@ -10,6 +10,11 @@ export {
   compactTextLinkClassName,
   type CompactCheckboxProps,
 } from "./components/compact-target";
+export {
+  ScrollableRegion,
+  type ScrollableRegionElement,
+  type ScrollableRegionProps,
+} from "./components/scrollable-region";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   StatusBanner,
