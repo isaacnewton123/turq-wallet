@@ -330,7 +330,8 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
 
     const migrateButton = findElement(
       dom.container,
-      (el) => el.tagName === "BUTTON" && el.textContent.includes("Copy XDR & open Stellar Lab"),
+      (el) =>
+        el.tagName === "BUTTON" && el.textContent.includes("Copy transfer & open Stellar Lab"),
     );
     expect(migrateButton).not.toBeNull();
 
@@ -351,7 +352,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
     expect(announceNotice).toHaveBeenCalledTimes(1);
     expect(announceNotice).toHaveBeenCalledWith(
       "success",
-      "Unsigned XDR copied. Paste it in Stellar Lab to sign.",
+      "Unsigned transfer copied. Paste it in Stellar Lab to sign.",
     );
 
     // Click #2: writeText rejects -> emits error notice pointing to Advanced export
@@ -369,7 +370,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
     expect(announceNotice).toHaveBeenCalledTimes(2);
     expect(announceNotice).toHaveBeenLastCalledWith(
       "error",
-      "Could not copy unsigned XDR. Open Advanced export below to copy it manually.",
+      "Could not copy the unsigned transfer. Open Advanced export below to copy it manually.",
     );
   });
 });
