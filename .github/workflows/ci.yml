@@ -396,13 +396,22 @@ jobs:
 
   shared-packages:
     name: Verify Shared TS Packages
-    needs: changes
+    needs: [changes, rust-build-artifacts]
     if: >-
-      needs.changes.outputs.wallet_core == 'true' ||
-      needs.changes.outputs.wallet_ui == 'true' ||
-      needs.changes.outputs.workspace_js == 'true' ||
-      needs.changes.outputs.ci_config == 'true'
+      always() &&
+      !cancelled() &&
+      needs.changes.result == 'success' &&
+      (needs.rust-build-artifacts.result == 'success' || needs.rust-build-artifacts.result == 'skipped') &&
+      (
+        needs.changes.outputs.rust == 'true' ||
+        needs.changes.outputs.wallet_core == 'true' ||
+        needs.changes.outputs.wallet_ui == 'true' ||
+        needs.changes.outputs.workspace_js == 'true' ||
+        needs.changes.outputs.ci_config == 'true'
+      )
     uses: ./.github/workflows/reusable-shared-packages.yml
+    with:
+      rust-artifacts-cache-key: ${{ needs.rust-build-artifacts.result != 'success' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
 
   web-wallet:
     name: Web Wallet & Full-Stack E2E
@@ -536,7 +545,7 @@ jobs:
       - name: Typecheck web wallet
         run: pnpm typecheck
 
-      - name: Run web unit & WASM tests
+      - name: Run web unit tests
         run: pnpm test:unit
 
       - name: Cache Next.js build
