@@ -9,7 +9,8 @@
   --surface-high: light-dark(#dce4ee, #212b38);
   --surface-highest: light-dark(#ced8e5, #2a3646);
   --surface-lowest: light-dark(#ffffff, #070a0e);
-  --surface-tab-active: light-dark(#ffffff, #232e3d);
+  --surface-tab-active: light-dark(#ffffff, #1e293b);
+  --border-tab-active: light-dark(#0369a1, #38bdf8);
   --select-bg: light-dark(#edf1f6, #171e27);
   --on-surface: light-dark(#0f1720, #f1f5f9);
   --on-surface-variant: light-dark(#526273, #94a3b8);
@@ -72,6 +73,7 @@ html[data-turq-surface="popup"] {
   --color-container-highest: var(--surface-highest);
   --color-lowest: var(--surface-lowest);
   --color-tab-active: var(--surface-tab-active);
+  --color-tab-active-border: var(--border-tab-active);
   --color-ink: var(--on-surface);
   --color-muted: var(--on-surface-variant);
   --color-outline: var(--outline);
@@ -115,6 +117,12 @@ body {
   background-color: var(--surface-card);
   border: 1px solid var(--outline-variant);
   border-radius: 1.5rem;
+}
+
+.turq-segment-active {
+  background-color: var(--surface-tab-active);
+  border-color: var(--border-tab-active);
+  color: var(--on-surface);
 }
 
 @media (forced-colors: active) {

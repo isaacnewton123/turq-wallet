@@ -16,6 +16,7 @@ import { usePlatformNavigation, usePlatformServices } from "../../context/platfo
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
+import { SegmentedControl } from "../segmented-control";
 import { TokenDetailSheet } from "../token-detail-sheet";
 
 type HomeTab = "tokens" | "activity";
@@ -308,32 +309,28 @@ export function PortfolioView() {
       <section
         className={`surface-sheet min-w-0 ${isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"}`}
       >
-        <div
-          role="tablist"
-          aria-label="Wallet items"
-          className="inline-flex w-full items-center gap-1 rounded-full border border-hairline bg-well p-1"
-        >
-          <button
-            type="button"
-            {...walletTabs.getTabProps("tokens")}
-            onClick={() => setHomeTab("tokens")}
-            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
-              homeTab === "tokens" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-            }`}
-          >
-            Tokens
-          </button>
-          <button
-            type="button"
-            {...walletTabs.getTabProps("activity")}
-            onClick={() => setHomeTab("activity")}
-            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
-              homeTab === "activity" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-            }`}
-          >
-            Activity{activityRows.length > 0 ? ` (${activityRows.length})` : ""}
-          </button>
-        </div>
+        <SegmentedControl
+          variant="tabs"
+          ariaLabel="Wallet items"
+          className="inline-flex w-full gap-1 rounded-full p-1"
+          itemClassName="flex-1 px-3 py-1.5 text-xs font-semibold sm:px-3.5"
+          items={[
+            {
+              value: "tokens",
+              label: "Tokens",
+              active: homeTab === "tokens",
+              tabProps: walletTabs.getTabProps("tokens"),
+              onSelect: () => setHomeTab("tokens"),
+            },
+            {
+              value: "activity",
+              label: `Activity${activityRows.length > 0 ? ` (${activityRows.length})` : ""}`,
+              active: homeTab === "activity",
+              tabProps: walletTabs.getTabProps("activity"),
+              onSelect: () => setHomeTab("activity"),
+            },
+          ]}
+        />
 
         <div className="min-w-0">
           <div

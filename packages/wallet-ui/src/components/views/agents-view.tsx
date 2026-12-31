@@ -16,11 +16,7 @@ import {
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
-import {
-  getToggleButtonProps,
-  getToggleGroupProps,
-  useRovingTablist,
-} from "../../lib/a11y-controls";
+import { useRovingTablist } from "../../lib/a11y-controls";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import {
   FieldsetGroup,
@@ -30,6 +26,7 @@ import {
   type FieldErrors,
 } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
+import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
@@ -396,55 +393,54 @@ export function AgentsView() {
       </div>
 
       {/* Tabbed Sections */}
-      <div
-        role="tablist"
-        aria-label="AI Assistant sections"
-        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
-      >
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("requests")}
-          data-testid="agents-tab-requests"
-          onClick={() => switchTab("requests")}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "requests" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          <span>Requests</span>
-          {pendingApprovals.length > 0 && (
-            <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
-              {pendingApprovals.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("connected")}
-          data-testid="agents-tab-connected"
-          onClick={() => switchTab("connected")}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "connected" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          <span>Connected</span>
-          <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
-            {activeTokensCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("new")}
-          data-testid="agents-tab-connect"
-          onClick={() => switchTab("new")}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "new" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          Connect new
-        </button>
-      </div>
+      <SegmentedControl
+        variant="tabs"
+        ariaLabel="AI Assistant sections"
+        className="inline-flex max-w-full flex-wrap gap-1 rounded-full p-1"
+        itemClassName="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold sm:px-4"
+        items={[
+          {
+            value: "requests",
+            dataTestId: "agents-tab-requests",
+            active: activeTab === "requests",
+            tabProps: sectionTabs.getTabProps("requests"),
+            onSelect: () => switchTab("requests"),
+            label: (
+              <>
+                <span>Requests</span>
+                {pendingApprovals.length > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
+                    {pendingApprovals.length}
+                  </span>
+                )}
+              </>
+            ),
+          },
+          {
+            value: "connected",
+            dataTestId: "agents-tab-connected",
+            active: activeTab === "connected",
+            tabProps: sectionTabs.getTabProps("connected"),
+            onSelect: () => switchTab("connected"),
+            label: (
+              <>
+                <span>Connected</span>
+                <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+                  {activeTokensCount}
+                </span>
+              </>
+            ),
+          },
+          {
+            value: "new",
+            dataTestId: "agents-tab-connect",
+            active: activeTab === "new",
+            tabProps: sectionTabs.getTabProps("new"),
+            onSelect: () => switchTab("new"),
+            label: "Connect new",
+          },
+        ]}
+      />
 
       <div className="min-w-0">
         {/* Tab 1: Requests (Pending + Past) */}
@@ -893,34 +889,20 @@ export function AgentsView() {
                     </FieldsetGroup>
 
                     {/* Dropdown-free Pill Selector for Access Expiration */}
-                    <fieldset className="min-w-0 border-0 p-0">
-                      <legend className="mb-2 block text-xs font-medium text-ink">
-                        Access expires after
-                      </legend>
-                      <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-card p-1.5">
-                        {EXPIRATION_OPTIONS.map((opt) => {
-                          const active = ttlSeconds === opt.seconds;
-                          return (
-                            <label
-                              key={opt.seconds}
-                              className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
-                                active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name={expirationGroupName}
-                                value={opt.seconds}
-                                checked={active}
-                                onChange={() => setTtlSeconds(opt.seconds)}
-                                className="sr-only"
-                              />
-                              <span>{opt.label}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
+                    <SegmentedControl
+                      variant="radio"
+                      name={expirationGroupName}
+                      legend="Access expires after"
+                      legendClassName="mb-2 block text-xs font-medium text-ink"
+                      className="inline-flex flex-wrap gap-1.5 rounded-2xl p-1.5"
+                      itemClassName="px-3 py-1.5 text-xs font-semibold sm:px-3.5"
+                      items={EXPIRATION_OPTIONS.map((opt) => ({
+                        value: opt.seconds,
+                        label: opt.label,
+                        checked: ttlSeconds === opt.seconds,
+                        onChange: () => setTtlSeconds(opt.seconds),
+                      }))}
+                    />
 
                     <TechDetails
                       label="Optional recipient &amp; app restrictions"
@@ -1024,32 +1006,24 @@ export function AgentsView() {
 
                       <div className="min-w-0 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div
-                            {...getToggleGroupProps("Configuration snippet format")}
-                            className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
-                          >
-                            {(
+                          <SegmentedControl
+                            variant="toggle"
+                            ariaLabel="Configuration snippet format"
+                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-[11px] sm:rounded-full"
+                            itemClassName="px-3 py-1 font-semibold"
+                            items={(
                               [
                                 ["http", "Claude / Cursor JSON"],
                                 ["stdio", "Local Stdio Config"],
                                 ["cli", "Claude Code CLI"],
                               ] as const
-                            ).map(([id, text]) => (
-                              <button
-                                key={id}
-                                type="button"
-                                {...getToggleButtonProps(snippetTab === id)}
-                                onClick={() => setSnippetTab(id)}
-                                className={`rounded-full px-3 py-1 font-semibold ${
-                                  snippetTab === id
-                                    ? "bg-tab-active text-ink"
-                                    : "text-muted hover:text-ink"
-                                }`}
-                              >
-                                {text}
-                              </button>
-                            ))}
-                          </div>
+                            ).map(([id, text]) => ({
+                              value: id,
+                              label: text,
+                              active: snippetTab === id,
+                              onSelect: () => setSnippetTab(id),
+                            }))}
+                          />
                           <button
                             type="button"
                             onClick={() =>
