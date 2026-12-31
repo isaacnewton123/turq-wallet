@@ -13,16 +13,6 @@ on:
         type: string
         required: false
         default: ""
-      artifact-name:
-        description: "Name of the uploaded build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server"
-        type: string
-        required: false
-        default: turq-build-artifacts
-      artifact-retention-days:
-        description: "Retention period in days for the uploaded build artifact"
-        type: number
-        required: false
-        default: 7
 
 permissions:
   contents: read
@@ -107,5 +97,3 @@ jobs:
         uses: ./.github/actions/save-rust-artifacts
         with:
           cache-key: ${{ inputs.save-artifacts-cache-key }}
-          artifact-name: ${{ inputs.artifact-name }}
-          retention-days: ${{ inputs.artifact-retention-days }}
