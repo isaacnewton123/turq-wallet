@@ -13,14 +13,13 @@ import {
   ReceiveModal,
   TokenDetailSheet,
   UnlockScreen,
-  WalletContext,
   WalletShell,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
   type WalletSurface,
 } from "../../index";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
@@ -71,8 +70,8 @@ function makeAdapter(surface: WalletSurface, isCompact: boolean): PlatformAdapte
 function makeWalletContext(
   surface: WalletSurface,
   isCompact: boolean,
-  overrides: Partial<WalletContextValue> = {},
-): WalletContextValue {
+  overrides: WalletTestSlices = {},
+): WalletTestSlices {
   return {
     surface,
     isCompact,
@@ -81,44 +80,42 @@ function makeWalletContext(
       c_address: TEST_C_ADDRESS,
       public_key_hex: "00".repeat(1952),
       public_key_sha256_hex: "ab".repeat(32),
+      deploy_salt_hex: "cd".repeat(32),
     },
     onboardingCompletePending: false,
     accountInfo: {
       c_address: TEST_C_ADDRESS,
-      is_deployed: true,
+      deployed: true,
       is_frozen: false,
       max_per_tx_stroops: null,
-      signer_pk_sha256_hex: "ab".repeat(32),
+      ml_dsa_public_key_hex: "00".repeat(1952),
+      network: "testnet",
+      balances: [
+        {
+          asset: "XLM",
+          sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+          amount_stroops: "1000000000",
+          display: "100",
+        },
+      ],
     },
-    balances: [
-      {
-        asset: "XLM",
-        sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-        amount_stroops: "1000000000",
-        display: "100",
-      },
-    ],
     approvals: [],
     activity: [],
-    relayerHealthy: true,
-    healthDegradedReason: null,
-    tourActive: false,
     openReceiveModal: vi.fn(),
     openFreezeModal: vi.fn(),
     refreshWalletState: vi.fn().mockResolvedValue(undefined),
-    requestFaucet: vi.fn().mockResolvedValue(undefined),
     startTour: vi.fn(),
     lock: vi.fn().mockResolvedValue(undefined),
     announceNotice: vi.fn(),
     ...overrides,
-  } as unknown as WalletContextValue;
+  };
 }
 
 function renderInSurface(
   node: ReactNode,
   surface: WalletSurface = "web",
   isCompact = false,
-  walletOverrides: Partial<WalletContextValue> = {},
+  walletOverrides: WalletTestSlices = {},
 ): string {
   const adapter = makeAdapter(surface, isCompact);
   const wallet = makeWalletContext(surface, isCompact, walletOverrides);
@@ -126,7 +123,7 @@ function renderInSurface(
     createElement(
       PlatformAdapterProvider,
       { adapter },
-      createElement(WalletContext, { value: wallet }, node),
+      createElement(WalletTestProvider, { value: wallet }, node),
     ),
   );
 }

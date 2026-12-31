@@ -131,7 +131,7 @@ function ReceiveModalDialog({
           <p className="text-xs font-medium text-muted">Your Turq address</p>
           <p
             data-testid="receive-address-text"
-            className="mt-1 break-all font-mono text-[11px] leading-relaxed text-ink sm:mt-1.5 sm:text-xs"
+            className="mt-1 break-all font-mono text-caption leading-relaxed text-ink sm:mt-1.5 sm:text-xs"
             translate="no"
           >
             {cAddress}

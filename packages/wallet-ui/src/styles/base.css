@@ -2,25 +2,21 @@
 
 :root {
   color-scheme: light dark;
+  accent-color: var(--primary);
   --surface: light-dark(#f5f7fa, #0b0f14);
   --surface-card: light-dark(#ffffff, #11161d);
   --surface-well: light-dark(#edf1f6, #171e27);
   --surface-container: light-dark(#e6ecf3, #1a222d);
   --surface-high: light-dark(#dce4ee, #212b38);
-  --surface-highest: light-dark(#ced8e5, #2a3646);
-  --surface-lowest: light-dark(#ffffff, #070a0e);
   --surface-tab-active: light-dark(#ffffff, #1e293b);
   --border-tab-active: light-dark(#0369a1, #38bdf8);
   --select-bg: light-dark(#edf1f6, #171e27);
   --on-surface: light-dark(#0f1720, #f1f5f9);
   --on-surface-variant: light-dark(#526273, #94a3b8);
-  --outline: light-dark(#8394a6, #64748b);
   --outline-variant: light-dark(rgba(15, 23, 32, 0.1), rgba(255, 255, 255, 0.1));
   --input-border: light-dark(#6b7c8e, #64748b);
   --primary: light-dark(#0369a1, #38bdf8);
   --on-primary: light-dark(#ffffff, #061826);
-  --primary-container: light-dark(#0369a1, #0284c7);
-  --on-primary-container: light-dark(#f0f9ff, #e0f2fe);
   --secondary-container: light-dark(#e0f2fe, rgba(56, 189, 248, 0.14));
   --on-secondary-container: light-dark(#0369a1, #7dd3fc);
   --accent: light-dark(#0ea5e9, #38bdf8);
@@ -65,24 +61,25 @@ html[data-turq-surface="popup"] {
 }
 
 @theme inline {
+  --text-3xs: 0.5625rem;
+  --text-2xs: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-display-sm: 1.75rem;
+  --text-display-md: 2rem;
+  --text-display-lg: 2.75rem;
   --color-surface: var(--surface);
   --color-card: var(--surface-card);
   --color-well: var(--surface-well);
   --color-container: var(--surface-container);
   --color-container-high: var(--surface-high);
-  --color-container-highest: var(--surface-highest);
-  --color-lowest: var(--surface-lowest);
   --color-tab-active: var(--surface-tab-active);
   --color-tab-active-border: var(--border-tab-active);
   --color-ink: var(--on-surface);
   --color-muted: var(--on-surface-variant);
-  --color-outline: var(--outline);
   --color-hairline: var(--outline-variant);
   --color-input-border: var(--input-border);
   --color-primary: var(--primary);
   --color-on-primary: var(--on-primary);
-  --color-primary-container: var(--primary-container);
-  --color-on-primary-container: var(--on-primary-container);
   --color-secondary-container: var(--secondary-container);
   --color-on-secondary-container: var(--on-secondary-container);
   --color-accent: var(--accent);
@@ -109,8 +106,14 @@ html,
 body {
   background-color: var(--surface);
   color: var(--on-surface);
+  font-size-adjust: from-font;
   overflow-x: clip;
   -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
+}
+
+::selection {
+  background-color: var(--primary);
+  color: var(--on-primary);
 }
 
 .surface-sheet {
@@ -135,6 +138,10 @@ body {
 .font-mono,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-mono {
+  font-size-adjust: from-font;
 }
 
 button,

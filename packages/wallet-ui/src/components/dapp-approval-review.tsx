@@ -414,7 +414,7 @@ export function DappApprovalReview({
               <>
                 {inspectedAuth?.hasTruncatedValues && (
                   <p
-                    className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
+                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
                     data-testid="soroban-auth-truncated-note"
                   >
                     Some deep or large values were truncated for safe display. Inspect the raw XDR
@@ -423,7 +423,7 @@ export function DappApprovalReview({
                 )}
                 {inspectedTx?.hasTruncatedValues && (
                   <p
-                    className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
+                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
                     data-testid="soroban-tx-truncated-note"
                   >
                     Some deep or large values were truncated for safe display. Inspect the raw XDR
@@ -465,7 +465,7 @@ export function DappApprovalReview({
                   <ScrollableRegion
                     as="pre"
                     label="Message to sign"
-                    className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
+                    className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
                   >
                     {request.message}
                   </ScrollableRegion>
@@ -508,7 +508,7 @@ export function DappApprovalReview({
                     as="pre"
                     label="Preimage XDR"
                     data-testid="soroban-auth-raw-xdr"
-                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted @sm/wallet:p-2.5"
+                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                   >
                     {request.preimageXdr}
                   </ScrollableRegion>
@@ -537,7 +537,7 @@ export function DappApprovalReview({
                 <ScrollableRegion
                   as="pre"
                   label="Unsigned transaction XDR"
-                  className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-[10px] text-muted @sm/wallet:p-2.5"
+                  className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                 >
                   {request.unsignedXdr}
                 </ScrollableRegion>

@@ -198,7 +198,7 @@ export function PortfolioView() {
         className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container @sm/wallet:gap-1.5 @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
+          <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container @sm/wallet:gap-1.5 @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
             <ShieldCheck className="h-3 w-3 @sm/wallet:h-3.5 @sm/wallet:w-3.5" aria-hidden="true" />
             {isFrozen ? "Paused" : "Quantum-safe"}
           </span>
@@ -206,7 +206,7 @@ export function PortfolioView() {
           <div className="flex items-center gap-1.5 @sm/wallet:gap-2">
             <span
               role="status"
-              className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-muted @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs"
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-0.5 text-caption font-medium text-muted @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
               Testnet
@@ -229,7 +229,7 @@ export function PortfolioView() {
         <div className="space-y-1 text-center @sm/wallet:space-y-1.5">
           <h1
             data-testid="portfolio-xlm-balance"
-            className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-[44px]"
+            className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-display-lg"
           >
             {services.stroops.formatFriendlyAmount(primaryXlmStroops)}{" "}
             <span className="text-lg font-medium text-muted @sm/wallet:text-2xl">XLM</span>
@@ -327,13 +327,13 @@ export function PortfolioView() {
                     <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
                       <div
                         aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
                       >
                         {meta.symbol.slice(0, 4)}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="text-[11px] text-muted @sm/wallet:text-xs">{meta.symbol}</p>
+                        <p className="text-caption text-muted @sm/wallet:text-xs">{meta.symbol}</p>
                       </div>
                     </div>
 
@@ -345,7 +345,7 @@ export function PortfolioView() {
                         >
                           {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
                         </p>
-                        <p className="text-[11px] text-muted @sm/wallet:text-xs">{meta.symbol}</p>
+                        <p className="text-caption text-muted @sm/wallet:text-xs">{meta.symbol}</p>
                       </div>
                       <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
                     </div>
@@ -395,7 +395,7 @@ export function PortfolioView() {
                             <p className="truncate text-xs font-medium text-ink @sm/wallet:text-sm">
                               {row.summary}
                             </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted @sm/wallet:text-xs">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
                               <span>{sourceLabel(row.source)}</span>
                               {formattedDate && (
                                 <time dateTime={row.created_at}>{formattedDate}</time>
@@ -425,7 +425,7 @@ export function PortfolioView() {
                             </p>
                           )}
                           <p
-                            className={`text-[10px] font-semibold @sm/wallet:text-[11px] ${statusTextStyle(row.status)}`}
+                            className={`text-2xs font-semibold @sm/wallet:text-caption ${statusTextStyle(row.status)}`}
                           >
                             {services.stroops.friendlyApprovalStatus(row.status)}
                           </p>

@@ -456,9 +456,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
   };
 }
 
-export function startCryptoWorker(
-  options: CryptoWorkerOptions = {},
-): (msg: WorkerRequestMessage) => Promise<unknown> {
+export function startCryptoWorker(options: CryptoWorkerOptions = {}): void {
   const handleRequest = createCryptoWorkerHandler(options);
   self.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
     const req = event.data;
@@ -487,5 +485,4 @@ export function startCryptoWorker(
         self.postMessage(res);
       });
   };
-  return handleRequest;
 }

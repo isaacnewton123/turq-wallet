@@ -10,13 +10,15 @@ import {
   PlatformAdapterProvider,
   SendSignView,
   StatusMessage,
-  WalletContext,
   type ApprovalItemResponse,
   type PlatformAdapter,
-  type WalletContextValue,
 } from "@turq/wallet-ui";
 import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 import { createMockPlatformAdapter as createBaseMockPlatformAdapter } from "@turq/wallet-ui/testing/platform-adapter";
+import {
+  WalletTestProvider,
+  type WalletTestSlices,
+} from "@turq/wallet-ui/testing/wallet-test-provider";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
@@ -102,7 +104,7 @@ function createMockPlatformAdapter(overrides?: {
   });
 }
 
-function createMockWallet(overrides?: Partial<WalletContextValue>): WalletContextValue {
+function createMockWallet(overrides?: WalletTestSlices): WalletTestSlices {
   return {
     surface: "tab",
     isCompact: false,
@@ -132,7 +134,7 @@ function createMockWallet(overrides?: Partial<WalletContextValue>): WalletContex
     requestTxApproval: vi.fn(),
     announceNotice: vi.fn(),
     ...overrides,
-  } as unknown as WalletContextValue;
+  } as unknown as WalletTestSlices;
 }
 
 describe("StatusMessage", () => {
@@ -355,9 +357,9 @@ describe("StatusMessage", () => {
     await act(async () => {
       env.root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <FullTxApprovalView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -406,9 +408,9 @@ describe("StatusMessage", () => {
     await act(async () => {
       env.root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <ExploreView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -473,9 +475,9 @@ describe("StatusMessage", () => {
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletContext value={wallet}>
+        <WalletTestProvider value={wallet}>
           <SendSignView />
-        </WalletContext>
+        </WalletTestProvider>
       </PlatformAdapterProvider>,
     );
 
@@ -489,9 +491,9 @@ describe("StatusMessage", () => {
     await act(async () => {
       env.root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <SendSignView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -589,9 +591,9 @@ describe("StatusMessage", () => {
     await act(async () => {
       env.root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <ApproveDetailView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
@@ -646,9 +648,9 @@ describe("StatusMessage", () => {
     await act(async () => {
       env.root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext value={wallet}>
+          <WalletTestProvider value={wallet}>
             <ConfirmDappView />
-          </WalletContext>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });

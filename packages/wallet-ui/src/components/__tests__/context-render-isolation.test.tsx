@@ -7,7 +7,6 @@ import {
   ExploreView,
   PlatformAdapterProvider,
   PortfolioView,
-  WalletContext,
   WalletProvider,
   WalletShell,
   useWalletActions,
@@ -15,14 +14,12 @@ import {
   useWalletData,
   useWalletUi,
   type WalletActionsContextValue,
-  type WalletContextValue,
 } from "../../index";
 import { setupFakeDom as installFakeDom } from "../../testing/dom-shim";
 import {
   createRenderIsolationHarness,
   makeAccountInfo,
   makeApproval,
-  makeIdentity,
   makeSseEvent,
 } from "../../testing/platform-adapter";
 
@@ -235,41 +232,6 @@ describe("Wallet context render isolation", () => {
       await new Promise((r) => setTimeout(r, 25));
     });
     expect(shellChildRenders).toBe(childRendersBefore);
-  });
-
-  it("falls back to bare WalletContext for all four domain hooks when rendered without WalletProvider", async () => {
-    const openReceiveModal = vi.fn();
-    const mockLegacy = {
-      surface: "web",
-      isCompact: false,
-      status: "unlocked",
-      identity: makeIdentity(),
-      pendingCount: 3,
-      receiveModalOpen: true,
-      openReceiveModal,
-    } as unknown as WalletContextValue;
-
-    let observed = "";
-    function BareConsumer() {
-      const auth = useWalletAuth();
-      const data = useWalletData();
-      const ui = useWalletUi();
-      const actions = useWalletActions();
-      observed = `${auth.status}:${data.pendingCount}:${ui.receiveModalOpen}:${actions.openReceiveModal === openReceiveModal}`;
-      return React.createElement("span", null, observed);
-    }
-
-    await act(async () => {
-      env.root.render(
-        React.createElement(
-          WalletContext.Provider,
-          { value: mockLegacy },
-          React.createElement(BareConsumer),
-        ),
-      );
-    });
-
-    expect(observed).toBe("unlocked:3:true:true");
   });
 
   it("keeps migrated PortfolioView and AgentsView idle on modal toggles", async () => {

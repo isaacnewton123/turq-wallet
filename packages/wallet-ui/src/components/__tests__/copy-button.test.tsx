@@ -6,7 +6,6 @@ import {
   AuditView,
   CopyButton,
   PlatformAdapterProvider,
-  WalletContext,
   createDefaultPlatformServices,
   type ClassicAuditReport,
   type PlatformAdapter,
@@ -14,9 +13,9 @@ import {
   type PlatformCryptoWorker,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
 } from "../../index";
 import { findElement, findElements, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const CLASSIC_G = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
@@ -82,7 +81,7 @@ function makeAdapter(overrides?: {
   };
 }
 
-function makeWallet(announceNotice = vi.fn()): WalletContextValue {
+function makeWallet(announceNotice = vi.fn()): WalletTestSlices {
   return {
     surface: "web",
     isCompact: false,
@@ -261,7 +260,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
           PlatformAdapterProvider,
           { adapter: makeAdapter() },
           React.createElement(
-            WalletContext,
+            WalletTestProvider,
             { value: makeWallet(announceNotice) },
             React.createElement(AddressPill, {
               address: WALLET_C,
@@ -353,7 +352,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
           PlatformAdapterProvider,
           { adapter },
           React.createElement(
-            WalletContext,
+            WalletTestProvider,
             { value: makeWallet(announceNotice) },
             React.createElement(AuditView),
           ),

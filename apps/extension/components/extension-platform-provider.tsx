@@ -43,11 +43,12 @@ function ExtensionLink(props: PlatformLinkProps) {
   return <ExtLink {...props} />;
 }
 
-function ExtensionImage({
+export function ExtensionImage({
   src,
   alt,
   width,
   height,
+  preload,
   className,
   "data-testid": testId,
 }: PlatformImageProps) {
@@ -57,6 +58,7 @@ function ExtensionImage({
       alt={alt}
       width={width}
       height={height}
+      fetchPriority={preload ? "high" : undefined}
       className={className}
       data-testid={testId}
     />

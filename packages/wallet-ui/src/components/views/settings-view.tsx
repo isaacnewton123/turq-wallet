@@ -323,7 +323,7 @@ export function SettingsView() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-[580px] space-y-4 @sm/wallet:space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-ink @sm/wallet:text-[28px]">
+        <h1 className="text-xl font-semibold text-ink @sm/wallet:text-display-sm">
           Settings &amp; Security
         </h1>
         <p className="mt-1 text-xs text-muted @sm/wallet:text-sm">
@@ -447,7 +447,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => void handleDisconnectAllSites()}
-                className="rounded-full bg-danger-container px-3 py-1 text-[11px] font-semibold text-on-danger-container hover:opacity-90"
+                className="rounded-full bg-danger-container px-3 py-1 text-caption font-semibold text-on-danger-container hover:opacity-90"
               >
                 Disconnect all
               </button>
@@ -468,12 +468,12 @@ export function SettingsView() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-ink">{site.appName || site.origin}</p>
-                    <p className="truncate font-mono text-[11px] text-muted">{site.origin}</p>
+                    <p className="truncate font-mono text-caption text-muted">{site.origin}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleDisconnectSite(site.origin)}
-                    className="shrink-0 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+                    className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                   >
                     Disconnect
                   </button>
@@ -495,7 +495,7 @@ export function SettingsView() {
               Cap the maximum XLM allowed in a single transaction directly on Stellar.
             </p>
           </div>
-          <span className="rounded-full bg-secondary-container px-3 py-0.5 text-[11px] font-semibold tabular-nums text-on-secondary-container @sm/wallet:px-3.5 @sm/wallet:py-1 @sm/wallet:text-xs">
+          <span className="rounded-full bg-secondary-container px-3 py-0.5 text-caption font-semibold tabular-nums text-on-secondary-container @sm/wallet:px-3.5 @sm/wallet:py-1 @sm/wallet:text-xs">
             {accountInfo?.max_per_tx_stroops
               ? `${services.stroops.formatFriendlyAmount(accountInfo.max_per_tx_stroops)} XLM limit`
               : "No limit set"}
@@ -638,7 +638,7 @@ export function SettingsView() {
                     setRpcUrlInput(endpointsApi.defaults.testnetRpcUrl);
                     endpointsForm.clearAllErrors();
                   }}
-                  className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+                  className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                 >
                   Stellar Testnet (api.turqwallet.xyz)
                 </button>
@@ -649,7 +649,7 @@ export function SettingsView() {
                     setRpcUrlInput(endpointsApi.defaults.testnetRpcUrl);
                     endpointsForm.clearAllErrors();
                   }}
-                  className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink hover:bg-container-high"
+                  className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                 >
                   Local (127.0.0.1:4000)
                 </button>
@@ -662,7 +662,7 @@ export function SettingsView() {
                 <FormField
                   id="settings-api-url"
                   label="Turq Server API URL"
-                  labelClassName="block text-[11px] font-medium text-muted"
+                  labelClassName="block text-caption font-medium text-muted"
                   error={endpointsForm.errors.apiUrl}
                 >
                   {(props) => (
@@ -689,7 +689,7 @@ export function SettingsView() {
                 <FormField
                   id="settings-rpc-url"
                   label="Soroban RPC URL"
-                  labelClassName="block text-[11px] font-medium text-muted"
+                  labelClassName="block text-caption font-medium text-muted"
                   error={endpointsForm.errors.rpcUrl}
                 >
                   {(props) => (
@@ -782,7 +782,7 @@ export function SettingsView() {
                 as="pre"
                 id="full-public-key-hex"
                 label="Full ML-DSA-65 public key hex"
-                className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
+                className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-2xs text-muted"
               >
                 {identity.public_key_hex}
               </ScrollableRegion>
@@ -833,7 +833,7 @@ export function SettingsView() {
                   setRotateAck(e.target.checked);
                   clearError("rotateAck");
                 }}
-                labelClassName="text-[11px] text-muted"
+                labelClassName="text-caption text-muted"
               >
                 I hold the recovery phrase for this replacement key.
               </CompactCheckbox>

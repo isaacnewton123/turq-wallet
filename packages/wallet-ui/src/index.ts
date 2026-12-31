@@ -5,9 +5,8 @@ export {
   PlatformNavigationContext,
   PlatformServicesContext,
   createDefaultPlatformServices,
-  useOptionalPlatformAdapter,
+  useOptionalPlatformNavigation,
   useOptionalPlatformServices,
-  usePlatformAdapter,
   usePlatformNavigation,
   usePlatformServices,
   type DefaultPlatformServicesDeps,
@@ -31,12 +30,10 @@ export {
 export {
   WalletActionsContext,
   WalletAuthContext,
-  WalletContext,
   WalletDataContext,
   WalletProvider,
   WalletUiContext,
   getApprovalDefaults,
-  useWallet,
   useWalletActions,
   useWalletAuth,
   useWalletData,
@@ -45,7 +42,6 @@ export {
   type UserApprovalInput,
   type WalletActionsContextValue,
   type WalletAuthContextValue,
-  type WalletContextValue,
   type WalletDataContextValue,
   type WalletUiContextValue,
 } from "./context/wallet-context";
@@ -198,6 +194,8 @@ export {
 } from "./lib/a11y-controls";
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
+
+export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
 
 export {
   DEFAULT_POPOVER_GAP_PX,

@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -207,7 +208,7 @@ export function SendSignView() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-4 @sm/wallet:space-y-6">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold text-ink @md/wallet:text-[28px]">Send</h1>
+        <h1 className="text-xl font-semibold text-ink @md/wallet:text-display-sm">Send</h1>
         <p className="mt-0.5 text-xs text-muted @sm/wallet:mt-1">
           {isStepForm ? "Signed locally with ML-DSA-65." : "Choose a token to send."}
         </p>
@@ -234,8 +235,7 @@ export function SendSignView() {
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
-              autoCapitalize="none"
-              spellCheck={false}
+              {...NON_PROSE_INPUT_PROPS}
               enterKeyHint="search"
               className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted @sm/wallet:text-sm"
             />
@@ -263,7 +263,7 @@ export function SendSignView() {
                     className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
                         {meta.symbol.slice(0, 4)}
                       </span>
                       <div className="min-w-0">
@@ -352,7 +352,7 @@ export function SendSignView() {
 
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 @sm/wallet:mb-5 @sm/wallet:gap-3 @sm/wallet:p-3.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[10px] font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-[11px]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-2xs font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-caption">
                 {activeChoice === "custom" ? "TOK" : selectedMeta.symbol.slice(0, 4)}
               </span>
               <div className="min-w-0">
@@ -361,7 +361,7 @@ export function SendSignView() {
                     ? "Custom Stellar token"
                     : `${selectedMeta.name} (${selectedMeta.symbol})`}
                 </p>
-                <p className="text-[11px] tabular-nums text-muted @sm/wallet:text-xs">
+                <p className="text-caption tabular-nums text-muted @sm/wallet:text-xs">
                   Balance: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
                   {selectedMeta.symbol}
                 </p>
@@ -370,7 +370,7 @@ export function SendSignView() {
             <button
               type="button"
               onClick={handleBackToTokens}
-              className="shrink-0 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:text-xs"
+              className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:text-xs"
             >
               Change
             </button>
@@ -390,6 +390,7 @@ export function SendSignView() {
                 {(fieldProps) => (
                   <input
                     {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
                     ref={customSacRef}
                     name="customAssetSac"
                     type="text"
@@ -399,8 +400,6 @@ export function SendSignView() {
                       clearError("customSac");
                     }}
                     placeholder="C…"
-                    autoCapitalize="none"
-                    spellCheck={false}
                     enterKeyHint="next"
                     className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
                       errors.customSac ? "border-danger" : "border-input-border"
@@ -414,6 +413,7 @@ export function SendSignView() {
               {(fieldProps) => (
                 <input
                   {...fieldProps}
+                  {...NON_PROSE_INPUT_PROPS}
                   ref={recipientRef}
                   name="recipient"
                   type="text"
@@ -423,8 +423,6 @@ export function SendSignView() {
                     clearError("recipient");
                   }}
                   placeholder="Paste G… or C… Stellar address"
-                  autoCapitalize="none"
-                  spellCheck={false}
                   enterKeyHint="next"
                   required
                   className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
@@ -439,7 +437,7 @@ export function SendSignView() {
               label={`Amount (${selectedMeta.symbol})`}
               labelClassName="text-xs font-medium text-ink"
               labelTrailing={
-                <span className="text-[11px] font-medium tabular-nums text-muted @sm/wallet:text-xs">
+                <span className="text-caption font-medium tabular-nums text-muted @sm/wallet:text-xs">
                   Available: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
                   {selectedMeta.symbol}
                 </span>
@@ -476,7 +474,7 @@ export function SendSignView() {
                         data-testid={`amount-preset-${preset.pct}`}
                         disabled={availableStroops <= 0n}
                         onClick={() => handlePresetPercent(preset.pct)}
-                        className="rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
+                        className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-secondary-container hover:text-on-secondary-container disabled:opacity-40"
                       >
                         {preset.label}
                       </button>

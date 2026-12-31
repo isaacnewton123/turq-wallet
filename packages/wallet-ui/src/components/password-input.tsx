@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff } from "lucide-react";
 import { useState, type ComponentProps } from "react";
+import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
 
 export interface PasswordInputProps extends Omit<
   ComponentProps<"input">,
@@ -31,6 +32,7 @@ export function PasswordInput({
   return (
     <div className={`relative flex items-center ${wrapperClassName}`.trim()}>
       <input
+        {...NON_PROSE_INPUT_PROPS}
         {...props}
         type={visible ? "text" : "password"}
         name={name}

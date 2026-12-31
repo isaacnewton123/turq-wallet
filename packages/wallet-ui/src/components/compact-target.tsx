@@ -108,7 +108,7 @@ export function CompactCheckbox({
       <input
         id={id}
         type="checkbox"
-        className={joinClasses("h-4 w-4 shrink-0 accent-[var(--primary)]", inputClassName)}
+        className={joinClasses("h-4 w-4 shrink-0", inputClassName)}
         {...props}
       />
       <span>{children}</span>

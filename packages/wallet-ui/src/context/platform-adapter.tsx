@@ -489,7 +489,6 @@ export interface PlatformAdapter extends PlatformServicesContextValue {
 
 export const PlatformServicesContext = createContext<PlatformServicesContextValue | null>(null);
 export const PlatformNavigationContext = createContext<PlatformNavigationAdapter | null>(null);
-const PlatformAdapterContext = createContext<PlatformAdapter | null>(null);
 
 export function PlatformAdapterProvider({
   adapter,
@@ -511,9 +510,7 @@ export function PlatformAdapterProvider({
 
   return (
     <PlatformServicesContext value={servicesValue}>
-      <PlatformNavigationContext value={navigation}>
-        <PlatformAdapterContext value={adapter}>{children}</PlatformAdapterContext>
-      </PlatformNavigationContext>
+      <PlatformNavigationContext value={navigation}>{children}</PlatformNavigationContext>
     </PlatformServicesContext>
   );
 }
@@ -530,26 +527,14 @@ export function usePlatformServices(): PlatformServicesContextValue {
   return ctx;
 }
 
+export function useOptionalPlatformNavigation(): PlatformNavigationAdapter | null {
+  return useContext(PlatformNavigationContext);
+}
+
 export function usePlatformNavigation(): PlatformNavigationAdapter {
   const ctx = useContext(PlatformNavigationContext);
   if (!ctx) {
     throw new Error("usePlatformNavigation must be used inside <PlatformAdapterProvider>");
-  }
-  return ctx;
-}
-
-export function useOptionalPlatformAdapter(): PlatformAdapter | null {
-  return useContext(PlatformAdapterContext);
-}
-
-/**
- * @deprecated Subscribe to `usePlatformServices` and/or `usePlatformNavigation` instead
- * so service-only consumers do not re-render on route changes.
- */
-export function usePlatformAdapter(): PlatformAdapter {
-  const ctx = useContext(PlatformAdapterContext);
-  if (!ctx) {
-    throw new Error("usePlatformAdapter must be used inside <PlatformAdapterProvider>");
   }
   return ctx;
 }
