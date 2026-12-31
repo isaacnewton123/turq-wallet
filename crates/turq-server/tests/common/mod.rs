@@ -431,6 +431,51 @@ pub struct TestHarness {
     pub _tmp_dir: TempDir,
 }
 
+impl TestHarness {
+    pub async fn deploy_account(&self, keypair: &TurqKeypair) -> Value {
+        let resp = self
+            .http
+            .post(format!("{}/api/v1/accounts/deploy", self.base_url))
+            .json(&json!({ "ml_dsa_public_key_hex": hex::encode(keypair.public_key_bytes()) }))
+            .send()
+            .await
+            .expect("deploy account request");
+        assert_eq!(
+            resp.status(),
+            reqwest::StatusCode::OK,
+            "deploy_account failed with status {}",
+            resp.status()
+        );
+        resp.json().await.expect("deploy account json")
+    }
+
+    pub async fn create_token(
+        &self,
+        keypair: &TurqKeypair,
+        c_address: &str,
+        payload: Value,
+    ) -> Value {
+        let body = serde_json::to_vec(&payload).expect("serialize create_token payload");
+        let resp = apply_headers(
+            self.http
+                .post(format!("{}/api/v1/tokens", self.base_url))
+                .header("content-type", "application/json")
+                .body(body.clone()),
+            sign_admin_headers(keypair, c_address, "POST", "/api/v1/tokens", &body),
+        )
+        .send()
+        .await
+        .expect("create token request");
+        assert_eq!(
+            resp.status(),
+            reqwest::StatusCode::OK,
+            "create_token failed with status {}",
+            resp.status()
+        );
+        resp.json().await.expect("create token json")
+    }
+}
+
 pub async fn spawn_test_server(configure: impl FnOnce(&mut ServerConfig)) -> TestHarness {
     let stellar = spawn_mock_stellar().await;
     let tmp = tempfile::tempdir().expect("tempdir");

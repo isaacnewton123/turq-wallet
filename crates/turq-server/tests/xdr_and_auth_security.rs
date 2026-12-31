@@ -387,16 +387,7 @@ async fn relayer_xdr_hardening_blocks_all_spoofing_and_ceiling_attacks() {
 
     // 7. Excessive resource fee ceiling rejected (403 RELAYER_FEE_CEILING_EXCEEDED)
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
     harness
         .stellar
@@ -466,31 +457,13 @@ async fn admin_proof_replay_tampering_and_cross_wallet_isolation() {
     let kp_a = generate_test_keypair();
     let kp_b = generate_test_keypair();
 
-    let deploy_a: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp_a.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy A")
-        .json()
-        .await
-        .expect("json A");
+    let deploy_a = harness.deploy_account(&kp_a).await;
     let addr_a = deploy_a["c_address"]
         .as_str()
         .expect("c_address A")
         .to_owned();
 
-    let deploy_b: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp_b.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy B")
-        .json()
-        .await
-        .expect("json B");
+    let deploy_b = harness.deploy_account(&kp_b).await;
     let addr_b = deploy_b["c_address"]
         .as_str()
         .expect("c_address B")
@@ -667,16 +640,7 @@ async fn admin_request_rejects_offchain_context_signatures() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let deploy = harness.deploy_account(&kp).await;
     let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
 
     let now = SystemTime::now()
@@ -758,16 +722,7 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     let kp = generate_test_keypair();
     let other_kp = generate_test_keypair();
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let deploy = harness.deploy_account(&kp).await;
     let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
 
     // Fund account via faucet
@@ -783,31 +738,22 @@ async fn approval_submit_rejects_tampered_args_and_wrong_context_signature() {
     assert_eq!(fund.status(), 200);
 
     // Issue token
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Tamper Check Agent",
-        "scopes": ["read:balances", "read:policy", "read:activity", "propose:transfer"],
-        "per_tx_limit_stroops": "500000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("tok body");
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("issue token")
-    .json()
-    .await
-    .expect("json");
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Tamper Check Agent",
+                "scopes": ["read:balances", "read:policy", "read:activity", "propose:transfer"],
+                "per_tx_limit_stroops": "500000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"]
         .as_str()
         .expect("raw_token")
@@ -1041,16 +987,7 @@ async fn sponsor_endpoint_requires_registered_wallet_valid_ml_dsa_and_blocks_nes
         relayer_pk,
     ))));
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let deploy = harness.deploy_account(&kp).await;
     let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
     harness
         .stellar
@@ -1275,28 +1212,10 @@ async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
     let owner_kp = generate_test_keypair();
     let other_kp = generate_test_keypair();
 
-    let deploy_owner: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": owner_kp.public_key_hex() }))
-        .send()
-        .await
-        .expect("deploy owner")
-        .json()
-        .await
-        .expect("deploy owner json");
+    let deploy_owner = harness.deploy_account(&owner_kp).await;
     let owner_c = deploy_owner["c_address"].as_str().unwrap().to_owned();
 
-    let deploy_other: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": other_kp.public_key_hex() }))
-        .send()
-        .await
-        .expect("deploy other")
-        .json()
-        .await
-        .expect("deploy other json");
+    let deploy_other = harness.deploy_account(&other_kp).await;
     let other_c = deploy_other["c_address"].as_str().unwrap().to_owned();
 
     harness
@@ -1304,31 +1223,22 @@ async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
         .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &owner_c, 1_000_000_000)
         .await;
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": owner_c,
-        "label": "Approval Read Auth Agent",
-        "scopes": ["read:balances", "propose:transfer", "read:activity"],
-        "per_tx_limit_stroops": "500000000",
-        "daily_limit_stroops": "1000000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&owner_kp, &owner_c, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("create token")
-    .json()
-    .await
-    .expect("token json");
+    let tok_resp = harness
+        .create_token(
+            &owner_kp,
+            &owner_c,
+            json!({
+                "c_address": owner_c,
+                "label": "Approval Read Auth Agent",
+                "scopes": ["read:balances", "propose:transfer", "read:activity"],
+                "per_tx_limit_stroops": "500000000",
+                "daily_limit_stroops": "1000000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
     let tok_row = harness
         .state
@@ -1710,22 +1620,11 @@ async fn sponsored_rotate_signer_immediately_revokes_old_key_and_authorizes_new_
     let harness = spawn_test_server(|_| {}).await;
     let kp_old = generate_test_keypair();
     let kp_new = generate_test_keypair();
-    let pk_old_hex = hex::encode(kp_old.public_key_bytes());
     let pk_new_hex = hex::encode(kp_new.public_key_bytes());
 
     // 1. Deploy wallet with pk_old and fund it.
-    let deploy_resp = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
-        .send()
-        .await
-        .expect("deploy");
-    assert_eq!(deploy_resp.status(), 200);
-    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let deploy_resp = harness.deploy_account(&kp_old).await;
+    let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
 
     let fund_resp = harness
         .http
@@ -1739,31 +1638,19 @@ async fn sponsored_rotate_signer_immediately_revokes_old_key_and_authorizes_new_
     assert_eq!(fund_resp.status(), 200);
 
     // Issue a scoped token with pk_old and queue a pending approval to test submit_approval after rotation.
-    let token_body = serde_json::to_vec(&json!({
+    let token_payload = json!({
         "c_address": c_address,
         "label": "Rotation Test Agent",
         "scopes": ["propose:transfer", "read:balances"],
         "per_tx_limit_stroops": "50000000",
         "daily_limit_stroops": "200000000",
         "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(token_body.clone()),
-        sign_admin_headers(&kp_old, &c_address, "POST", "/api/v1/tokens", &token_body),
-    )
-    .send()
-    .await
-    .expect("create token");
-    assert_eq!(tok_resp.status(), 200);
-    let raw_token = tok_resp.json::<Value>().await.unwrap()["raw_token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    });
+    let token_body = serde_json::to_vec(&token_payload).unwrap();
+    let tok_resp = harness
+        .create_token(&kp_old, &c_address, token_payload)
+        .await;
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
     let auth_token = harness
         .state
         .db
@@ -1988,21 +1875,10 @@ async fn direct_onchain_rotation_outside_relayer_syncs_cleanly_and_deploy_never_
     let harness = spawn_test_server(|_| {}).await;
     let kp_old = generate_test_keypair();
     let kp_new = generate_test_keypair();
-    let pk_old_hex = hex::encode(kp_old.public_key_bytes());
     let pk_new_hex = hex::encode(kp_new.public_key_bytes());
 
-    let deploy_resp = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
-        .send()
-        .await
-        .expect("deploy");
-    assert_eq!(deploy_resp.status(), 200);
-    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let deploy_resp = harness.deploy_account(&kp_old).await;
+    let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
 
     // Rotate OwnerPk directly on-chain without going through turq-server relayer.
     harness
@@ -2059,14 +1935,7 @@ async fn direct_onchain_rotation_outside_relayer_syncs_cleanly_and_deploy_never_
 
     // Re-calling POST /api/v1/accounts/deploy with caller-supplied pk_old must NOT overwrite SQLite
     // with pk_old or fail with 409; it must sync strictly from on-chain OwnerPk (pk_new).
-    let redeploy_resp = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_old_hex }))
-        .send()
-        .await
-        .expect("redeploy");
-    assert_eq!(redeploy_resp.status(), 200);
+    let _ = harness.deploy_account(&kp_old).await;
     let db_wallet_after = harness
         .state
         .db
@@ -2081,20 +1950,9 @@ async fn direct_onchain_rotation_outside_relayer_syncs_cleanly_and_deploy_never_
 async fn owner_pk_sync_fails_closed_on_rpc_error_and_prevents_rpc_amplification() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
-    let deploy_resp = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy");
-    assert_eq!(deploy_resp.status(), 200);
-    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let deploy_resp = harness.deploy_account(&kp).await;
+    let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
 
     let token_body = serde_json::to_vec(&json!({
         "c_address": c_address,
@@ -2273,31 +2131,13 @@ async fn footprint_sponsorship_requires_ml_dsa_admin_proof_and_protects_wallet_q
     let victim_kp = generate_test_keypair();
     let attacker_kp = generate_test_keypair();
 
-    let victim_deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(victim_kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy victim")
-        .json()
-        .await
-        .expect("victim json");
+    let victim_deploy = harness.deploy_account(&victim_kp).await;
     let victim_c = victim_deploy["c_address"]
         .as_str()
         .expect("victim c_address")
         .to_owned();
 
-    let attacker_deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(attacker_kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy attacker")
-        .json()
-        .await
-        .expect("attacker json");
+    let attacker_deploy = harness.deploy_account(&attacker_kp).await;
     let attacker_c = attacker_deploy["c_address"]
         .as_str()
         .expect("attacker c_address")
@@ -2443,19 +2283,7 @@ async fn footprint_sponsorship_requires_ml_dsa_admin_proof_and_protects_wallet_q
     // 4. Frozen wallet rejects authenticated footprint sponsorship with 403 WALLET_FROZEN
     //    (and still returns 401 UNAUTHORIZED when unauthenticated).
     let frozen_harness = spawn_test_server(|_| {}).await;
-    let frozen_deploy: Value = frozen_harness
-        .http
-        .post(format!(
-            "{}/api/v1/accounts/deploy",
-            frozen_harness.base_url
-        ))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(victim_kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy frozen")
-        .json()
-        .await
-        .expect("json");
+    let frozen_deploy = frozen_harness.deploy_account(&victim_kp).await;
     let frozen_c = frozen_deploy["c_address"]
         .as_str()
         .expect("frozen c_address")

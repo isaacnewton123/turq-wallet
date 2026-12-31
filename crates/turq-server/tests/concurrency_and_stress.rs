@@ -27,16 +27,7 @@ use common::{apply_headers, generate_test_keypair, sign_admin_headers, spawn_tes
 async fn twenty_five_parallel_split_bypass_proposals_enforce_exact_daily_cap() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().expect("c_address").to_owned();
 
     // Give wallet 1000 XLM on-chain so simulation never runs out of funds.
@@ -46,31 +37,22 @@ async fn twenty_five_parallel_split_bypass_proposals_enforce_exact_daily_cap() {
         .await;
 
     // Issue token with per_tx = 30 XLM (300_000_000) and daily = 100 XLM (1_000_000_000).
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Parallel Stress Agent",
-        "scopes": ["propose:transfer", "read:policy"],
-        "per_tx_limit_stroops": "300000000",
-        "daily_limit_stroops": "1000000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_res: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_res = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Parallel Stress Agent",
+                "scopes": ["propose:transfer", "read:policy"],
+                "per_tx_limit_stroops": "300000000",
+                "daily_limit_stroops": "1000000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_res["raw_token"].as_str().unwrap().to_owned();
 
     let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned();
@@ -145,16 +127,7 @@ async fn twenty_five_parallel_split_bypass_proposals_enforce_exact_daily_cap() {
 async fn ten_concurrent_sponsored_submissions_serialize_sequences_without_tx_bad_seq() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -251,27 +224,10 @@ async fn rate_limiter_returns_429_for_deploy_and_fund_floods() {
     let kp3 = generate_test_keypair();
 
     // First two deploys succeed (200)
-    let dep1 = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp1.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(dep1.status(), 200);
-    let c1 = dep1.json::<Value>().await.unwrap()["c_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let dep1 = harness.deploy_account(&kp1).await;
+    let c1 = dep1["c_address"].as_str().unwrap().to_owned();
 
-    let dep2 = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp2.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(dep2.status(), 200);
+    let _ = harness.deploy_account(&kp2).await;
 
     // Third NEW deploy from same IP hits 429 Too Many Requests
     let dep3 = harness
@@ -284,14 +240,7 @@ async fn rate_limiter_returns_429_for_deploy_and_fund_floods() {
     assert_eq!(dep3.status(), 429);
 
     // Idempotent re-deploy of already-deployed kp1 STILL short-circuits with 200 OK!
-    let dep1_again = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp1.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(dep1_again.status(), 200);
+    let _ = harness.deploy_account(&kp1).await;
 
     // Faucet fund succeeds once for c1, second immediate drip returns 429 cooldown
     let f1 = harness
@@ -320,16 +269,7 @@ async fn sponsor_endpoint_enforces_per_wallet_rate_limit_429() {
     })
     .await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -387,47 +327,29 @@ async fn sponsor_endpoint_enforces_per_wallet_rate_limit_429() {
 async fn concurrent_double_submit_and_freeze_races_prevent_duplicate_settlement() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
         .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 1_000_000_000)
         .await;
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Double Click Race Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "100000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_res: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_res = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Double Click Race Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "100000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let auth_tok = harness
         .state
         .db
@@ -615,31 +537,22 @@ async fn issue_test_token(
     label: &str,
     scopes: &[&str],
 ) -> (String, turq_server::db::AuthenticatedToken) {
-    let body = serde_json::to_vec(&json!({
-        "c_address": c_address,
-        "label": label,
-        "scopes": scopes,
-        "per_tx_limit_stroops": "200000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let headers = sign_admin_headers(kp, c_address, "POST", "/api/v1/tokens", &body);
-    let resp = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(body),
-        headers,
-    )
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(resp.status(), 200);
-    let tok_json: Value = resp.json().await.unwrap();
+    let tok_json = harness
+        .create_token(
+            kp,
+            c_address,
+            json!({
+                "c_address": c_address,
+                "label": label,
+                "scopes": scopes,
+                "per_tx_limit_stroops": "200000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_json["raw_token"].as_str().unwrap();
     let auth_tok = harness
         .state
@@ -654,16 +567,7 @@ async fn issue_test_token(
 async fn slow_rpc_finality_polling_does_not_block_freeze_revoke_or_reject() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -961,16 +865,7 @@ async fn held_wallet_lock_regression_check_exceeds_latency_threshold() {
     // (as before the short-lock refactor), set_wallet_frozen would exceed the 100ms threshold.
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
 
     let lock = harness.state.db.wallet_lock(&c_address).await;
@@ -1000,16 +895,7 @@ async fn held_wallet_lock_regression_check_exceeds_latency_threshold() {
 async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_final_policy_check() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1167,16 +1053,7 @@ async fn slow_recording_simulation_does_not_block_token_revocation_and_fails_fin
 async fn pre_broadcast_rpc_error_reverts_submitting_to_pending_for_clean_retry() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1281,16 +1158,7 @@ async fn pre_broadcast_rpc_error_reverts_submitting_to_pending_for_clean_retry()
 async fn startup_recovery_reconciles_and_reverts_submitting_approvals_without_double_spend() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1494,16 +1362,7 @@ async fn prepare_signed_transfer_xdr(
 async fn ten_concurrent_sponsored_submissions_poll_finality_concurrently() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1579,16 +1438,7 @@ async fn ten_concurrent_sponsored_submissions_poll_finality_concurrently() {
 async fn slow_poll_transaction_does_not_block_second_send_transaction() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1672,16 +1522,7 @@ async fn slow_poll_transaction_does_not_block_second_send_transaction() {
 async fn tx_bad_seq_resynchronizes_sequence_cache_from_get_ledger_entries_and_retries() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1752,16 +1593,7 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
 ) {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1772,31 +1604,22 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
     let recipient = common::dummy_g_address(0x78);
 
     // Issue scoped token with 10 XLM per-tx limit and 15 XLM daily limit.
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Single Load Contract Agent",
-        "scopes": ["propose:contract_call"],
-        "per_tx_limit_stroops": "100000000",
-        "daily_limit_stroops": "150000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [&router_contract, NATIVE_XLM_SAC_TESTNET],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_res: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_res = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Single Load Contract Agent",
+                "scopes": ["propose:contract_call"],
+                "per_tx_limit_stroops": "100000000",
+                "daily_limit_stroops": "150000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [&router_contract, NATIVE_XLM_SAC_TESTNET],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let auth_tok = harness
         .state
         .db
@@ -1938,16 +1761,7 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
 async fn propose_transfer_enforces_daily_limits_with_single_locked_policy_load() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -1957,31 +1771,22 @@ async fn propose_transfer_enforces_daily_limits_with_single_locked_policy_load()
     let recipient = common::dummy_g_address(0x79);
 
     // Issue scoped token with 10 XLM per-tx limit and 15 XLM daily limit.
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Single Load Transfer Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "100000000",
-        "daily_limit_stroops": "150000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_res: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_res = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Single Load Transfer Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "100000000",
+                "daily_limit_stroops": "150000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let auth_tok = harness
         .state
         .db
@@ -2058,16 +1863,7 @@ async fn propose_transfer_enforces_daily_limits_with_single_locked_policy_load()
 async fn try_again_later_backoff_does_not_block_second_send_transaction() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -2181,16 +1977,7 @@ async fn try_again_later_backoff_does_not_block_second_send_transaction() {
 async fn send_transaction_returns_try_again_later_in_single_rpc_call_without_sleeping() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
@@ -2233,16 +2020,7 @@ async fn send_transaction_returns_try_again_later_in_single_rpc_call_without_sle
 async fn try_again_later_exhaustion_is_bounded_to_four_attempts() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().unwrap().to_owned();
     harness
         .stellar
