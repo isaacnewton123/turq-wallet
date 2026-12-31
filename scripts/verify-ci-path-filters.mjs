@@ -586,12 +586,26 @@ function verify() {
     }
   }
 
-  // 2. Verify CI workflow and parity script itself trigger `ci_config`.
+  // 2. Verify CI workflow, local composite actions, and parity script itself trigger `ci_config`.
   for (const requiredCiPath of [CI_WORKFLOW_REL, PARITY_SCRIPT_REL]) {
     const flags = classifyPath(requiredCiPath, workflow.changes.caseRules);
     if (!flags.includes("ci_config")) {
       errors.push(
         `[changes] Path '${requiredCiPath}' must match 'ci_config=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
+      );
+    }
+  }
+
+  const actionFiles = walkFiles(path.join(REPO_ROOT, ".github", "actions")).map((fileAbs) =>
+    toPosix(path.relative(REPO_ROOT, fileAbs)),
+  );
+  const requiredActionPaths =
+    actionFiles.length > 0 ? actionFiles : [".github/actions/example/action.yml"];
+  for (const actionPath of requiredActionPaths) {
+    const flags = classifyPath(actionPath, workflow.changes.caseRules);
+    if (!flags.includes("ci_config") || !flags.includes("workflow_files")) {
+      errors.push(
+        `[changes] Path '${actionPath}' must match both 'ci_config=true' and 'workflow_files=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
       );
     }
   }
