@@ -269,7 +269,7 @@ export function SendSignView() {
       {!isStepForm ? (
         <section
           data-testid="send-step-select"
-          className="surface-sheet min-w-0 space-y-3.5 overflow-hidden p-4 @sm/wallet:space-y-4 @sm/wallet:p-5 @md/wallet:p-6"
+          className="surface-sheet min-w-0 space-y-3.5 overflow-clip p-4 @sm/wallet:space-y-4 @sm/wallet:p-5 @md/wallet:p-6"
         >
           <search aria-label="Filter tokens" className="relative flex min-w-0 items-center">
             <Search
@@ -393,7 +393,7 @@ export function SendSignView() {
       ) : (
         <section
           data-testid="send-step-form"
-          className="surface-sheet min-w-0 overflow-hidden p-4 @sm/wallet:p-6 @md/wallet:p-8"
+          className="surface-sheet min-w-0 overflow-clip p-4 @sm/wallet:p-6 @md/wallet:p-8"
         >
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 @sm/wallet:mb-5 @sm/wallet:gap-3 @sm/wallet:p-3.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">

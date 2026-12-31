@@ -244,7 +244,7 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       "popup",
       true,
     );
-    expect(popupHtml).toContain("h-[600px] overflow-hidden");
+    expect(popupHtml).toContain("h-[600px] overflow-clip");
     expect(popupHtml).toContain('aria-label="Wallet navigation"');
 
     const webHtml = renderInSurface(

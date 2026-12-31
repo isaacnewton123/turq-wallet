@@ -580,7 +580,7 @@ export function AgentsView() {
                       <div
                         key={item.approval_id}
                         data-testid={`pending-approval-${item.approval_id}`}
-                        className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-caution/40 bg-well p-4"
+                        className="min-w-0 space-y-3 overflow-clip rounded-2xl border border-caution/40 bg-well p-4"
                       >
                         <div className="flex min-w-0 flex-col gap-3 @sm/wallet:flex-row @sm/wallet:items-start @sm/wallet:justify-between">
                           <div className="min-w-0 flex-1">
@@ -1026,7 +1026,7 @@ export function AgentsView() {
                 {visibleIssuedToken && (
                   <div
                     data-testid="issued-token-panel"
-                    className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-primary/30 bg-card p-4 @sm/wallet:p-5"
+                    className="min-w-0 space-y-4 overflow-clip rounded-2xl border border-primary/30 bg-card p-4 @sm/wallet:p-5"
                   >
                     <div className="flex min-w-0 flex-col gap-2 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between">
                       <div className="min-w-0 flex-1">

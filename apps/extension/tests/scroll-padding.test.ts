@@ -14,7 +14,7 @@ describe("apps/extension CSS entrypoint & surface containment", () => {
 
   it("preserves fixed popup containment and document-level scrolling on sidepanel, confirm, and tab", () => {
     expect(globalsCss).toMatch(
-      /html\[data-turq-surface="popup"\],\s*html\[data-turq-surface="popup"\]\s+body\s*\{[^}]*max-height:\s*600px;[^}]*overflow:\s*hidden;/s,
+      /html\[data-turq-surface="popup"\],\s*html\[data-turq-surface="popup"\]\s+body\s*\{[^}]*max-height:\s*600px;[^}]*overflow:\s*clip;/s,
     );
     for (const surface of ["sidepanel", "confirm", "tab"] as const) {
       expect(globalsCss).toMatch(

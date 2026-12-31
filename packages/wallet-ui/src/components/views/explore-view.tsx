@@ -307,7 +307,7 @@ export function ExploreView() {
 
       <section
         className={
-          showDirectorySheet ? "surface-sheet overflow-hidden px-4 py-1 @sm/wallet:px-5" : undefined
+          showDirectorySheet ? "surface-sheet overflow-clip px-4 py-1 @sm/wallet:px-5" : undefined
         }
       >
         <StatusMessage

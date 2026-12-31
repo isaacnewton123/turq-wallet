@@ -108,7 +108,7 @@ export function FullReviewScaffold({
       data-testid={testId}
       data-compact={effectiveCompact ? "true" : undefined}
       className={`flex w-full flex-col bg-surface text-ink ${
-        isPopup ? "h-[600px] overflow-hidden" : "min-h-[100dvh]"
+        isPopup ? "h-[600px] overflow-clip" : "min-h-[100dvh]"
       }`}
     >
       <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
