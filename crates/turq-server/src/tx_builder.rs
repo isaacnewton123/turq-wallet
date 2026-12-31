@@ -196,12 +196,6 @@ pub fn encode_contract_call_args(args: &[ContractCallArg]) -> Result<Vec<ScVal>,
     Ok(encoded)
 }
 
-/// Encodes a typed MCP `ContractCallArg` into a Soroban `ScVal`.
-pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError> {
-    let mut node_count = 0usize;
-    encode_contract_call_arg_depth(arg, 0, &mut node_count)
-}
-
 fn encode_contract_call_arg_depth(
     arg: &ContractCallArg,
     depth: usize,
@@ -726,7 +720,7 @@ mod tests {
             current = json!({ "type": "vec", "value": [current] });
         }
         let arg: ContractCallArg = serde_json::from_value(current).expect("valid json");
-        let err = encode_contract_call_arg(&arg).unwrap_err();
+        let err = encode_contract_call_args(&[arg]).unwrap_err();
         assert!(matches!(
             err,
             AppError::BadRequest {
