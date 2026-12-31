@@ -64,6 +64,8 @@ pre-commit:
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-api-docs-parity.mjs"
         - "scripts/verify-security-docs-parity.mjs"
+        - "AGENTS.md"
+        - "CONTRIBUTING.md"
         - "apps/*/package.json"
         - "packages/*/package.json"
         - "apps/*/scripts/*.{js,mjs,cjs,ts,mts,cts}"

@@ -124,6 +124,7 @@ turq-wallet/
 │   ├── turq-server/               # Axum REST/SSE API, Testnet fee-payer relayer, auditor, and rmcp MCP server
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
 ├── packages/
+│   ├── eslint-config/             # Shared @turq/eslint-config flat ESLint presets for TypeScript, React, and scripts
 │   ├── wallet-core/               # Shared @turq/wallet-core types, stroops, API client, crypto worker & WASM bindings
 │   └── wallet-ui/                 # Shared @turq/wallet-ui views, components, brand/font assets & PlatformAdapterProvider boundary
 ├── apps/
