@@ -43,6 +43,8 @@ function ExtensionLink(props: PlatformLinkProps) {
   return <ExtLink {...props} />;
 }
 
+const BRAND_LOGO_PNG_RE = /^(.*\/brand\/(?:dark|light)-mode-logo)\.png$/;
+
 export function ExtensionImage({
   src,
   alt,
@@ -52,9 +54,11 @@ export function ExtensionImage({
   className,
   "data-testid": testId,
 }: PlatformImageProps) {
-  return (
+  const brandLogoBase = BRAND_LOGO_PNG_RE.exec(src)?.[1];
+  const img = (
     <img
       src={src}
+      srcSet={brandLogoBase ? `${brandLogoBase}-64.png 1x, ${src} 2x` : undefined}
       alt={alt}
       width={width}
       height={height}
@@ -62,6 +66,24 @@ export function ExtensionImage({
       className={className}
       data-testid={testId}
     />
+  );
+
+  if (!brandLogoBase) {
+    return img;
+  }
+
+  return (
+    <picture>
+      <source
+        type="image/avif"
+        srcSet={`${brandLogoBase}-64.avif 1x, ${brandLogoBase}-128.avif 2x`}
+      />
+      <source
+        type="image/webp"
+        srcSet={`${brandLogoBase}-64.webp 1x, ${brandLogoBase}-128.webp 2x`}
+      />
+      {img}
+    </picture>
   );
 }
 

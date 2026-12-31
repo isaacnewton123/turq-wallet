@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@turq/wallet-core", "@turq/wallet-ui"],
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
   turbopack: {
     root: path.resolve(__dirname, "../.."),
     rules: {
