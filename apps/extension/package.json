@@ -29,7 +29,6 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.5.0",
     "@turq/wallet-core": "workspace:*",
     "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
@@ -38,6 +37,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@tailwindcss/vite": "^4.1.4",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",

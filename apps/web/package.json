@@ -15,7 +15,6 @@
     "mock:stellar": "node scripts/mock-stellar.mjs"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.5.0",
     "@turq/wallet-core": "workspace:*",
     "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
@@ -25,6 +24,7 @@
   },
   "devDependencies": {
     "@e2e-dev/web": "^0.17.2",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "^20",
     "@types/react": "^19",
