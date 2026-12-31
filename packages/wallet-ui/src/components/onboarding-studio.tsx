@@ -34,7 +34,7 @@ export function OnboardingStudio() {
   const { extension, services } = usePlatformServices();
   const { surface, isCompact, identity, factoryContractId, onboardingCompletePending } =
     useWalletAuth();
-  const { refreshHealth, createOrRestoreAndDeploy, finishOnboarding, announceNotice } =
+  const { ensureHealth, createOrRestoreAndDeploy, finishOnboarding, announceNotice } =
     useWalletActions();
   const { announceLive } = useLiveAnnouncer();
 
@@ -90,11 +90,9 @@ export function OnboardingStudio() {
 
   useEffect(() => {
     let active = true;
+    void ensureHealth?.();
     void (async () => {
-      const [draft] = await Promise.all([
-        onboardingDraft ? onboardingDraft.read() : Promise.resolve(null),
-        refreshHealth(),
-      ]);
+      const draft = onboardingDraft ? await onboardingDraft.read() : null;
       if (!active) return;
 
       if (draft) {
@@ -126,7 +124,7 @@ export function OnboardingStudio() {
     return () => {
       active = false;
     };
-  }, [announceLive, onboardingDraft, refreshHealth, services]);
+  }, [announceLive, ensureHealth, onboardingDraft, services]);
 
   useEffect(() => {
     if (!onboardingDraft || !draftHydrated || effectiveStep === 4) return;

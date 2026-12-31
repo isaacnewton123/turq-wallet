@@ -16,6 +16,7 @@
     "./security-headers": "./src/security-headers.ts",
     "./toast-queue": "./src/toast-queue.ts",
     "./turq-connect": "./src/turq-connect.ts",
+    "./health-loader": "./src/health-loader.ts",
     "./wallet-refresh": "./src/wallet-refresh.ts",
     "./crypto/worker-protocol": "./src/crypto/worker-protocol.ts",
     "./crypto/vault-db": "./src/crypto/vault-db.ts",

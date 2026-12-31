@@ -50,6 +50,7 @@ export function createWalletTestSlices(overrides?: WalletTestSlices): WalletTest
     receiveModalOpen: false,
     tourOpen: false,
     announceNotice: () => {},
+    ensureHealth: async () => null,
     refreshHealth: async () => null,
     refreshWalletState: async () => {},
     refreshEndpoints: async () => null,

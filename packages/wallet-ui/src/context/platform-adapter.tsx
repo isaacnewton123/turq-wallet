@@ -36,6 +36,7 @@ import {
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
 import { enqueueToast, removeToast } from "@turq/wallet-core/toast-queue";
+import { createHealthLoader } from "@turq/wallet-core/health-loader";
 import {
   createSseRefreshScheduler,
   createWalletDataRefresher,
@@ -389,6 +390,26 @@ export interface PlatformServicesAdapter {
     removeToast: (queue: ToastMessage[], id: string) => ToastMessage[];
   };
   walletRefresh: {
+    createHealthLoader: (deps: {
+      getHealth: (
+        baseUrl?: string,
+        options?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+      ) => Promise<HealthResponse>;
+      getBaseUrl?: () => string | undefined;
+      onHealth?: (health: HealthResponse, normalizedBaseUrl: string) => void;
+      cacheTtlMs?: number;
+      now?: () => number;
+    }) => {
+      ensureHealth: (
+        baseUrl?: string,
+        options?: { priority?: "high" | "low" | "auto" },
+      ) => Promise<HealthResponse>;
+      refreshHealth: (
+        baseUrl?: string,
+        options?: { priority?: "high" | "low" | "auto" },
+      ) => Promise<HealthResponse>;
+      cancel: (baseUrl?: string) => void;
+    };
     createWalletDataRefresher: (deps: {
       getAccount: (cAddress: string, signal?: AbortSignal) => Promise<AccountInfoResponse>;
       listApprovals: (
@@ -480,6 +501,7 @@ const DEFAULT_TOAST_QUEUE_SERVICE: PlatformServicesAdapter["toastQueue"] = {
 };
 
 const DEFAULT_WALLET_REFRESH_SERVICE: PlatformServicesAdapter["walletRefresh"] = {
+  createHealthLoader,
   createWalletDataRefresher,
   createSseRefreshScheduler,
 };

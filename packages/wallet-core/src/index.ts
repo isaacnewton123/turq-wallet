@@ -8,6 +8,7 @@ export * from "./qr";
 export * from "./security-headers";
 export * from "./toast-queue";
 export * from "./turq-connect";
+export * from "./health-loader";
 export * from "./wallet-refresh";
 export * from "./crypto/worker-protocol";
 export * from "./crypto/vault-db";

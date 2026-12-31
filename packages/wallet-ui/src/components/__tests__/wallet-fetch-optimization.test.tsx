@@ -14,13 +14,16 @@ import type {
 } from "@turq/wallet-core";
 import {
   ApproveDetailView,
+  OnboardingStudio,
   PlatformAdapterProvider,
   SettingsView,
   WalletProvider,
   useWalletActions,
+  useWalletAuth,
   type PlatformAdapter,
   type RuntimeEndpointConfig,
   type WalletActionsContextValue,
+  type WalletAuthContextValue,
   type WalletSurface,
 } from "../../index";
 import { FakeEvent } from "../../testing/dom-shim";
@@ -983,6 +986,7 @@ describe("wallet UI fetch parallelization and deduplication", () => {
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
     expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000", {
+      signal: expect.any(AbortSignal),
       priority: "low",
     });
     expect(harness.toastsRecorded).toEqual([
@@ -1031,6 +1035,7 @@ describe("wallet UI fetch parallelization and deduplication", () => {
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
     expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      signal: expect.any(AbortSignal),
       priority: "low",
     });
   });
@@ -1081,7 +1086,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     });
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000");
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000", {
+      signal: expect.any(AbortSignal),
+    });
     expect(harness.toastsRecorded).toEqual([
       {
         kind: "success",
@@ -1103,6 +1110,7 @@ describe("wallet UI fetch parallelization and deduplication", () => {
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
     expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      signal: expect.any(AbortSignal),
       priority: "low",
     });
   });
@@ -1137,17 +1145,22 @@ describe("wallet UI fetch parallelization and deduplication", () => {
 
     // Startup background health check uses low priority
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith(undefined, { priority: "low" });
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith(undefined, {
+      signal: expect.any(AbortSignal),
+      priority: "low",
+    });
 
-    // Interactive refreshWalletState keeps default priority (no options arg)
+    // Interactive refreshWalletState keeps default priority (signal only) and bypasses freshness cache
     harness.mocks.getHealth.mockClear();
     await act(async () => {
       await latestWallet!.refreshWalletState();
     });
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith();
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith(undefined, {
+      signal: expect.any(AbortSignal),
+    });
 
-    // Interactive endpoint save keeps default priority (no options arg)
+    // Interactive endpoint save keeps default priority (signal only) and bypasses freshness cache
     harness.mocks.getHealth.mockClear();
     const localPresetBtn = env!.container.findAll(
       (el) => el.tagName === "BUTTON" && el.textContent.includes("127.0.0.1:4000"),
@@ -1165,7 +1178,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
       endpointForm!.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
     });
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000");
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000", {
+      signal: expect.any(AbortSignal),
+    });
 
     // Background cross-tab endpoint update uses low priority
     harness.mocks.getHealth.mockClear();
@@ -1178,7 +1193,285 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     });
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
     expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      signal: expect.any(AbortSignal),
       priority: "low",
     });
+  });
+
+  it("exits loading and starts all 4 unlocked startup fetches before a pending getHealth settles", async () => {
+    const events: string[] = [];
+    const pendingHealth = createDeferred<HealthResponse>();
+    const harness = createHarnessAdapter({ surface: "web" });
+
+    harness.mocks.getHealth.mockImplementation(() => {
+      events.push("getHealth:start");
+      return pendingHealth.promise.then((h) => {
+        events.push("getHealth:resolve");
+        return h;
+      });
+    });
+    harness.mocks.getAccount.mockImplementation(async (cAddress) => {
+      events.push("getAccount");
+      return makeAccount(cAddress);
+    });
+    harness.mocks.listApprovals.mockImplementation(async () => {
+      events.push("listApprovals");
+      return [];
+    });
+    harness.mocks.listAccountActivity.mockImplementation(async () => {
+      events.push("listAccountActivity");
+      return [];
+    });
+    harness.mocks.subscribeApprovalStream.mockImplementation(() => {
+      events.push("subscribeApprovalStream");
+      return () => {};
+    });
+
+    let latestAuth: WalletAuthContextValue | null = null;
+    function CaptureAuth() {
+      latestAuth = useWalletAuth();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(CaptureAuth)),
+        ),
+      );
+    });
+
+    // While getHealth is still pending, WalletProvider must already be unlocked and all 4 calls started
+    expect(latestAuth!.status).toBe("unlocked");
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listApprovals).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.subscribeApprovalStream).toHaveBeenCalledTimes(1);
+    expect(events).not.toContain("getHealth:resolve");
+
+    await act(async () => {
+      pendingHealth.resolve(makeHealth(30));
+      await pendingHealth.promise;
+    });
+
+    expect(latestAuth!.health?.protocol_version).toBe(30);
+    expect(events.indexOf("getAccount")).toBeLessThan(events.indexOf("getHealth:resolve"));
+    expect(events.indexOf("listApprovals")).toBeLessThan(events.indexOf("getHealth:resolve"));
+    expect(events.indexOf("listAccountActivity")).toBeLessThan(events.indexOf("getHealth:resolve"));
+    expect(events.indexOf("subscribeApprovalStream")).toBeLessThan(
+      events.indexOf("getHealth:resolve"),
+    );
+  });
+
+  it("awaits extension.endpoints.load() before starting any network call", async () => {
+    const events: string[] = [];
+    const endpointsDeferred = createDeferred<RuntimeEndpointConfig>();
+    const harness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
+      initialApiUrl: "https://api.turqwallet.xyz",
+    });
+
+    harness.adapter.extension!.endpoints!.load = vi.fn(() => {
+      events.push("endpoints.load:start");
+      return endpointsDeferred.promise.then((cfg) => {
+        events.push("endpoints.load:resolve");
+        return cfg;
+      });
+    });
+    harness.mocks.getHealth.mockImplementation(async () => {
+      events.push("getHealth");
+      return makeHealth(30);
+    });
+    harness.mocks.getAccount.mockImplementation(async (cAddress) => {
+      events.push("getAccount");
+      return makeAccount(cAddress);
+    });
+    harness.mocks.listApprovals.mockImplementation(async () => {
+      events.push("listApprovals");
+      return [];
+    });
+    harness.mocks.listAccountActivity.mockImplementation(async () => {
+      events.push("listAccountActivity");
+      return [];
+    });
+    harness.mocks.subscribeApprovalStream.mockImplementation(() => {
+      events.push("subscribeApprovalStream");
+      return () => {};
+    });
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement("div")),
+        ),
+      );
+    });
+
+    // No network calls may start before endpoints.load resolves
+    expect(events).toEqual(["endpoints.load:start"]);
+    expect(harness.mocks.getHealth).not.toHaveBeenCalled();
+    expect(harness.mocks.getAccount).not.toHaveBeenCalled();
+    expect(harness.mocks.subscribeApprovalStream).not.toHaveBeenCalled();
+
+    await act(async () => {
+      endpointsDeferred.resolve({
+        apiUrl: "http://127.0.0.1:4000",
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        webAppUrl: "https://app.turqwallet.xyz",
+      });
+      await endpointsDeferred.promise;
+    });
+
+    const loadResolveIdx = events.indexOf("endpoints.load:resolve");
+    expect(loadResolveIdx).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("getHealth")).toBeGreaterThan(loadResolveIdx);
+    expect(events.indexOf("getAccount")).toBeGreaterThan(loadResolveIdx);
+    expect(events.indexOf("listApprovals")).toBeGreaterThan(loadResolveIdx);
+    expect(events.indexOf("listAccountActivity")).toBeGreaterThan(loadResolveIdx);
+    expect(events.indexOf("subscribeApprovalStream")).toBeGreaterThan(loadResolveIdx);
+  });
+
+  it("runs OnboardingStudio generateMnemonic immediately while getHealth is pending and deduplicates startup health", async () => {
+    const pendingHealth = createDeferred<HealthResponse>();
+    const harness = createHarnessAdapter({
+      surface: "web",
+      initialStatus: {
+        status: "no_vault",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+
+    harness.mocks.getHealth.mockImplementation(() => pendingHealth.promise);
+    const generateMnemonic = vi.fn(
+      async () =>
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    );
+    const previewIdentity = vi.fn(async () => makeIdentity(TEST_C_NEW));
+    harness.adapter.services.cryptoWorker.generateMnemonic = generateMnemonic;
+    harness.adapter.services.cryptoWorker.previewIdentity = previewIdentity;
+
+    let showOnboarding = true;
+    let triggerRender: (() => void) | null = null;
+    function OnboardingGate() {
+      const { status } = useWalletAuth();
+      const [, setTick] = React.useState(0);
+      triggerRender = () => setTick((t) => t + 1);
+      if (status === "no_vault" && showOnboarding) {
+        return React.createElement(OnboardingStudio);
+      }
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(OnboardingGate)),
+        ),
+      );
+    });
+
+    // generateMnemonic ran while getHealth is still pending, and only 1 getHealth call was sent
+    expect(generateMnemonic).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(previewIdentity).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingHealth.resolve(makeHealth(30));
+      await pendingHealth.promise;
+    });
+
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(previewIdentity).toHaveBeenCalledTimes(1);
+
+    // Remounting OnboardingStudio within the freshness window reuses cached health without another getHealth call
+    showOnboarding = false;
+    await act(async () => {
+      triggerRender?.();
+    });
+    showOnboarding = true;
+    await act(async () => {
+      triggerRender?.();
+    });
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts in-flight getHealth AbortSignal on WalletProvider unmount and on endpoint switch and ignores late resolutions", async () => {
+    const firstHealth = createDeferred<HealthResponse>();
+    const secondHealth = createDeferred<HealthResponse>();
+    const seenSignals: Array<AbortSignal | undefined> = [];
+    const harness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
+      initialApiUrl: "https://api.turqwallet.xyz",
+    });
+
+    harness.mocks.getHealth.mockImplementation(
+      (
+        _baseUrl?: string,
+        options?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+      ) => {
+        seenSignals.push(options?.signal);
+        return seenSignals.length === 1 ? firstHealth.promise : secondHealth.promise;
+      },
+    );
+
+    let latestAuth: WalletAuthContextValue | null = null;
+    function CaptureAuth() {
+      latestAuth = useWalletAuth();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(CaptureAuth)),
+        ),
+      );
+    });
+
+    expect(seenSignals).toHaveLength(1);
+    expect(seenSignals[0]?.aborted).toBe(false);
+
+    // Endpoint switch aborts the stale startup health signal
+    await act(async () => {
+      harness.emitCrossTabEndpoints({
+        apiUrl: "https://staging.turqwallet.xyz",
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        webAppUrl: "https://app.turqwallet.xyz",
+      });
+    });
+
+    expect(seenSignals).toHaveLength(2);
+    expect(seenSignals[0]?.aborted).toBe(true);
+    expect(seenSignals[1]?.aborted).toBe(false);
+
+    // Late resolution from aborted first endpoint is ignored
+    await act(async () => {
+      firstHealth.resolve(makeHealth(29));
+      await firstHealth.promise;
+    });
+    expect(latestAuth!.health).toBeNull();
+
+    // Unmounting WalletProvider aborts the active second health signal
+    await act(async () => {
+      env!.root.unmount();
+    });
+    expect(seenSignals[1]?.aborted).toBe(true);
+
+    // Late resolution after unmount does not throw or update state
+    secondHealth.resolve(makeHealth(31));
+    await secondHealth.promise;
   });
 });
