@@ -7,9 +7,13 @@ import {
 } from "../crypto/worker-protocol";
 import {
   KNOWN_API_ERROR_CODES,
+  WALLET_CLIENT_ERROR_CODES,
+  WalletClientError,
   formatAmountValidationError,
   formatCryptoError,
   formatKnownApiError,
+  formatWalletError,
+  isWalletClientErrorCode,
 } from "../error-catalog";
 import {
   AmountValidationError,
@@ -79,15 +83,79 @@ describe("central typed error catalog", () => {
       expect(formatted.length).toBeGreaterThan(0);
     }
 
-    expect(
-      formatActionableError(new ApiError(400, "ACCOUNT_NOT_DEPLOYED", "not deployed")),
-    ).toContain("Activate wallet");
+    const notDeployed = formatActionableError(
+      new ApiError(400, "ACCOUNT_NOT_DEPLOYED", "not deployed"),
+    );
+    expect(notDeployed).toContain("Activate wallet");
+    expect(notDeployed).toContain("Portfolio");
+    expect(notDeployed).not.toContain("on Wallet");
+
+    const proofReplayed = formatActionableError(
+      new ApiError(400, "ADMIN_PROOF_REPLAYED", "replayed"),
+    );
+    expect(proofReplayed).toContain("security check");
+    expect(proofReplayed).toContain("expired");
+    expect(proofReplayed).not.toContain("Signature nonce");
+
     expect(
       formatActionableError(new ApiError(400, "SIMULATION_FAILED", "Simulation failed")),
-    ).toContain("Get free test XLM");
+    ).toContain("Free XLM");
     expect(
       formatActionableError(new ApiError(400, "TX_FAILED_ONCHAIN", "Transaction failed")),
-    ).toContain("Get free test XLM");
+    ).toContain("Free XLM");
+  });
+
+  it("maps every WalletClientErrorCode via formatWalletError and formatActionableError", () => {
+    for (const code of WALLET_CLIENT_ERROR_CODES) {
+      expect(isWalletClientErrorCode(code)).toBe(true);
+      const defaultErr = new WalletClientError(code);
+      const customErr = new WalletClientError(code, `raw client detail for ${code}`);
+      const direct = formatWalletError(code);
+      expect(defaultErr.message).toBe(direct);
+      expect(formatActionableError(defaultErr)).toBe(direct);
+      expect(formatActionableError(customErr)).toBe(direct);
+      expect(direct.length).toBeGreaterThan(0);
+    }
+
+    expect(isWalletClientErrorCode("UNKNOWN_CODE")).toBe(false);
+    expect(formatWalletError("NETWORK_UNREACHABLE")).toContain("internet connection");
+    expect(formatWalletError("EXTENSION_ENDPOINT_UNREACHABLE")).toContain("Settings");
+    expect(formatWalletError("WALLET_LOCKED")).toContain("Unlock your wallet");
+  });
+
+  it("enforces banned-term regression guard across every cataloged error formatter", () => {
+    const bannedPatterns = [
+      /localhost/i,
+      /port 4000/i,
+      /turq-server/i,
+      /smart account/i,
+      /signature nonce/i,
+    ];
+
+    const allMessages: Array<{ label: string; message: string }> = [
+      ...WALLET_CRYPTO_ERROR_CODES.map((code) => ({
+        label: `crypto:${code}`,
+        message: formatCryptoError(code),
+      })),
+      ...ALL_AMOUNT_CODES.map((code) => ({
+        label: `amount:${code}`,
+        message: formatAmountValidationError(code),
+      })),
+      ...KNOWN_API_ERROR_CODES.map((code) => ({
+        label: `api:${code}`,
+        message: formatKnownApiError(code, "Request failed"),
+      })),
+      ...WALLET_CLIENT_ERROR_CODES.map((code) => ({
+        label: `client:${code}`,
+        message: formatWalletError(code),
+      })),
+    ];
+
+    for (const { label, message } of allMessages) {
+      for (const pattern of bannedPatterns) {
+        expect(message, `${label} matched banned pattern ${pattern}`).not.toMatch(pattern);
+      }
+    }
   });
 
   it("preserves plain Error, timeout, abort, and network fallback behavior", () => {
