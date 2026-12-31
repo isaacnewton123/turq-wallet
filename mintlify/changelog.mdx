@@ -9,6 +9,25 @@ Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-s
 
 <Update
   label="2027-01-01"
+  description="Server Rate Limiting & Typed Errors, Wallet Safety Flows, Crypto Performance, Accessibility & CI Tooling"
+  tags={["Security", "API", "UI", "Performance", "Accessibility", "CI"]}
+  rss={{
+    title: "Server Rate Limiting & Typed Errors, Wallet Safety Flows, Crypto Performance, Accessibility & CI Tooling",
+    description: "Added pre-RPC per-IP rate limiting, health caching, structured server audit copy, and a typed WASM/worker/amount error catalog, shipped modal safety flows, guided key rotation, AssistantPolicySummary, and split Explore search, prewarmed WASM on worker boot with extension key-store caching, centralized LiveAnnouncerProvider and accessibility/styling upgrades, and extracted @turq/eslint-config and shared Rust CI artifact actions.",
+    date: "2027-01-01"
+  }}
+>
+  Consolidated 43 commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, docs, and CI (`71909b8..b9e8ffb`, PRs `#273`–`#315`):
+
+  - **Security & API:** Added pre-RPC per-IP public rate limiting and health caching (`#313`), structured server audit copy and a split Stellar Lab handoff (`#281`), a typed WASM/worker/amount error catalog (`#277`), unified approval projections with `ApprovalProjection` and `QueryBuilder` (`#312`), dead server method cleanup with `test-utils` gating (`#311`), and removal of unused security header aliases and entry exports (`#301`).
+  - **Wallet UX & Safety Flows:** Shipped modal safety flows, guided key rotation, and standalone mnemonic validation (`#314`), shared `AssistantPolicySummary` and an assistant detail inspector (`#310`), split Explore search and custom URL launcher with separated dApp technical metadata (`#296`), unified `ApprovalReviewShell` (`#280`), extracted `FullReviewGateScaffold` (`#292`), typed `usePulseState` hook with isolated loading and error channels (`#273`), clean portfolio faucet button label wrapping (`#293`), and tour card anchoring, compact headers, dark-mode QR contrast fixes, and primary copy cleanup (`#315`).
+  - **Performance & Cryptography:** Prewarmed WASM on worker boot with parallelized vault unlock (`#306`) and cached the extension session `CryptoKey` and `IDBDatabase` handle in the key store (`#307`).
+  - **Accessibility & Styling:** Centralized dynamic live-region announcements in `LiveAnnouncerProvider` (`#302`), kept remaining live regions always mounted with a regression guard (`#304`), added `StatusMessage` focus recovery across inline banners (`#290`), replaced `title` tooltips with focusable address disclosure (`#284`), added `TechDetailsList` semantic markup (`#291`), added shared `forced-colors` button rules in `a11y.css` (`#309`), migrated review cards and modal dialogs to named container queries (`#286`), replaced `overflow-hidden` with `overflow-clip` on non-scrollable containers (`#287`), added pretty paragraph wrapping, full heading balance, and `tabular-nums` (`#288`), adopted fluid `min-h` classes on shell headers and bottom nav (`#289`), generated theme bootstrap scripts from a shared source (`#305`), and removed unused UI props, primitives, types, and subpath exports (`#283`, `#285`).
+  - **Developer & CI/Tooling:** Extracted the internal `@turq/eslint-config` workspace package (`#294`), centralized the Rust artifact manifest and shared composite actions (`#298`), fixed WASM and CI path-filter checks (`#297`, `#300`), hardened bundle guardrails against missing or empty chunks (`#299`), expanded shared UI and server test helpers (`#303`, `#308`), migrated to ES2023 `Array.prototype.findLast` and `import.meta.dirname` (`#279`, `#295`), and synchronized CI, security, font/asset, UX, architecture, and Mintlify docs (`#274`, `#275`, `#276`, `#278`, `#282`).
+</Update>
+
+<Update
+  label="2027-01-01"
   description="CSP & Session Key Security, Streamlined Wallet & TurqPulse UX, Accessibility & Fonts, and CI Governance"
   tags={["Security", "UI", "TurqPulse", "Accessibility", "Performance", "CI"]}
   rss={{

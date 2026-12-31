@@ -1001,7 +1001,7 @@ paths:
       operationId: getHealth
       tags: [Health]
       summary: Server & Protocol 30 Health
-      description: Returns Soroban RPC readiness, active Protocol 30 ledger sequence, Testnet relayer balance, and active `TurqFactory` / `TurqPulse` contract IDs.
+      description: Returns Soroban RPC readiness, active Protocol 30 ledger sequence, Testnet relayer balance, and active `TurqFactory` / `TurqPulse` contract IDs. Rate-limited pre-RPC to `300/h` per IP and `3000/h` global (returns `429` with `Retry-After`); caches upstream RPC health probes for `5s` (`TURQ_HEALTH_CACHE_TTL_SECS=5`, `0` disables caching).
       responses:
         "200":
           description: Health report
@@ -1009,6 +1009,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /api/v1/dapps:
@@ -1040,7 +1042,7 @@ paths:
       operationId: deployAccount
       tags: [Accounts]
       summary: Deploy Deterministic Smart Account
-      description: Resolves an existing `C...` Smart Account or sponsors a `TurqFactory::deploy_account` invocation on Stellar Testnet (rate-limited per IP when creating new ledger contracts).
+      description: Resolves an existing `C...` Smart Account or sponsors a `TurqFactory::deploy_account` invocation on Stellar Testnet. Enforces pre-RPC `check_public_rpc` (`300/h` per IP, `3000/h` global) and pre-RPC `peek_deploy` guards before outbound Soroban RPC preflight unless the account is already locally registered in SQLite (preserving idempotent retries), plus per-IP (`10/h`) and global (`100/h`) hourly deploy limits when creating new ledger contracts (returns `429` with `Retry-After`).
       requestBody:
         required: true
         content:
@@ -1069,7 +1071,7 @@ paths:
       operationId: fundAccount
       tags: [Accounts]
       summary: Request Testnet XLM SAC Faucet
-      description: Transfers `100 XLM` (`1,000,000,000` stroops) to a deployed `C...` Smart Account via the Native XLM SAC (per-IP and per-wallet cooldown enforced).
+      description: Transfers `100 XLM` (`1,000,000,000` stroops) to a deployed `C...` Smart Account via the Native XLM SAC. Enforces pre-RPC `check_public_rpc` (`300/h` per IP, `3000/h` global), verifies local SQLite wallet presence, and runs pre-RPC `peek_fund` before upstream contract deployment lookup, alongside per-wallet cooldown, per-IP (`10/h`), and global (`100/h`) hourly faucet limits (returns `429` with `Retry-After`).
       parameters:
         - name: c_address
           in: path
@@ -1100,7 +1102,7 @@ paths:
       operationId: getAccount
       tags: [Accounts]
       summary: Get Smart Account Overview
-      description: Queries live deployment state, freeze lock, on-chain `MaxPerTx`, and XLM/USDC SAC balances.
+      description: Queries live deployment state, freeze lock, on-chain `MaxPerTx`, and XLM/USDC SAC balances. Rate-limited pre-RPC to `300/h` per IP and `3000/h` global (returns `429` with `Retry-After`).
       parameters:
         - name: c_address
           in: path
@@ -1116,6 +1118,8 @@ paths:
                 $ref: "#/components/schemas/AccountInfoResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1125,7 +1129,7 @@ paths:
       operationId: getAccountActivity
       tags: [Accounts]
       summary: Get Unified On-Chain Wallet Activity
-      description: Returns a deduplicated blockchain-first Activity timeline combining StellarExpert history, recent Soroban RPC `getEvents`, owner `activity_log` records, and AI assistant approvals.
+      description: Returns a deduplicated blockchain-first Activity timeline combining StellarExpert history, recent Soroban RPC `getEvents`, owner `activity_log` records, and AI assistant approvals. Rate-limited pre-RPC to `300/h` per IP and `3000/h` global (returns `429` with `Retry-After`).
       parameters:
         - name: c_address
           in: path
@@ -1149,6 +1153,8 @@ paths:
                 $ref: "#/components/schemas/AccountActivityResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -1232,7 +1238,7 @@ paths:
       operationId: auditAccount
       tags: [Transactions]
       summary: Audit Classic G... Account
-      description: Audits any classic Ed25519 `G...` address on Horizon and Soroban RPC for exposure tiers, base reserves, and issuer compliance flags.
+      description: Audits any classic Ed25519 `G...` address on Horizon and Soroban RPC for exposure tiers, base reserves, and issuer compliance flags. Rate-limited pre-RPC to `300/h` per IP and `3000/h` global (returns `429` with `Retry-After`).
       parameters:
         - name: g_address
           in: path
@@ -1248,6 +1254,8 @@ paths:
                 $ref: "#/components/schemas/ClassicAuditReport"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":

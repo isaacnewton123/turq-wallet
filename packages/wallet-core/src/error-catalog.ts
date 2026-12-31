@@ -24,6 +24,43 @@ export function isKnownApiErrorCode(code: string): code is KnownApiErrorCode {
   return KNOWN_API_ERROR_CODE_SET.has(code);
 }
 
+export const WALLET_CLIENT_ERROR_CODES = [
+  "NETWORK_UNREACHABLE",
+  "EXTENSION_ENDPOINT_UNREACHABLE",
+  "WALLET_LOCKED",
+] as const;
+
+export type WalletClientErrorCode = (typeof WALLET_CLIENT_ERROR_CODES)[number];
+
+const WALLET_CLIENT_ERROR_CODE_SET: ReadonlySet<string> = new Set(WALLET_CLIENT_ERROR_CODES);
+
+export function isWalletClientErrorCode(code: string): code is WalletClientErrorCode {
+  return WALLET_CLIENT_ERROR_CODE_SET.has(code);
+}
+
+export class WalletClientError extends Error {
+  readonly code: WalletClientErrorCode;
+
+  constructor(code: WalletClientErrorCode, message?: string) {
+    super(message ?? formatWalletError(code));
+    this.name = "WalletClientError";
+    this.code = code;
+  }
+}
+
+export function formatWalletError(code: WalletClientErrorCode): string {
+  switch (code) {
+    case "NETWORK_UNREACHABLE":
+      return "Unable to connect right now. Check your internet connection and try again.";
+    case "EXTENSION_ENDPOINT_UNREACHABLE":
+      return "Unable to reach the Turq server. Check your endpoint in Settings.";
+    case "WALLET_LOCKED":
+      return "Unlock your wallet before activating it.";
+    default:
+      return assertNever(code);
+  }
+}
+
 function assertNever(value: never): never {
   throw new Error(`Unhandled error code: ${String(value)}`);
 }
@@ -77,13 +114,13 @@ export function formatKnownApiError(code: KnownApiErrorCode, fallbackMessage: st
     case "RATE_LIMITED":
       return `${fallbackMessage}. Wait for the cooldown timer before retrying.`;
     case "ACCOUNT_NOT_DEPLOYED":
-      return "Your wallet is not activated yet. Select Activate wallet on Wallet to activate it.";
+      return "Your wallet is not activated yet. Select Activate wallet on Portfolio.";
     case "WALLET_FROZEN":
       return "Wallet is paused. Select Unpause wallet in Settings or the account menu before signing.";
     case "TOKEN_REVOKED":
       return "This approval belongs to a revoked AI assistant token and can no longer be executed.";
     case "ADMIN_PROOF_REPLAYED":
-      return "Signature nonce was already used. Retry to sign a fresh proof.";
+      return "This security check has expired. Please try again.";
     case "APPROVAL_SUBMISSION_IN_PROGRESS":
       return "Approval submission is already in progress. Wait for confirmation.";
     case "APPROVAL_NOT_PENDING":
@@ -96,7 +133,7 @@ export function formatKnownApiError(code: KnownApiErrorCode, fallbackMessage: st
       return "This pairing request has already been handled.";
     case "SIMULATION_FAILED":
     case "TX_FAILED_ONCHAIN":
-      return `${fallbackMessage}. Check your XLM balance (select Get free test XLM if empty) and try again.`;
+      return `${fallbackMessage}. Check your XLM balance (select Free XLM if empty) and try again.`;
     default:
       return assertNever(code);
   }

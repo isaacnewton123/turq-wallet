@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix } from "@turq/wallet-core/qr";
 import { FullReviewScaffold } from "../../components/full-approval-screen";
 import { ReceiveModal } from "../../components/receive-modal";
+import { TESTNET_BADGE_DESCRIPTION, TESTNET_BADGE_TITLE } from "../../components/testnet-badge";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { AgentsView } from "../../components/views/agents-view";
 import { ExploreView } from "../../components/views/explore-view";
@@ -150,6 +151,33 @@ describe("wallet-ui accessibility semantics", () => {
       }),
     );
     expect(defaultHtml).not.toContain('data-testid="theme-toggle-system"');
+  });
+
+  it("renders the interactive TestnetBadge popover in FullReviewScaffold when not compact and omits it when compact", () => {
+    const defaultHtml = renderWithWallet(
+      React.createElement(FullReviewScaffold, {
+        headerLabel: "Transaction Review",
+        title: "Confirm transaction",
+        children: React.createElement("div", null, "Body"),
+      }),
+    );
+    expect(defaultHtml).toContain('class="hidden sm:inline-flex"');
+    expect(defaultHtml).toContain('data-testid="approval-testnet-badge"');
+    expect(defaultHtml).toContain('data-testid="approval-testnet-badge-popover"');
+    expect(defaultHtml).toContain('popover="auto"');
+    expect(defaultHtml).toContain(TESTNET_BADGE_TITLE);
+    expect(defaultHtml).toContain(TESTNET_BADGE_DESCRIPTION);
+
+    const compactHtml = renderWithWallet(
+      React.createElement(FullReviewScaffold, {
+        headerLabel: "Transaction Review",
+        title: "Confirm transaction",
+        compact: true,
+        children: React.createElement("div", null, "Body"),
+      }),
+    );
+    expect(compactHtml).not.toContain('data-testid="approval-testnet-badge"');
+    expect(compactHtml).not.toContain('data-testid="approval-testnet-badge-popover"');
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {

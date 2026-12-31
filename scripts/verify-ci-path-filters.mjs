@@ -23,12 +23,15 @@
  *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
  *    in both `.github/workflows/ci.yml` and `lefthook.yml`, and the
  *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
- *    files, workspace manifests, local composite actions (`.github/actions/**`),
- *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`), and the
+ *    files, contributor guides (`AGENTS.md`, `CONTRIBUTING.md`), workspace
+ *    manifests, local composite actions (`.github/actions/**`), and app
+ *    scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`), and the
  *    `workflow-lint` hook in `lefthook.yml` covers workflow files and composite
  *    actions while running repository-wide `actionlint` without `{staged_files}`.
  * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
+ * 7. Ensures `AGENTS.md` and `CONTRIBUTING.md` document every workspace package
+ *    under `packages/` and every conditional CI job in `.github/workflows/ci.yml`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -59,6 +62,7 @@ const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
 const LEFTHOOK_REL = "lefthook.yml";
+const CONTRIBUTOR_DOC_PATHS = Object.freeze(["AGENTS.md", "CONTRIBUTING.md"]);
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join("/");
@@ -1106,6 +1110,85 @@ function classifyPath(relPath, caseRules) {
   return [];
 }
 
+function stripFencedCodeBlocks(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  const kept = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence) {
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+}
+
+export function extractBacktickTokens(markdown) {
+  const prose = stripFencedCodeBlocks(markdown);
+  const tokens = new Set();
+  for (const match of prose.matchAll(/(?<!`)`([^`\r\n]+)`(?!`)/g)) {
+    const token = match[1].trim();
+    if (token) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+export function getConditionalCiJobs(workflow) {
+  return [...workflow.jobs.values()]
+    .filter(
+      (job) => job.name !== "changes" && job.needs.includes("changes") && job.changeFlags.size > 0,
+    )
+    .map((job) => job.name)
+    .sort();
+}
+
+export function verifyContributorDocsParity({
+  workflow,
+  workspaces,
+  repoRoot = REPO_ROOT,
+  docPaths = CONTRIBUTOR_DOC_PATHS,
+}) {
+  const errors = [];
+  const packageDirs = [...workspaces.keys()]
+    .filter((wsDir) => wsDir.startsWith("packages/"))
+    .sort();
+  const conditionalJobs = getConditionalCiJobs(workflow);
+
+  for (const docRelPath of docPaths) {
+    const docAbsPath = path.join(repoRoot, docRelPath);
+    if (!fs.existsSync(docAbsPath)) {
+      errors.push(`[contributor-docs] Required contributor guide '${docRelPath}' does not exist.`);
+      continue;
+    }
+
+    const content = fs.readFileSync(docAbsPath, "utf8");
+    const tokens = extractBacktickTokens(content);
+
+    for (const pkgDir of packageDirs) {
+      if (!tokens.has(pkgDir)) {
+        errors.push(
+          `[contributor-docs] '${docRelPath}' does not document workspace package \`${pkgDir}\`. Add \`${pkgDir}\` to '${docRelPath}'.`,
+        );
+      }
+    }
+
+    for (const jobName of conditionalJobs) {
+      if (!tokens.has(jobName)) {
+        errors.push(
+          `[contributor-docs] '${docRelPath}' does not document conditional CI job \`${jobName}\`. Add \`${jobName}\` to '${docRelPath}'.`,
+        );
+      }
+    }
+  }
+
+  return errors;
+}
+
 function verify() {
   const { ciFile, releaseFile, lefthookFile } = parseArgs(process.argv.slice(2));
   const ciContent = fs.readFileSync(ciFile, "utf8");
@@ -1399,6 +1482,7 @@ function verify() {
       PARITY_SCRIPT_REL,
       API_DOCS_PARITY_SCRIPT_REL,
       SECURITY_DOCS_PARITY_SCRIPT_REL,
+      ...CONTRIBUTOR_DOC_PATHS,
       ...[...workspaces.keys()].map((wsDir) => `${wsDir}/package.json`),
       ...requiredActionPaths,
     ];
@@ -1463,6 +1547,21 @@ function verify() {
     );
   }
 
+  // 10. Verify contributor guides (`AGENTS.md`, `CONTRIBUTING.md`) document every
+  //     `packages/*` workspace package and every conditional CI job.
+  const packageCount = [...workspaces.keys()].filter((wsDir) =>
+    wsDir.startsWith("packages/"),
+  ).length;
+  const conditionalJobCount = getConditionalCiJobs(workflow).length;
+  errors.push(
+    ...verifyContributorDocsParity({
+      workflow,
+      workspaces,
+      repoRoot: REPO_ROOT,
+      docPaths: CONTRIBUTOR_DOC_PATHS,
+    }),
+  );
+
   if (errors.length > 0) {
     console.error("CI path filter parity check FAILED:");
     for (const err of errors) {
@@ -1472,7 +1571,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, contributor docs parity for ${packageCount} packages/* and ${conditionalJobCount} conditional CI jobs across ${CONTRIBUTOR_DOC_PATHS.join(" & ")}, and ci-path-filters and workflow-lint hooks verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
