@@ -102,7 +102,7 @@ export function getDappReviewCopy(
     case "turq:sign_auth_entry":
       return {
         headerLabel: "Authorization Request",
-        title: "Approve app action",
+        title: `Approve action for ${appLabel}`,
         subtitle: `${requestingOrigin} wants your approval to run an action with your wallet`,
         warningTitle: "Verify the requested permission",
         warningBody: "Approving lets this app complete the requested action using your wallet.",
