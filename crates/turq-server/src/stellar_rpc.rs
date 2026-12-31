@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
-use stellar_xdr::{LedgerEntryData, ReadXdr, ScVal};
+use stellar_xdr::{LedgerEntryData, ReadXdr, ScMapEntry, ScVal};
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_types::StroopAmount;
 
@@ -646,11 +646,7 @@ impl StellarRpcClient {
     }
 }
 
-/// Extracts and validates the 1,952-byte non-zero `DataKey::OwnerPk` value from a decoded
-/// `TurqAccount` contract instance `LedgerEntryData`.
-pub fn extract_owner_pk_from_ledger_entry(
-    data: &LedgerEntryData,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+fn contract_instance_storage(data: &LedgerEntryData) -> Result<&[ScMapEntry], AppError> {
     let LedgerEntryData::ContractData(cd) = data else {
         return Err(AppError::UpstreamRpc(
             "unexpected LedgerEntryData variant for contract instance key".to_owned(),
@@ -666,28 +662,40 @@ pub fn extract_owner_pk_from_ledger_entry(
             "contract instance storage is empty; missing DataKey::OwnerPk".to_owned(),
         ));
     };
+    Ok(storage.0.as_slice())
+}
 
-    for entry in storage.0.iter() {
-        if !is_owner_pk_data_key(&entry.key) {
-            continue;
+fn parse_owner_pk_scval(val: &ScVal) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let ScVal::Bytes(pk_bytes) = val else {
+        return Err(AppError::UpstreamRpc(
+            "on-chain DataKey::OwnerPk value is not ScVal::Bytes".to_owned(),
+        ));
+    };
+    let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().map_err(|_| {
+        AppError::UpstreamRpc(format!(
+            "on-chain DataKey::OwnerPk has invalid length {} (expected {ML_DSA_65_PK_LEN})",
+            pk_bytes.len()
+        ))
+    })?;
+    if pk_arr.iter().all(|&b| b == 0) {
+        return Err(AppError::UpstreamRpc(
+            "on-chain DataKey::OwnerPk is all zeros".to_owned(),
+        ));
+    }
+    Ok(pk_arr)
+}
+
+/// Extracts and validates the 1,952-byte non-zero `DataKey::OwnerPk` value from a decoded
+/// `TurqAccount` contract instance `LedgerEntryData`.
+pub fn extract_owner_pk_from_ledger_entry(
+    data: &LedgerEntryData,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let storage = contract_instance_storage(data)?;
+
+    for entry in storage {
+        if is_owner_pk_data_key(&entry.key) {
+            return parse_owner_pk_scval(&entry.val);
         }
-        let ScVal::Bytes(pk_bytes) = &entry.val else {
-            return Err(AppError::UpstreamRpc(
-                "on-chain DataKey::OwnerPk value is not ScVal::Bytes".to_owned(),
-            ));
-        };
-        let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().map_err(|_| {
-            AppError::UpstreamRpc(format!(
-                "on-chain DataKey::OwnerPk has invalid length {} (expected {ML_DSA_65_PK_LEN})",
-                pk_bytes.len()
-            ))
-        })?;
-        if pk_arr.iter().all(|&b| b == 0) {
-            return Err(AppError::UpstreamRpc(
-                "on-chain DataKey::OwnerPk is all zeros".to_owned(),
-            ));
-        }
-        return Ok(pk_arr);
     }
 
     Err(AppError::UpstreamRpc(
@@ -724,13 +732,7 @@ pub struct ContractInstanceInspection {
 pub fn decode_contract_instance_from_ledger_entry(
     data: &LedgerEntryData,
 ) -> (Option<[u8; ML_DSA_65_PK_LEN]>, Option<DecodedAccountPolicy>) {
-    let LedgerEntryData::ContractData(cd) = data else {
-        return (None, None);
-    };
-    let ScVal::ContractInstance(instance) = &cd.val else {
-        return (None, None);
-    };
-    let Some(storage) = &instance.storage else {
+    let Ok(storage) = contract_instance_storage(data) else {
         return (None, None);
     };
 
@@ -739,15 +741,11 @@ pub fn decode_contract_instance_from_ledger_entry(
     let mut max_per_tx: Option<StroopAmount> = None;
     let mut policy_malformed = false;
 
-    for entry in storage.0.iter() {
+    for entry in storage {
         match data_key_symbol(&entry.key) {
             Some(b"OwnerPk") => {
-                if let ScVal::Bytes(pk_bytes) = &entry.val {
-                    if let Ok(pk_arr) = <[u8; ML_DSA_65_PK_LEN]>::try_from(pk_bytes.as_slice()) {
-                        if !pk_arr.iter().all(|&b| b == 0) {
-                            owner_pk = Some(pk_arr);
-                        }
-                    }
+                if let Ok(pk_arr) = parse_owner_pk_scval(&entry.val) {
+                    owner_pk = Some(pk_arr);
                 }
             }
             Some(b"Frozen") => match &entry.val {

@@ -8,6 +8,11 @@ import type {
 export const CONNECTED_SITES_KEY = "turq_connected_sites_v1";
 export const AUTO_LOCK_STORAGE_KEY = "turq_auto_lock_minutes_v1";
 export const ONBOARDING_DRAFT_KEY = "turq_onboarding_draft_v1";
+export const SESSION_TOUCH_MIN_INTERVAL_MS = 15_000;
+
+let lastSessionTouchAt = 0;
+let inFlightSessionTouch: Promise<void> | null = null;
+let sessionTouchGeneration = 0;
 
 export interface BackgroundSessionState {
   unlocked: boolean;
@@ -89,28 +94,59 @@ export async function setBackgroundUnlockedSession(
 ): Promise<void> {
   const seedBytes = seedMeta ? Array.from(seedMeta.signingSeed) : undefined;
   try {
-    await browser.runtime.sendMessage({
+    const res = (await browser.runtime.sendMessage({
       type: "TURQ_INTERNAL_SESSION_SET",
       passphrase,
       autoLockMinutes,
       ...(seedMeta && seedBytes
         ? { signingSeed: seedBytes, publicKeyHex: seedMeta.publicKeyHex }
         : {}),
-    });
+    })) as { ok?: boolean } | undefined;
+    if (res?.ok !== false) {
+      lastSessionTouchAt = Date.now();
+    }
   } finally {
     seedBytes?.fill(0);
   }
 }
 
 export async function touchBackgroundSession(): Promise<void> {
-  try {
-    await browser.runtime.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" });
-  } catch {
-    // Ignore transient message failures
+  const now = Date.now();
+  if (
+    lastSessionTouchAt > 0 &&
+    now >= lastSessionTouchAt &&
+    now - lastSessionTouchAt < SESSION_TOUCH_MIN_INTERVAL_MS
+  ) {
+    return;
   }
+  if (inFlightSessionTouch) {
+    return inFlightSessionTouch;
+  }
+  const generation = sessionTouchGeneration;
+  const promise = (async () => {
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: "TURQ_INTERNAL_SESSION_TOUCH",
+      })) as { ok?: boolean } | undefined;
+      if (res?.ok !== false && generation === sessionTouchGeneration) {
+        lastSessionTouchAt = Date.now();
+      }
+    } catch {
+      // Ignore transient message failures so the next call retries the touch
+    } finally {
+      if (generation === sessionTouchGeneration) {
+        inFlightSessionTouch = null;
+      }
+    }
+  })();
+  inFlightSessionTouch = promise;
+  return promise;
 }
 
 export async function clearBackgroundSession(): Promise<void> {
+  sessionTouchGeneration += 1;
+  lastSessionTouchAt = 0;
+  inFlightSessionTouch = null;
   try {
     await browser.runtime.sendMessage({ type: "TURQ_INTERNAL_SESSION_CLEAR" });
   } catch {
@@ -120,10 +156,13 @@ export async function clearBackgroundSession(): Promise<void> {
 
 export async function setBackgroundAutoLockMinutes(minutes: number): Promise<void> {
   try {
-    await browser.runtime.sendMessage({
+    const res = (await browser.runtime.sendMessage({
       type: "TURQ_INTERNAL_SET_AUTO_LOCK",
       minutes,
-    });
+    })) as { ok?: boolean } | undefined;
+    if (res?.ok !== false) {
+      lastSessionTouchAt = Date.now();
+    }
   } catch {
     // Ignore transient message failures
   }
