@@ -12,6 +12,7 @@ import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { FormField } from "./form-field";
 import { PasswordInput } from "./password-input";
 import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
@@ -66,7 +67,6 @@ export function OnboardingStudio() {
   const passwordHintId = useId();
   const passwordErrorId = useId();
   const backupErrorId = useId();
-  const importErrorId = useId();
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const backupCheckboxRef = useRef<HTMLInputElement>(null);
@@ -730,62 +730,55 @@ export function OnboardingStudio() {
                   </p>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="restore-mnemonic-input"
-                      className="text-xs font-medium text-ink"
-                    >
-                      24-word recovery phrase
-                    </label>
+                <FormField
+                  id="restore-mnemonic-input"
+                  label="24-word recovery phrase"
+                  labelClassName="text-xs font-medium text-ink"
+                  labelTrailing={
                     <span className="font-mono text-xs text-muted">
                       {importWordCount} / 24 words
                     </span>
-                  </div>
-                  <textarea
-                    ref={restoreTextareaRef}
-                    id="restore-mnemonic-input"
-                    name="recoveryPhrase"
-                    rows={4}
-                    value={restorePhrase}
-                    onChange={(e) => {
-                      setRestorePhrase(e.target.value);
-                      if (errorMsg) {
-                        setErrorMsg(null);
-                        setErrorTarget(null);
-                      }
-                    }}
-                    placeholder="Paste or type your 24 words…"
-                    {...NON_PROSE_INPUT_PROPS}
-                    autoComplete="off"
-                    aria-invalid={Boolean(errorMsg)}
-                    aria-describedby={errorMsg ? importErrorId : undefined}
-                    className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:p-4 @sm/wallet:text-sm ${
-                      errorMsg ? "border-danger" : "border-input-border"
-                    }`}
-                  />
-                  <StatusBanner
-                    tone="status"
-                    className={preview || previewError ? "mt-2" : undefined}
-                  >
-                    {preview ? (
-                      <p className="text-xs font-medium text-success">
-                        ✓ Valid 24-word recovery phrase
-                      </p>
-                    ) : (
-                      previewError && <p className="text-xs text-caution">{previewError}</p>
-                    )}
-                  </StatusBanner>
-                </div>
-
-                {errorMsg && (
-                  <div
-                    id={importErrorId}
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
+                  }
+                  error={errorMsg}
+                  required
+                >
+                  {(fieldProps) => (
+                    <>
+                      <textarea
+                        {...fieldProps}
+                        ref={restoreTextareaRef}
+                        name="recoveryPhrase"
+                        rows={4}
+                        value={restorePhrase}
+                        onChange={(e) => {
+                          setRestorePhrase(e.target.value);
+                          if (errorMsg) {
+                            setErrorMsg(null);
+                            setErrorTarget(null);
+                          }
+                        }}
+                        placeholder="Paste or type your 24 words…"
+                        {...NON_PROSE_INPUT_PROPS}
+                        autoComplete="off"
+                        className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:p-4 @sm/wallet:text-sm ${
+                          errorMsg ? "border-danger" : "border-input-border"
+                        }`}
+                      />
+                      <StatusBanner
+                        tone="status"
+                        className={preview || previewError ? "mt-2" : undefined}
+                      >
+                        {preview ? (
+                          <p className="text-xs font-medium text-success">
+                            ✓ Valid 24-word recovery phrase
+                          </p>
+                        ) : (
+                          previewError && <p className="text-xs text-caution">{previewError}</p>
+                        )}
+                      </StatusBanner>
+                    </>
+                  )}
+                </FormField>
 
                 <button
                   type="submit"
