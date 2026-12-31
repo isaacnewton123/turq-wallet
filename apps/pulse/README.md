@@ -16,6 +16,8 @@ VITE_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 VITE_WEB_WALLET_URL=https://app.turqwallet.xyz
 ```
 
+Production (`apps/pulse/vercel.json`) and `pnpm preview` (`apps/pulse/vite.config.ts`) enforce a static `connect-src` allowlist (`'self'`, `https://api.turqwallet.xyz`, and `https://soroban-testnet.stellar.org`) from `apps/pulse/src/lib/security-headers.ts`. Using custom `VITE_TURQ_API_URL` or `VITE_STELLAR_RPC_URL` values requires matching updates in both `PULSE_CONNECT_SRC_ORIGINS` and `apps/pulse/vercel.json`.
+
 ## Scripts
 
 Install dependencies from the repository root with `pnpm`, then run scripts in `apps/pulse` (or use the root `pnpm pulse:*` scripts):
@@ -30,4 +32,7 @@ pnpm lint       # ESLint (--max-warnings=0)
 pnpm typecheck  # tsc --noEmit
 pnpm test       # Vitest unit tests
 pnpm build      # Production Vite build into dist/
+pnpm preview    # vite preview --port=3200 (serves dist/ with PULSE_SECURITY_HEADERS enabled)
 ```
+
+Because `script-src 'self'` blocks inline scripts, theme bootstrap runs from `apps/pulse/public/theme-init.js` loaded by `apps/pulse/index.html`. See [`docs/security-and-testing.md`](../../docs/security-and-testing.md#24-connector--web-security) (Section 2.4) for the full list of TurqPulse CSP directives and HTTP security headers.
