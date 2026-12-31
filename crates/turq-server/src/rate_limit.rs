@@ -45,6 +45,10 @@ pub struct RateLimitConfig {
     pub mcp_ip_hourly_limit: usize,
     /// Global hourly cap on Streamable HTTP `/mcp` requests.
     pub mcp_global_hourly_limit: usize,
+    /// Per-IP hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
+    pub public_rpc_ip_hourly_limit: usize,
+    /// Global hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
+    pub public_rpc_global_hourly_limit: usize,
 }
 
 impl From<&ServerConfig> for RateLimitConfig {
@@ -64,6 +68,8 @@ impl From<&ServerConfig> for RateLimitConfig {
             pairing_global_hourly_limit: cfg.pairing_global_hourly_limit,
             mcp_ip_hourly_limit: cfg.mcp_ip_hourly_limit,
             mcp_global_hourly_limit: cfg.mcp_global_hourly_limit,
+            public_rpc_ip_hourly_limit: cfg.public_rpc_ip_hourly_limit,
+            public_rpc_global_hourly_limit: cfg.public_rpc_global_hourly_limit,
         }
     }
 }
@@ -94,6 +100,8 @@ struct RateLimitState {
     pairing_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     mcp_global: VecDeque<Instant>,
     mcp_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+    public_rpc_global: VecDeque<Instant>,
+    public_rpc_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
 }
 
 impl Default for RateLimitState {
@@ -115,6 +123,8 @@ impl Default for RateLimitState {
             pairing_by_ip: HashMap::new(),
             mcp_global: VecDeque::new(),
             mcp_by_ip: HashMap::new(),
+            public_rpc_global: VecDeque::new(),
+            public_rpc_by_ip: HashMap::new(),
         }
     }
 }
@@ -178,6 +188,7 @@ impl EndpointRateLimiter {
             + guard.prepare_by_ip.len()
             + guard.pairing_by_ip.len()
             + guard.mcp_by_ip.len()
+            + guard.public_rpc_by_ip.len()
     }
 
     fn sweep_expired(&self, guard: &mut RateLimitState, now: Instant) {
@@ -187,6 +198,7 @@ impl EndpointRateLimiter {
         Self::prune_window(&mut guard.prepare_global, now, HOUR);
         Self::prune_window(&mut guard.pairing_global, now, HOUR);
         Self::prune_window(&mut guard.mcp_global, now, HOUR);
+        Self::prune_window(&mut guard.public_rpc_global, now, HOUR);
 
         Self::sweep_window_map(&mut guard.deploy_by_ip, now);
         Self::sweep_window_map(&mut guard.fund_by_ip, now);
@@ -195,6 +207,7 @@ impl EndpointRateLimiter {
         Self::sweep_window_map(&mut guard.prepare_by_ip, now);
         Self::sweep_window_map(&mut guard.pairing_by_ip, now);
         Self::sweep_window_map(&mut guard.mcp_by_ip, now);
+        Self::sweep_window_map(&mut guard.public_rpc_by_ip, now);
 
         let cooldown = self.limits.fund_cooldown;
         guard
@@ -328,6 +341,33 @@ impl EndpointRateLimiter {
         Ok(())
     }
 
+    fn deploy_limit(&self) -> GlobalIpLimit {
+        GlobalIpLimit {
+            global_limit: self.limits.deploy_global_hourly_limit,
+            global_msg: "global deployment rate limit exceeded",
+            ip_limit: self.limits.deploy_ip_hourly_limit,
+            ip_msg: "per-IP deployment rate limit exceeded",
+        }
+    }
+
+    /// Checks whether `ip` currently has deployment quota available without consuming a slot.
+    pub fn peek_deploy(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.peek_deploy_at(ip, Instant::now())
+    }
+
+    /// Checks whether `ip` has deployment quota available at `now` without consuming a slot.
+    pub fn peek_deploy_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
+        let mut guard = self.lock_and_sweep(now)?;
+        let state = &mut *guard;
+        Self::check_global_and_ip(
+            &mut state.deploy_global,
+            &mut state.deploy_by_ip,
+            ip,
+            now,
+            self.deploy_limit(),
+        )
+    }
+
     /// Consumes a deployment slot for `ip` using current wall clock if within ceilings.
     pub fn check_deploy(&self, ip: IpAddr) -> Result<(), AppError> {
         self.check_deploy_at(ip, Instant::now())
@@ -335,29 +375,19 @@ impl EndpointRateLimiter {
 
     /// Consumes a deployment slot for `ip` at `now` if within per-IP and global hourly ceilings.
     pub fn check_deploy_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
-        self.check_and_record_global_and_ip(
-            ip,
-            now,
-            GlobalIpLimit {
-                global_limit: self.limits.deploy_global_hourly_limit,
-                global_msg: "global deployment rate limit exceeded",
-                ip_limit: self.limits.deploy_ip_hourly_limit,
-                ip_msg: "per-IP deployment rate limit exceeded",
-            },
-            |state| (&mut state.deploy_global, &mut state.deploy_by_ip),
-        )
+        self.check_and_record_global_and_ip(ip, now, self.deploy_limit(), |state| {
+            (&mut state.deploy_global, &mut state.deploy_by_ip)
+        })
     }
 
-    /// Consumes a Testnet faucet drip slot using current wall clock if within cooldown and hourly limits.
-    pub fn check_fund(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
-        self.check_fund_at(ip, c_address, Instant::now())
-    }
-
-    /// Consumes a Testnet faucet drip slot at `now` if `ip` and `c_address` satisfy limits.
-    pub fn check_fund_at(&self, ip: IpAddr, c_address: &str, now: Instant) -> Result<(), AppError> {
-        let mut guard = self.lock_and_sweep(now)?;
-
-        if let Some(&last_funded) = guard.fund_by_account.get(c_address) {
+    fn check_fund_inner(
+        &self,
+        state: &mut RateLimitState,
+        ip: IpAddr,
+        c_address: &str,
+        now: Instant,
+    ) -> Result<(), AppError> {
+        if let Some(&last_funded) = state.fund_by_account.get(c_address) {
             let elapsed = now.saturating_duration_since(last_funded);
             if elapsed < self.limits.fund_cooldown {
                 let remaining = self
@@ -371,10 +401,9 @@ impl EndpointRateLimiter {
                     message: format!("smart account faucet cooldown active; retry in {remaining}s"),
                 });
             }
-            guard.fund_by_account.remove(c_address);
+            state.fund_by_account.remove(c_address);
         }
 
-        let state = &mut *guard;
         Self::check_global_and_ip(
             &mut state.fund_global,
             &mut state.fund_by_ip,
@@ -386,8 +415,30 @@ impl EndpointRateLimiter {
                 ip_limit: self.limits.fund_ip_hourly_limit,
                 ip_msg: "per-IP faucet rate limit exceeded",
             },
-        )?;
+        )
+    }
 
+    /// Checks whether `ip` and `c_address` satisfy faucet cooldown and hourly limits without consuming a slot.
+    pub fn peek_fund(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
+        self.peek_fund_at(ip, c_address, Instant::now())
+    }
+
+    /// Checks whether `ip` and `c_address` satisfy faucet limits at `now` without consuming a slot.
+    pub fn peek_fund_at(&self, ip: IpAddr, c_address: &str, now: Instant) -> Result<(), AppError> {
+        let mut guard = self.lock_and_sweep(now)?;
+        self.check_fund_inner(&mut guard, ip, c_address, now)
+    }
+
+    /// Consumes a Testnet faucet drip slot using current wall clock if within cooldown and hourly limits.
+    pub fn check_fund(&self, ip: IpAddr, c_address: &str) -> Result<(), AppError> {
+        self.check_fund_at(ip, c_address, Instant::now())
+    }
+
+    /// Consumes a Testnet faucet drip slot at `now` if `ip` and `c_address` satisfy limits.
+    pub fn check_fund_at(&self, ip: IpAddr, c_address: &str, now: Instant) -> Result<(), AppError> {
+        let mut guard = self.lock_and_sweep(now)?;
+        self.check_fund_inner(&mut guard, ip, c_address, now)?;
+        let state = &mut *guard;
         Self::record_global_and_ip(&mut state.fund_global, &mut state.fund_by_ip, ip, now);
         state.fund_by_account.insert(c_address.to_owned(), now);
         Ok(())
@@ -494,6 +545,26 @@ impl EndpointRateLimiter {
         )
     }
 
+    /// Consumes a pre-RPC public read/preflight slot for `ip` using current wall clock.
+    pub fn check_public_rpc(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.check_public_rpc_at(ip, Instant::now())
+    }
+
+    /// Consumes a pre-RPC public read/preflight slot at `now` if per-IP and global ceilings allow.
+    pub fn check_public_rpc_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
+        self.check_and_record_global_and_ip(
+            ip,
+            now,
+            GlobalIpLimit {
+                global_limit: self.limits.public_rpc_global_hourly_limit,
+                global_msg: "global public RPC rate limit exceeded",
+                ip_limit: self.limits.public_rpc_ip_hourly_limit,
+                ip_msg: "per-IP public RPC rate limit exceeded",
+            },
+            |state| (&mut state.public_rpc_global, &mut state.public_rpc_by_ip),
+        )
+    }
+
     /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
     #[cfg(test)]
     fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
@@ -505,7 +576,8 @@ impl EndpointRateLimiter {
             + usize::from(!guard.sponsor_global.is_empty())
             + usize::from(!guard.prepare_global.is_empty())
             + usize::from(!guard.pairing_global.is_empty())
-            + usize::from(!guard.mcp_global.is_empty());
+            + usize::from(!guard.mcp_global.is_empty())
+            + usize::from(!guard.public_rpc_global.is_empty());
         Ok(count)
     }
 }
@@ -532,6 +604,8 @@ mod tests {
             pairing_global_hourly_limit: 4,
             mcp_ip_hourly_limit: 2,
             mcp_global_hourly_limit: 4,
+            public_rpc_ip_hourly_limit: 2,
+            public_rpc_global_hourly_limit: 4,
         })
     }
 
@@ -709,6 +783,8 @@ mod tests {
             pairing_global_hourly_limit: 2_000,
             mcp_ip_hourly_limit: 2,
             mcp_global_hourly_limit: 2_000,
+            public_rpc_ip_hourly_limit: 2,
+            public_rpc_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 
@@ -764,6 +840,8 @@ mod tests {
             pairing_global_hourly_limit: 2_000,
             mcp_ip_hourly_limit: 2,
             mcp_global_hourly_limit: 2_000,
+            public_rpc_ip_hourly_limit: 2,
+            public_rpc_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 
@@ -792,5 +870,78 @@ mod tests {
             assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 1);
             assert_eq!(guard.next_sweep_key_threshold, SWEEP_KEY_THRESHOLD);
         }
+    }
+
+    #[test]
+    fn public_rpc_limits_enforce_per_ip_global_and_sweep_expired_keys() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip1 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 40));
+        let ip2 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 41));
+
+        limiter.check_public_rpc_at(ip1, t0).unwrap();
+        limiter.check_public_rpc_at(ip1, t0).unwrap();
+        assert!(matches!(
+            limiter.check_public_rpc_at(ip1, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP public RPC rate limit exceeded"
+        ));
+
+        limiter.check_public_rpc_at(ip2, t0).unwrap();
+        limiter.check_public_rpc_at(ip2, t0).unwrap();
+
+        let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 42));
+        assert!(matches!(
+            limiter.check_public_rpc_at(ip3, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "global public RPC rate limit exceeded"
+        ));
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(guard.public_rpc_by_ip.len(), 2);
+            assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 2);
+        }
+
+        let later = t0 + Duration::from_secs(3_660);
+        assert_eq!(limiter.sweep_and_count_at(later).unwrap(), 0);
+    }
+
+    #[test]
+    fn peek_deploy_and_peek_fund_do_not_consume_quota() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 50));
+
+        // Repeated peeks must not consume deploy slots.
+        for _ in 0..5 {
+            limiter.peek_deploy_at(ip, t0).unwrap();
+        }
+        limiter.check_deploy_at(ip, t0).unwrap();
+        limiter.peek_deploy_at(ip, t0).unwrap();
+        limiter.check_deploy_at(ip, t0).unwrap();
+        assert!(matches!(
+            limiter.peek_deploy_at(ip, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP deployment rate limit exceeded"
+        ));
+
+        // Repeated peeks must not consume faucet cooldown or IP slots.
+        for _ in 0..5 {
+            limiter.peek_fund_at(ip, "C_WALLET_1", t0).unwrap();
+        }
+        limiter.check_fund_at(ip, "C_WALLET_1", t0).unwrap();
+        assert!(matches!(
+            limiter.peek_fund_at(ip, "C_WALLET_1", t0),
+            Err(AppError::RateLimited { message, .. })
+                if message.contains("faucet cooldown active")
+        ));
+        limiter.peek_fund_at(ip, "C_WALLET_2", t0).unwrap();
+        limiter.check_fund_at(ip, "C_WALLET_2", t0).unwrap();
+        assert!(matches!(
+            limiter.peek_fund_at(ip, "C_WALLET_3", t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP faucet rate limit exceeded"
+        ));
     }
 }
