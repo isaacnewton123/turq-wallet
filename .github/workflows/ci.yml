@@ -258,7 +258,7 @@ jobs:
         run: |
           set -euo pipefail
           shellcheck_bin="$(command -v shellcheck)"
-          actionlint -color -shellcheck "${shellcheck_bin}" .github/workflows/*.yml
+          actionlint -color -shellcheck "${shellcheck_bin}"
 
   rust-build-artifacts:
     name: Build Rust, Soroban & WASM Artifacts

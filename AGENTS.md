@@ -185,7 +185,7 @@ pnpm verify:bundles # defaults to --target all; requires fresh builds for web, e
 cd mintlify && mint validate && mint broken-links
 
 # 7. GitHub Actions workflow & inline shell linting (requires actionlint and shellcheck in PATH)
-actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
+actionlint -shellcheck "$(command -v shellcheck)"
 ```
 
 #### Path-Scoped CI Job Matrix
@@ -203,7 +203,7 @@ actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
 | `apps/extension/**` (`extension`)                                                                                                                 | `rust-build-artifacts` (only on cache miss), `extension-e2e`                                                                                  | `apps/extension` commands in Step 5 (including `--target extension` bundle guardrails)                                                    |
 | `apps/pulse/**` (`pulse`)                                                                                                                         | `pulse`                                                                                                                                       | `cd apps/pulse && pnpm lint && pnpm typecheck && pnpm test && pnpm build` plus `node scripts/verify-bundle-guardrails.mjs --target pulse` |
 | `mintlify/**` (`docs`)                                                                                                                            | `docs`                                                                                                                                        | Step 6 (`cd mintlify && mint validate && mint broken-links`)                                                                              |
-| `.github/workflows/*` (excluding `ci.yml` and `reusable-*.yml`), `lefthook.yml` (`workflow_files`)                                                | `workflow-lint`                                                                                                                               | Step 7 (`actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml`)                                                      |
+| `.github/workflows/*` (excluding `ci.yml` and `reusable-*.yml`), `lefthook.yml` (`workflow_files`)                                                | `workflow-lint`                                                                                                                               | Step 7 (`actionlint -shellcheck "$(command -v shellcheck)"`)                                                                              |
 | `.github/workflows/ci.yml`, `.github/workflows/reusable-*.yml`, `scripts/verify-ci-path-filters.mjs` (`ci_config`) or missing `push` base history | All 8 jobs (`workflow-lint`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`) | Full Pre-Commit Verification Gate (Steps 1–7) and `pnpm verify:ci-filters`                                                                |
 | Other non-code/non-Mintlify files (e.g., `docs/`, root Markdown, `.env.example`, `.github/PULL_REQUEST_TEMPLATE.md`)                              | `frontend-format`, `changes`, and `ci-status` only (heavy jobs skipped)                                                                       | `pnpm format:check` (plus verify Markdown/links as appropriate)                                                                           |
 
