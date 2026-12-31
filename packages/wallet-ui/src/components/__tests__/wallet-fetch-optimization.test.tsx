@@ -16,12 +16,11 @@ import {
   ApproveDetailView,
   PlatformAdapterProvider,
   SettingsView,
-  WalletContext,
   WalletProvider,
-  useWallet,
+  useWalletActions,
   type PlatformAdapter,
   type RuntimeEndpointConfig,
-  type WalletContextValue,
+  type WalletActionsContextValue,
   type WalletSurface,
 } from "../../index";
 import {
@@ -40,6 +39,7 @@ import {
   makeHealth as makeBaseHealth,
   makeIdentity as makeBaseIdentity,
 } from "../../testing/platform-adapter";
+import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
 const TEST_C_OLD = MOCK_C_ADDRESS;
 const TEST_C_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ7Q7";
@@ -437,9 +437,9 @@ afterEach(async () => {
 describe("wallet UI fetch parallelization and deduplication", () => {
   it("runs refreshHealth and refreshWalletData concurrently in refreshWalletState when unlocked", async () => {
     const harness = createHarnessAdapter();
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -523,9 +523,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
         wasmVersion: "0.1.0",
       },
     });
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -568,9 +568,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
         wasmVersion: "0.1.0",
       },
     });
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -626,9 +626,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
       return makeAccount(cAddress, true);
     });
 
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -727,9 +727,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
       tx_hash: "tx_ext_1",
     });
 
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -793,9 +793,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
       tx_hash: "tx_confirm",
     });
 
-    let latestWallet: WalletContextValue | null = null;
+    let latestWallet: WalletActionsContextValue | null = null;
     function Capture() {
-      latestWallet = useWallet();
+      latestWallet = useWalletActions();
       return null;
     }
 
@@ -831,23 +831,21 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     function HarnessWrapper() {
       const [approvals, setApprovals] = React.useState<ApprovalRecord[]>([initialApproval]);
       setExternalApprovals = setApprovals;
-      const walletValue = React.useMemo(
-        () =>
-          ({
-            status: "unlocked",
-            identity: makeIdentity(TEST_C_OLD),
-            approvals,
-            refreshWalletState,
-            announceNotice,
-          }) as unknown as WalletContextValue,
-        [approvals],
+      const auth = React.useMemo(
+        () => ({
+          status: "unlocked" as const,
+          identity: makeIdentity(TEST_C_OLD),
+        }),
+        [],
       );
+      const data = React.useMemo(() => ({ approvals }), [approvals]);
+      const actions = React.useMemo(() => ({ refreshWalletState, announceNotice }), []);
       return React.createElement(
         PlatformAdapterProvider,
         { adapter: harness.adapter },
         React.createElement(
-          WalletContext.Provider,
-          { value: walletValue },
+          WalletTestProvider,
+          { auth, data, actions },
           React.createElement(ApproveDetailView),
         ),
       );
@@ -916,23 +914,21 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     function HarnessWrapper() {
       const [approvals, setApprovals] = React.useState<ApprovalRecord[]>([initialApproval]);
       setExternalApprovals = setApprovals;
-      const walletValue = React.useMemo(
-        () =>
-          ({
-            status: "unlocked",
-            identity: makeIdentity(TEST_C_OLD),
-            approvals,
-            refreshWalletState,
-            announceNotice,
-          }) as unknown as WalletContextValue,
-        [approvals],
+      const auth = React.useMemo(
+        () => ({
+          status: "unlocked" as const,
+          identity: makeIdentity(TEST_C_OLD),
+        }),
+        [],
       );
+      const data = React.useMemo(() => ({ approvals }), [approvals]);
+      const actions = React.useMemo(() => ({ refreshWalletState, announceNotice }), []);
       return React.createElement(
         PlatformAdapterProvider,
         { adapter: harness.adapter },
         React.createElement(
-          WalletContext.Provider,
-          { value: walletValue },
+          WalletTestProvider,
+          { auth, data, actions },
           React.createElement(ApproveDetailView),
         ),
       );
