@@ -1,18 +1,20 @@
 /// <reference types="vite/client" />
-import { describe, expect, it } from "vitest";
+import {
+  DARK_MEDIA_QUERY,
+  DARK_THEME_COLOR,
+  LIGHT_MEDIA_QUERY,
+  LIGHT_THEME_COLOR,
+  THEME_COLOR_SCHEME_DEFAULT,
+  buildThemeInitScript,
+} from "@turq/wallet-ui/theme-bootstrap";
+import { applyColorScheme } from "@turq/wallet-ui/theme-toggle";
+import type { Plugin } from "vite";
+import { describe, expect, it, vi } from "vitest";
 import indexHtml from "../../../index.html?raw";
-import themeInitSource from "../../../public/theme-init.js?raw";
 import vercelConfigRaw from "../../../vercel.json?raw";
 import viteConfig from "../../../vite.config";
 import { DEFAULT_API_URL, DEFAULT_RPC_URL } from "../constants";
-import {
-  PULSE_COOP_HEADER_VALUE,
-  PULSE_CORP_HEADER_VALUE,
-  PULSE_CSP_HEADER_VALUE,
-  PULSE_HSTS_HEADER_VALUE,
-  PULSE_PERMISSIONS_POLICY_VALUE,
-  PULSE_SECURITY_HEADERS,
-} from "../security-headers";
+import { PULSE_CSP_HEADER_VALUE, PULSE_SECURITY_HEADERS } from "../security-headers";
 
 function parseCspDirectives(csp: string): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -25,6 +27,45 @@ function parseCspDirectives(csp: string): Map<string, string[]> {
     }
   }
   return map;
+}
+
+function getTurqWalletUiAssetsPlugin(): Plugin {
+  const resolvedConfig = typeof viteConfig === "function" ? null : viteConfig;
+  const plugins = (resolvedConfig?.plugins ?? []).flat();
+  const plugin = plugins.find(
+    (entry): entry is Plugin =>
+      entry !== null &&
+      typeof entry === "object" &&
+      "name" in entry &&
+      entry.name === "turq-wallet-ui-assets",
+  );
+  if (!plugin) {
+    throw new Error("Expected turq-wallet-ui-assets plugin in apps/pulse/vite.config.ts");
+  }
+  return plugin;
+}
+
+function getEmittedPulseThemeInitSource(): string {
+  const plugin = getTurqWalletUiAssetsPlugin();
+  const emitted: Array<{ fileName?: string; source?: string | Uint8Array }> = [];
+  const hook =
+    typeof plugin.generateBundle === "function"
+      ? plugin.generateBundle
+      : plugin.generateBundle?.handler;
+  expect(typeof hook).toBe("function");
+  (
+    hook as unknown as (this: {
+      emitFile: (file: { fileName?: string; source?: string | Uint8Array }) => void;
+    }) => void
+  ).call({
+    emitFile: (file) => {
+      emitted.push(file);
+    },
+  });
+  const themeAsset = emitted.find((file) => file.fileName === "theme-init.js");
+  expect(themeAsset).toBeDefined();
+  expect(typeof themeAsset?.source).toBe("string");
+  return String(themeAsset?.source ?? "");
 }
 
 describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
@@ -49,11 +90,57 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     expect(themeScriptIndex).toBeGreaterThan(metaIndex);
   });
 
-  it("applies saved light/dark theme preferences to meta[name=color-scheme] and meta[name=theme-color] via /theme-init.js", () => {
-    const runThemeInit = (
-      getItem: (key: string) => string | null,
-      initialContent = "light dark",
-    ) => {
+  it("serves and emits generated /theme-init.js from turqWalletUiAssetsPlugin", () => {
+    const expectedSource = buildThemeInitScript({ storageKey: "turq_pulse_theme" });
+    expect(getEmittedPulseThemeInitSource()).toBe(expectedSource);
+
+    const plugin = getTurqWalletUiAssetsPlugin();
+    const configureServer =
+      typeof plugin.configureServer === "function"
+        ? plugin.configureServer
+        : plugin.configureServer?.handler;
+    expect(typeof configureServer).toBe("function");
+
+    let middleware:
+      | ((
+          req: { url?: string },
+          res: { setHeader: (name: string, value: string) => void; end: (body: string) => void },
+          next: () => void,
+        ) => void)
+      | undefined;
+    (
+      configureServer as (server: { middlewares: { use: (fn: typeof middleware) => void } }) => void
+    )({
+      middlewares: {
+        use: (fn) => {
+          middleware = fn;
+        },
+      },
+    });
+    expect(middleware).toBeDefined();
+
+    const headers = new Map<string, string>();
+    let responseBody: string | undefined;
+    const next = vi.fn();
+    middleware?.(
+      { url: "/theme-init.js?v=1" },
+      {
+        setHeader: (name, value) => headers.set(name, value),
+        end: (body) => {
+          responseBody = body;
+        },
+      },
+      next,
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(headers.get("Content-Type")).toBe("application/javascript; charset=utf-8");
+    expect(responseBody).toBe(expectedSource);
+  });
+
+  it("applies saved light/dark theme preferences to meta[name=color-scheme] and meta[name=theme-color] via generated /theme-init.js with applyColorScheme parity", () => {
+    const themeInitSource = getEmittedPulseThemeInitSource();
+
+    const createFakeDom = (initialContent: string = THEME_COLOR_SCHEME_DEFAULT) => {
       let currentContent = initialContent;
       const colorSchemeMeta = {
         setAttribute: (name: string, value: string) => {
@@ -61,6 +148,7 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
             currentContent = value;
           }
         },
+        remove: () => {},
       };
       const makeThemeMeta = (media: string, content: string) => {
         const attrs = new Map<string, string>([
@@ -80,49 +168,60 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
         return el;
       };
       const themeMetas = [
-        makeThemeMeta("(prefers-color-scheme: light)", "#f5f7fa"),
-        makeThemeMeta("(prefers-color-scheme: dark)", "#000000"),
+        makeThemeMeta(LIGHT_MEDIA_QUERY, LIGHT_THEME_COLOR),
+        makeThemeMeta(DARK_MEDIA_QUERY, DARK_THEME_COLOR),
       ];
-      const fakeStorage = { getItem };
       const fakeDocument = {
         querySelector: (selector: string) =>
           selector === 'meta[name="color-scheme"]' ? colorSchemeMeta : null,
-        querySelectorAll: (selector: string) =>
-          selector === 'meta[name="theme-color"]' ? [...themeMetas] : [],
+        querySelectorAll: (selector: string) => {
+          if (selector === 'meta[name="color-scheme"]') return [colorSchemeMeta];
+          if (selector === 'meta[name="theme-color"]') return [...themeMetas];
+          return [];
+        },
       };
-
-      const executor = new Function("localStorage", "document", themeInitSource);
-      executor(fakeStorage, fakeDocument);
       return {
-        colorScheme: currentContent,
-        themeColors: themeMetas.map((el) => ({
-          media: el.attrs.get("media") ?? null,
-          content: el.attrs.get("content") ?? null,
-        })),
+        fakeDocument,
+        snapshot: () => ({
+          colorScheme: currentContent,
+          themeColors: themeMetas.map((el) => ({
+            media: el.attrs.get("media") ?? null,
+            content: el.attrs.get("content") ?? null,
+          })),
+        }),
       };
     };
 
-    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "dark" : null))).toEqual({
-      colorScheme: "dark",
-      themeColors: [
-        { media: null, content: "#000000" },
-        { media: "not all", content: "#000000" },
-      ],
-    });
-    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "light" : null))).toEqual({
-      colorScheme: "light",
-      themeColors: [
-        { media: null, content: "#f5f7fa" },
-        { media: "not all", content: "#f5f7fa" },
-      ],
-    });
-    const defaultResult = {
-      colorScheme: "light dark",
-      themeColors: [
-        { media: "(prefers-color-scheme: light)", content: "#f5f7fa" },
-        { media: "(prefers-color-scheme: dark)", content: "#000000" },
-      ],
+    const runThemeInit = (
+      getItem: (key: string) => string | null,
+      initialContent = THEME_COLOR_SCHEME_DEFAULT,
+    ) => {
+      const dom = createFakeDom(initialContent);
+      const fakeStorage = { getItem };
+      const executor = new Function("localStorage", "document", themeInitSource);
+      executor(fakeStorage, dom.fakeDocument);
+      return dom.snapshot();
     };
+
+    const runApplyColorScheme = (pref: "dark" | "light" | "system") => {
+      const dom = createFakeDom();
+      vi.stubGlobal("document", dom.fakeDocument);
+      try {
+        applyColorScheme(pref);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      return dom.snapshot();
+    };
+
+    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "dark" : null))).toEqual(
+      runApplyColorScheme("dark"),
+    );
+    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "light" : null))).toEqual(
+      runApplyColorScheme("light"),
+    );
+
+    const defaultResult = runApplyColorScheme("system");
     expect(runThemeInit(() => null)).toEqual(defaultResult);
     expect(runThemeInit(() => "system")).toEqual(defaultResult);
     expect(runThemeInit(() => "invalid")).toEqual(defaultResult);
@@ -162,15 +261,11 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     expect(PULSE_SECURITY_HEADERS["X-Frame-Options"]).toBe("DENY");
     expect(PULSE_SECURITY_HEADERS["X-Content-Type-Options"]).toBe("nosniff");
     expect(PULSE_SECURITY_HEADERS["Referrer-Policy"]).toBe("no-referrer");
-    expect(PULSE_SECURITY_HEADERS["Permissions-Policy"]).toBe(PULSE_PERMISSIONS_POLICY_VALUE);
     expect(PULSE_SECURITY_HEADERS["Permissions-Policy"]).toBe(
       "camera=(), geolocation=(), microphone=()",
     );
-    expect(PULSE_SECURITY_HEADERS["Cross-Origin-Resource-Policy"]).toBe(PULSE_CORP_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Resource-Policy"]).toBe("same-origin");
-    expect(PULSE_SECURITY_HEADERS["Strict-Transport-Security"]).toBe(PULSE_HSTS_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Strict-Transport-Security"]).toBe("max-age=300");
-    expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).toBe(PULSE_COOP_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).toBe("same-origin-allow-popups");
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).not.toBe("same-origin");
   });

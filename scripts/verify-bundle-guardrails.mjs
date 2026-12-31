@@ -68,16 +68,20 @@ function findForbiddenDeps(content) {
   return hits;
 }
 
-function collectStaticEsmGraph(entryFile, seen = new Set()) {
+export function collectStaticEsmGraph(entryFile, seen = new Set(), missing = new Set()) {
   const abs = path.resolve(entryFile);
-  if (seen.has(abs) || !fs.existsSync(abs)) return seen;
+  if (seen.has(abs) || missing.has(abs)) return { files: seen, missing };
+  if (!fs.existsSync(abs)) {
+    missing.add(abs);
+    return { files: seen, missing };
+  }
   seen.add(abs);
   const content = fs.readFileSync(abs, "utf8");
   const importRe = /(?:^|[\s;{}])import\s*(?:[^"';]*from\s*)?["'](\.[^"']+\.js)["']/g;
   for (const match of content.matchAll(importRe)) {
-    collectStaticEsmGraph(path.resolve(path.dirname(abs), match[1]), seen);
+    collectStaticEsmGraph(path.resolve(path.dirname(abs), match[1]), seen, missing);
   }
-  return seen;
+  return { files: seen, missing };
 }
 
 const WEB_STARTUP_ROUTES = [
@@ -98,7 +102,7 @@ const WEB_STARTUP_ROUTES = [
   },
 ];
 
-function collectWebStartupScriptNames(webRoot, routeSpec, errors) {
+function collectWebStartupScriptNames(webRoot, routeSpec, errors, repoRoot = REPO_ROOT) {
   const htmlPath = path.join(webRoot, routeSpec.htmlRel);
   if (fs.existsSync(htmlPath)) {
     const html = fs.readFileSync(htmlPath, "utf8");
@@ -115,7 +119,7 @@ function collectWebStartupScriptNames(webRoot, routeSpec, errors) {
   const clientManifestPath = path.join(webRoot, routeSpec.clientManifestRel);
   if (!fs.existsSync(buildManifestPath) || !fs.existsSync(clientManifestPath)) {
     errors.push(
-      `[web] ${routeSpec.route} Missing production build artifacts: ${path.relative(REPO_ROOT, htmlPath)} (and dynamic fallback manifest ${routeSpec.clientManifestRel})`,
+      `[web] ${routeSpec.route} Missing production build artifacts: ${path.relative(repoRoot, htmlPath)} (and dynamic fallback manifest ${routeSpec.clientManifestRel})`,
     );
     return [];
   }
@@ -155,22 +159,29 @@ function collectWebStartupScriptNames(webRoot, routeSpec, errors) {
   return scriptNames;
 }
 
-function verifyWeb(errors) {
-  const webRoot = path.join(REPO_ROOT, "apps/web");
+export function verifyWeb(errors, repoRoot = REPO_ROOT) {
+  const webRoot = path.join(repoRoot, "apps/web");
   const chunksDir = path.join(webRoot, ".next/static/chunks");
 
   let verifiedAnyRoute = false;
   for (const routeSpec of WEB_STARTUP_ROUTES) {
-    const scriptNames = collectWebStartupScriptNames(webRoot, routeSpec, errors);
+    const scriptNames = collectWebStartupScriptNames(webRoot, routeSpec, errors, repoRoot);
     if (scriptNames.length === 0) {
       continue;
     }
     verifiedAnyRoute = true;
 
     let totalBytes = 0;
+    let measuredChunks = 0;
     for (const name of scriptNames) {
       const filePath = path.join(chunksDir, name);
-      if (!fs.existsSync(filePath)) continue;
+      if (!fs.existsSync(filePath)) {
+        errors.push(
+          `[web] ${routeSpec.route} missing startup chunk: ${path.relative(repoRoot, filePath)}`,
+        );
+        continue;
+      }
+      measuredChunks += 1;
       const size = fs.statSync(filePath).size;
       totalBytes += size;
       const content = fs.readFileSync(filePath, "utf8");
@@ -181,6 +192,12 @@ function verifyWeb(errors) {
       }
     }
 
+    if (measuredChunks === 0 || totalBytes === 0) {
+      errors.push(
+        `[web] ${routeSpec.route} measured ${measuredChunks} startup chunk(s) (${formatKb(totalBytes)}) — expected non-empty startup JS`,
+      );
+    }
+
     if (totalBytes > BUDGETS.webStartupMaxBytes) {
       errors.push(
         `[web] ${routeSpec.route} startup JS size ${formatKb(totalBytes)} exceeds budget ${formatKb(BUDGETS.webStartupMaxBytes)}`,
@@ -188,7 +205,7 @@ function verifyWeb(errors) {
     }
 
     console.log(
-      `[web] ${routeSpec.route}: ${scriptNames.length} startup chunks, total ${formatKb(totalBytes)} (budget ${formatKb(BUDGETS.webStartupMaxBytes)})`,
+      `[web] ${routeSpec.route}: ${measuredChunks}/${scriptNames.length} startup chunks, total ${formatKb(totalBytes)} (budget ${formatKb(BUDGETS.webStartupMaxBytes)})`,
     );
   }
 
@@ -196,10 +213,12 @@ function verifyWeb(errors) {
     return;
   }
 
-  const cssFiles = fs
-    .readdirSync(chunksDir)
-    .filter((name) => name.endsWith(".css"))
-    .map((name) => fs.statSync(path.join(chunksDir, name)).size);
+  const cssFiles = fs.existsSync(chunksDir)
+    ? fs
+        .readdirSync(chunksDir)
+        .filter((name) => name.endsWith(".css"))
+        .map((name) => fs.statSync(path.join(chunksDir, name)).size)
+    : [];
   if (cssFiles.length === 0 || cssFiles.every((size) => size === 0)) {
     errors.push(
       "[web] Missing non-empty CSS bundle in .next/static/chunks (check sideEffects CSS rules)",
@@ -207,19 +226,22 @@ function verifyWeb(errors) {
   }
 }
 
-function verifyExtension(errors) {
-  const outDir = path.join(REPO_ROOT, "apps/extension/.output/chrome-mv3");
+export function verifyExtension(errors, repoRoot = REPO_ROOT) {
+  const outDir = path.join(repoRoot, "apps/extension/.output/chrome-mv3");
   const bgPath = path.join(outDir, "background.js");
   const chunksDir = path.join(outDir, "chunks");
 
   if (!fs.existsSync(bgPath)) {
     errors.push(
-      `[extension] Missing production build artifact: ${path.relative(REPO_ROOT, bgPath)}`,
+      `[extension] Missing production build artifact: ${path.relative(repoRoot, bgPath)}`,
     );
     return;
   }
 
   const bgSize = fs.statSync(bgPath).size;
+  if (bgSize === 0) {
+    errors.push("[extension] background.js is empty (0 bytes)");
+  }
   const bgContent = fs.readFileSync(bgPath, "utf8");
   for (const hit of findForbiddenDeps(bgContent)) {
     errors.push(
@@ -241,9 +263,19 @@ function verifyExtension(errors) {
     }
     const html = fs.readFileSync(htmlPath, "utf8");
     const entrySrcs = [...html.matchAll(/src="([^"]+\.js)"/g)].map((m) => m[1]);
+    if (entrySrcs.length === 0) {
+      errors.push(`[extension] No startup JS script found in ${page}`);
+      continue;
+    }
     const pageFiles = new Set();
+    const missingFiles = new Set();
     for (const src of entrySrcs) {
-      collectStaticEsmGraph(path.join(outDir, src.replace(/^\//, "")), pageFiles);
+      collectStaticEsmGraph(path.join(outDir, src.replace(/^\//, "")), pageFiles, missingFiles);
+    }
+    for (const missingPath of missingFiles) {
+      errors.push(
+        `[extension] ${page} missing startup chunk: ${path.relative(repoRoot, missingPath)}`,
+      );
     }
 
     let totalBytes = 0;
@@ -257,6 +289,12 @@ function verifyExtension(errors) {
           `[extension] ${page} startup chunk ${path.basename(filePath)} contains forbidden dependency ${hit.dep} (matched: ${hit.matched.join(", ")})`,
         );
       }
+    }
+
+    if (pageFiles.size === 0 || totalBytes === 0) {
+      errors.push(
+        `[extension] ${page} measured ${pageFiles.size} startup chunk(s) (${formatKb(totalBytes)}) — expected non-empty startup JS`,
+      );
     }
 
     if (totalBytes > BUDGETS.extensionPageStartupMaxBytes) {
@@ -303,12 +341,12 @@ function verifyExtension(errors) {
   );
 }
 
-function verifyPulse(errors) {
-  const distDir = path.join(REPO_ROOT, "apps/pulse/dist");
+export function verifyPulse(errors, repoRoot = REPO_ROOT) {
+  const distDir = path.join(repoRoot, "apps/pulse/dist");
   const htmlPath = path.join(distDir, "index.html");
 
   if (!fs.existsSync(htmlPath)) {
-    errors.push(`[pulse] Missing production build artifact: ${path.relative(REPO_ROOT, htmlPath)}`);
+    errors.push(`[pulse] Missing production build artifact: ${path.relative(repoRoot, htmlPath)}`);
     return;
   }
 
@@ -320,8 +358,12 @@ function verifyPulse(errors) {
   }
 
   const startupFiles = new Set();
+  const missingFiles = new Set();
   for (const src of entrySrcs) {
-    collectStaticEsmGraph(path.join(distDir, src.replace(/^\//, "")), startupFiles);
+    collectStaticEsmGraph(path.join(distDir, src.replace(/^\//, "")), startupFiles, missingFiles);
+  }
+  for (const missingPath of missingFiles) {
+    errors.push(`[pulse] Missing startup chunk: ${path.relative(repoRoot, missingPath)}`);
   }
 
   let totalBytes = 0;
@@ -334,6 +376,12 @@ function verifyPulse(errors) {
         `[pulse] Startup chunk ${path.basename(filePath)} contains forbidden dependency ${hit.dep} (matched: ${hit.matched.join(", ")})`,
       );
     }
+  }
+
+  if (startupFiles.size === 0 || totalBytes === 0) {
+    errors.push(
+      `[pulse] Measured ${startupFiles.size} startup chunk(s) (${formatKb(totalBytes)}) — expected non-empty startup JS`,
+    );
   }
 
   if (totalBytes > BUDGETS.pulseStartupMaxBytes) {
@@ -370,24 +418,33 @@ function parseTarget(argv) {
   return "all";
 }
 
-const target = parseTarget(process.argv.slice(2));
-const validTargets = new Set(["web", "extension", "pulse", "all"]);
-if (!validTargets.has(target)) {
-  console.error(`Invalid --target "${target}". Expected one of: web, extension, pulse, all`);
-  process.exit(1);
-}
-
-const errors = [];
-if (target === "web" || target === "all") verifyWeb(errors);
-if (target === "extension" || target === "all") verifyExtension(errors);
-if (target === "pulse" || target === "all") verifyPulse(errors);
-
-if (errors.length > 0) {
-  console.error("\nBundle guardrail check FAILED:");
-  for (const err of errors) {
-    console.error(`  - ${err}`);
+function main(argv = process.argv.slice(2)) {
+  const target = parseTarget(argv);
+  const validTargets = new Set(["web", "extension", "pulse", "all"]);
+  if (!validTargets.has(target)) {
+    console.error(`Invalid --target "${target}". Expected one of: web, extension, pulse, all`);
+    return 1;
   }
-  process.exit(1);
+
+  const errors = [];
+  if (target === "web" || target === "all") verifyWeb(errors);
+  if (target === "extension" || target === "all") verifyExtension(errors);
+  if (target === "pulse" || target === "all") verifyPulse(errors);
+
+  if (errors.length > 0) {
+    console.error("\nBundle guardrail check FAILED:");
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    return 1;
+  }
+
+  console.log(`\nBundle guardrail check PASSED for target: ${target}`);
+  return 0;
 }
 
-console.log(`\nBundle guardrail check PASSED for target: ${target}`);
+const isDirectExecution = process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
+
+if (isDirectExecution) {
+  process.exitCode = main();
+}

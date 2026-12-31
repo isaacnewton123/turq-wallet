@@ -35,11 +35,29 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
     await screen.getByText("Advanced export", { exact: false }).tap();
 
     await expect(screen.getByTestId("audit-exposure-tier")).toContainText("Recommend upgrading");
+    await expect(screen.getByTestId("audit-recommended-action")).not.toContainText("CRITICAL:");
+    await expect(screen.getByTestId("audit-recommended-action")).not.toContainText("Ed25519");
     await expect(screen.getByTestId("audit-tech-details")).toContainText("EXPOSED_ACTIVE_ED25519");
+    await expect(screen.getByTestId("audit-tech-details")).toContainText("CLAWBACK_ENABLED");
     await expect(screen.getByTestId("audit-asset-CORP")).toContainText("Clawback enabled");
+    await expect(screen.getByTestId("audit-asset-CORP")).not.toContainText("CLAWBACK_ENABLED");
+    await expect(screen.getByTestId("copy-unsigned-transfer-button")).toContainText(
+      "Copy unsigned transfer",
+    );
+    const stellarLabLink = screen.getByTestId("open-stellar-lab-link");
+    await expect(stellarLabLink).toContainText("Open Stellar Lab");
+    await expect(stellarLabLink).toHaveAttribute("target", "_blank");
+    await expect(stellarLabLink).toHaveAttribute("rel", "noopener noreferrer");
     await expect(screen.getByTestId("migration-unsigned-xdr")).not.toBeEmpty();
     await expect(screen.getByTestId("migration-cli-command")).toContainText(
       "stellar contract invoke",
+    );
+
+    // Clearing amount shows inline validation error without false empty-funds fallback
+    await screen.getByLabel("2. Amount to move to your Turq wallet").fill("");
+    await expect(screen.getByText("Enter an amount to move.")).toBeVisible();
+    await expect(screen.getByTestId("migration-wizard")).not.toContainText(
+      "No funds above the minimum",
     );
   });
 });

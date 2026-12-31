@@ -18,12 +18,13 @@ import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { ApprovalReviewShell, useApprovalSimulation } from "./approval-review-shell";
 import { BrandLogo } from "./brand-logo";
-import { ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
+import { ReviewInlineGateCard, ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
 import {
   extractBundledActionsFromTransaction,
   summarizeContractAction,
   summarizeSorobanTransaction,
 } from "./soroban-auth-review";
+import { TechDetailsList, TechDetailsRow } from "./tech-details";
 import { ThemeToggle } from "./theme-toggle";
 
 interface FullReviewScaffoldProps {
@@ -222,6 +223,46 @@ export function FullReviewScaffold({
         </footer>
       )}
     </div>
+  );
+}
+
+export interface FullReviewGateScaffoldProps {
+  status: "loading" | "no_vault" | "locked" | "unlocked";
+  headerLabel: string;
+  noVaultSubtitle: string;
+  lockedSubtitle: string;
+  noVaultTitle?: string;
+  loadingTitle?: string;
+  lockedTitle?: string;
+  loadingText?: string;
+  compact?: boolean;
+}
+
+export function FullReviewGateScaffold({
+  status,
+  headerLabel,
+  noVaultSubtitle,
+  lockedSubtitle,
+  noVaultTitle = "Set up your wallet first",
+  loadingTitle = "Loading request…",
+  lockedTitle = "Unlock your wallet",
+  loadingText,
+  compact,
+}: FullReviewGateScaffoldProps) {
+  const title =
+    status === "no_vault" ? noVaultTitle : status === "loading" ? loadingTitle : lockedTitle;
+  const subtitle =
+    status === "no_vault" ? noVaultSubtitle : status === "loading" ? undefined : lockedSubtitle;
+
+  return (
+    <FullReviewScaffold
+      headerLabel={headerLabel}
+      title={title}
+      subtitle={subtitle}
+      compact={compact}
+    >
+      <ReviewInlineGateCard status={status} embedded loadingText={loadingText} compact={compact} />
+    </FullReviewScaffold>
   );
 }
 
@@ -456,30 +497,28 @@ function FullTxApprovalInner({
         label: "View technical details",
         testId: "full-approval-tech-details",
         content: (
-          <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
-            <div className="min-w-0">
-              <span className="text-muted">Contract</span>
-              <p className="mt-0.5 break-all font-mono text-ink" translate="no">
-                {target.contractId}
-              </p>
-            </div>
-            <div className="min-w-0">
-              <span className="text-muted">Method</span>
-              <p className="mt-0.5 break-all font-mono text-primary">{target.method}</p>
-            </div>
-            <div className="min-w-0">
-              <span className="text-muted">Verification</span>
-              <p className="mt-0.5 font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</p>
-            </div>
-            <div className="min-w-0">
-              <span className="text-muted">Sponsored resource fee</span>
-              <p className="mt-0.5 font-mono tabular-nums text-ink">
-                {simResult
+          <TechDetailsList layout="grid">
+            <TechDetailsRow label="Contract" value={target.contractId} code breakAll />
+            <TechDetailsRow
+              label="Method"
+              value={target.method}
+              code
+              breakAll
+              valueClassName="text-primary"
+            />
+            <TechDetailsRow label="Verification" value="CAP-0087, ML-DSA-65 (3,309 B)" code />
+            <TechDetailsRow
+              label="Sponsored resource fee"
+              value={
+                simResult
                   ? `${services.stroops.formatStroopsToUnits7(simResult.minResourceFeeStroops)} XLM`
-                  : "Metered on confirmation"}
-              </p>
-            </div>
-          </div>
+                  : "Metered on confirmation"
+              }
+              mono
+              translateNo={Boolean(simResult)}
+              valueClassName="tabular-nums text-ink"
+            />
+          </TechDetailsList>
         ),
       }}
     />

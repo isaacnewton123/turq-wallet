@@ -46,6 +46,15 @@ pub struct AssetFlags {
     pub auth_immutable: bool,
 }
 
+/// Structured blocker code paired with a plain-language explanation for wallet clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockingReasonDetail {
+    /// Machine-readable blocker code (e.g. `"TRUSTLINE_FROZEN"`).
+    pub code: String,
+    /// Plain-language explanation of the restriction for end users.
+    pub message: String,
+}
+
 /// Per-asset balance and migration readiness summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AssetAuditEntry {
@@ -65,8 +74,11 @@ pub struct AssetAuditEntry {
     pub flags: AssetFlags,
     /// Whether the account's trustline is currently authorized.
     pub trustline_authorized: bool,
-    /// Human-readable blockers preventing immediate full migration.
+    /// Machine-readable blockers preventing immediate full migration.
     pub blocking_reasons: Vec<String>,
+    /// Plain-language descriptions paired with each machine-readable blocker code.
+    #[serde(default)]
+    pub blocking_reason_details: Vec<BlockingReasonDetail>,
 }
 
 /// Complete quantum exposure and migration report for a classic `G...` account.
@@ -98,6 +110,9 @@ pub struct ClassicAuditReport {
     pub assets: Vec<AssetAuditEntry>,
     /// Recommended next step for migration.
     pub recommended_action: String,
+    /// Plain-language summary of the recommended next step for wallet users.
+    #[serde(default)]
+    pub recommended_action_plain: String,
 }
 
 /// Classifies the quantum exposure tier for a classic Stellar account.

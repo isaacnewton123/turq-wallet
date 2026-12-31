@@ -307,36 +307,37 @@ export function SendSignView() {
           </search>
 
           {filteredTokens.length > 0 ? (
-            <div className="divide-y divide-hairline">
+            <ul className="m-0 list-none divide-y divide-hairline p-0">
               {filteredTokens.map((entry) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <button
-                    key={entry.sac_address}
-                    type="button"
-                    data-testid={`select-token-${entry.sac_address}`}
-                    onClick={() => handleSelectKnownToken(entry.sac_address)}
-                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
-                        {meta.symbol.slice(0, 4)}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="truncate text-xs text-muted">{meta.symbol}</p>
+                  <li key={entry.sac_address}>
+                    <button
+                      type="button"
+                      data-testid={`select-token-${entry.sac_address}`}
+                      onClick={() => handleSelectKnownToken(entry.sac_address)}
+                      className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container">
+                          {meta.symbol.slice(0, 4)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
+                          <p className="truncate text-xs text-muted">{meta.symbol}</p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
-                      <span className="text-sm font-semibold tabular-nums text-ink">
-                        {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
-                    </div>
-                  </button>
+                      <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
+                        <span className="text-sm font-semibold tabular-nums text-ink">
+                          {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                      </div>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           ) : searchMatchesCustomCAddress ? (
             <button
               type="button"
@@ -417,41 +418,44 @@ export function SendSignView() {
             </button>
           </div>
 
-          {hasZeroKnownBalance && (
-            <div
-              role="status"
-              data-testid="send-zero-balance-guard"
-              className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-semibold text-ink">
-                  {isNativeXlm
-                    ? "Your XLM balance is 0"
-                    : `No ${selectedMeta.symbol} available to send`}
-                </p>
-                <p className="leading-relaxed text-muted">
-                  {isNativeXlm
-                    ? "Add free test XLM before sending a transfer."
-                    : `Receive ${selectedMeta.symbol} first or choose another token.`}
-                </p>
-              </div>
-              {isNativeXlm && (
-                <button
-                  type="button"
-                  data-testid="send-faucet-btn"
-                  onClick={() => void handleFundFromFaucet()}
-                  disabled={faucetBusy}
-                  className={fluidButtonClassName(
-                    "md",
-                    "shrink-0 gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
-                  )}
-                >
-                  <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{faucetBusy ? "Adding test XLM…" : "Get free test XLM"}</span>
-                </button>
-              )}
-            </div>
-          )}
+          <StatusMessage
+            politeness="polite"
+            data-testid={hasZeroKnownBalance ? "send-zero-balance-guard" : undefined}
+            restoreFocusTo={() => (recipient.trim() ? amountRef.current : recipientRef.current)}
+            className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+          >
+            {hasZeroKnownBalance ? (
+              <>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-ink">
+                    {isNativeXlm
+                      ? "Your XLM balance is 0"
+                      : `No ${selectedMeta.symbol} available to send`}
+                  </p>
+                  <p className="leading-relaxed text-muted">
+                    {isNativeXlm
+                      ? "Add free test XLM before sending a transfer."
+                      : `Receive ${selectedMeta.symbol} first or choose another token.`}
+                  </p>
+                </div>
+                {isNativeXlm && (
+                  <button
+                    type="button"
+                    data-testid="send-faucet-btn"
+                    onClick={() => void handleFundFromFaucet()}
+                    aria-disabled={faucetBusy}
+                    className={fluidButtonClassName(
+                      "md",
+                      "shrink-0 gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+                    )}
+                  >
+                    <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{faucetBusy ? "Adding test XLM…" : "Get free test XLM"}</span>
+                  </button>
+                )}
+              </>
+            ) : null}
+          </StatusMessage>
 
           <form
             onSubmit={(e) => void handleTransferSubmit(e)}

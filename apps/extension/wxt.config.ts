@@ -5,6 +5,7 @@ import {
   FONT_ASSETS,
   resolveWalletUiAssetPath,
 } from "@turq/wallet-ui/asset-manifest";
+import { THEME_STORAGE_KEY, buildThemeInitScript } from "@turq/wallet-ui/theme-bootstrap";
 import { defineConfig } from "wxt";
 
 const WALLET_CORE_WASM_PATH = path.resolve(
@@ -51,6 +52,13 @@ export default defineConfig({
         {
           absoluteSrc: WALLET_CORE_WASM_PATH,
           relativeDest: "wasm/turq_crypto_bg.wasm",
+        },
+        {
+          relativeDest: "theme-init.js",
+          contents: buildThemeInitScript({
+            storageKey: THEME_STORAGE_KEY,
+            includeExtensionStorage: true,
+          }),
         },
         ...WALLET_UI_PUBLIC_ASSETS,
       );
