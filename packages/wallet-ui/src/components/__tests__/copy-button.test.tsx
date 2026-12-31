@@ -8,60 +8,25 @@ import {
   CopyButton,
   PlatformAdapterProvider,
   type ClassicAuditReport,
-  type PlatformAdapter,
 } from "../../index";
-import { findElement, findElements, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
+import { findElement, findElements } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const CLASSIC_G = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
-function makeAdapter(overrides?: {
-  searchParams?: URLSearchParams;
-  auditReport?: ClassicAuditReport;
-}): PlatformAdapter {
-  const { auditReport } = overrides ?? {};
-  return createMockPlatformAdapter({
-    navigation: {
-      pathname: "/audit",
-      searchParams: overrides?.searchParams,
-      fullPath: "/audit",
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    services: {
-      api: auditReport ? { auditClassicAccount: vi.fn(async () => auditReport) } : undefined,
-      loadStellarXdr: auditReport
-        ? vi.fn(async () => ({
-            ...realStellarXdr,
-            buildClassicMigrationXdrAndCli: vi.fn(() => ({
-              unsignedXdrB64: "AAAA_UNSIGNED_MIGRATION_XDR",
-              cliCommand: "stellar tx sign --network testnet AAAA_UNSIGNED_MIGRATION_XDR",
-            })),
-          }))
-        : undefined,
-    },
-  });
-}
-
 describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
-  let dom: FakeDomEnv;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    dom = setupFakeDom();
+    dom = createFakeDomMount({ createRoot, act });
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+    await dom.cleanup();
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -78,8 +43,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
     const onCopyError = vi.fn();
 
     await act(async () => {
-      root = createRoot(dom.container as unknown as Element);
-      root.render(
+      dom.root.render(
         React.createElement(CopyButton, {
           text: WALLET_C,
           "data-testid": "test-copy-btn",
@@ -147,11 +111,10 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
     const announceNotice = vi.fn();
 
     await act(async () => {
-      root = createRoot(dom.container as unknown as Element);
-      root.render(
+      dom.root.render(
         React.createElement(
           PlatformAdapterProvider,
-          { adapter: makeAdapter() },
+          { adapter: createMockPlatformAdapter() },
           React.createElement(
             WalletTestProvider,
             { value: createWalletTestSlices({ announceNotice }) },
@@ -233,14 +196,26 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
     };
 
     const announceNotice = vi.fn();
-    const adapter = makeAdapter({
-      searchParams: new URLSearchParams(`g=${CLASSIC_G}`),
-      auditReport,
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/audit",
+        searchParams: new URLSearchParams(`g=${CLASSIC_G}`),
+        fullPath: "/audit",
+      },
+      services: {
+        api: { auditClassicAccount: vi.fn(async () => auditReport) },
+        loadStellarXdr: vi.fn(async () => ({
+          ...realStellarXdr,
+          buildClassicMigrationXdrAndCli: vi.fn(() => ({
+            unsignedXdrB64: "AAAA_UNSIGNED_MIGRATION_XDR",
+            cliCommand: "stellar tx sign --network testnet AAAA_UNSIGNED_MIGRATION_XDR",
+          })),
+        })),
+      },
     });
 
     await act(async () => {
-      root = createRoot(dom.container as unknown as Element);
-      root.render(
+      dom.root.render(
         React.createElement(
           PlatformAdapterProvider,
           { adapter },

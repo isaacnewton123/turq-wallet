@@ -131,6 +131,21 @@ export function friendlyAssetMeta(
   return { symbol, name: token };
 }
 
+const KNOWN_CONTRACT_ADDRESSES = new Set<string>([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET]);
+
+/**
+ * Returns a consumer-friendly label for known token/app contracts (e.g. "Stellar Lumens (XLM)")
+ * backed by `friendlyAssetMeta`, or `null` for unrecognized addresses.
+ */
+export function friendlyKnownContractLabel(contractAddress: string): string | null {
+  const trimmed = contractAddress.trim();
+  if (!KNOWN_CONTRACT_ADDRESSES.has(trimmed)) {
+    return null;
+  }
+  const meta = friendlyAssetMeta(trimmed);
+  return `${meta.name} (${meta.symbol})`;
+}
+
 /** Translates protocol approval states into plain consumer labels. */
 export function friendlyApprovalStatus(status: ApprovalStatus): string {
   switch (status) {
@@ -185,7 +200,7 @@ export function friendlyRiskMeta(flag: RiskFlag): { title: string; description: 
       return {
         title: "Signing key rotation",
         description:
-          "This permanently replaces the ML-DSA-65 key controlling your account. Your previous signing key will immediately stop working.",
+          "This permanently replaces the signing key controlling your wallet. Your previous signing key will immediately stop working.",
       };
   }
 }

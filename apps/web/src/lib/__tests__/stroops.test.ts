@@ -88,7 +88,8 @@ describe("integer stroop math and StrKey helpers", () => {
     expect(friendlyRiskMeta("REGULATED_ASSET_FLAG").title).toContain("compliance");
     expect(friendlyRiskMeta("SIGNER_ROTATION").title).toContain("Signing key rotation");
     expect(friendlyRiskMeta("SIGNER_ROTATION").description).toContain(
-      "permanently replaces the ML-DSA-65 key",
+      "permanently replaces the signing key",
     );
+    expect(friendlyRiskMeta("SIGNER_ROTATION").description).not.toContain("ML-DSA-65");
   });
 });

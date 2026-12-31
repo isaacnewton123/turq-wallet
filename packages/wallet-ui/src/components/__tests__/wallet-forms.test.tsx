@@ -30,8 +30,6 @@ import {
   validateAgentPolicy,
   type PairingSessionPublic,
   type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
 } from "../../index";
 import { AgentSetupCard } from "../agent-setup-card";
 import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../../primitives";
@@ -40,70 +38,32 @@ import {
   FakeEvent,
   findElement,
   findElements,
+  setCheckboxChecked,
   setInputValue,
-  setupFakeDom,
-  type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
-function makeAdapter(overrides?: {
-  api?: Partial<PlatformApiClient>;
-  cryptoWorker?: Partial<PlatformCryptoWorker>;
-  extension?: PlatformAdapter["extension"];
-  searchParams?: URLSearchParams;
-  params?: Record<string, string | undefined>;
-}): PlatformAdapter {
-  return createMockPlatformAdapter({
-    navigation: {
-      searchParams: overrides?.searchParams,
-      params: overrides?.params,
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    extension: overrides?.extension,
-    services: {
-      api: overrides?.api,
-      isApiError: (err): err is { message: string; status: number; code?: string } => {
-        void err;
-        return false;
-      },
-      cryptoWorker: overrides?.cryptoWorker,
-      runtime: {
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-    },
-  });
-}
-
 describe("Wallet form hardening", () => {
-  let dom: FakeDomEnv;
+  let dom: FakeDomMountEnv<Root>;
   let container: FakeElement;
-  let root: Root | null = null;
 
   beforeEach(() => {
-    dom = setupFakeDom();
+    dom = createFakeDomMount({ createRoot, act });
     container = dom.container;
   });
 
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+  afterEach(async () => {
+    await dom.cleanup();
   });
 
   const mount = (node: React.ReactNode) => {
-    root = createRoot(container as unknown as Element);
     act(() => {
-      root?.render(node);
+      dom.root.render(node);
     });
   };
 
@@ -197,7 +157,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("UnlockScreen uses PasswordInput, keeps empty submit enabled, and shows inline error with focus routing", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({ status: "locked" });
 
     mount(
@@ -242,7 +202,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("ReviewInlineGateCard renders PasswordInput and ReviewTwoButtonFooter supports confirmForm", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({ status: "locked" });
 
     const gateHtml = renderToStaticMarkup(
@@ -289,7 +249,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("ReviewCard renders h1 by default and h2 when headingLevel='h2' is passed", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
 
     const defaultHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
@@ -324,7 +284,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("FullReviewScaffold with nested ReviewInlineGateCard renders one h1 and one h2 in locked and no_vault states", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
 
     const lockedWallet = createWalletTestSlices({ status: "locked", identity: null });
     const lockedHtml = renderToStaticMarkup(
@@ -360,7 +320,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
 
     const noVaultWallet = createWalletTestSlices({ status: "no_vault", identity: null });
     const noVaultHtml = renderToStaticMarkup(
@@ -447,7 +407,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
@@ -499,7 +459,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio Step 3 submits via form and validates backup checkbox", async () => {
-    const adapter = makeAdapter({
+    const adapter = createMockPlatformAdapter({
       extension: {
         onboardingDraft: {
           read: vi.fn(async () => ({
@@ -559,7 +519,7 @@ describe("Wallet form hardening", () => {
 
   it("SettingsView wraps spending limit in a form, uses PasswordInput for reveal, and sets URL hints", async () => {
     const requestTxApproval = vi.fn(async () => null);
-    const adapter = makeAdapter({
+    const adapter = createMockPlatformAdapter({
       extension: {
         endpoints: {
           defaults: {
@@ -700,7 +660,9 @@ describe("Wallet form hardening", () => {
       throw new Error("Incorrect password.");
     });
     const announceNotice = vi.fn();
-    const adapter = makeAdapter({ cryptoWorker: { exportMnemonic } });
+    const adapter = createMockPlatformAdapter({
+      services: { cryptoWorker: { exportMnemonic } },
+    });
     const wallet = createWalletTestSlices({ announceNotice });
 
     mount(
@@ -777,7 +739,7 @@ describe("Wallet form hardening", () => {
       }),
     );
     const refreshHealth = vi.fn(async () => null);
-    const adapter = makeAdapter({
+    const adapter = createMockPlatformAdapter({
       extension: {
         endpoints: {
           defaults: {
@@ -942,11 +904,13 @@ describe("Wallet form hardening", () => {
       },
     }));
 
-    const adapter = makeAdapter({
-      params: { pairingId: "pair_123" },
-      api: {
-        getPairingSession: vi.fn(async () => pairingSession),
-        approvePairing,
+    const adapter = createMockPlatformAdapter({
+      navigation: { params: { pairingId: "pair_123" } },
+      services: {
+        api: {
+          getPairingSession: vi.fn(async () => pairingSession),
+          approvePairing,
+        },
       },
     });
     const wallet = createWalletTestSlices();
@@ -1014,39 +978,41 @@ describe("Wallet form hardening", () => {
     (window as unknown as { open: typeof openSpy }).open = openSpy;
 
     try {
-      const adapter = makeAdapter({
-        api: {
-          listDapps: vi.fn(async () => [
-            {
-              id: "turq-pulse",
-              name: "TurqPulse",
-              category: "defi" as const,
-              tagline: "Save XLM and USDC in a quantum-resistant savings vault.",
-              technical_details:
-                "SEP-41 savings vault smart contract on Stellar Protocol 30 (CAP-0087).",
-              network: "stellar:testnet",
-              contract_id: "CPULSE",
-              live_on_testnet: true,
-              verified: true,
-              explorer_url: "https://stellar.expert/explorer/testnet/contract/CPULSE",
-              app_url: "https://pulse.turqwallet.xyz",
-              methods: [],
-            },
-            {
-              id: "soroswap",
-              name: "Soroswap",
-              category: "defi" as const,
-              tagline: "Swap tokens and provide liquidity on Stellar.",
-              technical_details: "Automated market maker (AMM) on Soroban.",
-              network: "stellar:testnet",
-              contract_id: null,
-              live_on_testnet: false,
-              verified: true,
-              explorer_url: "https://soroswap.finance",
-              app_url: "https://soroswap.finance",
-              methods: [],
-            },
-          ]),
+      const adapter = createMockPlatformAdapter({
+        services: {
+          api: {
+            listDapps: vi.fn(async () => [
+              {
+                id: "turq-pulse",
+                name: "TurqPulse",
+                category: "defi" as const,
+                tagline: "Save XLM and USDC in a quantum-resistant savings vault.",
+                technical_details:
+                  "SEP-41 savings vault smart contract on Stellar Protocol 30 (CAP-0087).",
+                network: "stellar:testnet",
+                contract_id: "CPULSE",
+                live_on_testnet: true,
+                verified: true,
+                explorer_url: "https://stellar.expert/explorer/testnet/contract/CPULSE",
+                app_url: "https://pulse.turqwallet.xyz",
+                methods: [],
+              },
+              {
+                id: "soroswap",
+                name: "Soroswap",
+                category: "defi" as const,
+                tagline: "Swap tokens and provide liquidity on Stellar.",
+                technical_details: "Automated market maker (AMM) on Soroban.",
+                network: "stellar:testnet",
+                contract_id: null,
+                live_on_testnet: false,
+                verified: true,
+                explorer_url: "https://soroswap.finance",
+                app_url: "https://soroswap.finance",
+                methods: [],
+              },
+            ]),
+          },
         },
       });
       const wallet = createWalletTestSlices();
@@ -1220,7 +1186,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("SendSignView sets name, autoCapitalize, spellCheck, and enterKeyHint on search and address inputs", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices();
 
     const selectHtml = renderToStaticMarkup(
@@ -1241,8 +1207,8 @@ describe("Wallet form hardening", () => {
     expect(selectHtml).toContain('autoCorrect="off"');
     expect(selectHtml).toContain('enterKeyHint="search"');
 
-    const adapterWithAsset = makeAdapter({
-      searchParams: new URLSearchParams(`asset=${WALLET_C}`),
+    const adapterWithAsset = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`asset=${WALLET_C}`) },
     });
     const formHtml = renderToStaticMarkup(
       React.createElement(
@@ -1277,7 +1243,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio restore textarea applies non-prose defaults, autoComplete=off, and name", async () => {
-    const adapter = makeAdapter({
+    const adapter = createMockPlatformAdapter({
       extension: {
         onboardingDraft: {
           read: vi.fn(async () => ({
@@ -1322,7 +1288,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("AuditView applies non-prose defaults, name, enterKeyHint=search, and required while preserving FormField errors", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices();
 
     mount(
@@ -1359,8 +1325,8 @@ describe("Wallet form hardening", () => {
   });
 
   it("AgentsView applies non-prose defaults, name, and enterKeyHint to pairing, budget, and restriction inputs while keeping assistant name prose", async () => {
-    const adapter = makeAdapter({
-      searchParams: new URLSearchParams("tab=new"),
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams("tab=new") },
       extension: {},
     });
     const wallet = createWalletTestSlices();
@@ -1452,24 +1418,26 @@ describe("Wallet form hardening", () => {
 
   it("AuditView validates #migrate-amount-units inline for empty, unparseable, zero, and over-balance amounts", async () => {
     const testG = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-    const adapter = makeAdapter({
-      searchParams: new URLSearchParams(`g=${testG}`),
-      api: {
-        auditClassicAccount: vi.fn(async () => ({
-          g_address: testG,
-          network: "testnet",
-          exposure_tier: "EXPOSED_ACTIVE_ED25519" as const,
-          quantum_vulnerable: true,
-          master_key_weight: 1,
-          thresholds: { low: 0, med: 0, high: 0 },
-          ed25519_signers_count: 1,
-          outbound_tx_count_sampled: 3,
-          xlm_balance_stroops: "600000000",
-          xlm_reserve_stroops: "100000000",
-          xlm_migratable_stroops: "500000000",
-          assets: [],
-          recommended_action: "Migrate to Turq.",
-        })),
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${testG}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => ({
+            g_address: testG,
+            network: "testnet",
+            exposure_tier: "EXPOSED_ACTIVE_ED25519" as const,
+            quantum_vulnerable: true,
+            master_key_weight: 1,
+            thresholds: { low: 0, med: 0, high: 0 },
+            ed25519_signers_count: 1,
+            outbound_tx_count_sampled: 3,
+            xlm_balance_stroops: "600000000",
+            xlm_reserve_stroops: "100000000",
+            xlm_migratable_stroops: "500000000",
+            assets: [],
+            recommended_action: "Migrate to Turq.",
+          })),
+        },
       },
     });
     adapter.services.loadStellarXdr = vi.fn(async () => ({
@@ -1580,7 +1548,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("SendSignView mounts non-prose attributes on token search, custom contract, and recipient while keeping memo prose", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices();
 
     mount(
@@ -1603,12 +1571,11 @@ describe("Wallet form hardening", () => {
     expect(searchInput?.getAttribute("autocorrect")).toBe("off");
 
     act(() => {
-      root?.unmount();
+      dom.root.render(null);
     });
-    root = null;
 
-    const adapterWithAsset = makeAdapter({
-      searchParams: new URLSearchParams(`asset=${WALLET_C}`),
+    const adapterWithAsset = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`asset=${WALLET_C}`) },
     });
     mount(
       React.createElement(
@@ -1683,10 +1650,12 @@ describe("Wallet form hardening", () => {
       updated_at: "2026-12-30T00:00:00Z",
     };
 
-    const pairAdapter = makeAdapter({
-      params: { pairingId: "pair_456" },
-      api: {
-        getPairingSession: vi.fn(async () => pairingSession),
+    const pairAdapter = createMockPlatformAdapter({
+      navigation: { params: { pairingId: "pair_456" } },
+      services: {
+        api: {
+          getPairingSession: vi.fn(async () => pairingSession),
+        },
       },
     });
     const wallet = createWalletTestSlices();
@@ -1740,12 +1709,11 @@ describe("Wallet form hardening", () => {
     expect(pairScopeIds.size).toBe(ALL_SCOPES.length);
 
     act(() => {
-      root?.unmount();
+      dom.root.render(null);
     });
-    root = null;
 
-    const agentsAdapter = makeAdapter({
-      searchParams: new URLSearchParams("tab=new"),
+    const agentsAdapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams("tab=new") },
       extension: {},
     });
 
@@ -1792,7 +1760,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("toggleAgentScope and validateAgentPolicy handle budget and scope edge cases consistently", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const { parseUnits7ToStroops } = adapter.services.stroops;
     const formatError = adapter.services.formatActionableError;
 
@@ -1867,11 +1835,13 @@ describe("Wallet form hardening", () => {
     };
     const approvePairing = vi.fn();
 
-    const adapter = makeAdapter({
-      params: { pairingId: "pair_789" },
-      api: {
-        getPairingSession: vi.fn(async () => pairingSession),
-        approvePairing,
+    const adapter = createMockPlatformAdapter({
+      navigation: { params: { pairingId: "pair_789" } },
+      services: {
+        api: {
+          getPairingSession: vi.fn(async () => pairingSession),
+          approvePairing,
+        },
       },
     });
     const wallet = createWalletTestSlices();
@@ -1913,7 +1883,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio renders semantic progress bar, skips mount focus, and moves focus across create flow steps", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     let setReadyState: (() => void) | null = null;
 
     function StatefulOnboarding() {
@@ -2045,15 +2015,7 @@ describe("Wallet form hardening", () => {
     const checkbox = findElement(container, (el) => el.id === "confirm-mnemonic-backup");
     expect(checkbox).not.toBeNull();
     act(() => {
-      checkbox!.checked = true;
-      const reactPropsKey = Object.keys(checkbox!).find((key) => key.startsWith("__reactProps$"));
-      const onChange = (
-        checkbox as unknown as Record<
-          string,
-          { onChange?: (e: { target: { checked: boolean } }) => void }
-        >
-      )[reactPropsKey!]?.onChange;
-      onChange?.({ target: { checked: true } });
+      setCheckboxChecked(checkbox, true);
     });
 
     const step3Form = findElement(container, (el) => el.tagName === "FORM");
@@ -2073,7 +2035,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio moves focus across import flow steps and skips focus during initial draft hydration", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
@@ -2144,12 +2106,11 @@ describe("Wallet form hardening", () => {
 
     // Unmount and verify initial draft hydration does NOT steal focus
     act(() => {
-      root?.unmount();
+      dom.root.render(null);
     });
-    root = null;
     dom.doc.activeElement = null;
 
-    const hydratedAdapter = makeAdapter({
+    const hydratedAdapter = createMockPlatformAdapter({
       extension: {
         onboardingDraft: {
           read: vi.fn(async () => ({
@@ -2201,7 +2162,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("SendSignView moves focus across token picker and transfer form transitions without stealing mount focus", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const xlmSac = adapter.services.stroops.NATIVE_XLM_SAC_TESTNET;
     const getActive = (): FakeElement | null => dom.doc.activeElement;
     const wallet = createWalletTestSlices({
@@ -2290,13 +2251,12 @@ describe("Wallet form hardening", () => {
 
     // Initial mount WITH ?asset=<known> does not steal focus
     act(() => {
-      root?.unmount();
+      dom.root.render(null);
     });
-    root = null;
     dom.doc.activeElement = null;
 
-    const adapterWithKnownAsset = makeAdapter({
-      searchParams: new URLSearchParams(`asset=${xlmSac}`),
+    const adapterWithKnownAsset = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`asset=${xlmSac}`) },
     });
     mount(
       React.createElement(
@@ -2314,13 +2274,12 @@ describe("Wallet form hardening", () => {
 
     // Initial mount WITH ?asset=<custom> does not steal focus
     act(() => {
-      root?.unmount();
+      dom.root.render(null);
     });
-    root = null;
     dom.doc.activeElement = null;
 
-    const adapterWithCustomAsset = makeAdapter({
-      searchParams: new URLSearchParams(`asset=${WALLET_C}`),
+    const adapterWithCustomAsset = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`asset=${WALLET_C}`) },
     });
     mount(
       React.createElement(
@@ -2373,16 +2332,18 @@ describe("Wallet form hardening", () => {
         revoked_at: null,
       },
     }));
-    const adapter = makeAdapter({
-      params: { pairingId: "pair_1000" },
-      api: { getPairingSession, approvePairing },
-      cryptoWorker: {
-        signAdminProof: vi.fn(async () => ({
-          address: WALLET_C,
-          timestamp: 1_760_000_000,
-          nonce: "n1",
-          signatureHex: "ab".repeat(32),
-        })),
+    const adapter = createMockPlatformAdapter({
+      navigation: { params: { pairingId: "pair_1000" } },
+      services: {
+        api: { getPairingSession, approvePairing },
+        cryptoWorker: {
+          signAdminProof: vi.fn(async () => ({
+            address: WALLET_C,
+            timestamp: 1_760_000_000,
+            nonce: "n1",
+            signatureHex: "ab".repeat(32),
+          })),
+        },
       },
     });
     const wallet = createWalletTestSlices();
@@ -2497,7 +2458,7 @@ describe("Wallet form hardening", () => {
   });
 
   it("OnboardingStudio renders recoveryPhrase through FormField with required, trailing word counter, and error focus", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
@@ -2549,9 +2510,11 @@ describe("Wallet form hardening", () => {
   });
 
   it("AgentSetupCard, UnlockScreen reset modal, and KeyRotationModal expose native required with pristine aria-invalid=false", async () => {
-    const adapter = makeAdapter({
-      cryptoWorker: {
-        generateMnemonic: vi.fn(async () => Array(24).fill("abandon").join(" ")),
+    const adapter = createMockPlatformAdapter({
+      services: {
+        cryptoWorker: {
+          generateMnemonic: vi.fn(async () => Array(24).fill("abandon").join(" ")),
+        },
       },
     });
     const wallet = createWalletTestSlices({ status: "locked" });
@@ -2580,10 +2543,9 @@ describe("Wallet form hardening", () => {
     expect(pairingInput?.getAttribute("aria-invalid")).toBe("false");
     expect(findParentForm(pairingInput)?.hasAttribute("novalidate")).toBe(true);
 
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
+    await dom.cleanup();
+    dom = createFakeDomMount({ createRoot, act });
+    container = dom.container;
 
     // 2. UnlockScreen resetAck checkbox
     mount(
@@ -2612,10 +2574,9 @@ describe("Wallet form hardening", () => {
     expect(resetAck?.getAttribute("aria-invalid")).toBe("false");
     expect(findParentForm(resetAck)?.hasAttribute("novalidate")).toBe(true);
 
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
+    await dom.cleanup();
+    dom = createFakeDomMount({ createRoot, act });
+    container = dom.container;
 
     // 3. KeyRotationModal guidedAck, rotatePkHex, and rotateAck
     mount(
