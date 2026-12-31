@@ -325,15 +325,18 @@ describe("SendSignView streamlined UX and guards", () => {
     const renderWithBalance = (amountStroops: string) => (
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider
-          value={makeWallet({
-            balances: [
-              {
-                asset: "XLM",
-                sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-                amount_stroops: amountStroops,
-                display: amountStroops === "0" ? "0.0000000" : "100.0000000",
-              },
-            ],
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({
+              c_address: WALLET_C,
+              balances: [
+                {
+                  asset: "XLM",
+                  sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+                  amount_stroops: amountStroops,
+                  display: amountStroops === "0" ? "0.0000000" : "100.0000000",
+                },
+              ],
+            }),
             fundFromFaucet,
           })}
         >

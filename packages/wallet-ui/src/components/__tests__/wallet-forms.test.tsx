@@ -351,7 +351,7 @@ describe("Wallet form hardening", () => {
   it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
     const adapter = makeAdapter();
 
-    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultWallet = createWalletTestSlices({ status: "no_vault", identity: null });
     const noVaultHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={noVaultWallet}>
@@ -371,7 +371,7 @@ describe("Wallet form hardening", () => {
     expect(noVaultHtml).toContain("Create a wallet before continuing.");
     expect(noVaultHtml).not.toContain("Unlock to review this request.");
 
-    const loadingWallet = makeWalletContext({ status: "loading", identity: null });
+    const loadingWallet = createWalletTestSlices({ status: "loading", identity: null });
     const loadingHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={loadingWallet}>
@@ -391,7 +391,7 @@ describe("Wallet form hardening", () => {
     expect(loadingHtml).not.toContain("Unlock to review this request.");
     expect(loadingHtml).toContain("Loading pairing request…");
 
-    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedWallet = createWalletTestSlices({ status: "locked", identity: null });
     const lockedHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={lockedWallet}>
@@ -414,7 +414,10 @@ describe("Wallet form hardening", () => {
     expect(lockedHtml).toContain('data-compact="true"');
     expect(lockedHtml).toContain('id="review-unlock-passphrase"');
 
-    const unlockedWithoutIdentityWallet = makeWalletContext({ status: "unlocked", identity: null });
+    const unlockedWithoutIdentityWallet = createWalletTestSlices({
+      status: "unlocked",
+      identity: null,
+    });
     const unlockedFallbackHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={unlockedWithoutIdentityWallet}>
