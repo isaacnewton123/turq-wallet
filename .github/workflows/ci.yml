@@ -173,6 +173,9 @@ jobs:
                   shared_e2e_mock=true
                   web=true
                   ;;
+                scripts/turq-server-harness.mjs|scripts/turq-server-harness.d.ts)
+                  shared_e2e_mock=true
+                  ;;
                 apps/web/*)
                   web=true
                   ;;
