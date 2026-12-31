@@ -803,7 +803,7 @@ pub(crate) fn short_addr(addr: &str) -> String {
 
 fn sep41_amount_arg_index(method: &str) -> Option<usize> {
     match method {
-        "transfer" | "approve" | "deposit" | "burn_from" => Some(2),
+        "transfer" | "transfer_muxed" | "approve" | "deposit" | "burn_from" => Some(2),
         "transfer_from" => Some(3),
         "burn" => Some(1),
         _ => None,
@@ -1158,6 +1158,14 @@ mod tests {
         );
         assert_eq!(
             extract_sep41_amount(
+                "transfer_muxed",
+                &[sc_addr(&wallet), sc_addr(&other), i128_to_scval(150)]
+            )
+            .unwrap(),
+            Some(150)
+        );
+        assert_eq!(
+            extract_sep41_amount(
                 "approve",
                 &[
                     sc_addr(&wallet),
@@ -1218,6 +1226,131 @@ mod tests {
         // Reject missing amount argument.
         let missing = extract_sep41_amount("transfer_from", &[sc_addr(&other), sc_addr(&wallet)]);
         assert_eq!(missing.unwrap_err().0, McpErrorCode::InvalidInput);
+
+        // Reject invalid transfer_muxed amount arguments (negative, non-i128, missing).
+        let muxed_neg = extract_sep41_amount(
+            "transfer_muxed",
+            &[sc_addr(&wallet), sc_addr(&other), i128_to_scval(-1)],
+        );
+        assert_eq!(muxed_neg.unwrap_err().0, McpErrorCode::InvalidInput);
+
+        let muxed_non_i128 = extract_sep41_amount(
+            "transfer_muxed",
+            &[sc_addr(&wallet), sc_addr(&other), ScVal::U64(150)],
+        );
+        assert_eq!(muxed_non_i128.unwrap_err().0, McpErrorCode::InvalidInput);
+
+        let muxed_missing =
+            extract_sep41_amount("transfer_muxed", &[sc_addr(&wallet), sc_addr(&other)]);
+        assert_eq!(muxed_missing.unwrap_err().0, McpErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn inspect_recorded_auth_counts_top_level_and_nested_transfer_muxed() {
+        let wallet = c_addr(15);
+        let other = c_addr(16);
+        let router = c_addr(17);
+        let token_a = c_addr(18);
+        let token_b = c_addr(19);
+
+        // Top-level transfer_muxed is counted.
+        let top_level = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &token_a,
+                "transfer_muxed",
+                vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(12_000_000)],
+                vec![],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[top_level], &wallet, &[]).unwrap(),
+            12_000_000
+        );
+
+        // Nested transfer_muxed sub-invocations under a router are summed.
+        let nested_router = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &router,
+                "route_muxed",
+                vec![sc_addr(&wallet)],
+                vec![
+                    make_invocation(
+                        &token_a,
+                        "transfer_muxed",
+                        vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(4_000_000)],
+                        vec![],
+                    ),
+                    make_invocation(
+                        &token_b,
+                        "transfer_muxed",
+                        vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(9_000_000)],
+                        vec![],
+                    ),
+                ],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[nested_router], &wallet, &[]).unwrap(),
+            13_000_000
+        );
+
+        // Nested transfer_muxed under a deceptive deposit wrapper takes the larger child amount.
+        let deceptive_deposit_muxed = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &router,
+                "deposit",
+                vec![
+                    sc_addr(&wallet),
+                    sc_addr(&token_a),
+                    i128_to_scval(1_000_000),
+                ],
+                vec![make_invocation(
+                    &token_a,
+                    "transfer_muxed",
+                    vec![
+                        sc_addr(&wallet),
+                        sc_addr(&router),
+                        i128_to_scval(50_000_000),
+                    ],
+                    vec![],
+                )],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[deceptive_deposit_muxed], &wallet, &[]).unwrap(),
+            50_000_000
+        );
+
+        // Saturating addition prevents i128 overflow across nested transfer_muxed sub-invocations.
+        let overflow_muxed = make_auth_entry(
+            &wallet,
+            make_invocation(
+                &router,
+                "overflow_muxed_bundle",
+                vec![],
+                vec![
+                    make_invocation(
+                        &token_a,
+                        "transfer_muxed",
+                        vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(i128::MAX)],
+                        vec![],
+                    ),
+                    make_invocation(
+                        &token_b,
+                        "transfer_muxed",
+                        vec![sc_addr(&wallet), sc_addr(&other), i128_to_scval(10_000_000)],
+                        vec![],
+                    ),
+                ],
+            ),
+        );
+        assert_eq!(
+            inspect_recorded_auth_entries(&[overflow_muxed], &wallet, &[]).unwrap(),
+            i128::MAX
+        );
     }
 
     #[test]
