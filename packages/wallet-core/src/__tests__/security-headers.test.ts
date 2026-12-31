@@ -6,7 +6,6 @@ import {
   HSTS_HEADER_VALUE,
   PERMISSIONS_POLICY_VALUE,
   REFERRER_POLICY_VALUE,
-  UNIVERSAL_BASELINE_SECURITY_HEADER_ENTRIES,
   UNIVERSAL_BASELINE_SECURITY_HEADERS,
   X_CONTENT_TYPE_OPTIONS_VALUE,
   X_FRAME_OPTIONS_VALUE,
@@ -40,7 +39,6 @@ describe("@turq/wallet-core/security-headers", () => {
 
   it("formats header maps into Next.js-compatible { key, value } entry arrays", () => {
     const entries = toSecurityHeaderEntries(UNIVERSAL_BASELINE_SECURITY_HEADERS);
-    expect(entries).toEqual(UNIVERSAL_BASELINE_SECURITY_HEADER_ENTRIES);
     expect(entries).toEqual([
       { key: "X-Frame-Options", value: "DENY" },
       { key: "X-Content-Type-Options", value: "nosniff" },

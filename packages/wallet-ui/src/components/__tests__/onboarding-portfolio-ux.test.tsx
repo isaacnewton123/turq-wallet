@@ -292,6 +292,54 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
     expect(activityHtml).toContain("Test funds");
     expect(activityHtml).not.toContain(">Faucet<");
   });
+
+  it("allows the faucet button label to wrap cleanly with fluid min-h-10 sizing and no truncation", () => {
+    dom = setupFakeDom();
+    root = createRoot(dom.container as unknown as Element);
+
+    act(() => {
+      root?.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: makeAdapter() },
+          React.createElement(
+            WalletTestProvider,
+            { value: createWalletTestSlices(DEFAULT_WALLET_OVERRIDES) },
+            React.createElement(PortfolioView),
+          ),
+        ),
+      );
+    });
+
+    const faucetBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "faucet-btn",
+    );
+    expect(faucetBtn).not.toBeNull();
+
+    const buttonClasses = (faucetBtn?.getAttribute("class") ?? "").split(/\s+/);
+    expect(buttonClasses).toContain("min-h-10");
+    expect(buttonClasses).not.toContain("truncate");
+    expect(buttonClasses).not.toContain("whitespace-nowrap");
+
+    const labelSpan = faucetBtn
+      ? findElement(
+          faucetBtn,
+          (el) =>
+            el.tagName.toLowerCase() === "span" &&
+            (el.textContent ?? "").includes("Get free test XLM"),
+        )
+      : null;
+    expect(labelSpan).not.toBeNull();
+
+    const labelClasses = (labelSpan?.getAttribute("class") ?? "").split(/\s+/);
+    expect(labelClasses).toContain("min-w-0");
+    expect(labelClasses).toContain("whitespace-normal");
+    expect(labelClasses).toContain("break-words");
+    expect(labelClasses).toContain("text-center");
+    expect(labelClasses).not.toContain("truncate");
+    expect(labelClasses).not.toContain("whitespace-nowrap");
+  });
 });
 
 describe("OnboardingStudio and UnlockScreen deduplication and validation copy", () => {

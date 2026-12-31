@@ -57,6 +57,17 @@ export {
 } from "./components/agent-policy-fields";
 export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
 export {
+  ApprovalReviewShell,
+  useApprovalSimulation,
+  type ApprovalReviewModel,
+  type ApprovalReviewShellProps,
+  type ApprovalShellActions,
+  type ApprovalShellErrorBox,
+  type ApprovalShellStatusMessage,
+  type ApprovalSimulationState,
+  type ApprovalTerminalState,
+} from "./components/approval-review-shell";
+export {
   BrandLogo,
   BrandLogoPicture,
   resolveBrandLogoPictureSources,
@@ -161,10 +172,15 @@ export {
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,
   UnverifiedAppSummaryNote,
+  extractBundledActionsFromAuthPreimage,
+  extractBundledActionsFromTransaction,
+  extractBundledActionsFromTxAuth,
   formatNetworkStatus,
+  summarizeContractAction,
   summarizeSorobanAuthPreimage,
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
+  type ApprovalBundledActionItem,
   type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {
@@ -195,6 +211,22 @@ export {
   type TurqThemePreference,
   type TurqThemeStoreOptions,
 } from "./components/theme-toggle";
+export {
+  DARK_MEDIA_QUERY,
+  DARK_THEME_COLOR,
+  LIGHT_MEDIA_QUERY,
+  LIGHT_THEME_COLOR,
+  THEME_CHANGE_EVENT,
+  THEME_COLOR_META_PAIRS,
+  THEME_COLOR_SCHEME_DEFAULT,
+  THEME_STORAGE_KEY,
+  VIEWPORT_THEME_COLORS,
+  buildThemeInitScript,
+  syncColorSchemeMeta,
+  syncThemeColorMeta,
+  type ThemeBootstrapScriptOptions,
+  type ViewportThemeColor,
+} from "@turq/wallet-ui/theme-bootstrap";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,

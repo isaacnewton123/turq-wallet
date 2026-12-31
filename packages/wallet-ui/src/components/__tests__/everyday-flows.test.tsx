@@ -16,6 +16,7 @@ import {
   FakeElement,
   findElement,
   findElements,
+  setInputValue,
   setupFakeDom,
   type FakeNode,
 } from "../../testing/dom-shim";
@@ -378,7 +379,276 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
     expect(primaryText).not.toContain("Non-custodial");
     expect(primaryText).not.toContain("XDR");
     expect(primaryText).not.toContain("G…");
-    expect(primaryText).toContain("Copy transfer & open Stellar Lab");
+    expect(primaryText).toContain("Copy unsigned transfer");
+    expect(primaryText).toContain("Open Stellar Lab");
     expect(primaryText).toContain("never asks for your secret key");
+  });
+
+  it("AuditView renders server plain copy and blocker details, keeps raw codes in TechDetails, and falls back for older servers", async () => {
+    const serverReport: ClassicAuditReport = {
+      g_address: CLASSIC_G,
+      network: "stellar:testnet",
+      exposure_tier: "EXPOSED_ACTIVE_ED25519",
+      quantum_vulnerable: true,
+      master_key_weight: 1,
+      thresholds: { low: 1, med: 1, high: 1 },
+      ed25519_signers_count: 1,
+      outbound_tx_count_sampled: 3,
+      xlm_balance_stroops: "100000000",
+      xlm_reserve_stroops: "10000000",
+      xlm_migratable_stroops: "90000000",
+      assets: [
+        {
+          code: "CORP",
+          issuer: CLASSIC_G,
+          sac_address: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          sac_deployed: true,
+          balance_stroops: "50000000",
+          migratable_stroops: "0",
+          flags: {
+            auth_required: true,
+            auth_revocable: false,
+            auth_clawback_enabled: false,
+            auth_immutable: false,
+          },
+          trustline_authorized: false,
+          blocking_reasons: ["TRUSTLINE_FROZEN", "AUTH_REQUIRED"],
+          blocking_reason_details: [
+            {
+              code: "TRUSTLINE_FROZEN",
+              message: "Server plain frozen message.",
+            },
+            {
+              code: "AUTH_REQUIRED",
+              message: "Server plain auth message.",
+            },
+          ],
+        },
+      ],
+      recommended_action: "CRITICAL: Ed25519 public key is already exposed on-chain.",
+      recommended_action_plain: "Server plain summary for wallet clients.",
+    };
+
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${CLASSIC_G}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => serverReport),
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: createWalletTestSlices(defaultWallet) },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const primaryText = collectPrimaryText(dom.container);
+    expect(primaryText).toContain("Server plain summary for wallet clients.");
+    expect(primaryText).toContain("Server plain frozen message.");
+    expect(primaryText).toContain("Server plain auth message.");
+    expect(primaryText).not.toContain("Ed25519");
+    expect(primaryText).not.toContain("TRUSTLINE_FROZEN");
+    expect(primaryText).not.toContain("AUTH_REQUIRED");
+
+    const techDetails = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "audit-tech-details",
+    );
+    expect(techDetails).not.toBeNull();
+    expect(techDetails!.textContent).toContain("EXPOSED_ACTIVE_ED25519");
+    expect(techDetails!.textContent).toContain("TRUSTLINE_FROZEN");
+    expect(techDetails!.textContent).toContain("AUTH_REQUIRED");
+
+    // Older server response without recommended_action_plain or blocking_reason_details
+    const legacyReport: ClassicAuditReport = {
+      ...serverReport,
+      recommended_action_plain: undefined,
+      assets: [
+        {
+          ...serverReport.assets[0]!,
+          blocking_reason_details: undefined,
+        },
+      ],
+    };
+
+    const legacyAdapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${CLASSIC_G}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => legacyReport),
+        },
+      },
+    });
+
+    act(() => {
+      root?.unmount();
+      root = null;
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: legacyAdapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: createWalletTestSlices(defaultWallet) },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const legacyPrimaryText = collectPrimaryText(dom.container);
+    expect(legacyPrimaryText).not.toContain("CRITICAL:");
+    expect(legacyPrimaryText).not.toContain("Ed25519");
+    expect(legacyPrimaryText).not.toContain("TRUSTLINE_FROZEN");
+    expect(legacyPrimaryText).toContain("frozen by its issuer");
+    expect(legacyPrimaryText).toContain("approve your Turq wallet");
+  });
+
+  it("AuditView hides editable transfer controls for unfunded and zero-balance accounts and suppresses false empty-funds copy on invalid amounts", async () => {
+    const unfundedReport: ClassicAuditReport = {
+      g_address: CLASSIC_G,
+      network: "stellar:testnet",
+      exposure_tier: "UNFUNDED",
+      quantum_vulnerable: false,
+      master_key_weight: 0,
+      thresholds: { low: 0, med: 0, high: 0 },
+      ed25519_signers_count: 0,
+      outbound_tx_count_sampled: 0,
+      xlm_balance_stroops: "0",
+      xlm_reserve_stroops: "0",
+      xlm_migratable_stroops: "0",
+      assets: [],
+      recommended_action: "INFO: Account is unfunded on ledger.",
+      recommended_action_plain:
+        "This classic account has not been activated on Stellar yet. Fund your Turq wallet directly instead of activating an older account.",
+    };
+
+    const unfundedAdapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${CLASSIC_G}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => unfundedReport),
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: unfundedAdapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: createWalletTestSlices(defaultWallet) },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(findElement(dom.container, (el) => el.id === "migrate-amount-units")).toBeNull();
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "migration-status-card",
+      ),
+    ).not.toBeNull();
+
+    // Funded account with migratable balance: clearing or exceeding amount shows only inline error
+    const fundedReport: ClassicAuditReport = {
+      ...unfundedReport,
+      exposure_tier: "EXPOSED_ACTIVE_ED25519",
+      quantum_vulnerable: true,
+      master_key_weight: 1,
+      ed25519_signers_count: 1,
+      xlm_balance_stroops: "100000000",
+      xlm_reserve_stroops: "10000000",
+      xlm_migratable_stroops: "90000000",
+      recommended_action_plain: "Move 9 XLM to your Turq wallet.",
+    };
+
+    const fundedAdapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${CLASSIC_G}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => fundedReport),
+        },
+        loadStellarXdr: vi.fn(
+          async () =>
+            ({
+              encodeTypedScVal: vi.fn(),
+              buildClassicMigrationXdrAndCli: () => ({
+                unsignedXdrB64: "AAAA_UNSIGNED",
+                cliCommand: "stellar contract invoke --id C...",
+              }),
+            }) as unknown as PlatformStellarXdr,
+        ),
+      },
+    });
+
+    act(() => {
+      root?.unmount();
+      root = null;
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: fundedAdapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: createWalletTestSlices(defaultWallet) },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const amountInput = findElement(dom.container, (el) => el.id === "migrate-amount-units");
+    expect(amountInput).not.toBeNull();
+
+    act(() => {
+      setInputValue(amountInput!, "");
+    });
+
+    const wizard = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "migration-wizard",
+    );
+    expect(wizard).not.toBeNull();
+    expect(wizard!.textContent).toContain("Enter an amount to move.");
+    expect(wizard!.textContent).not.toContain("No funds above the minimum");
+
+    act(() => {
+      setInputValue(amountInput!, "999");
+    });
+    expect(wizard!.textContent).toContain("Amount exceeds the migratable balance");
+    expect(wizard!.textContent).not.toContain("No funds above the minimum");
   });
 });

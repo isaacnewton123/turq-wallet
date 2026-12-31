@@ -75,12 +75,12 @@ flowchart TB
 | `crates/turq-server` | Rust (`tokio`, `axum`, `rmcp`, `sqlx`) | Relayer/faucet, classic `G...` auditor, SQLite queue, pairing, REST/SSE, and MCP server |
 | `crates/turq-agent-demo` | Rust | Standalone terminal MCP client exercising pairing, audits, proposals, and polling |
 | `packages/wallet-core` | TypeScript (`@turq/wallet-core`) | Shared domain types, stroop helpers, XDR/API client, IndexedDB vault, crypto worker (`@turq/wallet-core/crypto/worker`), and `turq-crypto` WASM bindings |
-| `packages/wallet-ui` | React + TypeScript (`@turq/wallet-ui`) | Shared wallet views, review screens, `WalletProvider`, and `PlatformAdapterProvider` boundary for `apps/web` and `apps/extension` |
+| `packages/wallet-ui` | React + TypeScript (`@turq/wallet-ui`) | Shared wallet views, review screens, `WalletProvider`, and `PlatformAdapterProvider` for `apps/web` and `apps/extension`, plus shared primitives (`BrandLogoPicture`), theme toggle, stylesheets (`base.css`, `a11y.css`, `fonts.css`), `@turq/wallet-ui/asset-manifest`, and canonical assets across `apps/web`, `apps/extension`, and `apps/pulse` |
 | `apps/web` | Next.js 16 (TypeScript) | Non-custodial browser wallet UI, Web Worker WASM signer, `/agent-setup/prompt.md`, `/pair/[id]`, `/approve/[id]` |
 | `apps/extension` | WXT + React + Vite | Browser extension for Chrome, Brave, Edge, Opera, and Firefox injecting `window.turq` |
 | `apps/pulse` | Vite + React (TypeScript) | Standalone TurqPulse savings UI at `https://pulse.turqwallet.xyz` (`deposit` and `withdraw` only) |
 
-`apps/web` and `apps/extension` share wallet views from `@turq/wallet-ui` through `PlatformAdapterProvider` (`packages/wallet-ui/src/index.ts`), which bridges host-specific navigation, assets, surface layout, crypto worker/API/XDR services, and extension adapters into a single shared React UI layer.
+All three frontend apps (`apps/web`, `apps/extension`, and `apps/pulse`) consume `@turq/wallet-ui`. `apps/web` and `apps/extension` share full wallet views through `PlatformAdapterProvider` (`packages/wallet-ui/src/index.ts`), which bridges host-specific navigation, assets, surface layout, crypto worker/API/XDR services, and extension adapters into a single shared React UI layer, while `apps/pulse` consumes `@turq/wallet-ui/primitives`, `@turq/wallet-ui/theme-toggle`, `@turq/wallet-ui/styles/base.css`, `@turq/wallet-ui/styles/fonts.css`, and `@turq/wallet-ui/asset-manifest`.
 
 ## Two-pass Soroban simulation
 

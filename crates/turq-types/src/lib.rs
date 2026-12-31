@@ -13,7 +13,7 @@ pub mod stroops;
 
 pub use audit::{
     classify_exposure_tier, compute_xlm_reserve_stroops, AssetAuditEntry, AssetFlags,
-    ClassicAuditReport, ExposureTier, ThresholdsSummary,
+    BlockingReasonDetail, ClassicAuditReport, ExposureTier, ThresholdsSummary,
 };
 pub use constants::{
     validate_c_address, validate_g_address, validate_recipient_address, NATIVE_XLM_SAC_TESTNET,

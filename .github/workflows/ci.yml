@@ -55,6 +55,7 @@ jobs:
       pulse: ${{ steps.filter.outputs.pulse }}
       docs: ${{ steps.filter.outputs.docs }}
       api_docs_parity: ${{ steps.filter.outputs.api_docs_parity }}
+      security_docs_parity: ${{ steps.filter.outputs.security_docs_parity }}
       dependency_audit: ${{ steps.filter.outputs.dependency_audit }}
       workflow_files: ${{ steps.filter.outputs.workflow_files }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
@@ -89,6 +90,7 @@ jobs:
           pulse=false
           docs=false
           api_docs_parity=false
+          security_docs_parity=false
           dependency_audit=false
           workflow_files=false
           ci_config=false
@@ -147,6 +149,7 @@ jobs:
             pulse=true
             docs=true
             api_docs_parity=true
+            security_docs_parity=true
             dependency_audit=true
             workflow_files=true
             ci_config=true
@@ -163,7 +166,7 @@ jobs:
                 packages/wallet-ui/*)
                   wallet_ui=true
                   ;;
-                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|scripts/verify-bundle-guardrails.mjs)
+                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|packages/eslint-config/*|scripts/verify-bundle-guardrails.mjs)
                   workspace_js=true
                   ;;
                 apps/web/scripts/mock-stellar-testnet.mjs|apps/web/scripts/mock-stellar-testnet.d.ts)
@@ -188,6 +191,9 @@ jobs:
                   ;;
                 docs/mcp-protocol.md|.env.example)
                   api_docs_parity=true
+                  ;;
+                docs/cryptography.md|docs/security-and-testing.md|scripts/verify-security-docs-parity.mjs)
+                  security_docs_parity=true
                   ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
@@ -217,6 +223,7 @@ jobs:
             echo "pulse=${pulse}"
             echo "docs=${docs}"
             echo "api_docs_parity=${api_docs_parity}"
+            echo "security_docs_parity=${security_docs_parity}"
             echo "dependency_audit=${dependency_audit}"
             echo "workflow_files=${workflow_files}"
             echo "ci_config=${ci_config}"
@@ -578,6 +585,31 @@ jobs:
       - name: Verify API docs and OpenAPI parity
         run: node scripts/verify-api-docs-parity.mjs
 
+  security-docs-parity:
+    name: Security Docs Parity Check
+    needs: changes
+    if: >-
+      needs.changes.outputs.wallet_core == 'true' ||
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.extension == 'true' ||
+      needs.changes.outputs.pulse == 'true' ||
+      needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.security_docs_parity == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Verify security docs parity
+        run: node scripts/verify-security-docs-parity.mjs
+
   dependency-audit:
     name: Dependency Security Audit
     needs: changes
@@ -605,6 +637,7 @@ jobs:
       - pulse
       - docs
       - api-docs-parity
+      - security-docs-parity
     if: always()
     steps:
       - name: Verify upstream CI job results
@@ -621,6 +654,7 @@ jobs:
           RESULT_PULSE: ${{ needs.pulse.result }}
           RESULT_DOCS: ${{ needs.docs.result }}
           RESULT_API_DOCS_PARITY: ${{ needs.api-docs-parity.result }}
+          RESULT_SECURITY_DOCS_PARITY: ${{ needs.security-docs-parity.result }}
         run: |
           set -euo pipefail
 
@@ -651,6 +685,7 @@ jobs:
           check_result "pulse" "${RESULT_PULSE}"
           check_result "docs" "${RESULT_DOCS}"
           check_result "api-docs-parity" "${RESULT_API_DOCS_PARITY}"
+          check_result "security-docs-parity" "${RESULT_SECURITY_DOCS_PARITY}"
 
           if [ "${failed}" -ne 0 ]; then
             exit 1
