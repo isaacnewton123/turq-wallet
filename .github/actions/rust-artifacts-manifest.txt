@@ -1,0 +1,5 @@
+target/wasm32v1-none/release/turq_account.wasm
+target/wasm32v1-none/release/turq_factory.wasm
+target/wasm32v1-none/release/turq_pulse.wasm
+packages/wallet-core/wasm/
+target/debug/turq-server
