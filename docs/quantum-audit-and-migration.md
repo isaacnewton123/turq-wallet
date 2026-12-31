@@ -93,10 +93,12 @@ Given any valid StrKey `G...` address:
         "auth_immutable": false
       },
       "trustline_authorized": true,
-      "blocking_reasons": []
+      "blocking_reasons": [],
+      "blocking_reason_details": []
     }
   ],
-  "recommended_action": "Migrate 97.0000000 XLM and 25.0000000 USDC via SAC transfer to your Turq ML-DSA-65 Smart Account (C...)."
+  "recommended_action": "Migrate 97.0000000 XLM and 25.0000000 USDC via SAC transfer to your Turq ML-DSA-65 Smart Account (C...).",
+  "recommended_action_plain": "This account's signing key is already visible from past Stellar transactions. Move 97 XLM and any eligible tokens to your Turq wallet for stronger protection."
 }
 ```
 
