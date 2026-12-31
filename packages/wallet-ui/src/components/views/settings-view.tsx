@@ -74,6 +74,7 @@ export function SettingsView() {
 
   // Recovery phrase reveal
   const [revealPassphrase, setRevealPassphrase] = useState("");
+  const [revealPassphraseDirty, setRevealPassphraseDirty] = useState(false);
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
 
   // Per-transaction cap
@@ -82,7 +83,7 @@ export function SettingsView() {
       if (!stroops) return "";
       try {
         if (BigInt(stroops.trim() || "0") <= 0n) return "";
-        return services.stroops.formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+        return services.stroops.formatStroopsExact(stroops);
       } catch {
         return "";
       }
@@ -96,6 +97,7 @@ export function SettingsView() {
     source: string;
     value: string;
   } | null>(null);
+  const [maxPerTxDirty, setMaxPerTxDirty] = useState(false);
   const maxPerTxInput =
     maxPerTxDraft && maxPerTxDraft.source === formattedLiveLimit
       ? maxPerTxDraft.value
@@ -261,7 +263,7 @@ export function SettingsView() {
       summary = "Remove per-transaction spending limit";
     } else {
       try {
-        const stroops = services.stroops.parseUnits7ToStroops(maxPerTxInput);
+        const stroops = services.stroops.parseUserAmountToStroops(maxPerTxInput);
         clearError("maxPerTx");
         scArg = stellarXdr.encodeTypedScVal("option_i128", stroops.toString());
         summary = `Set per-transaction spending limit to ${services.stroops.formatFriendlyAmount(stroops)} XLM`;
@@ -629,7 +631,17 @@ export function SettingsView() {
                 value={maxPerTxInput}
                 onChange={(e) => {
                   setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
+                  setMaxPerTxDirty(true);
                   clearError("maxPerTx");
+                }}
+                onBlur={() => {
+                  if (!maxPerTxDirty) return;
+                  try {
+                    services.stroops.parseUserAmountToStroops(maxPerTxInput);
+                    clearError("maxPerTx");
+                  } catch (err) {
+                    setError("maxPerTx", services.formatActionableError(err));
+                  }
                 }}
                 className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                   errors.maxPerTx ? "border-danger" : "border-input-border"
@@ -689,7 +701,16 @@ export function SettingsView() {
                   value={revealPassphrase}
                   onChange={(e) => {
                     setRevealPassphrase(e.target.value);
+                    setRevealPassphraseDirty(true);
                     revealForm.clearError("revealPassphrase");
+                  }}
+                  onBlur={() => {
+                    if (revealPassphraseDirty && !revealPassphrase) {
+                      revealForm.setError(
+                        "revealPassphrase",
+                        "Enter your wallet password to view your recovery phrase.",
+                      );
+                    }
                   }}
                   placeholder="Enter password to view your 24 words"
                   required

@@ -321,6 +321,7 @@ export function ReviewInlineGateCard({
   const { unlock } = useWalletActions();
   const { announceLive } = useLiveAnnouncer();
   const [passphrase, setPassphrase] = useState("");
+  const [passphraseDirty, setPassphraseDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const errorId = useId();
@@ -414,7 +415,13 @@ export function ReviewInlineGateCard({
               value={passphrase}
               onChange={(e) => {
                 setPassphrase(e.target.value);
+                setPassphraseDirty(true);
                 if (error) setError(null);
+              }}
+              onBlur={() => {
+                if (passphraseDirty && !passphrase) {
+                  setError("Enter your password to unlock your wallet.");
+                }
               }}
               required
               autoComplete="current-password"

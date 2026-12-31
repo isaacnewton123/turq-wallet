@@ -1,3 +1,10 @@
+import { WalletCryptoError, parseWasmCryptoError } from "./crypto/worker-protocol";
+import {
+  formatAmountValidationError,
+  formatCryptoError,
+  formatKnownApiError,
+  isKnownApiErrorCode,
+} from "./error-catalog";
 import {
   HEALTH_CHECK_TIMEOUT_MS,
   TX_BROADCAST_TIMEOUT_MS,
@@ -5,6 +12,7 @@ import {
   isAbortError,
   isTimeoutError,
 } from "./fetch-with-timeout";
+import { AmountValidationError } from "./stroops-format";
 import type {
   AccountInfoResponse,
   ApprovalItemResponse,
@@ -53,39 +61,23 @@ export class ApiError extends Error {
 
 export function formatActionableError(err: unknown): string {
   if (err instanceof ApiError) {
-    switch (err.code) {
-      case "RATE_LIMITED":
-        return `${err.message}. Wait for the cooldown timer before retrying.`;
-      case "ACCOUNT_NOT_DEPLOYED":
-        return "Smart Account is not deployed yet. Click Deploy Smart Account on Wallet to activate it.";
-      case "WALLET_FROZEN":
-        return "Wallet is paused. Select Unpause wallet in Settings or the account menu before signing.";
-      case "TOKEN_REVOKED":
-        return "This approval belongs to a revoked AI assistant token and can no longer be executed.";
-      case "ADMIN_PROOF_REPLAYED":
-        return "Signature nonce was already used. Retry to sign a fresh proof.";
-      case "APPROVAL_SUBMISSION_IN_PROGRESS":
-        return "Approval submission is already in progress. Wait for confirmation.";
-      case "APPROVAL_NOT_PENDING":
-        return "This approval request has already resolved and is no longer pending.";
-      case "PAIRING_NOT_FOUND":
-        return "Pairing request not found. Ask your assistant to start a new connection.";
-      case "PAIRING_EXPIRED":
-        return "This pairing link has expired. Ask your assistant to start a new connection.";
-      case "PAIRING_NOT_PENDING":
-        return "This pairing request has already been handled.";
-      case "SIMULATION_FAILED":
-      case "TX_FAILED_ONCHAIN":
-        return `${err.message}. Check your XLM balance (click Get Testnet XLM if empty) or retry simulation.`;
-      default:
-        return err.message;
-    }
+    return isKnownApiErrorCode(err.code) ? formatKnownApiError(err.code, err.message) : err.message;
+  }
+  if (err instanceof WalletCryptoError) {
+    return formatCryptoError(err.code);
+  }
+  if (err instanceof AmountValidationError) {
+    return formatAmountValidationError(err.code);
   }
   if (isTimeoutError(err)) {
     return "Request timed out. The server took too long to respond. Check your connection and retry.";
   }
   if (isAbortError(err)) {
     return "Request was cancelled.";
+  }
+  const parsedCrypto = parseWasmCryptoError(err);
+  if (parsedCrypto.code) {
+    return formatCryptoError(parsedCrypto.code);
   }
   return err instanceof Error ? err.message : String(err);
 }

@@ -299,7 +299,12 @@ describe("inspectSorobanAuthPreimageXdr", () => {
       if (!res.ok) continue;
       expect(res.data.risks.isHighRisk).toBe(true);
       expect(res.data.risks.hasSelfCallDanger).toBe(true);
-      expect(res.data.risks.warnings.some((w) => w.severity === "danger")).toBe(true);
+      const dangerWarning = res.data.risks.warnings.find((w) => w.severity === "danger");
+      expect(dangerWarning).toBeDefined();
+      expect(dangerWarning?.title).not.toContain(fnName);
+      expect(dangerWarning?.description).not.toContain(fnName);
+      expect(dangerWarning?.description).not.toContain("ML-DSA-65");
+      expect(dangerWarning?.technicalDetails?.contractMethod).toBe(fnName);
     }
 
     // Also detect rotate_signer hidden inside a nested sub-invocation

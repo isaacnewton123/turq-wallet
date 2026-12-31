@@ -18,6 +18,7 @@ import {
   formatAddressPillActionText,
   formatAddressPillLabel,
   formatFriendlyAmount,
+  formatStroopsExact,
   formatStroopsToUnits7,
   friendlyApprovalStatus,
   friendlyAssetMeta,
@@ -27,6 +28,7 @@ import {
   isValidRecipientAddress,
   orderedWalletBalances,
   parseUnits7ToStroops,
+  parseUserAmountToStroops,
   stellarExpertAccountUrl,
   stellarExpertContractUrl,
   stellarExpertTxUrl,
@@ -336,7 +338,9 @@ export interface PlatformStroopsHelpers {
   STELLAR_TESTNET_PASSPHRASE: string;
   STELLAR_LAB_TESTNET_IMPORT_URL: string;
   parseUnits7ToStroops: (input: string, allowZero?: boolean) => bigint;
+  parseUserAmountToStroops: (input: string, allowZero?: boolean) => bigint;
   formatStroopsToUnits7: (stroops: string | bigint) => string;
+  formatStroopsExact: (stroops: string | bigint) => string;
   formatFriendlyAmount: (stroops: string | bigint) => string;
   friendlyAssetMeta: (
     sacAddress: string,
@@ -441,7 +445,9 @@ const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
   STELLAR_TESTNET_PASSPHRASE,
   STELLAR_LAB_TESTNET_IMPORT_URL,
   parseUnits7ToStroops,
+  parseUserAmountToStroops,
   formatStroopsToUnits7,
+  formatStroopsExact,
   formatFriendlyAmount,
   friendlyAssetMeta,
   friendlyApprovalStatus,

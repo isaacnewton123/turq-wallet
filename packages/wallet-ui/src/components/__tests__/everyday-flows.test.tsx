@@ -692,8 +692,20 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
       onChange!({ target: { value: nextValue } });
     };
 
+    const blurInput = (input: FakeElement) => {
+      const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+      expect(reactPropsKey).toBeTruthy();
+      const onBlur = (input as unknown as Record<string, { onBlur?: () => void }>)[reactPropsKey!]
+        ?.onBlur;
+      expect(typeof onBlur).toBe("function");
+      onBlur!();
+    };
+
     act(() => {
       setInputValue(amountInput!, "");
+    });
+    act(() => {
+      blurInput(amountInput!);
     });
 
     const wizard = findElement(
@@ -706,6 +718,9 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
 
     act(() => {
       setInputValue(amountInput!, "999");
+    });
+    act(() => {
+      blurInput(amountInput!);
     });
     expect(wizard!.textContent).toContain("Amount exceeds the migratable balance");
     expect(wizard!.textContent).not.toContain("No funds above the minimum");

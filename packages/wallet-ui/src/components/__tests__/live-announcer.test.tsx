@@ -604,9 +604,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
 
     expect(announceLive).toHaveBeenCalledTimes(1);
     expect(announceLive.mock.calls[0]?.[0]).toBe("assertive");
-    expect(announceLive.mock.calls[0]?.[1]).toContain(
-      "High risk: Direct call to your Smart Account (update_signer)",
-    );
+    expect(announceLive.mock.calls[0]?.[1]).toContain("High risk: Direct wallet settings change.");
 
     // Conditional danger banner does not carry duplicate role="alert"
     const dangerBanner = findElement(dom.container, (el) => {
@@ -681,9 +679,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     // Danger XDR warning announced once under StrictMode
     expect(announceLive).toHaveBeenCalledTimes(2);
     expect(announceLive.mock.calls[1]?.[0]).toBe("assertive");
-    expect(announceLive.mock.calls[1]?.[1]).toContain(
-      "Critical risk: Account signer rotation (rotate_signer)",
-    );
+    expect(announceLive.mock.calls[1]?.[1]).toContain("Critical risk: Replace wallet signing key.");
   });
 
   it("announces AgentPairView APPROVED, REJECTED, and EXPIRED transitions once under React.StrictMode", async () => {

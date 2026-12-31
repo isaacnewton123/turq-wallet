@@ -22,6 +22,7 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
 
   test("audits an exposed classic G address and exports non-custodial migration XDR and CLI", async ({
     app,
+    browser,
     screen,
     services,
   }) => {
@@ -53,8 +54,9 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
       "stellar contract invoke",
     );
 
-    // Clearing amount shows inline validation error without false empty-funds fallback
+    // Clearing amount and blurring shows inline validation error without false empty-funds fallback
     await screen.getByLabel("2. Amount to move to your Turq wallet").fill("");
+    await browser.keyboard.press("Tab");
     await expect(screen.getByText("Enter an amount to move.")).toBeVisible();
     await expect(screen.getByTestId("migration-wizard")).not.toContainText(
       "No funds above the minimum",

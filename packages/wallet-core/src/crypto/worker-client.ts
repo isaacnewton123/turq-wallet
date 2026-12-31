@@ -1,10 +1,12 @@
-import type {
-  AdminProofResult,
-  SignedOffchainMessageResult,
-  VaultStatusSnapshot,
-  WorkerMethod,
-  WorkerRequestMessage,
-  WorkerResponseMessage,
+import {
+  WalletCryptoError,
+  isWalletCryptoErrorCode,
+  type AdminProofResult,
+  type SignedOffchainMessageResult,
+  type VaultStatusSnapshot,
+  type WorkerMethod,
+  type WorkerRequestMessage,
+  type WorkerResponseMessage,
 } from "./worker-protocol";
 import type { PublicWalletIdentity } from "../types";
 
@@ -52,6 +54,8 @@ export class CryptoWorkerClient {
         this.pending.delete(msg.id);
         if (msg.ok) {
           entry.resolve(msg.result);
+        } else if (msg.errorCode && isWalletCryptoErrorCode(msg.errorCode)) {
+          entry.reject(new WalletCryptoError(msg.errorCode, msg.error));
         } else {
           entry.reject(new Error(msg.error));
         }

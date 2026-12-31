@@ -429,8 +429,8 @@ export function DappApprovalReview({
         request
           ? {
               title: authPreimageError
-                ? "Invalid Authorization Preimage"
-                : "Invalid Soroban Transaction",
+                ? "Could not read approval request"
+                : "Could not read transaction request",
               message: authPreimageError ?? txInspectionError ?? null,
               testId: authPreimageError
                 ? "invalid-auth-preimage-alert"
