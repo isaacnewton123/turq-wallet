@@ -189,8 +189,10 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
     expect(webHtml).toContain("100dvw");
     expect(webHtml).not.toContain("100vw");
     expect(popupHtml).not.toContain("100vw");
-    expect(webHtml).toContain("h-10");
-    expect(popupHtml).toContain("h-8");
+    expect(webHtml).toContain("min-h-10");
+    expect(popupHtml).toContain("min-h-8");
+    expect(webHtml).not.toMatch(/(?:^|[\s"'])h-10(?:$|[\s"'])/);
+    expect(popupHtml).not.toMatch(/(?:^|[\s"'])h-8(?:$|[\s"'])/);
   });
 
   it("uses 100dvw in ReceiveModal and TokenDetailSheet overlays", () => {

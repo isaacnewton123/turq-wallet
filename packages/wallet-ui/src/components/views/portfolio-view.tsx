@@ -16,6 +16,7 @@ import { usePlatformNavigation, usePlatformServices } from "../../context/platfo
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
+import { fluidButtonClassName } from "../fluid-button";
 import { SegmentedControl } from "../segmented-control";
 import { TokenDetailSheet } from "../token-detail-sheet";
 
@@ -184,7 +185,10 @@ export function PortfolioView() {
             data-testid="portfolio-deploy-btn"
             onClick={() => void handleDeploy()}
             disabled={deployBusy || faucetBusy}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:h-10 @sm/wallet:gap-2 @sm/wallet:px-5"
+            className={fluidButtonClassName(
+              "md-to-lg-wallet",
+              "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:gap-2 @sm/wallet:px-5",
+            )}
           >
             <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
             <span>{deployBusy ? "Deploying…" : "Deploy Smart Account"}</span>
@@ -244,7 +248,10 @@ export function PortfolioView() {
           <Link
             href="/send"
             data-tour="action-send"
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-11"
+            className={fluidButtonClassName(
+              "lg-to-xl-wallet",
+              "gap-1.5 rounded-2xl bg-primary px-3 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+            )}
           >
             <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Send</span>
@@ -253,7 +260,10 @@ export function PortfolioView() {
           <button
             type="button"
             onClick={openReceiveModal}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-11"
+            className={fluidButtonClassName(
+              "lg-to-xl-wallet",
+              "gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+            )}
           >
             <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>Receive</span>
@@ -265,7 +275,10 @@ export function PortfolioView() {
             data-testid="faucet-btn"
             onClick={() => void handleFund()}
             disabled={faucetBusy}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 @sm/wallet:h-11"
+            className={fluidButtonClassName(
+              "lg-to-xl-wallet",
+              "gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
+            )}
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="truncate">{faucetBusy ? "Adding…" : "Get Testnet XLM"}</span>
@@ -275,7 +288,10 @@ export function PortfolioView() {
             href="https://pulse.turqwallet.xyz"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-11"
+            className={fluidButtonClassName(
+              "lg-to-xl-wallet",
+              "gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+            )}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>Savings</span>

@@ -22,6 +22,7 @@ import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { CopyButton } from "../copy-button";
+import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
@@ -465,7 +466,10 @@ export function AgentsView() {
                     <button
                       type="button"
                       onClick={() => switchTab("new")}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                      className={fluidButtonClassName(
+                        "md",
+                        "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                      )}
                     >
                       <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                       Connect an assistant
@@ -601,7 +605,10 @@ export function AgentsView() {
                 <button
                   type="button"
                   onClick={() => switchTab("new")}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                  className={fluidButtonClassName(
+                    "md",
+                    "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                  )}
                 >
                   <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                   Connect an assistant
@@ -748,7 +755,10 @@ export function AgentsView() {
                     copiedLabel="Copied prompt"
                     errorLabel="Copy failed"
                     iconClassName="h-3.5 w-3.5"
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                    className={fluidButtonClassName(
+                      "lg",
+                      "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                    )}
                   />
                 </div>
 
@@ -785,7 +795,10 @@ export function AgentsView() {
                           />
                           <button
                             type="submit"
-                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high"
+                            className={fluidButtonClassName(
+                              "md",
+                              "shrink-0 gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high",
+                            )}
                           >
                             <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                             Review pairing
@@ -911,7 +924,10 @@ export function AgentsView() {
                   <button
                     type="submit"
                     disabled={createBusy}
-                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                    className={fluidButtonClassName(
+                      "xl",
+                      "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                    )}
                   >
                     <KeyRound className="h-4 w-4" aria-hidden="true" />
                     {createBusy ? "Generating connection key…" : "Create connection key"}

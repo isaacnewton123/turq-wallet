@@ -16,6 +16,7 @@ import {
   SkipLink,
   StatusMessage,
   bindPopoverFallbackPositioning,
+  fluidButtonClassName,
   getToggleButtonProps,
   getToggleGroupProps,
   hideNativePopover,
@@ -509,7 +510,10 @@ export default function App() {
                     errorMessage: "Could not copy connected wallet address. Copy it manually.",
                     testId: "pulse-copy-status",
                   }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high"
+                  className={fluidButtonClassName(
+                    "md",
+                    "gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high",
+                  )}
                 />
                 <a
                   href={stellarExpertContractUrl(account.cAddress)}
@@ -541,7 +545,10 @@ export default function App() {
                   aria-controls={connectPopoverId}
                   aria-expanded={connectMenuOpen}
                   data-testid="pulse-connect-btn"
-                  className="turq-pulse-connect-trigger inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+                  className={fluidButtonClassName(
+                    "md",
+                    "turq-pulse-connect-trigger gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90",
+                  )}
                 >
                   <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Connect Wallet</span>
@@ -674,7 +681,10 @@ export default function App() {
               disabled={!account || refreshing}
               onClick={() => void refreshBalances()}
               aria-label="Refresh vault balances"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45"
+              className={fluidButtonClassName(
+                "sm",
+                "gap-1.5 rounded-full bg-well px-3 text-xs font-medium text-ink transition-colors hover:bg-container-high disabled:opacity-45",
+              )}
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "motion-safe:animate-spin" : ""}`}
@@ -821,7 +831,10 @@ export default function App() {
                 type="submit"
                 data-testid="pulse-submit-btn"
                 disabled={Boolean(txStep)}
-                className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45"
+                className={fluidButtonClassName(
+                  "xl",
+                  "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-45",
+                )}
               >
                 {vaultAction === "deposit"
                   ? `Deposit ${activeAsset.symbol}`
@@ -831,7 +844,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={(e) => openConnectMenu(e.currentTarget)}
-                className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90"
+                className={fluidButtonClassName(
+                  "xl",
+                  "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90",
+                )}
               >
                 Connect Turq Wallet
               </button>

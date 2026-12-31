@@ -8,6 +8,7 @@ import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CopyButton } from "./copy-button";
+import { fluidButtonClassName } from "./fluid-button";
 
 function buildQrPathData(matrix: QrMatrix): string {
   const { margin, rows } = matrix;
@@ -154,7 +155,10 @@ function ReceiveModalDialog({
             copiedMessage: "Wallet address copied.",
             errorMessage: "Could not copy wallet address. Select and copy it manually.",
           }}
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-11 sm:text-sm"
+          className={fluidButtonClassName(
+            "lg-to-xl",
+            "w-full gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:text-sm",
+          )}
         />
 
         <a

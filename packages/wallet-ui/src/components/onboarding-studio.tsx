@@ -11,6 +11,7 @@ import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
 import { CopyButton } from "./copy-button";
+import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
 import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
@@ -364,7 +365,10 @@ export function OnboardingStudio() {
                     type="button"
                     data-testid="onboard-create-btn"
                     onClick={() => startFlow("create")}
-                    className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                    className={fluidButtonClassName(
+                      "xl",
+                      "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                    )}
                   >
                     Create a new wallet
                   </button>
@@ -372,7 +376,10 @@ export function OnboardingStudio() {
                     type="button"
                     data-testid="onboard-import-btn"
                     onClick={() => startFlow("import")}
-                    className="h-11 w-full rounded-full bg-well px-6 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                    className={fluidButtonClassName(
+                      "xl",
+                      "w-full rounded-full bg-well px-6 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+                    )}
                   >
                     I already have a recovery phrase
                   </button>
@@ -513,7 +520,10 @@ export function OnboardingStudio() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                  className={fluidButtonClassName(
+                    "xl",
+                    "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                  )}
                 >
                   {flow === "create"
                     ? "Continue"
@@ -645,7 +655,10 @@ export function OnboardingStudio() {
                   type="submit"
                   data-testid="onboard-final-create-btn"
                   disabled={busy}
-                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                  className={fluidButtonClassName(
+                    "xl",
+                    "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                  )}
                 >
                   {busy ? "Setting up your wallet…" : "Create wallet"}
                 </button>
@@ -740,7 +753,10 @@ export function OnboardingStudio() {
 
                 <button
                   type="submit"
-                  className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                  className={fluidButtonClassName(
+                    "xl",
+                    "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                  )}
                 >
                   Continue
                 </button>
@@ -797,7 +813,10 @@ export function OnboardingStudio() {
                     type="button"
                     data-testid="open-wallet-btn"
                     onClick={() => finishOnboarding({ startTour: flow === "create" })}
-                    className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                    className={fluidButtonClassName(
+                      "xl",
+                      "w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+                    )}
                   >
                     Open wallet
                   </button>

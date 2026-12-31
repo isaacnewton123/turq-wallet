@@ -78,8 +78,10 @@ export function AccountMenu() {
         aria-controls={popoverId}
         aria-expanded={open}
         data-testid="account-menu-trigger"
-        className={`turq-account-menu-trigger inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
-          isCompact ? "h-8 gap-1.5 pl-1 pr-2" : "h-10 max-w-[calc(100dvw-8.5rem)] gap-2 pl-1.5 pr-3"
+        className={`turq-account-menu-trigger inline-flex min-w-0 items-center rounded-full border border-hairline bg-well text-xs font-medium leading-snug text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high ${
+          isCompact
+            ? "min-h-8 gap-1.5 py-0.5 pl-1 pr-2"
+            : "min-h-10 max-w-[calc(100dvw-8.5rem)] gap-2 py-1 pl-1.5 pr-3"
         }`}
       >
         <span

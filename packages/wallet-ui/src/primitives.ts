@@ -16,6 +16,17 @@ export {
   type CopyButtonProps,
 } from "./components/copy-button";
 export {
+  FLUID_BUTTON_BASE_CLASS,
+  FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
+  FLUID_BUTTON_SIZE_CLASSES,
+  FluidButton,
+  fluidButtonClassName,
+  fluidButtonSizeClassName,
+  type FluidButtonProps,
+  type FluidButtonResponsiveSize,
+  type FluidButtonSize,
+} from "./components/fluid-button";
+export {
   ScrollableRegion,
   type ScrollableRegionElement,
   type ScrollableRegionProps,
