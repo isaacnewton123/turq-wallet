@@ -4,21 +4,36 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as stroops from "@turq/wallet-core/stroops";
 import {
+  ApproveDetailView,
   ExploreView,
   FullTxApprovalView,
   PlatformAdapterProvider,
   SendSignView,
   StatusMessage,
   WalletContext,
+  type ApprovalItemResponse,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
 import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
+import type { PendingDappApproval } from "@/lib/extension-types";
 
-function setupFakeDom() {
-  const dom = installFakeDom();
+const mockGetPendingDappRequest = vi.fn<(reqId: string) => Promise<PendingDappApproval | null>>();
+
+vi.mock("@/lib/extension-bridge", () => ({
+  getPendingDappRequest: (reqId: string) => mockGetPendingDappRequest(reqId),
+  resolvePendingDappRequest: vi.fn(),
+}));
+
+function setupFakeDom(options?: { search?: string }) {
+  const dom = installFakeDom({
+    windowOverrides: {
+      location: { search: options?.search ?? "" },
+    },
+  });
   const root: Root = createRoot(dom.container as unknown as Element);
   return {
     container: dom.container,
@@ -35,9 +50,21 @@ function setupFakeDom() {
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
 function createMockPlatformAdapter(overrides?: {
+  searchParams?: URLSearchParams;
   listDapps?: () => Promise<
     Array<{ id: string; name: string; tagline: string; explorer_url: string; app_url?: string }>
   >;
+  getApprovalItem?: () => Promise<ApprovalItemResponse>;
+  loadStellarXdr?: () => Promise<{
+    runRecordingSimulation?: () => Promise<{
+      assembledXdrB64: string;
+      latestLedger: number;
+      expirationLedger: number;
+      minResourceFeeStroops: string;
+      returnValue: unknown;
+    }>;
+    inspectSorobanTransactionAuthXdr?: () => { ok: false; error: string };
+  }>;
   runRecordingSimulation?: () => Promise<{
     assembledXdrB64: string;
     latestLedger: number;
@@ -49,7 +76,7 @@ function createMockPlatformAdapter(overrides?: {
   return {
     navigation: {
       pathname: "/",
-      searchParams: new URLSearchParams(),
+      searchParams: overrides?.searchParams ?? new URLSearchParams(),
       fullPath: "/",
       params: {},
       push: vi.fn(),
@@ -77,10 +104,17 @@ function createMockPlatformAdapter(overrides?: {
       },
       api: {
         listDapps: overrides?.listDapps ?? (() => new Promise(() => {})),
+        getApprovalItem: overrides?.getApprovalItem ?? (() => new Promise(() => {})),
       },
-      loadStellarXdr: async () => ({
-        runRecordingSimulation: overrides?.runRecordingSimulation ?? (() => new Promise(() => {})),
-      }),
+      cryptoWorker: {
+        signAdminProof: vi.fn(),
+      },
+      loadStellarXdr:
+        overrides?.loadStellarXdr ??
+        (async () => ({
+          runRecordingSimulation:
+            overrides?.runRecordingSimulation ?? (() => new Promise(() => {})),
+        })),
     },
   } as unknown as PlatformAdapter;
 }
@@ -529,5 +563,144 @@ describe("StatusMessage", () => {
     });
     expect(liveNode.className).toBe("sr-only");
     expect(liveNode.textContent).toBe("");
+  });
+
+  it("keeps the StatusMessage live region persistently mounted across inspectingAuth transitions in ApproveDetailView", async () => {
+    let resolveLoadXdr!: (value: {
+      inspectSorobanTransactionAuthXdr: () => { ok: false; error: string };
+    }) => void;
+
+    const approvalItem: ApprovalItemResponse = {
+      approval_id: "apr_1",
+      token_id: "tok_1",
+      c_address: TEST_C_ADDRESS,
+      kind: "transfer",
+      asset_or_contract: stroops.NATIVE_XLM_SAC_TESTNET,
+      method: "transfer",
+      recipient: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      amount_stroops: "10000000",
+      summary: "Send 1 XLM",
+      args_json: {},
+      risk_flags: [],
+      status: "PENDING_APPROVAL",
+      unsigned_xdr: "AAAA",
+      ml_dsa_pk_hex: "cd".repeat(1952),
+      network_passphrase: stroops.STELLAR_TESTNET_PASSPHRASE,
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      expires_at: "2026-01-02T00:00:00Z",
+    };
+
+    const adapter = createMockPlatformAdapter({
+      searchParams: new URLSearchParams("id=apr_1"),
+      getApprovalItem: () => Promise.resolve(approvalItem),
+      loadStellarXdr: () =>
+        new Promise((resolve) => {
+          resolveLoadXdr = resolve;
+        }),
+    });
+    const wallet = createMockWallet({ status: "unlocked" });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletContext value={wallet}>
+            <ApproveDetailView />
+          </WalletContext>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const loadingNodes = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approval-auth-loading",
+    );
+    expect(loadingNodes).toHaveLength(1);
+    const liveNode = loadingNodes[0]!;
+    expect(liveNode.getAttribute("role")).toBe("status");
+    expect(liveNode.getAttribute("aria-live")).toBe("polite");
+    expect(liveNode.getAttribute("aria-atomic")).toBe("true");
+    expect(liveNode.textContent).toBe("Decoding transaction authorizations…");
+    expect(liveNode.className).toBe(
+      "rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted",
+    );
+
+    await act(async () => {
+      resolveLoadXdr({
+        inspectSorobanTransactionAuthXdr: () => ({
+          ok: false,
+          error: "Invalid XDR payload.",
+        }),
+      });
+    });
+
+    const afterNodes = env.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approval-auth-loading",
+    );
+    expect(afterNodes).toHaveLength(1);
+    expect(afterNodes[0]).toBe(liveNode);
+    expect(liveNode.textContent).toBe("");
+    expect(liveNode.className).toBe("sr-only");
+  });
+
+  it("keeps the StatusMessage live region persistently mounted across effectiveLoading transitions in ConfirmDappView", async () => {
+    await env.cleanup();
+    env = setupFakeDom({ search: "?reqId=req-1" });
+
+    let resolvePendingRequest!: (value: PendingDappApproval | null) => void;
+    mockGetPendingDappRequest.mockReset();
+    mockGetPendingDappRequest.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePendingRequest = resolve;
+        }),
+    );
+
+    const adapter = createMockPlatformAdapter();
+    const wallet = createMockWallet({ status: "unlocked" });
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletContext value={wallet}>
+            <ConfirmDappView />
+          </WalletContext>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const statusNodes = env.container.findAll(
+      (el) =>
+        el.getAttribute("role") === "status" &&
+        el.getAttribute("aria-live") === "polite" &&
+        el.getAttribute("aria-atomic") === "true",
+    );
+    expect(statusNodes).toHaveLength(1);
+    const liveNode = statusNodes[0]!;
+    expect(liveNode.textContent).toBe("Preparing approval details…");
+
+    await act(async () => {
+      resolvePendingRequest({
+        reqId: "req-1",
+        origin: "https://pulse.turqwallet.xyz",
+        method: "turq:sign_message",
+        params: {
+          appName: "TurqPulse",
+          message: "Authenticate session",
+        },
+        createdAt: "2026-01-01T00:00:00Z",
+        expiresAt: Date.now() + 60_000,
+      });
+    });
+
+    const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
+    expect(afterNodes).toHaveLength(1);
+    expect(afterNodes[0]).toBe(liveNode);
+    expect(liveNode.textContent).toBe("");
+    expect(liveNode.className).toBe("sr-only");
+    expect(
+      env.container.findAll((el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn"),
+    ).toHaveLength(1);
   });
 });

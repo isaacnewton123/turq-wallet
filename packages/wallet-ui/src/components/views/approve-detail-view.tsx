@@ -17,6 +17,7 @@ import {
 } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import { SorobanTxAuthReview } from "../soroban-auth-review";
+import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 
 export function ApproveDetailView() {
@@ -358,14 +359,12 @@ export function ApproveDetailView() {
         </ReviewWarningBox>
       )}
 
-      {inspectingAuth && (
-        <div
-          data-testid="approval-auth-loading"
-          className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
-        >
-          Decoding transaction authorizations…
-        </div>
-      )}
+      <StatusMessage
+        data-testid="approval-auth-loading"
+        className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
+      >
+        {inspectingAuth ? "Decoding transaction authorizations…" : null}
+      </StatusMessage>
 
       {inspectedTxAuth && !inspectedTxAuth.ok && (
         <ReviewErrorBox
