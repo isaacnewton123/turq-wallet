@@ -6,14 +6,6 @@ inputs:
     description: Optional GitHub Actions cache key to save built artifacts; when empty, skips cache saving
     required: false
     default: ""
-  artifact-name:
-    description: Name of the uploaded build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server
-    required: false
-    default: turq-build-artifacts
-  retention-days:
-    description: Retention period in days for the uploaded build artifact
-    required: false
-    default: "7"
 
 runs:
   using: composite
@@ -32,7 +24,7 @@ runs:
     - name: Upload Soroban WASM, turq-crypto web WASM, and turq-server artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ inputs.artifact-name }}
+        name: turq-build-artifacts
         path: ${{ steps.rust-artifact-paths.outputs.paths }}
         if-no-files-found: error
-        retention-days: ${{ inputs.retention-days }}
+        retention-days: 7

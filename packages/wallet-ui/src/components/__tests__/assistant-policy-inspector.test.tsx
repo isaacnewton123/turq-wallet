@@ -207,9 +207,6 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
         api: {
           listTokens: vi.fn(async () => [revokedOnly]),
         },
-        agentPrompt: {
-          buildOneLineAgentPrompt: () => "Set up Turq Wallet",
-        },
       },
     });
 
@@ -301,9 +298,6 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
         api: {
           listTokens: vi.fn(async () => [activeToken]),
           revokeToken,
-        },
-        agentPrompt: {
-          buildOneLineAgentPrompt: () => "Set up Turq Wallet",
         },
       },
     });

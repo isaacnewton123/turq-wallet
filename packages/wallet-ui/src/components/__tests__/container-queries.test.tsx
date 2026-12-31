@@ -50,9 +50,6 @@ function makeAdapter(surface: WalletSurface, isCompact: boolean): PlatformAdapte
     },
     surface: { surface, isCompact },
     services: {
-      agentPrompt: {
-        buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
-      },
       runtime: {
         getWebAppUrl: () => "http://127.0.0.1:3000",
       },

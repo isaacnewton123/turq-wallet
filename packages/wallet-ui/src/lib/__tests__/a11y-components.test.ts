@@ -50,9 +50,6 @@ const mockAdapter = createMockPlatformAdapter({
       listDapps: vi.fn().mockResolvedValue([]),
       listTokens: vi.fn().mockResolvedValue([]),
     },
-    agentPrompt: {
-      buildOneLineAgentPrompt: () => "connect turq",
-    },
     runtime: {
       getWebAppUrl: () => "http://127.0.0.1:3000",
     },
@@ -254,9 +251,6 @@ describe("wallet-ui accessibility semantics", () => {
               created_at: "2026-01-01T00:00:00Z",
             },
           ]),
-        },
-        agentPrompt: {
-          buildOneLineAgentPrompt: () => "connect turq",
         },
         runtime: {
           getWebAppUrl: () => "http://127.0.0.1:3000",
