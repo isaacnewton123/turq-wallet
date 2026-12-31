@@ -7,20 +7,19 @@ import {
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
-  createDefaultPlatformServices,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
   type WalletActionsContextValue,
   type WalletAuthContextValue,
   type WalletDataContextValue,
 } from "../../index";
+import {
+  MOCK_C_ADDRESS,
+  createMockPlatformAdapter,
+  makeApproval as makeBaseApproval,
+} from "../../testing/platform-adapter";
 import type { ApprovalRecord, ScopedTokenSummary } from "../../types";
 import { formatActivityDate } from "../views/portfolio-view";
 
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const WALLET_C = MOCK_C_ADDRESS;
 
 class FakeEvent {
   type: string;
@@ -219,26 +218,11 @@ function installDomEnv() {
 }
 
 function makeApproval(id: string, status: ApprovalRecord["status"]): ApprovalRecord {
-  return {
-    approval_id: id,
+  return makeBaseApproval(id, {
     c_address: WALLET_C,
-    token_id: "tok_1",
-    kind: "transfer",
     status,
     asset_or_contract: WALLET_C,
-    method: "transfer",
-    recipient: null,
-    amount_stroops: "10000000",
-    args_json: null,
-    unsigned_xdr: "",
-    risk_flags: [],
-    summary: `Approve ${id}`,
-    tx_hash: null,
-    error_message: null,
-    expires_at: "2026-01-02T00:00:00Z",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  });
 }
 
 function makeToken(id: string, revokedAt: string | null = null): ScopedTokenSummary {
@@ -310,52 +294,26 @@ describe("hot view memoization", () => {
     ];
     const approvalsFilterSpy = vi.spyOn(initialApprovals, "filter");
 
-    const api = {
-      listTokens: vi.fn(async () => initialTokens),
-    } as unknown as PlatformApiClient;
-    const cryptoWorker = {
-      signAdminProof: vi.fn(async () => ({
-        "x-turq-admin-c-address": WALLET_C,
-        "x-turq-admin-timestamp": "1",
-        "x-turq-admin-nonce": "nonce",
-        "x-turq-admin-signature": "sig",
-      })),
-    } as unknown as PlatformCryptoWorker;
-
-    const adapter: PlatformAdapter = {
+    const adapter = createMockPlatformAdapter({
       navigation: {
         pathname: "/agents",
-        searchParams: new URLSearchParams(),
-        fullPath: "/agents",
-        params: {},
         push: vi.fn(),
         replace: vi.fn(),
-        Link: ({ href, children, ...props }: PlatformLinkProps) =>
-          React.createElement("a", { href, ...props }, children),
-        approvalHref: (id) => `/approve/${id}`,
-        pairingHref: (id) => `/pair/${id}`,
       },
-      surface: { surface: "web", isCompact: false },
-      assets: {
-        resolveAssetUrl: (p) => p,
-        Image: ({ alt }: PlatformImageProps) => React.createElement("img", { alt }),
-      },
-      services: createDefaultPlatformServices({
-        api,
-        formatActionableError: (err) => String(err),
-        isApiError: ((err: unknown) =>
-          Boolean(
-            err && typeof err === "object" && "status" in err,
-          )) as PlatformAdapter["services"]["isApiError"],
-        cryptoWorker,
-        runtime: {
-          getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-          getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
-          getWebAppUrl: () => "http://localhost:3000",
+      services: {
+        api: {
+          listTokens: vi.fn(async () => initialTokens),
         },
-        agentPrompt: { buildOneLineAgentPrompt: () => "prompt" },
-      }),
-    };
+        cryptoWorker: {
+          signAdminProof: vi.fn(async () => ({
+            address: WALLET_C,
+            timestamp: 1_700_000_000,
+            nonce: "nonce",
+            signatureHex: "sig",
+          })),
+        },
+      },
+    });
 
     const actionsValue = {
       openFreezeModal: vi.fn(),
