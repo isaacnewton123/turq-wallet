@@ -4,7 +4,6 @@ import {
   CONNECTED_SITES_KEY,
   SESSION_TOUCH_MIN_INTERVAL_MS,
 } from "@/lib/extension-bridge";
-import { loadStoredEndpoints } from "@/lib/runtime-config";
 import {
   isAllowedDappOrigin,
   ML_DSA_65_SEED_LEN,
@@ -24,7 +23,7 @@ import type {
 const SESSION_ENVELOPE_KEY = "turq_session_envelope_v1";
 const PENDING_DAPP_STORAGE_KEY = "turq_pending_dapp_v1";
 const AUTO_LOCK_ALARM = "turq-auto-lock";
-const BADGE_POLL_ALARM = "turq-badge-poll";
+const LEGACY_BADGE_POLL_ALARM = "turq-badge-poll";
 const DAPP_REQ_TTL_MS = 5 * 60_000;
 const MAX_PENDING_DAPP_REQUESTS_PER_ORIGIN = 1;
 const MAX_PENDING_DAPP_REQUESTS = 5;
@@ -318,26 +317,6 @@ async function updateBadge(serverCountOverride?: number) {
   }
 }
 
-async function pollServerPendingApprovals() {
-  try {
-    await loadStoredEndpoints();
-    const [identity, session] = await Promise.all([
-      readMirroredPublicIdentity(),
-      readSessionEnvelope(),
-    ]);
-    session.signingSeed?.fill(0);
-    // Approval queue reads require an owner ML-DSA-65 proof signed in the unlocked
-    // crypto Web Worker. Skip unauthenticated background polling while locked; unlocked
-    // extension views sync pending counts via TURQ_INTERNAL_SYNC_BADGE.
-    if (!identity?.c_address || !session.unlocked) {
-      lastServerPendingCount = 0;
-      await updateBadge();
-    }
-  } catch {
-    // Silent offline poll
-  }
-}
-
 async function persistPendingDappSnapshot() {
   const area = getSessionStorageArea();
   if (!area) return;
@@ -568,26 +547,20 @@ function isTrustedExtensionSender(sender: Browser.runtime.MessageSender): boolea
 
 export default defineBackground(() => {
   void restrictSessionStorage();
-  void loadStoredEndpoints();
-  void pollServerPendingApprovals();
-
-  browser.alarms.create(BADGE_POLL_ALARM, { periodInMinutes: 1 });
 
   browser.runtime.onInstalled.addListener(() => {
     void restrictSessionStorage();
-    void pollServerPendingApprovals();
+    void browser.alarms.clear(LEGACY_BADGE_POLL_ALARM);
   });
 
   browser.runtime.onStartup.addListener(() => {
+    void browser.alarms.clear(LEGACY_BADGE_POLL_ALARM);
     void enqueueSessionMutation(() => clearSessionEnvelope(false));
-    void pollServerPendingApprovals();
   });
 
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === AUTO_LOCK_ALARM) {
       void enqueueSessionMutation(() => clearSessionEnvelope(true));
-    } else if (alarm.name === BADGE_POLL_ALARM) {
-      void pollServerPendingApprovals();
     }
   });
 
