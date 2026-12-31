@@ -15,7 +15,8 @@
       themeMetas[0].removeAttribute("media");
       themeMetas[0].setAttribute("content", color);
       for (let i = 1; i < themeMetas.length; i += 1) {
-        themeMetas[i].remove();
+        themeMetas[i].setAttribute("media", "not all");
+        themeMetas[i].setAttribute("content", color);
       }
     } else if (document.head && typeof document.createElement === "function") {
       const tag = document.createElement("meta");

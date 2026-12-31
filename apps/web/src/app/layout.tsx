@@ -57,7 +57,7 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('turq_theme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(!m){m=document.createElement('meta');m.name='color-scheme';document.head.appendChild(m);}m.content=s;var c=s==='dark'?'#000000':'#f5f7fa';var ts=document.querySelectorAll('meta[name="theme-color"]');if(ts.length){ts[0].removeAttribute('media');ts[0].setAttribute('content',c);for(var i=1;i<ts.length;i++){ts[i].remove();}}else if(document.head){var t=document.createElement('meta');t.setAttribute('name','theme-color');t.setAttribute('content',c);document.head.appendChild(t);}}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('turq_theme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(!m){m=document.createElement('meta');m.name='color-scheme';document.head.appendChild(m);}m.content=s;var c=s==='dark'?'#000000':'#f5f7fa';var ts=document.querySelectorAll('meta[name="theme-color"]');if(ts.length){ts[0].removeAttribute('media');ts[0].setAttribute('content',c);for(var i=1;i<ts.length;i++){ts[i].setAttribute('media','not all');ts[i].setAttribute('content',c);}}else if(document.head){var t=document.createElement('meta');t.setAttribute('name','theme-color');t.setAttribute('content',c);document.head.appendChild(t);}}}catch(e){}})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const requestHeaders = await headers();

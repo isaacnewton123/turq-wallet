@@ -114,12 +114,15 @@ function syncThemeColorMeta(pref: TurqThemePreference): void {
   if (pref === "light" || pref === "dark") {
     const color = pref === "dark" ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
     const [first, ...rest] = existing;
-    for (const extra of rest) {
-      extra.remove();
-    }
     if (first) {
       first.removeAttribute("media");
       first.setAttribute("content", color);
+      // Keep secondary tags attached (React/Next.js may own them in <head>)
+      // and disable them via `media="not all"` so only the pinned color matches.
+      for (const extra of rest) {
+        extra.setAttribute("media", "not all");
+        extra.setAttribute("content", color);
+      }
       return;
     }
     if (document.head && typeof document.createElement === "function") {
@@ -136,7 +139,7 @@ function syncThemeColorMeta(pref: TurqThemePreference): void {
     [DARK_MEDIA_QUERY, DARK_THEME_COLOR],
   ];
   for (let i = pairs.length; i < existing.length; i += 1) {
-    existing[i]?.remove();
+    existing[i]?.setAttribute("media", "not all");
   }
   pairs.forEach(([media, color], i) => {
     const tag = existing[i];

@@ -104,11 +104,17 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
 
     expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "dark" : null))).toEqual({
       colorScheme: "dark",
-      themeColors: [{ media: null, content: "#000000" }],
+      themeColors: [
+        { media: null, content: "#000000" },
+        { media: "not all", content: "#000000" },
+      ],
     });
     expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "light" : null))).toEqual({
       colorScheme: "light",
-      themeColors: [{ media: null, content: "#f5f7fa" }],
+      themeColors: [
+        { media: null, content: "#f5f7fa" },
+        { media: "not all", content: "#f5f7fa" },
+      ],
     });
     const defaultResult = {
       colorScheme: "light dark",

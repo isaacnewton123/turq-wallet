@@ -212,16 +212,27 @@ describe("theme-toggle color-scheme synchronization", () => {
     vi.unstubAllGlobals();
   });
 
-  it("maps system, light, and dark preferences to <meta name='color-scheme'> and <meta name='theme-color'>", () => {
+  it("maps system, light, and dark preferences to <meta name='color-scheme'> and <meta name='theme-color'> without detaching head nodes", () => {
     const env = createThemeDomStub({ initialMeta: "light dark" });
+    const [firstThemeMeta, secondThemeMeta] = env.themeColorEls;
 
     applyColorScheme("dark");
     expect(env.getMetaContent()).toBe("dark");
-    expect(env.getThemeColors()).toEqual([{ media: null, content: "#000000" }]);
+    expect(env.getThemeColors()).toEqual([
+      { media: null, content: "#000000" },
+      { media: "not all", content: "#000000" },
+    ]);
+    expect(firstThemeMeta.remove).not.toHaveBeenCalled();
+    expect(secondThemeMeta.remove).not.toHaveBeenCalled();
 
     applyColorScheme("light");
     expect(env.getMetaContent()).toBe("light");
-    expect(env.getThemeColors()).toEqual([{ media: null, content: "#f5f7fa" }]);
+    expect(env.getThemeColors()).toEqual([
+      { media: null, content: "#f5f7fa" },
+      { media: "not all", content: "#f5f7fa" },
+    ]);
+    expect(firstThemeMeta.remove).not.toHaveBeenCalled();
+    expect(secondThemeMeta.remove).not.toHaveBeenCalled();
 
     applyColorScheme("system");
     expect(env.getMetaContent()).toBe("light dark");

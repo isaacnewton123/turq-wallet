@@ -17,7 +17,8 @@
         themeMetas[0].removeAttribute("media");
         themeMetas[0].setAttribute("content", color);
         for (var i = 1; i < themeMetas.length; i += 1) {
-          themeMetas[i].remove();
+          themeMetas[i].setAttribute("media", "not all");
+          themeMetas[i].setAttribute("content", color);
         }
       } else if (document.head && typeof document.createElement === "function") {
         var tag = document.createElement("meta");
@@ -32,7 +33,7 @@
       ["(prefers-color-scheme: dark)", "#000000"],
     ];
     for (var j = pairs.length; j < themeMetas.length; j += 1) {
-      themeMetas[j].remove();
+      themeMetas[j].setAttribute("media", "not all");
     }
     for (var k = 0; k < pairs.length; k += 1) {
       var pair = pairs[k];
