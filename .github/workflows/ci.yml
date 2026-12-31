@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -83,6 +85,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
 
@@ -123,6 +126,19 @@ jobs:
               echo "Missing or unavailable push base commit (${PUSH_BEFORE_SHA}); falling back to full CI."
               fallback=true
             fi
+          elif [ "${EVENT_NAME}" = "merge_group" ]; then
+            if [ -n "${MERGE_GROUP_BASE_SHA}" ] && [ "${MERGE_GROUP_BASE_SHA}" != "${ZERO_SHA}" ] && git cat-file -e "${MERGE_GROUP_BASE_SHA}^{commit}" 2>/dev/null; then
+              if ! git -c core.quotepath=false diff --name-only --no-renames -z "${MERGE_GROUP_BASE_SHA}" HEAD > "${diff_file}"; then
+                echo "git diff failed for merge_group base ${MERGE_GROUP_BASE_SHA}; falling back to full CI."
+                fallback=true
+              fi
+            else
+              echo "Missing or unavailable merge_group base commit (${MERGE_GROUP_BASE_SHA}); falling back to full CI."
+              fallback=true
+            fi
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "Manual workflow_dispatch run; running full CI."
+            fallback=true
           else
             echo "Unhandled event '${EVENT_NAME}'; falling back to full CI."
             fallback=true
