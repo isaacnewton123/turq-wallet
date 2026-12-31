@@ -132,6 +132,14 @@ Both the browser extension and hosted web wallet validate `preimageXdr` with `in
 - **Allowed `HashIdPreimage` variants:** Only `HashIdPreimage::SorobanAuthorization` and CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress` are accepted; all other `HashIdPreimage` variants are rejected.
 - **Approval risk warnings:** Both extension and web wallet approval views inspect the decoded invocation tree and flag high-risk self-calls targeting the user's own Smart Account (`rotate_signer`, `upgrade`, `set_frozen`, `set_max_per_tx`, or other direct calls, including nested sub-invocations), network mismatches (or unrecognized network IDs), and authorizing-address mismatches.
 
+### `signTransaction` envelope validation and risk warnings
+
+Both the browser extension and hosted web wallet validate `unsignedXdr` with `inspectSorobanTransactionEnvelopeXdr` (`packages/wallet-core/src/stellar-xdr.ts`) before signing:
+
+- **Strict base64 and envelope checks:** Malformed base64, unexpected trailing bytes after the decoded XDR structure, non-`TransactionV1Envelope` envelopes, zero-operation or multi-operation envelopes, and non-`invokeHostFunction` operations are rejected.
+- **Invocation tree decoding and risk evaluation:** `inspectSorobanTransactionEnvelopeXdr` decodes the outer host function and every `SorobanAuthorizationEntry` invocation tree, runs `evaluateSorobanAuthRisks` across the outer call, matching wallet auth entries, and `networkPassphrase`, and flags network mismatches, unknown network IDs, and Smart Account self-calls (`rotate_signer`, `upgrade`, `set_frozen`, `set_max_per_tx`, or other direct and nested calls).
+- **Approval review and decode-failure blocking:** Both extension and web wallet approval views (`DappApprovalReview` in `packages/wallet-ui/src/components/dapp-approval-review.tsx`) render `SorobanAuthRiskBanners` and `SorobanTransactionReviewRows`, display `Invalid Soroban Transaction` and disable confirmation on decode failure, and block signing in `executeDappApproval` when inspection fails.
+
 ## 2. Signing and verifying off-chain `ML-DSA-65` messages
 
 `window.turq.signMessage` (and `/sign` web popups) compute a length-prefixed SHA-256 digest and sign that 32-byte digest (`digestHex`) under the FIPS 204 context `b"turq:message:v1"`, so off-chain proofs cannot replay as Soroban transaction authorizations (`b"turq:soroban-auth:v1"`):
@@ -202,6 +210,8 @@ export async function sendXlmWithExtension(fromCAddress: string, toAddress: stri
   }).then((r) => r.json());
 }
 ```
+
+Before signing, Turq Wallet validates the envelope and surfaces any risk warnings as described in [`signTransaction` envelope validation and risk warnings](#signtransaction-envelope-validation-and-risk-warnings).
 
 <TurqSignTransactionInline />
 
