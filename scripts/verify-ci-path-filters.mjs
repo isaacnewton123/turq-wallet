@@ -12,7 +12,8 @@
  *    for all direct and transitive `workspace:*` dependencies declared in
  *    `apps/* /package.json` and `packages/* /package.json`.
  * 3. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
- *    for all relative cross-workspace imports found in `apps/* /scripts/**`.
+ *    for all relative cross-workspace and shared `scripts/` imports found in
+ *    `apps/* /scripts/**` and `apps/* /tests/**`.
  * 4. Ensures workspaces exporting generated Rust WASM bindings trigger on `rust`
  *    changes and depend on `rust-build-artifacts`.
  *
@@ -219,32 +220,36 @@ function discoverCrossWorkspaceScriptImports(workspaces) {
   const edges = [];
   for (const wsDir of workspaces.keys()) {
     if (!wsDir.startsWith("apps/")) continue;
-    const scriptsDir = path.join(REPO_ROOT, wsDir, "scripts");
-    if (!fs.existsSync(scriptsDir)) continue;
-    for (const fileAbs of walkFiles(scriptsDir)) {
-      if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
-      const source = fs.readFileSync(fileAbs, "utf8");
-      for (const specifier of extractRelativeImportSpecifiers(source)) {
-        const targetAbs = resolveImportTarget(fileAbs, specifier);
-        const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
-        const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
-        if (targetWorkspace && targetWorkspace !== wsDir) {
-          edges.push({
-            consumerWorkspace: wsDir,
-            importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-            targetRel,
-            targetWorkspace,
-          });
-          const ext = path.extname(targetRel);
-          if (ext && ext !== ".ts") {
-            const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
-            if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
-              edges.push({
-                consumerWorkspace: wsDir,
-                importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-                targetRel: dtsRel,
-                targetWorkspace,
-              });
+    for (const subDir of ["scripts", "tests"]) {
+      const scanDir = path.join(REPO_ROOT, wsDir, subDir);
+      if (!fs.existsSync(scanDir)) continue;
+      for (const fileAbs of walkFiles(scanDir)) {
+        if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
+        const source = fs.readFileSync(fileAbs, "utf8");
+        for (const specifier of extractRelativeImportSpecifiers(source)) {
+          const targetAbs = resolveImportTarget(fileAbs, specifier);
+          const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
+          const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
+          const isExternalWorkspace = Boolean(targetWorkspace && targetWorkspace !== wsDir);
+          const isSharedRootScript = targetRel.startsWith("scripts/");
+          if (isExternalWorkspace || isSharedRootScript) {
+            edges.push({
+              consumerWorkspace: wsDir,
+              importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+              targetRel,
+              targetWorkspace: targetWorkspace ?? "scripts",
+            });
+            const ext = path.extname(targetRel);
+            if (ext && ext !== ".ts") {
+              const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
+              if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
+                edges.push({
+                  consumerWorkspace: wsDir,
+                  importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+                  targetRel: dtsRel,
+                  targetWorkspace: targetWorkspace ?? "scripts",
+                });
+              }
             }
           }
         }
@@ -586,12 +591,26 @@ function verify() {
     }
   }
 
-  // 2. Verify CI workflow and parity script itself trigger `ci_config`.
+  // 2. Verify CI workflow, local composite actions, and parity script itself trigger `ci_config`.
   for (const requiredCiPath of [CI_WORKFLOW_REL, PARITY_SCRIPT_REL]) {
     const flags = classifyPath(requiredCiPath, workflow.changes.caseRules);
     if (!flags.includes("ci_config")) {
       errors.push(
         `[changes] Path '${requiredCiPath}' must match 'ci_config=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
+      );
+    }
+  }
+
+  const actionFiles = walkFiles(path.join(REPO_ROOT, ".github", "actions")).map((fileAbs) =>
+    toPosix(path.relative(REPO_ROOT, fileAbs)),
+  );
+  const requiredActionPaths =
+    actionFiles.length > 0 ? actionFiles : [".github/actions/example/action.yml"];
+  for (const actionPath of requiredActionPaths) {
+    const flags = classifyPath(actionPath, workflow.changes.caseRules);
+    if (!flags.includes("ci_config") || !flags.includes("workflow_files")) {
+      errors.push(
+        `[changes] Path '${actionPath}' must match both 'ci_config=true' and 'workflow_files=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
       );
     }
   }
