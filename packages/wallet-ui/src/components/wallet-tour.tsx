@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
+import { supportsCssAnchorPositioning } from "../lib/popover-position";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactIconButton, CompactTextButton } from "./compact-target";
 
@@ -60,19 +61,38 @@ export function WalletTour() {
   return <WalletTourOverlay onClose={closeTour} />;
 }
 
+function scrollTargetIntoViewIfOffscreen(el: Element, rect: DOMRect): boolean {
+  const viewportHeight = window.innerHeight || 0;
+  const viewportWidth = window.innerWidth || 0;
+  const isOffscreen =
+    viewportHeight > 0 &&
+    viewportWidth > 0 &&
+    (rect.top < 0 || rect.left < 0 || rect.bottom > viewportHeight || rect.right > viewportWidth);
+  if (isOffscreen && typeof el.scrollIntoView === "function") {
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+      behavior: prefersReducedMotion ? "instant" : "smooth",
+    });
+    return true;
+  }
+  return false;
+}
+
 function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const { isCompact } = useWalletAuth();
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
+  const [hasAnchorTarget, setHasAnchorTarget] = useState(false);
   const [animateSpotlight, setAnimateSpotlight] = useState(true);
 
+  const anchorPositioningSupported = supportsCssAnchorPositioning();
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
 
   useEffect(() => {
-    const controller = new AbortController();
-    let rafId: number | null = null;
-    let shouldAnimate = true;
-    let hasScrolledIntoView = false;
     let anchoredEl: Element | null = null;
 
     const clearAnchor = () => {
@@ -91,6 +111,48 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       }
     };
 
+    if (anchorPositioningSupported) {
+      let cancelled = false;
+      let rafId: number | null = null;
+
+      const resolveAnchorTarget = () => {
+        rafId = null;
+        if (cancelled) return;
+        const candidates = document.querySelectorAll(step.selector);
+        for (const el of candidates) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            scrollTargetIntoViewIfOffscreen(el, r);
+            setAnchor(el);
+            setHasAnchorTarget(true);
+            return;
+          }
+        }
+        clearAnchor();
+        setHasAnchorTarget(false);
+      };
+
+      if (typeof window.requestAnimationFrame === "function") {
+        rafId = window.requestAnimationFrame(resolveAnchorTarget);
+      } else {
+        queueMicrotask(resolveAnchorTarget);
+      }
+
+      return () => {
+        cancelled = true;
+        clearAnchor();
+        if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      };
+    }
+
+    const controller = new AbortController();
+    let rafId: number | null = null;
+    let shouldAnimate = true;
+    let hasScrolledIntoView = false;
+
     const measure = () => {
       rafId = null;
       if (controller.signal.aborted) return;
@@ -100,21 +162,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         if (r.width > 0 && r.height > 0) {
           if (!hasScrolledIntoView) {
             hasScrolledIntoView = true;
-            const viewportHeight = window.innerHeight || 0;
-            const viewportWidth = window.innerWidth || 0;
-            const isOffscreen =
-              viewportHeight > 0 &&
-              viewportWidth > 0 &&
-              (r.top < 0 || r.left < 0 || r.bottom > viewportHeight || r.right > viewportWidth);
-            if (isOffscreen && typeof el.scrollIntoView === "function") {
-              const prefersReducedMotion =
-                typeof window.matchMedia === "function" &&
-                window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-              el.scrollIntoView({
-                block: "center",
-                inline: "nearest",
-                behavior: prefersReducedMotion ? "instant" : "smooth",
-              });
+            if (scrollTargetIntoViewIfOffscreen(el, r)) {
               r = el.getBoundingClientRect();
             }
           }
@@ -161,32 +209,48 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         rafId = null;
       }
     };
-  }, [step.selector]);
+  }, [anchorPositioningSupported, step.selector]);
 
   const isLast = stepIdx === TOUR_STEPS.length - 1;
   const pad = isCompact ? 4 : 6;
+  const isAnchored = anchorPositioningSupported ? hasAnchorTarget : targetRect !== null;
   const viewportHeight = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
   const fallbackPlacement =
     targetRect && viewportHeight > 0 && targetRect.top + targetRect.height / 2 > viewportHeight / 2
       ? "top"
       : "bottom";
+  const fallbackPlacementClass = anchorPositioningSupported
+    ? ""
+    : fallbackPlacement === "top"
+      ? "turq-tour-popover-fallback-top"
+      : "turq-tour-popover-fallback-bottom";
 
   return (
     <>
-      {targetRect && (
-        <div
-          aria-hidden="true"
-          data-testid="wallet-tour-spotlight"
-          className={`pointer-events-none fixed top-0 left-0 z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight]${
-            animateSpotlight ? " motion-safe:transition-transform motion-safe:duration-150" : ""
-          }`}
-          style={{
-            transform: `translate3d(${Math.max(4, targetRect.left - pad)}px, ${Math.max(4, targetRect.top - pad)}px, 0)`,
-            width: targetRect.width + pad * 2,
-            height: targetRect.height + pad * 2,
-          }}
-        />
-      )}
+      {anchorPositioningSupported
+        ? hasAnchorTarget && (
+            <div
+              aria-hidden="true"
+              data-testid="wallet-tour-spotlight"
+              className={`turq-tour-spotlight pointer-events-none fixed z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight]${
+                isCompact ? " turq-tour-spotlight-compact" : ""
+              }`}
+            />
+          )
+        : targetRect && (
+            <div
+              aria-hidden="true"
+              data-testid="wallet-tour-spotlight"
+              className={`pointer-events-none fixed top-0 left-0 z-40 rounded-3xl border-2 border-primary shadow-[0_0_0_9999px_rgba(7,10,12,0.56)] forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight]${
+                animateSpotlight ? " motion-safe:transition-transform motion-safe:duration-150" : ""
+              }`}
+              style={{
+                transform: `translate3d(${Math.max(4, targetRect.left - pad)}px, ${Math.max(4, targetRect.top - pad)}px, 0)`,
+                width: targetRect.width + pad * 2,
+                height: targetRect.height + pad * 2,
+              }}
+            />
+          )}
 
       <AccessibleDialog
         modal={false}
@@ -196,12 +260,8 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         focusKey={stepIdx}
         testId="wallet-tour-card"
         className={`turq-tour-popover surface-sheet pointer-events-auto border-primary/40 ${
-          targetRect ? "turq-tour-popover-anchored" : ""
-        } ${
-          fallbackPlacement === "top"
-            ? "turq-tour-popover-fallback-top"
-            : "turq-tour-popover-fallback-bottom"
-        } ${
+          isAnchored ? "turq-tour-popover-anchored" : ""
+        } ${fallbackPlacementClass} ${
           isCompact
             ? "w-[calc(100dvw-1.5rem)] max-w-[22rem] p-4"
             : "w-[min(22rem,calc(100dvw-1.5rem))] p-5"

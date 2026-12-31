@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WalletTour } from "../wallet-tour";
 import { findElement, setupFakeDom } from "../../testing/dom-shim";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
+
+const currentDir = import.meta.dirname;
 
 interface RegisteredListener {
   type: string;
@@ -533,5 +537,188 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
       root.unmount();
     });
     expect(bottomTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+  });
+
+  it("uses declarative CSS Anchor Positioning without scroll/resize listeners or inline spotlight coordinates when supported", async () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevCss = g.CSS;
+    const hadCss = Object.prototype.hasOwnProperty.call(g, "CSS");
+    g.CSS = {
+      supports: (condition: string) => condition === "position-area: block-end",
+    };
+
+    try {
+      for (const reducedMotion of [false, true]) {
+        const scrollIntoView = vi.fn();
+        const stepOneTarget = {
+          getBoundingClientRect: vi.fn(() => ({
+            top: 900,
+            left: 40,
+            width: 140,
+            height: 44,
+            right: 180,
+            bottom: 944,
+            x: 40,
+            y: 900,
+            toJSON: () => ({}),
+          })),
+          scrollIntoView,
+          setAttribute: vi.fn(),
+          removeAttribute: vi.fn(),
+        };
+        const stepTwoTarget = {
+          getBoundingClientRect: vi.fn(() => ({
+            top: 120,
+            left: 40,
+            width: 160,
+            height: 44,
+            right: 200,
+            bottom: 164,
+            x: 40,
+            y: 120,
+            toJSON: () => ({}),
+          })),
+          scrollIntoView: vi.fn(),
+          setAttribute: vi.fn(),
+          removeAttribute: vi.fn(),
+        };
+
+        const addEventListener = vi.fn();
+        const pendingRafs: FrameRequestCallback[] = [];
+        const dom = setupFakeDom({
+          querySelectorAll: (selector: string) => {
+            if (selector === '[data-tour="action-receive"]') return [stepOneTarget];
+            if (selector === '[data-tour="action-faucet"]') return [stepTwoTarget];
+            return [];
+          },
+          windowOverrides: {
+            innerHeight: 600,
+            innerWidth: 400,
+            addEventListener,
+            matchMedia: vi.fn((query: string) => ({
+              matches: reducedMotion && query === "(prefers-reduced-motion: reduce)",
+            })),
+            requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+              pendingRafs.push(cb);
+              return pendingRafs.length;
+            }),
+            cancelAnimationFrame: vi.fn(),
+          },
+        });
+        cleanupDom = dom.cleanup;
+
+        const flush = async () => {
+          await act(async () => {
+            while (pendingRafs.length > 0) {
+              pendingRafs.shift()?.(performance.now());
+            }
+          });
+        };
+
+        const root: Root = createRoot(dom.container as unknown as Element);
+        await act(async () => {
+          root.render(
+            React.createElement(
+              WalletTestProvider,
+              {
+                auth: { isCompact: reducedMotion },
+                ui: { tourOpen: true },
+                actions: { closeTour: vi.fn() },
+              },
+              React.createElement(WalletTour),
+            ),
+          );
+        });
+        await flush();
+
+        // Zero scroll or resize listeners attached in anchor-capable browsers.
+        const viewportListenerCalls = addEventListener.mock.calls.filter(
+          ([type]) => type === "scroll" || type === "resize",
+        );
+        expect(viewportListenerCalls).toHaveLength(0);
+
+        // Off-screen target scrolled into view once respecting prefers-reduced-motion.
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView).toHaveBeenCalledWith({
+          block: "center",
+          inline: "nearest",
+          behavior: reducedMotion ? "instant" : "smooth",
+        });
+
+        // Target anchored declaratively via data-tour-anchor="active".
+        expect(stepOneTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+
+        // Spotlight renders declaratively without inline coordinate styles or top-0/left-0 overrides.
+        const spotlight = findElement(
+          dom.container,
+          (el) => el.getAttribute("data-testid") === "wallet-tour-spotlight",
+        );
+        expect(spotlight).not.toBeNull();
+        expect(spotlight?.classList.contains("turq-tour-spotlight")).toBe(true);
+        expect(spotlight?.classList.contains("turq-tour-spotlight-compact")).toBe(reducedMotion);
+        expect(spotlight?.classList.contains("top-0")).toBe(false);
+        expect(spotlight?.classList.contains("left-0")).toBe(false);
+        expect(spotlight?.style.transform).toBeUndefined();
+        expect(spotlight?.style.width).toBeUndefined();
+        expect(spotlight?.style.height).toBeUndefined();
+
+        // Card uses native anchor class without JS fallback placement classes.
+        const card = findElement(
+          dom.container,
+          (el) => el.getAttribute("data-testid") === "wallet-tour-card",
+        );
+        expect(card?.className).toContain("turq-tour-popover-anchored");
+        expect(card?.className).not.toContain("turq-tour-popover-fallback-top");
+        expect(card?.className).not.toContain("turq-tour-popover-fallback-bottom");
+
+        // Step change moves anchor cleanly and still attaches zero scroll/resize listeners.
+        const nextBtn = findElement(
+          dom.container,
+          (el) => el.tagName === "BUTTON" && el.textContent.includes("Next"),
+        );
+        await act(async () => {
+          nextBtn?.click();
+        });
+        await flush();
+
+        expect(stepOneTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+        expect(stepTwoTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+        expect(stepTwoTarget.scrollIntoView).not.toHaveBeenCalled();
+
+        await act(async () => {
+          root.unmount();
+        });
+        expect(stepTwoTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+        dom.cleanup();
+        cleanupDom = null;
+      }
+    } finally {
+      if (hadCss) {
+        g.CSS = prevCss;
+      } else {
+        delete g.CSS;
+      }
+    }
+  });
+
+  it("defines declarative tour spotlight anchoring in a11y.css and omits fallback-top inside @supports (position-area: block-end)", () => {
+    const css = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
+    const supportsStart = css.indexOf("@supports (position-area: block-end)");
+    const supportsNotStart = css.indexOf("@supports not (position-area: block-end)");
+    expect(supportsStart).toBeGreaterThan(-1);
+    expect(supportsNotStart).toBeGreaterThan(supportsStart);
+
+    const anchorBlock = css.slice(supportsStart, supportsNotStart);
+    expect(anchorBlock).toContain(".turq-tour-spotlight");
+    expect(anchorBlock).toContain("position-anchor: --turq-tour-target;");
+    expect(anchorBlock).toContain("anchor(top)");
+    expect(anchorBlock).toContain("anchor(right)");
+    expect(anchorBlock).toContain("anchor(bottom)");
+    expect(anchorBlock).toContain("anchor(left)");
+    expect(anchorBlock).not.toContain(".turq-tour-popover-fallback-top");
+
+    const fallbackBlock = css.slice(supportsNotStart);
+    expect(fallbackBlock).toContain(".turq-tour-popover-fallback-top");
+    expect(fallbackBlock).toContain(".turq-tour-popover-fallback-bottom");
   });
 });

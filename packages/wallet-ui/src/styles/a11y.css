@@ -94,6 +94,20 @@
       anchor-name: --turq-tour-target;
     }
 
+    .turq-tour-spotlight {
+      position: fixed;
+      position-anchor: --turq-tour-target;
+      --turq-tour-spotlight-pad: 6px;
+      top: calc(anchor(top) - var(--turq-tour-spotlight-pad));
+      right: calc(anchor(right) - var(--turq-tour-spotlight-pad));
+      bottom: calc(anchor(bottom) - var(--turq-tour-spotlight-pad));
+      left: calc(anchor(left) - var(--turq-tour-spotlight-pad));
+    }
+
+    .turq-tour-spotlight.turq-tour-spotlight-compact {
+      --turq-tour-spotlight-pad: 4px;
+    }
+
     [popover].turq-tour-popover.turq-tour-popover-anchored {
       position-anchor: --turq-tour-target;
       inset: auto;
@@ -101,11 +115,6 @@
       position-area: block-end span-all;
       position-try-fallbacks: flip-block;
       justify-self: anchor-center;
-    }
-
-    [popover].turq-tour-popover.turq-tour-popover-anchored.turq-tour-popover-fallback-top {
-      position-area: block-start span-all;
-      position-try-fallbacks: flip-block;
     }
 
     [popover].turq-disclosure-popover {
