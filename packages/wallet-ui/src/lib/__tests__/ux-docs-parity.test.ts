@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
+  FLUID_BUTTON_SIZE_CLASSES,
+} from "../../components/fluid-button";
 
 const currentDir = import.meta.dirname;
 const repoRoot = resolve(currentDir, "../../../../..");
@@ -10,6 +14,30 @@ const BASE_CSS_PATH = "packages/wallet-ui/src/styles/base.css";
 const PACKAGE_JSON_PATH = "packages/wallet-ui/package.json";
 const PACKAGE_PREFIX = "@turq/wallet-ui";
 const PACKAGE_DIR_PREFIX = "packages/wallet-ui/";
+
+const DELETED_UI_SYMBOLS = ["ShellReceiveButton"] as const;
+const REQUIRED_DOC_SYMBOLS = [
+  "FullReviewGateScaffold",
+  "TechDetailsList",
+  "LiveAnnouncerProvider",
+  "@turq/wallet-ui/theme-bootstrap",
+] as const;
+
+const NUMBER_WORDS: Record<string, number> = {
+  zero: 0,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
 
 interface LightDarkValues {
   light: string;
@@ -145,10 +173,85 @@ function normalizeSourcePath(exportTarget: string): string {
 }
 
 function isSharedUiExport(subpath: string, target: string): boolean {
-  if (subpath === "." || subpath === "./primitives") return true;
+  if (subpath === "." || subpath === "./primitives" || subpath === "./theme-bootstrap") return true;
   if (subpath.startsWith("./testing/") || subpath.startsWith("./views/")) return false;
   if (subpath.startsWith("./styles/")) return true;
   return target.startsWith("./src/components/") && !target.startsWith("./src/components/views/");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findDeletedSymbolViolations(
+  markdown: string,
+  deletedSymbols: readonly string[],
+): string[] {
+  const violations: string[] = [];
+  for (const symbol of deletedSymbols) {
+    const pattern = new RegExp(`\\b${escapeRegExp(symbol)}\\b`);
+    if (pattern.test(markdown)) {
+      violations.push(`Deleted symbol "${symbol}" must not appear in ${UX_DOC_PATH}`);
+    }
+  }
+  return violations;
+}
+
+function findRequiredSymbolViolations(
+  markdown: string,
+  requiredSymbols: readonly string[],
+): string[] {
+  const violations: string[] = [];
+  for (const symbol of requiredSymbols) {
+    if (!markdown.includes(symbol)) {
+      violations.push(`Required symbol "${symbol}" is missing from ${UX_DOC_PATH}`);
+    }
+  }
+  return violations;
+}
+
+function parseWordOrIntCount(token: string): number | null {
+  const normalized = token.trim().toLowerCase();
+  if (/^\d+$/.test(normalized)) {
+    return Number.parseInt(normalized, 10);
+  }
+  return NUMBER_WORDS[normalized] ?? null;
+}
+
+function findFluidButtonTierViolations(
+  markdown: string,
+  responsiveSizeClasses: Record<string, string>,
+  baseSizeClasses: Record<string, string>,
+): string[] {
+  const violations: string[] = [];
+  const responsiveOnlyKeys = Object.keys(responsiveSizeClasses).filter(
+    (key) => !(key in baseSizeClasses),
+  );
+
+  for (const tierKey of responsiveOnlyKeys) {
+    if (!markdown.includes(`\`${tierKey}\``)) {
+      violations.push(
+        `Responsive fluid button tier "${tierKey}" from FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES is missing from ${UX_DOC_PATH}`,
+      );
+    }
+  }
+
+  const countMatch =
+    /(\d+|[a-z]+)\s+responsive\s+tiers?\s*\(`FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES`/i.exec(markdown);
+  if (!countMatch?.[1]) {
+    violations.push(
+      `Could not find documented responsive tier count for FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES in ${UX_DOC_PATH}`,
+    );
+  } else {
+    const documentedCount = parseWordOrIntCount(countMatch[1]);
+    if (documentedCount !== responsiveOnlyKeys.length) {
+      violations.push(
+        `Fluid button responsive tier count mismatch: ${UX_DOC_PATH} documents "${countMatch[1]}" (${documentedCount ?? "unparsed"}), but FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES defines ${responsiveOnlyKeys.length} (${responsiveOnlyKeys.join(", ")})`,
+      );
+    }
+  }
+
+  return violations;
 }
 
 function findTokenParityViolations(
@@ -257,9 +360,32 @@ describe("UX docs parity guard", () => {
     expect(docRows.length).toBeGreaterThan(0);
     expect(docRows.some((row) => row.subpath === "./agent-setup-card")).toBe(true);
     expect(docRows.some((row) => row.subpath === "./skip-link")).toBe(true);
+    expect(docRows.some((row) => row.subpath === "./theme-bootstrap")).toBe(true);
     expect(
       findExportParityViolations(docRows, exportsMap),
       `Export index table in ${UX_DOC_PATH} diverged from ${PACKAGE_JSON_PATH}`,
+    ).toEqual([]);
+  });
+
+  it("omits deleted UI symbols and documents key shared UI symbols", () => {
+    expect(
+      findDeletedSymbolViolations(uxDoc, DELETED_UI_SYMBOLS),
+      `Stale deleted UI symbol found in ${UX_DOC_PATH}`,
+    ).toEqual([]);
+    expect(
+      findRequiredSymbolViolations(uxDoc, REQUIRED_DOC_SYMBOLS),
+      `Required shared UI symbol missing from ${UX_DOC_PATH}`,
+    ).toEqual([]);
+  });
+
+  it("documents every FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES tier and matches the responsive tier count", () => {
+    expect(
+      findFluidButtonTierViolations(
+        uxDoc,
+        FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
+        FLUID_BUTTON_SIZE_CLASSES,
+      ),
+      `Fluid button responsive tier documentation in ${UX_DOC_PATH} diverged from fluid-button.tsx`,
     ).toEqual([]);
   });
 
@@ -268,7 +394,7 @@ describe("UX docs parity guard", () => {
     expect(uxDoc).toContain("**Canonical source:** `packages/wallet-ui/package.json`");
   });
 
-  it("detects mutated hex tokens and missing or mismatched export rows with clear messages", () => {
+  it("detects mutated hex tokens, missing exports, deleted symbols, and fluid button tier drift with clear messages", () => {
     const cssTokens = parseBaseCssLightDarkTokens(baseCss);
     const mutatedTokenDoc = uxDoc.replace(
       "| `--surface`            | `#000000`",
@@ -294,5 +420,49 @@ describe("UX docs parity guard", () => {
     expect(exportViolations).toHaveLength(1);
     expect(exportViolations[0]).toContain("./skip-link");
     expect(exportViolations[0]).toContain("missing from the export table");
+
+    const missingThemeBootstrapDoc = uxDoc
+      .split(/\r?\n/)
+      .filter((line) => !line.includes("`@turq/wallet-ui/theme-bootstrap`"))
+      .join("\n");
+    const themeBootstrapViolations = findExportParityViolations(
+      parseDocExportRows(missingThemeBootstrapDoc),
+      exportsMap,
+    );
+    expect(themeBootstrapViolations).toHaveLength(1);
+    expect(themeBootstrapViolations[0]).toContain("./theme-bootstrap");
+    expect(themeBootstrapViolations[0]).toContain("missing from the export table");
+
+    const reintroducedDeletedDoc = `${uxDoc}\nReintroduced \`ShellReceiveButton\` reference.\n`;
+    const deletedViolations = findDeletedSymbolViolations(
+      reintroducedDeletedDoc,
+      DELETED_UI_SYMBOLS,
+    );
+    expect(deletedViolations).toHaveLength(1);
+    expect(deletedViolations[0]).toContain("ShellReceiveButton");
+
+    const missingRequiredDoc = uxDoc
+      .replaceAll("FullReviewGateScaffold", "RemovedScaffold")
+      .replaceAll("LiveAnnouncerProvider", "RemovedAnnouncer");
+    const requiredViolations = findRequiredSymbolViolations(
+      missingRequiredDoc,
+      REQUIRED_DOC_SYMBOLS,
+    );
+    expect(requiredViolations).toHaveLength(2);
+    expect(requiredViolations[0]).toContain("FullReviewGateScaffold");
+    expect(requiredViolations[1]).toContain("LiveAnnouncerProvider");
+
+    const staleFluidButtonDoc = uxDoc
+      .replace("five responsive tiers", "four responsive tiers")
+      .replace(", and `lg-to-xl-dialog`", "");
+    const fluidButtonViolations = findFluidButtonTierViolations(
+      staleFluidButtonDoc,
+      FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
+      FLUID_BUTTON_SIZE_CLASSES,
+    );
+    expect(fluidButtonViolations).toHaveLength(2);
+    expect(fluidButtonViolations[0]).toContain("lg-to-xl-dialog");
+    expect(fluidButtonViolations[1]).toContain("four");
+    expect(fluidButtonViolations[1]).toContain("5");
   });
 });
