@@ -20,7 +20,7 @@ stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, and `eslint.config.mjs`), `scripts-test` (`pnpm scripts:test` on `.github/release-governance.json`, `scripts/sync-release-governance.mjs`, and `scripts/*.test.mjs`), `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/reusable-rust-build.yml`, `.github/actions/**`, `lefthook.yml`, `scripts/verify-ci-path-filters.mjs`, `scripts/verify-api-docs-parity.mjs`, workspace `package.json` manifests, `apps/*/scripts/**`, and `apps/*/tests/**`), and `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, `docs/mcp-protocol.md`, `mintlify/mcp-tools-reference.mdx`, `mintlify/wallet-review-and-approvals.mdx`, `mintlify/agent-mcp-setup.mdx`, `apps/extension/package.json`, `mintlify/skill.md`, `scripts/verify-api-docs-parity.mjs`, and checked Rust sources).
+Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, `packages/eslint-config/*.{js,mjs}`, `packages/eslint-config/**/*.{js,mjs}`, and `eslint.config.mjs`), `scripts-test` (`pnpm scripts:test` on `.github/release-governance.json`, `scripts/sync-release-governance.mjs`, `scripts/verify-bundle-guardrails.mjs`, `scripts/verify-ci-path-filters.mjs`, `scripts/verify-security-docs-parity.mjs`, and `scripts/*.test.mjs`), `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/reusable-rust-build.yml`, `.github/actions/**`, `lefthook.yml`, `scripts/verify-ci-path-filters.mjs`, `scripts/verify-api-docs-parity.mjs`, `scripts/verify-security-docs-parity.mjs`, workspace `package.json` manifests, `apps/*/scripts/**`, and `apps/*/tests/**`), `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, `docs/mcp-protocol.md`, `mintlify/mcp-tools-reference.mdx`, `mintlify/wallet-review-and-approvals.mdx`, `mintlify/agent-mcp-setup.mdx`, `apps/extension/package.json`, `mintlify/skill.md`, `scripts/verify-api-docs-parity.mjs`, and checked Rust sources), and `security-docs-parity` (`node scripts/verify-security-docs-parity.mjs` on `apps/extension/lib/session-seal.ts`, `apps/extension/wxt.config.ts`, `apps/pulse/src/lib/security-headers.ts`, `apps/web/src/app/api/csp-report/route.ts`, `packages/wallet-core/src/security-headers.ts`, `apps/extension/README.md`, `docs/cryptography.md`, `docs/security-and-testing.md`, `mintlify/post-quantum-security.mdx`, and `scripts/verify-security-docs-parity.mjs`).
 
 ## Workspace Structure
 
@@ -29,12 +29,13 @@ Running `pnpm install` automatically configures the Lefthook `pre-commit` hook d
 - `crates/turq-types`: Shared policy, audit, error, and approval types.
 - `crates/turq-server`: Relayer, classic auditor, SQLite approval queue, REST/SSE API, and MCP server.
 - `crates/turq-agent-demo`: Headless CLI MCP client for end-to-end agent flow verification.
+- `packages/eslint-config` (`@turq/eslint-config`): Shared flat ESLint base config, React Hooks preset, and barrel-import guardrails for workspace packages and apps.
 - `packages/wallet-core` (`@turq/wallet-core`): Shared wallet types, stroop helpers, XDR/API client, crypto worker, and WASM bindings.
 - `packages/wallet-ui` (`@turq/wallet-ui`): Shared React wallet views, components, and `PlatformAdapterProvider` bridge for web and extension.
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `scripts/`: Repository verification, E2E harness, and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `sync-release-governance.mjs`, `sync-release-governance.test.mjs`, `turq-server-harness.mjs`, `stitch-loop-sync.mjs`).
+- `scripts/`: Repository verification, E2E harness, and automation scripts (`verify-api-docs-parity.mjs`, `verify-security-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `sync-release-governance.mjs`, `sync-release-governance.test.mjs`, `turq-server-harness.mjs`, `stitch-loop-sync.mjs`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
@@ -86,7 +87,7 @@ For GitHub Actions workflow, composite action, and tooling (`.github/workflows/`
 
 ```bash
 actionlint -shellcheck "$(command -v shellcheck)"
-pnpm verify:ci-filters # verifies CI path filters and lefthook.yml api-docs-parity trigger coverage
+pnpm verify:ci-filters # verifies CI path filters and lefthook.yml api-docs-parity / security-docs-parity trigger coverage
 ```
 
 CI triggers and Merge Queue notes:
@@ -112,10 +113,11 @@ Admin bootstrap runbook (one-time setup or drift recovery):
 
 In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using `RELEASE_GOVERNANCE_TOKEN` (`Administration: read` only); `workflow_dispatch` dry-runs also run this check when `RELEASE_GOVERNANCE_TOKEN` is configured (or skip with a warning when unset).
 
-For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) and `api_docs_parity`-scoped files (`.env.example`, `docs/mcp-protocol.md`, `apps/extension/package.json`):
+For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`), `api_docs_parity`-scoped files (`.env.example`, `docs/mcp-protocol.md`, `apps/extension/package.json`), and `security_docs_parity`-scoped files (`docs/cryptography.md`, `docs/security-and-testing.md`, `scripts/verify-security-docs-parity.mjs`, plus security-header/session-seal changes in `packages/wallet-core`, `apps/web`, `apps/extension`, and `apps/pulse`):
 
 ```bash
 pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
+pnpm verify:security-docs # runs node scripts/verify-security-docs-parity.mjs
 pnpm verify:ci-filters # required when changing parity-checked paths or trigger rules
 cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links # required for mintlify/ changes
 ```
