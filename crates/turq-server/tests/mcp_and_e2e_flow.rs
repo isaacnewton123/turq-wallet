@@ -741,8 +741,8 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
     );
     let client = ().serve(transport).await.expect("connect mcp");
 
-    // 1. Over-cap `burn`, `burn_from`, and `transfer_from` with estimated_value_stroops="0"
-    //    must all be rejected with POLICY_LIMIT_EXCEEDED.
+    // 1. Over-cap `burn`, `burn_from`, `transfer_from`, and `transfer_muxed` with
+    //    estimated_value_stroops="0" must all be rejected with POLICY_LIMIT_EXCEEDED.
     let over_cap_cases = vec![
         (
             "burn",
@@ -763,6 +763,14 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
             "transfer_from",
             json!([
                 { "type": "address", "value": &other_addr },
+                { "type": "address", "value": &c_address },
+                { "type": "address", "value": &other_addr },
+                { "type": "i128", "value": "99999999999" }
+            ]),
+        ),
+        (
+            "transfer_muxed",
+            json!([
                 { "type": "address", "value": &c_address },
                 { "type": "address", "value": &other_addr },
                 { "type": "i128", "value": "99999999999" }
@@ -868,6 +876,39 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .unwrap();
     assert_eq!(burn_rec.amount_stroops, StroopAmount(6_000_000));
 
+    // 3b. Below-cap `transfer_muxed` with estimated_value_stroops="0" persists the extracted
+    //     amount_stroops and attaches LARGE_AMOUNT (6,000,000 >= 50% of 10,000,000).
+    let ok_muxed = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": NATIVE_XLM_SAC_TESTNET,
+                    "method": "transfer_muxed",
+                    "args": [
+                        { "type": "address", "value": &c_address },
+                        { "type": "address", "value": &other_addr },
+                        { "type": "i128", "value": "6000000" }
+                    ],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_ne!(ok_muxed.is_error, Some(true));
+    let muxed_out: ProposeActionOutput =
+        serde_json::from_value(ok_muxed.structured_content.unwrap()).unwrap();
+    assert_eq!(muxed_out.status, ApprovalStatus::PendingApproval);
+    assert!(muxed_out.risk_flags.contains(&RiskFlag::LargeAmount));
+    let muxed_rec = harness
+        .state
+        .db
+        .get_approval(&muxed_out.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(muxed_rec.amount_stroops, StroopAmount(6_000_000));
+
     // Helper to build a recorded SorobanAuthorizationEntry for `c_address`.
     let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
     let other_sc = strkey_to_sc_address(&other_addr).unwrap();
@@ -943,6 +984,47 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         serde_json::from_value(nested_over.structured_content.unwrap()).unwrap();
     assert_eq!(
         nested_over_err.error_code,
+        McpErrorCode::PolicyLimitExceeded
+    );
+
+    // 4b. Nested `transfer_muxed` sub-invocation exceeding cap (11M > 10M) must fail.
+    harness
+        .stellar
+        .set_custom_recorded_auth(
+            &router_contract,
+            "muxed_over_cap",
+            make_wrapper_auth(
+                "muxed_over_cap",
+                vec![make_sub(
+                    NATIVE_XLM_SAC_TESTNET,
+                    "transfer_muxed",
+                    vec![
+                        ScVal::Address(wallet_sc.clone()),
+                        ScVal::Address(other_sc.clone()),
+                        i128_to_scval(11_000_000),
+                    ],
+                )],
+            ),
+        )
+        .await;
+    let nested_muxed_over = client
+        .call_tool(
+            CallToolRequestParams::new("turq_propose_contract_call").with_arguments(to_obj(
+                json!({
+                    "contract_id": &router_contract,
+                    "method": "muxed_over_cap",
+                    "args": [{ "type": "address", "value": &c_address }],
+                    "estimated_value_stroops": "0"
+                }),
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nested_muxed_over.is_error, Some(true));
+    let nested_muxed_over_err: McpErrorPayload =
+        serde_json::from_value(nested_muxed_over.structured_content.unwrap()).unwrap();
+    assert_eq!(
+        nested_muxed_over_err.error_code,
         McpErrorCode::PolicyLimitExceeded
     );
 
