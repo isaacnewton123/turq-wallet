@@ -20,7 +20,7 @@ Developers testing `window.turq` can run live connect, message signing, transact
 
 ## 2. Browser Extension Provider (`window.turq`)
 
-The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`:
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s) and dispatches `turq#initialized`:
 
 - `request({ method, params? })` -> raw JSON-RPC dispatch helper
 - `connect({ appName?, onlyIfTrusted? })` -> `{ cAddress, publicKeyHex, network }`
@@ -31,7 +31,7 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 - `signMessage(message, { appName?, summary? })` -> domain-separated `turq:message:v1` ML-DSA-65 proof (rejects any domain prefixed with `turq-admin:` in both TypeScript and Rust)
 - `signAuthEntry(preimageXdr, { appName?, summary? })` -> `{ cAddress, payloadHex, signatureHex }` (validates strict base64 without trailing bytes and accepts only `HashIdPreimage::SorobanAuthorization` or CAP-71 `HashIdPreimage::SorobanAuthorizationWithAddress`)
 - `signTransaction(unsignedXdr, { networkPassphrase?, appName?, summary? })` -> `{ cAddress, signedXdr, minResourceFeeStroops }` (validates strict base64 without trailing bytes and accepts only a single-operation `invokeHostFunction` `TransactionV1Envelope`)
-- Events: `accountsChanged`, `disconnect`
+- Events: `accountsChanged`, `disconnect` (delivered only to top-level frames, `frameId === 0`)
 
 ### Connection Gate & Popup Lifecycle
 
@@ -41,13 +41,13 @@ The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) inje
 
 ### JSON-RPC Error Codes
 
-| Code     | Meaning                                                                                                          |
-| :------- | :--------------------------------------------------------------------------------------------------------------- |
-| `4100`   | Site is not connected, origin is disallowed (non-`http://`/`https://`), or site was disconnected during signing. |
-| `4001`   | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired.           |
-| `-32002` | Pending approval popup limit reached (max 1 per origin or 5 globally).                                           |
-| `-32601` | Unsupported JSON-RPC method.                                                                                     |
-| `-32603` | Failed to open the approval popup window.                                                                        |
+| Code     | Meaning                                                                                                                                                                                                                                                                                       |
+| :------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `4100`   | Site is not connected, origin is disallowed (non-`http://`/`https://` or opaque `"null"` origin), request came from a subframe (`frameId !== 0`), sender and tab origins do not match (`"Turq Wallet only connects to http:// or https:// sites."`), or site was disconnected during signing. |
+| `4001`   | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired.                                                                                                                                                                                        |
+| `-32002` | Pending approval popup limit reached (max 1 per origin or 5 globally).                                                                                                                                                                                                                        |
+| `-32601` | Unsupported JSON-RPC method.                                                                                                                                                                                                                                                                  |
+| `-32603` | Failed to open the approval popup window.                                                                                                                                                                                                                                                     |
 
 ### Signing Validation & Security Rules
 
