@@ -256,7 +256,7 @@ describe("UX docs parity guard", () => {
 
     expect(docRows.length).toBeGreaterThan(0);
     expect(docRows.some((row) => row.subpath === "./agent-setup-card")).toBe(true);
-    expect(docRows.some((row) => row.subpath === "./testnet-badge")).toBe(true);
+    expect(docRows.some((row) => row.subpath === "./skip-link")).toBe(true);
     expect(
       findExportParityViolations(docRows, exportsMap),
       `Export index table in ${UX_DOC_PATH} diverged from ${PACKAGE_JSON_PATH}`,
@@ -285,14 +285,14 @@ describe("UX docs parity guard", () => {
 
     const missingExportDoc = uxDoc
       .split(/\r?\n/)
-      .filter((line) => !line.includes("`@turq/wallet-ui/testnet-badge`"))
+      .filter((line) => !line.includes("`@turq/wallet-ui/skip-link`"))
       .join("\n");
     const exportViolations = findExportParityViolations(
       parseDocExportRows(missingExportDoc),
       exportsMap,
     );
     expect(exportViolations).toHaveLength(1);
-    expect(exportViolations[0]).toContain("./testnet-badge");
+    expect(exportViolations[0]).toContain("./skip-link");
     expect(exportViolations[0]).toContain("missing from the export table");
   });
 });
