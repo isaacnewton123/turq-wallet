@@ -2,7 +2,7 @@
 
 import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useOptionalPlatformAdapter } from "../context/platform-adapter";
+import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import type { ToastMessage } from "../types";
 import { CompactIconButton } from "./compact-target";
 
@@ -91,8 +91,8 @@ interface ToastViewportProps {
 }
 
 function ToastCard({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: string) => void }) {
-  const adapter = useOptionalPlatformAdapter();
-  const LinkComponent = adapter?.navigation.Link ?? "a";
+  const navigation = useOptionalPlatformNavigation();
+  const LinkComponent = navigation?.Link ?? "a";
   const [paused, setPaused] = useState(false);
   const [remainingMs, setRemainingMs] = useState(toast.durationMs);
   const startedAtRef = useRef<number>(0);

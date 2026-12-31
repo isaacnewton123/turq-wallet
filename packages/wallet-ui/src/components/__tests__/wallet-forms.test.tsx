@@ -13,7 +13,6 @@ import {
   SendSignView,
   SettingsView,
   UnlockScreen,
-  WalletContext,
   createDefaultPlatformServices,
   type PairingSessionPublic,
   type PlatformAdapter,
@@ -21,7 +20,6 @@ import {
   type PlatformCryptoWorker,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
 } from "../../index";
 import {
   FakeElement,
@@ -32,6 +30,7 @@ import {
   type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
@@ -111,7 +110,7 @@ function makeAdapter(overrides?: {
   };
 }
 
-function makeWalletContext(overrides?: Partial<WalletContextValue>): WalletContextValue {
+function makeWalletContext(overrides?: WalletTestSlices): WalletTestSlices {
   return {
     surface: "web",
     isCompact: false,
@@ -299,7 +298,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(UnlockScreen),
         ),
@@ -341,7 +340,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(ReviewInlineGateCard, { status: "locked" }),
         ),
@@ -388,7 +387,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(OnboardingStudio),
         ),
@@ -455,7 +454,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(OnboardingStudio),
         ),
@@ -523,7 +522,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SettingsView),
         ),
@@ -600,7 +599,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SettingsView),
         ),
@@ -699,7 +698,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SettingsView),
         ),
@@ -848,7 +847,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(AgentPairView),
         ),
@@ -902,7 +901,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(ExploreView),
         ),
@@ -945,7 +944,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SendSignView),
         ),
@@ -965,7 +964,7 @@ describe("Wallet form hardening", () => {
         PlatformAdapterProvider,
         { adapter: adapterWithAsset },
         React.createElement(
-          WalletContext.Provider,
+          WalletTestProvider,
           { value: wallet },
           React.createElement(SendSignView),
         ),

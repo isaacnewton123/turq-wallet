@@ -56,14 +56,6 @@ vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
     useWalletActions: () => ({
       announceNotice: vi.fn(),
     }),
-    useWallet: () => ({
-      status: "unlocked",
-      identity: {
-        c_address: WALLET_C,
-        public_key_hex: "aa".repeat(32),
-      },
-      announceNotice: vi.fn(),
-    }),
   };
 });
 

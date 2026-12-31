@@ -16,8 +16,8 @@ import {
   type PlatformImageProps,
   type PlatformLinkProps,
 } from "../../context/platform-adapter";
-import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -105,14 +105,14 @@ const mockWallet = {
   refreshWalletState: vi.fn(),
   startTour: vi.fn(),
   announceNotice: vi.fn(),
-} as unknown as WalletContextValue;
+} as unknown as WalletTestSlices;
 
 function renderWithWallet(element: React.ReactElement): string {
   return renderToStaticMarkup(
     React.createElement(
       PlatformAdapterProvider,
       { adapter: mockAdapter },
-      React.createElement(WalletContext, { value: mockWallet }, element),
+      React.createElement(WalletTestProvider, { value: mockWallet }, element),
     ),
   );
 }
@@ -240,7 +240,7 @@ describe("wallet-ui accessibility semantics", () => {
             PlatformAdapterProvider,
             { adapter: agentsAdapter },
             React.createElement(
-              WalletContext,
+              WalletTestProvider,
               { value: mockWallet },
               React.createElement(AgentsView),
             ),

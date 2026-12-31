@@ -15,14 +15,13 @@ import {
   SorobanAuthReviewRows,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
-  WalletContext,
   createDefaultPlatformServices,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
-  type WalletContextValue,
 } from "../../index";
 import { ScrollableRegion as PrimitivesScrollableRegion } from "../../primitives";
+import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import { ScrollableRegion } from "../scrollable-region";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
@@ -308,9 +307,7 @@ describe("ScrollableRegion adoption in review components", () => {
     const adapter = createTestAdapter();
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletContext.Provider
-          value={{ announceNotice: () => {} } as unknown as WalletContextValue}
-        >
+        <WalletTestProvider actions={{ announceNotice: () => {} }}>
           <DappApprovalReview
             request={{
               method: "turq:sign_message",
@@ -327,7 +324,7 @@ describe("ScrollableRegion adoption in review components", () => {
             approveTestId="approve-btn"
             originTestId="origin-label"
           />
-        </WalletContext.Provider>
+        </WalletTestProvider>
       </PlatformAdapterProvider>,
     );
 

@@ -23,18 +23,6 @@ const eslintConfig = defineConfig([
               message:
                 "Import from a granular @turq/wallet-ui/* subpath (e.g. @turq/wallet-ui/wallet-shell, @turq/wallet-ui/views/portfolio-view) to preserve route and modal code-splitting.",
             },
-            {
-              name: "@turq/wallet-ui/context/wallet-context",
-              importNames: ["useWallet"],
-              message:
-                "Use split wallet hooks (useWalletAuth, useWalletData, useWalletUi, useWalletActions) instead of monolithic useWallet.",
-            },
-            {
-              name: "@turq/wallet-ui/context/platform-adapter",
-              importNames: ["usePlatformAdapter"],
-              message:
-                "Use split platform hooks (usePlatformServices, usePlatformNavigation) instead of monolithic usePlatformAdapter.",
-            },
           ],
         },
       ],

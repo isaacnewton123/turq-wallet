@@ -2,8 +2,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WalletTour } from "../wallet-tour";
-import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
 interface RegisteredListener {
   type: string;
@@ -123,17 +123,15 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
 
     const root: Root = createRoot(harness.container as unknown as Element);
 
-    const mockContext = {
-      isCompact: false,
-      tourOpen: true,
-      closeTour: vi.fn(),
-    } as unknown as WalletContextValue;
-
     await act(async () => {
       root.render(
         React.createElement(
-          WalletContext.Provider,
-          { value: mockContext },
+          WalletTestProvider,
+          {
+            auth: { isCompact: false },
+            ui: { tourOpen: true },
+            actions: { closeTour: vi.fn() },
+          },
           React.createElement(WalletTour),
         ),
       );

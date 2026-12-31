@@ -10,7 +10,7 @@ import {
   type PlatformAdapter,
   type PlatformLinkProps,
 } from "../../context/platform-adapter";
-import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
+import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import {
   DEFAULT_SCROLL_PAD_CLEARANCE_PX,
   TURQ_SCROLL_PAD_BOTTOM_VAR,
@@ -213,9 +213,7 @@ describe("FullReviewScaffold sticky chrome markup", () => {
   it("renders sticky header and footer over document scroll on web and flex-contained scroll on popup", () => {
     const webHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={createTestAdapter("web")}>
-        <WalletContext.Provider
-          value={{ surface: "web", isCompact: false } as unknown as WalletContextValue}
-        >
+        <WalletTestProvider auth={{ surface: "web", isCompact: false }}>
           <FullReviewScaffold
             headerLabel="Transaction Review"
             title="Confirm transaction"
@@ -223,7 +221,7 @@ describe("FullReviewScaffold sticky chrome markup", () => {
           >
             <p>Body content</p>
           </FullReviewScaffold>
-        </WalletContext.Provider>
+        </WalletTestProvider>
       </PlatformAdapterProvider>,
     );
 
@@ -233,9 +231,7 @@ describe("FullReviewScaffold sticky chrome markup", () => {
 
     const popupHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={createTestAdapter("popup")}>
-        <WalletContext.Provider
-          value={{ surface: "popup", isCompact: true } as unknown as WalletContextValue}
-        >
+        <WalletTestProvider auth={{ surface: "popup", isCompact: true }}>
           <FullReviewScaffold
             headerLabel="Transaction Review"
             title="Confirm transaction"
@@ -243,7 +239,7 @@ describe("FullReviewScaffold sticky chrome markup", () => {
           >
             <p>Body content</p>
           </FullReviewScaffold>
-        </WalletContext.Provider>
+        </WalletTestProvider>
       </PlatformAdapterProvider>,
     );
 

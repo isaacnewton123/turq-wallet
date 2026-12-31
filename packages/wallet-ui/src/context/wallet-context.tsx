@@ -3,7 +3,6 @@
 import type { xdr } from "@stellar/stellar-sdk";
 import React, {
   createContext,
-  use,
   useCallback,
   useContext,
   useEffect,
@@ -114,13 +113,6 @@ export interface WalletActionsContextValue {
   closeFreezeModal: () => void;
 }
 
-export interface WalletContextValue
-  extends
-    WalletAuthContextValue,
-    WalletDataContextValue,
-    WalletUiContextValue,
-    WalletActionsContextValue {}
-
 const TOUR_STORAGE_KEY = "turq_tour_v1_done";
 
 function normalizeApiUrl(url: string | undefined): string {
@@ -149,7 +141,6 @@ export const WalletAuthContext = createContext<WalletAuthContextValue | null>(nu
 export const WalletDataContext = createContext<WalletDataContextValue | null>(null);
 export const WalletUiContext = createContext<WalletUiContextValue | null>(null);
 export const WalletActionsContext = createContext<WalletActionsContextValue | null>(null);
-export const WalletContext = createContext<WalletContextValue | null>(null);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { surface: surfaceAdapter, extension, services } = usePlatformServices();
@@ -937,25 +928,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  const value = useMemo<WalletContextValue>(
-    () => ({
-      ...authValue,
-      ...dataValue,
-      ...uiValue,
-      ...actionsValue,
-    }),
-    [actionsValue, authValue, dataValue, uiValue],
-  );
-
   return (
     <WalletAuthContext value={authValue}>
       <WalletDataContext value={dataValue}>
         <WalletUiContext value={uiValue}>
           <WalletActionsContext value={actionsValue}>
-            <WalletContext value={value}>
-              {children}
-              <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
-            </WalletContext>
+            {children}
+            <ToastViewport toasts={toasts} onDismiss={dismissToast} compact={isCompact} />
           </WalletActionsContext>
         </WalletUiContext>
       </WalletDataContext>
@@ -965,44 +944,32 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
 export function useWalletAuth(): WalletAuthContextValue {
   const ctx = useContext(WalletAuthContext);
-  if (ctx) return ctx;
-  const legacy = use(WalletContext);
-  if (legacy) return legacy;
-  throw new Error("useWalletAuth must be used inside <WalletProvider>");
+  if (!ctx) {
+    throw new Error("useWalletAuth must be used inside <WalletProvider>");
+  }
+  return ctx;
 }
 
 export function useWalletData(): WalletDataContextValue {
   const ctx = useContext(WalletDataContext);
-  if (ctx) return ctx;
-  const legacy = use(WalletContext);
-  if (legacy) return legacy;
-  throw new Error("useWalletData must be used inside <WalletProvider>");
+  if (!ctx) {
+    throw new Error("useWalletData must be used inside <WalletProvider>");
+  }
+  return ctx;
 }
 
 export function useWalletUi(): WalletUiContextValue {
   const ctx = useContext(WalletUiContext);
-  if (ctx) return ctx;
-  const legacy = use(WalletContext);
-  if (legacy) return legacy;
-  throw new Error("useWalletUi must be used inside <WalletProvider>");
+  if (!ctx) {
+    throw new Error("useWalletUi must be used inside <WalletProvider>");
+  }
+  return ctx;
 }
 
 export function useWalletActions(): WalletActionsContextValue {
   const ctx = useContext(WalletActionsContext);
-  if (ctx) return ctx;
-  const legacy = use(WalletContext);
-  if (legacy) return legacy;
-  throw new Error("useWalletActions must be used inside <WalletProvider>");
-}
-
-/**
- * @deprecated Subscribe to minimal domain slices via `useWalletAuth`, `useWalletData`,
- * `useWalletUi`, or `useWalletActions` instead to avoid unnecessary re-renders.
- */
-export function useWallet(): WalletContextValue {
-  const ctx = useContext(WalletContext);
   if (!ctx) {
-    throw new Error("useWallet must be used inside <WalletProvider>");
+    throw new Error("useWalletActions must be used inside <WalletProvider>");
   }
   return ctx;
 }

@@ -11,14 +11,12 @@ import {
   ExploreView,
   PlatformAdapterProvider,
   TokenDetailSheet,
-  WalletContext,
   type ApprovalRecord,
   type BalanceEntry,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
   type WalletActivityItem,
-  type WalletContextValue,
 } from "../../index";
 import {
   FakeElement,
@@ -27,6 +25,7 @@ import {
   setupFakeDom,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
@@ -71,14 +70,14 @@ const mockWallet = {
   startTour: vi.fn(),
   lock: vi.fn(),
   announceNotice: vi.fn(),
-} as unknown as WalletContextValue;
+} as unknown as WalletTestSlices;
 
 function renderWithWallet(node: ReactNode): string {
   return renderToStaticMarkup(
     createElement(
       PlatformAdapterProvider,
       { adapter: mockAdapter },
-      createElement(WalletContext, { value: mockWallet }, node),
+      createElement(WalletTestProvider, { value: mockWallet }, node),
     ),
   );
 }
@@ -240,7 +239,7 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
           createElement(
             PlatformAdapterProvider,
             { adapter: mockAdapter },
-            createElement(WalletContext, { value: mockWallet }, createElement(AccountMenu)),
+            createElement(WalletTestProvider, { value: mockWallet }, createElement(AccountMenu)),
           ),
         );
       });
@@ -330,19 +329,12 @@ function inspectLinks(markup: string): InspectedLink[] {
   return links;
 }
 
-function renderWithCustomWallet(
-  node: ReactNode,
-  walletOverrides: Partial<WalletContextValue> = {},
-): string {
+function renderWithCustomWallet(node: ReactNode, walletOverrides: WalletTestSlices = {}): string {
   return renderToStaticMarkup(
     createElement(
       PlatformAdapterProvider,
       { adapter: mockAdapter },
-      createElement(
-        WalletContext,
-        { value: { ...mockWallet, ...walletOverrides } as WalletContextValue },
-        node,
-      ),
+      createElement(WalletTestProvider, { value: { ...mockWallet, ...walletOverrides } }, node),
     ),
   );
 }
