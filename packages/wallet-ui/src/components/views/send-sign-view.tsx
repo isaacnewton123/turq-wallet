@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
+import { ChevronRight, Droplets, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
@@ -24,7 +24,7 @@ export function SendSignView() {
   const { services } = usePlatformServices();
   const { identity } = useWalletAuth();
   const { accountInfo, approvals, activity } = useWalletData();
-  const { requestTxApproval } = useWalletActions();
+  const { requestTxApproval, fundFromFaucet, announceNotice } = useWalletActions();
 
   const initialAsset = navigation.searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
@@ -34,6 +34,7 @@ export function SendSignView() {
   const [recipient, setRecipient] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [memoNote, setMemoNote] = useState("");
+  const [faucetBusy, setFaucetBusy] = useState(false);
 
   const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
@@ -74,10 +75,13 @@ export function SendSignView() {
         ? effectiveCustomSac.trim()
         : activeChoice;
 
-  const selectedBalance = useMemo(() => {
-    const found = tokenOptions.find((b) => b.sac_address === selectedSac);
-    return found?.amount_stroops ?? "0";
-  }, [selectedSac, tokenOptions]);
+  const selectedBalanceEntry = useMemo(
+    () => tokenOptions.find((b) => b.sac_address === selectedSac) ?? null,
+    [selectedSac, tokenOptions],
+  );
+  const selectedBalance = selectedBalanceEntry?.amount_stroops ?? "0";
+  const isKnownToken = selectedBalanceEntry !== null;
+  const isNativeXlm = selectedSac === services.stroops.NATIVE_XLM_SAC_TESTNET;
 
   const selectedMeta =
     activeChoice === "custom" && !selectedSac
@@ -134,6 +138,20 @@ export function SendSignView() {
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
+  const hasZeroKnownBalance = isKnownToken && availableStroops <= 0n;
+
+  const handleFundFromFaucet = async () => {
+    if (faucetBusy) return;
+    setFaucetBusy(true);
+    try {
+      await fundFromFaucet();
+      clearError("amount");
+    } catch (err) {
+      announceNotice("error", services.formatActionableError(err));
+    } finally {
+      setFaucetBusy(false);
+    }
+  };
 
   const handleSelectKnownToken = (sac: string) => {
     armStepFocus();
@@ -174,18 +192,27 @@ export function SendSignView() {
 
     const nextErrors: FieldErrors<"customSac" | "recipient" | "amount"> = {};
     if (!services.stroops.isValidCAddress(selectedSac)) {
-      nextErrors.customSac = "Enter a valid token contract address starting with C.";
+      nextErrors.customSac = "Enter a valid Stellar token address.";
     }
     const cleanRecipient = recipient.trim();
     if (!services.stroops.isValidRecipientAddress(cleanRecipient)) {
-      nextErrors.recipient = "Enter a valid Stellar wallet address starting with G or C.";
+      nextErrors.recipient = "Enter a valid Stellar wallet address.";
     }
 
     let stroops: bigint | null = null;
-    try {
-      stroops = services.stroops.parseUnits7ToStroops(amountInput);
-    } catch (err) {
-      nextErrors.amount = services.formatActionableError(err);
+    if (isKnownToken && availableStroops <= 0n) {
+      nextErrors.amount = isNativeXlm
+        ? "Your XLM balance is 0. Get free test XLM above before sending."
+        : `You have 0 ${selectedMeta.symbol} available to send.`;
+    } else {
+      try {
+        stroops = services.stroops.parseUnits7ToStroops(amountInput);
+        if (isKnownToken && stroops > availableStroops) {
+          nextErrors.amount = `Amount exceeds your available balance of ${services.stroops.formatFriendlyAmount(availableStroops)} ${selectedMeta.symbol}.`;
+        }
+      } catch (err) {
+        nextErrors.amount = services.formatActionableError(err);
+      }
     }
 
     if (Object.keys(nextErrors).length > 0 || stroops === null) {
@@ -235,7 +262,7 @@ export function SendSignView() {
       <div className="min-w-0">
         <h1 className="text-xl font-semibold text-ink @md/wallet:text-display-sm">Send</h1>
         <p className="mt-0.5 text-xs text-muted @sm/wallet:mt-1">
-          {isStepForm ? "Signed locally with ML-DSA-65." : "Choose a token to send."}
+          {isStepForm ? "Approved and signed privately on your device." : "Choose a token to send."}
         </p>
       </div>
 
@@ -260,7 +287,7 @@ export function SendSignView() {
               type="search"
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
-              placeholder="Search by name, symbol, or C… address"
+              placeholder="Search by token name, symbol, or address"
               {...NON_PROSE_INPUT_PROPS}
               enterKeyHint="search"
               className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted @sm/wallet:text-sm"
@@ -318,7 +345,7 @@ export function SendSignView() {
               className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3.5 text-left transition-colors duration-150 hover:border-primary"
             >
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-primary">Use custom token contract</p>
+                <p className="text-xs font-semibold text-primary">Use custom token</p>
                 <p className="mt-0.5 truncate font-mono text-xs text-ink" translate="no">
                   {trimmedSearch}
                 </p>
@@ -336,8 +363,8 @@ export function SendSignView() {
           >
             {filteredTokens.length === 0 && !searchMatchesCustomCAddress ? (
               <>
-                No tokens matched &ldquo;{trimmedSearch}&rdquo;. Try another symbol or paste a valid{" "}
-                <code className="font-mono text-ink">C…</code> contract address.
+                No tokens matched &ldquo;{trimmedSearch}&rdquo;. Try another name or symbol, or
+                paste a token address.
               </>
             ) : null}
           </StatusMessage>
@@ -355,7 +382,7 @@ export function SendSignView() {
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink">Custom Stellar token</p>
-                  <p className="text-xs text-muted">Enter any Soroban contract address (C…)</p>
+                  <p className="text-xs text-muted">Send a token using its Stellar token address</p>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
@@ -367,18 +394,6 @@ export function SendSignView() {
           data-testid="send-step-form"
           className="surface-sheet min-w-0 overflow-hidden p-4 @sm/wallet:p-6 @md/wallet:p-8"
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 @sm/wallet:mb-5">
-            <button
-              type="button"
-              data-testid="send-back-to-tokens"
-              onClick={handleBackToTokens}
-              className="inline-flex items-center gap-1.5 rounded-full py-1 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Choose another token</span>
-            </button>
-          </div>
-
           <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 @sm/wallet:mb-5 @sm/wallet:gap-3 @sm/wallet:p-3.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-2xs font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-caption">
@@ -390,20 +405,53 @@ export function SendSignView() {
                     ? "Custom Stellar token"
                     : `${selectedMeta.name} (${selectedMeta.symbol})`}
                 </p>
-                <p className="text-caption tabular-nums text-muted @sm/wallet:text-xs">
-                  Balance: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
-                  {selectedMeta.symbol}
-                </p>
               </div>
             </div>
             <button
               type="button"
+              data-testid="send-back-to-tokens"
               onClick={handleBackToTokens}
               className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:text-xs"
             >
               Change
             </button>
           </div>
+
+          {hasZeroKnownBalance && (
+            <div
+              role="status"
+              data-testid="send-zero-balance-guard"
+              className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-ink">
+                  {isNativeXlm
+                    ? "Your XLM balance is 0"
+                    : `No ${selectedMeta.symbol} available to send`}
+                </p>
+                <p className="leading-relaxed text-muted">
+                  {isNativeXlm
+                    ? "Add free test XLM before sending a transfer."
+                    : `Receive ${selectedMeta.symbol} first or choose another token.`}
+                </p>
+              </div>
+              {isNativeXlm && (
+                <button
+                  type="button"
+                  data-testid="send-faucet-btn"
+                  onClick={() => void handleFundFromFaucet()}
+                  disabled={faucetBusy}
+                  className={fluidButtonClassName(
+                    "md",
+                    "shrink-0 gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                  )}
+                >
+                  <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{faucetBusy ? "Adding test XLM…" : "Get free test XLM"}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <form
             onSubmit={(e) => void handleTransferSubmit(e)}
@@ -413,7 +461,8 @@ export function SendSignView() {
             {activeChoice === "custom" && (
               <FormField
                 id="custom-sac-input"
-                label="Token contract address (C…)"
+                label="Token address"
+                hint="56-character Stellar token contract address (starts with C)."
                 error={errors.customSac}
               >
                 {(fieldProps) => (
@@ -428,7 +477,7 @@ export function SendSignView() {
                       setCustomAssetSac(e.target.value);
                       clearError("customSac");
                     }}
-                    placeholder="C…"
+                    placeholder="Paste Stellar token address"
                     enterKeyHint="next"
                     className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
                       errors.customSac ? "border-danger" : "border-input-border"
@@ -438,7 +487,12 @@ export function SendSignView() {
               </FormField>
             )}
 
-            <FormField id="transfer-recipient" label="Recipient address" error={errors.recipient}>
+            <FormField
+              id="transfer-recipient"
+              label="Recipient address"
+              hint="Supports standard Stellar accounts (G…) and Smart Accounts (C…)."
+              error={errors.recipient}
+            >
               {(fieldProps) => (
                 <input
                   {...fieldProps}
@@ -451,7 +505,7 @@ export function SendSignView() {
                     setRecipient(e.target.value);
                     clearError("recipient");
                   }}
-                  placeholder="Paste G… or C… Stellar address"
+                  placeholder="Paste Stellar wallet address"
                   enterKeyHint="next"
                   required
                   className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
@@ -514,21 +568,24 @@ export function SendSignView() {
               )}
             </FormField>
 
-            <div className="min-w-0">
-              <label htmlFor="transfer-memo" className="block text-xs font-medium text-ink">
-                Note (Optional)
-              </label>
-              <input
-                id="transfer-memo"
-                name="memo"
-                type="text"
-                enterKeyHint="done"
-                value={memoNote}
-                onChange={(e) => setMemoNote(e.target.value)}
-                placeholder="What is this payment for?"
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm"
-              />
-            </div>
+            <FormField
+              id="transfer-memo"
+              label="Note (Optional)"
+              hint="Saved only in your local wallet activity. Not sent on-chain."
+            >
+              {(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  name="memo"
+                  type="text"
+                  enterKeyHint="done"
+                  value={memoNote}
+                  onChange={(e) => setMemoNote(e.target.value)}
+                  placeholder="What is this payment for?"
+                  className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm"
+                />
+              )}
+            </FormField>
 
             <button
               type="submit"
