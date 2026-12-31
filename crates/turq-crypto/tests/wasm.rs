@@ -201,6 +201,89 @@ fn browser_wasm_derivation_signing_and_vault_roundtrip() {
     );
     unlocked_imported.lock();
 
+    // Explicit c_address re-keying via import_for_account.
+    let explicit_c_addr = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+    assert!(turq_crypto::wasm::WasmUnlockedSigner::import_for_account(
+        "not a valid mnemonic",
+        "browser-pass",
+        explicit_c_addr,
+    )
+    .is_err());
+
+    let mut rekeyed = turq_crypto::wasm::WasmUnlockedSigner::import_for_account(
+        m.phrase(),
+        "browser-pass",
+        explicit_c_addr,
+    )
+    .expect("import_for_account");
+    let rekeyed_meta: serde_json::Value =
+        serde_json::from_str(&rekeyed.metadata_json()).expect("parse rekeyed metadata");
+    let rekeyed_vault_json = rekeyed_meta["vault_json"]
+        .as_str()
+        .expect("rekeyed vault_json");
+    assert_eq!(rekeyed_meta["c_address"].as_str(), Some(explicit_c_addr));
+    assert_eq!(
+        rekeyed_meta["public_key_hex"].as_str(),
+        Some(kp.public_key_hex().as_str())
+    );
+    assert_eq!(
+        rekeyed_meta["public_key_sha256_hex"].as_str(),
+        Some(hex::encode(kp.public_key_sha256()).as_str())
+    );
+    assert_eq!(
+        rekeyed_meta["deploy_salt_hex"].as_str().map(str::len),
+        Some(64)
+    );
+    assert!(rekeyed_meta.get("mnemonic_phrase").is_none());
+
+    let mut rekeyed_signer = rekeyed.take_signer().expect("take rekeyed signer once");
+    assert!(rekeyed.take_signer().is_err());
+    let rekeyed_id: serde_json::Value = serde_json::from_str(
+        &rekeyed_signer
+            .public_identity_json()
+            .expect("rekeyed public_identity_json"),
+    )
+    .expect("parse rekeyed identity");
+    assert_eq!(rekeyed_id["c_address"].as_str(), Some(explicit_c_addr));
+    assert_eq!(
+        rekeyed_id["public_key_hex"].as_str(),
+        Some(kp.public_key_hex().as_str())
+    );
+    assert_eq!(
+        rekeyed_signer
+            .sign_soroban_auth(&payload_hex)
+            .expect("rekeyed sign_soroban_auth"),
+        hex::encode(soroban_sig)
+    );
+    assert_eq!(
+        rekeyed_signer.take_seed().expect("rekeyed take_seed").len(),
+        32
+    );
+    assert!(rekeyed_signer.take_seed().is_err());
+    rekeyed_signer.lock();
+
+    // Vault produced by import_for_account is decryptable by WasmUnlockedSigner::unlock.
+    let mut unlocked_rekeyed =
+        turq_crypto::wasm::WasmUnlockedSigner::unlock(rekeyed_vault_json, "browser-pass")
+            .expect("unlock rekeyed vault");
+    let unlocked_rekeyed_id: serde_json::Value = serde_json::from_str(
+        &unlocked_rekeyed
+            .public_identity_json()
+            .expect("unlocked rekeyed public_identity_json"),
+    )
+    .expect("parse unlocked rekeyed identity");
+    assert_eq!(
+        unlocked_rekeyed_id["c_address"].as_str(),
+        Some(explicit_c_addr)
+    );
+    assert_eq!(
+        unlocked_rekeyed
+            .sign_soroban_auth(&payload_hex)
+            .expect("unlocked rekeyed sign_soroban_auth"),
+        hex::encode(soroban_sig)
+    );
+    unlocked_rekeyed.lock();
+
     // Single-pass factory rebind: abort preserves old c_address, commit updates c_address.
     let factory_b = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
     let expected_c_addr_b =

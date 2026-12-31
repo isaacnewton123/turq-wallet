@@ -12,7 +12,7 @@ const EXPECTED_EXTENSION_TITLES: Record<RoutePath, string> = {
   "/send": "Send | Turq Wallet",
   "/explore": "Explore | Turq Wallet",
   "/agents": "AI Assistants | Turq Wallet",
-  "/audit": "Upgrade Audit | Turq Wallet",
+  "/audit": "Safety Check & Upgrade | Turq Wallet",
   "/settings": "Settings | Turq Wallet",
   "/pair": "Pair Assistant | Turq Wallet",
   "/approve": "Approve Request | Turq Wallet",

@@ -13,7 +13,11 @@ import {
   type PlatformAdapter,
   type WalletActionsContextValue,
 } from "../../index";
-import { setupFakeDom as installFakeDom, type FakeElement } from "../../testing/dom-shim";
+import {
+  findElement,
+  setupFakeDom as installFakeDom,
+  type FakeElement,
+} from "../../testing/dom-shim";
 import {
   MOCK_C_ADDRESS,
   MOCK_RELAYER_ADDRESS,
@@ -164,6 +168,118 @@ describe("shared wallet views AbortSignal lifecycle", () => {
     });
 
     expect(announceNotice).toHaveBeenCalledWith("error", expect.stringMatching(/timed out/i));
+  });
+
+  it("renders an inline retry banner on ExploreView listDapps failure, recovers on retry, and aborts in-flight retry on unmount", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const announceNotice = vi.fn<AnnounceNoticeFn>();
+    let callIndex = 0;
+    const listDapps = vi.fn((_category?: string, signal?: AbortSignal) => {
+      signals.push(signal);
+      callIndex += 1;
+      if (callIndex === 1) {
+        return Promise.reject(new Error("Directory offline"));
+      }
+      if (callIndex === 2) {
+        return Promise.resolve([
+          {
+            id: "soroswap",
+            name: "SoroSwap",
+            category: "defi" as const,
+            tagline: "Swap Stellar tokens",
+            technical_details: "AMM router",
+            contract_id: "CSOROSWAP123",
+            explorer_url: "https://stellar.expert/explorer/testnet/contract/CSOROSWAP123",
+            app_url: "https://soroswap.finance",
+            network: "testnet",
+            live_on_testnet: true,
+            verified: true,
+            methods: [],
+          },
+        ]);
+      }
+      if (callIndex === 3) {
+        return Promise.reject(new Error("Temporary outage"));
+      }
+      return createAbortAwarePromise<never>(signal).promise;
+    });
+
+    const adapter = createMockPlatformAdapter({
+      services: {
+        formatActionableError,
+        api: { listDapps },
+      },
+    });
+
+    await act(async () => {
+      env!.root.render(
+        renderWithProviders(adapter, React.createElement(ExploreView), { announceNotice }),
+      );
+      await Promise.resolve();
+    });
+
+    const errorBanner = findElement(
+      env!.container,
+      (el) => el.getAttribute("data-testid") === "explore-dapps-error",
+    );
+    expect(errorBanner).not.toBeNull();
+    expect(errorBanner?.getAttribute("role")).toBeNull();
+    expect(errorBanner?.textContent).toContain("Directory offline");
+    expect(announceNotice).toHaveBeenCalledWith("error", "Directory offline");
+
+    const retryBtn = findElement(
+      env!.container,
+      (el) => el.getAttribute("data-testid") === "explore-dapps-retry-btn",
+    );
+    expect(retryBtn?.textContent).toContain("Retry");
+
+    // Clicking Retry re-fetches, clears the inline error banner, and renders directory entries.
+    await act(async () => {
+      retryBtn?.click();
+      await Promise.resolve();
+    });
+
+    expect(listDapps).toHaveBeenCalledTimes(2);
+    expect(
+      findElement(env!.container, (el) => el.getAttribute("data-testid") === "explore-dapps-error"),
+    ).toBeNull();
+    expect(env!.container.textContent).toContain("SoroSwap");
+
+    // Remount into an error state, trigger a retry that stays pending, then unmount to confirm abort.
+    announceNotice.mockClear();
+    await act(async () => {
+      env!.root.render(null);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      env!.root.render(
+        renderWithProviders(adapter, React.createElement(ExploreView), { announceNotice }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(listDapps).toHaveBeenCalledTimes(3);
+    const secondRetryBtn = findElement(
+      env!.container,
+      (el) => el.getAttribute("data-testid") === "explore-dapps-retry-btn",
+    );
+    expect(secondRetryBtn).not.toBeNull();
+    announceNotice.mockClear();
+
+    await act(async () => {
+      secondRetryBtn?.click();
+    });
+
+    expect(listDapps).toHaveBeenCalledTimes(4);
+    expect(signals[3]?.aborted).toBe(false);
+
+    await act(async () => {
+      env!.root.render(null);
+      await Promise.resolve();
+    });
+
+    expect(signals[3]?.aborted).toBe(true);
+    expect(announceNotice).not.toHaveBeenCalled();
   });
 
   it("aborts listTokens on AgentsView unmount and account switch without error notices", async () => {

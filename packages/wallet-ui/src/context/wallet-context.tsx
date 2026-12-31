@@ -1,6 +1,7 @@
 "use client";
 
 import type { xdr } from "@stellar/stellar-sdk";
+import { WalletClientError, formatWalletError } from "@turq/wallet-core/error-catalog";
 import React, {
   createContext,
   useCallback,
@@ -382,9 +383,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (!h) {
       announceNotice(
         "error",
-        extension?.endpoints
-          ? "Unable to reach the Turq server. Check your endpoint in Settings."
-          : "Unable to reach turq-server. Check that the backend is running on port 4000.",
+        formatWalletError(
+          extension?.endpoints ? "EXTENSION_ENDPOINT_UNREACHABLE" : "NETWORK_UNREACHABLE",
+        ),
       );
     }
   }, [announceNotice, extension, refreshHealth, refreshWalletData]);
@@ -650,10 +651,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         currentHealth = await refreshHealth();
       }
       if (!currentHealth) {
-        throw new Error(
-          extension?.endpoints
-            ? "Could not reach the Turq server. Check your server URL in Settings."
-            : "Could not reach the Turq server. Verify the backend is running.",
+        throw new WalletClientError(
+          extension?.endpoints ? "EXTENSION_ENDPOINT_UNREACHABLE" : "NETWORK_UNREACHABLE",
         );
       }
       let resolvedFactory = currentHealth.factory_contract_id;
@@ -762,7 +761,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const deployCurrentAccount = useCallback(async () => {
     const currentIdentity = identityRef.current;
     if (!currentIdentity?.public_key_hex) {
-      throw new Error("Unlock your wallet before deploying your Smart Account.");
+      throw new WalletClientError("WALLET_LOCKED");
     }
     const deployed = await turqApi.deployAccount(currentIdentity.public_key_hex);
     let updatedIdentity: PublicWalletIdentity = {

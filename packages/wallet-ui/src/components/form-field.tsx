@@ -9,6 +9,7 @@ export interface FormFieldControlProps {
   id: string;
   "aria-invalid": boolean;
   "aria-describedby"?: string;
+  required?: boolean;
 }
 
 export interface FormFieldProps {
@@ -18,6 +19,7 @@ export interface FormFieldProps {
   srOnlyLabel?: boolean;
   hint?: ReactNode;
   error?: string | null;
+  required?: boolean;
   className?: string;
   labelClassName?: string;
   errorClassName?: string;
@@ -31,6 +33,7 @@ export function FormField({
   srOnlyLabel = false,
   hint,
   error,
+  required,
   className = "min-w-0",
   labelClassName = "block text-xs font-medium text-ink",
   errorClassName = "mt-1.5 text-xs text-danger",
@@ -48,6 +51,7 @@ export function FormField({
     id: inputId,
     "aria-invalid": Boolean(error),
     ...(describedBy ? { "aria-describedby": describedBy } : {}),
+    ...(required ? { required: true } : {}),
   };
 
   return (
@@ -69,13 +73,13 @@ export function FormField({
         </label>
       )}
 
-      {children(fieldProps)}
-
       {hint && (
         <p id={hintId} className="mt-1 text-xs text-muted">
           {hint}
         </p>
       )}
+
+      {children(fieldProps)}
 
       {error && (
         <p id={errorId} className={`flex items-start gap-1.5 ${errorClassName}`}>

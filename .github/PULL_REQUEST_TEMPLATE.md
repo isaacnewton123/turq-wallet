@@ -8,6 +8,7 @@ Briefly describe what this pull request changes and why.
 - [ ] `crates/turq-crypto` (cryptography and WASM vault)
 - [ ] `crates/turq-server` / `crates/turq-types` (relayer, auditor, MCP server)
 - [ ] `crates/turq-agent-demo` (headless CLI MCP client)
+- [ ] `packages/eslint-config` (`@turq/eslint-config` shared flat ESLint presets)
 - [ ] `packages/wallet-core` (`@turq/wallet-core` shared core, crypto worker, and WASM bindings)
 - [ ] `packages/wallet-ui` (`@turq/wallet-ui` shared UI views and `PlatformAdapterProvider`)
 - [ ] `apps/web` (web wallet)
@@ -24,8 +25,8 @@ See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CO
 - [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, `wasm-pack test`, and API docs parity (`pnpm verify:api-docs`)
 - [ ] Dependency audits (if applicable): `cargo deny check advisories licenses bans sources` and `pnpm audit:js` (`pnpm audit --audit-level=high`)
 - [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
-- [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck`, `pnpm verify:ci-filters`, and `pnpm verify:api-docs`
-- [ ] Mintlify docs (if applicable): `mint validate`, `mint broken-links`, and `pnpm verify:api-docs`
+- [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck`, `pnpm verify:ci-filters`, `pnpm verify:api-docs`, and `pnpm verify:security-docs`
+- [ ] Mintlify & security docs (if applicable): `mint validate`, `mint broken-links`, `pnpm verify:api-docs`, and `pnpm verify:security-docs`
 
 ## Security Checklist
 

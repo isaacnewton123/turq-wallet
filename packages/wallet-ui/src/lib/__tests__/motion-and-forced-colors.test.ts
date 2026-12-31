@@ -153,18 +153,33 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(settingsView).toContain("clearTimeout(");
   });
 
-  it("defines .turq-deferred-row in base.css and applies it to below-the-fold rows in PortfolioView and AgentsView", () => {
+  it("defines .turq-deferred-row in base.css and applies it to below-the-fold rows across scrollable wallet views", () => {
     expect(baseCss).toMatch(
       /\.turq-deferred-row\s*\{[^}]*content-visibility:\s*auto;[^}]*contain-intrinsic-size:\s*auto none auto var\(--turq-row-intrinsic-height,\s*64px\);/s,
     );
 
     const portfolioView = readFileSync(resolve(componentsDir, "views/portfolio-view.tsx"), "utf8");
+    expect(portfolioView).toContain("EAGER_BALANCE_ROW_COUNT");
     expect(portfolioView).toContain("EAGER_ACTIVITY_ROW_COUNT");
-    expect(portfolioView).toContain("turq-deferred-row");
+    expect(portfolioView.match(/\bturq-deferred-row\b/g) ?? []).toHaveLength(2);
 
     const agentsView = readFileSync(resolve(componentsDir, "views/agents-view.tsx"), "utf8");
     expect(agentsView).toContain("EAGER_LIST_ROW_COUNT");
     expect(agentsView).toContain("turq-deferred-row");
     expect(agentsView).toContain('"--turq-row-intrinsic-height": "104px"');
+
+    const auditView = readFileSync(resolve(componentsDir, "views/audit-view.tsx"), "utf8");
+    expect(auditView).toContain("EAGER_ASSET_ROW_COUNT");
+    expect(auditView).toContain("turq-deferred-row");
+    expect(auditView).toContain('"--turq-row-intrinsic-height": "112px"');
+
+    const sendSignView = readFileSync(resolve(componentsDir, "views/send-sign-view.tsx"), "utf8");
+    expect(sendSignView).toContain("EAGER_TOKEN_ROW_COUNT");
+    expect(sendSignView).toContain("turq-deferred-row");
+
+    const exploreView = readFileSync(resolve(componentsDir, "views/explore-view.tsx"), "utf8");
+    expect(exploreView).toContain("EAGER_DAPP_ROW_COUNT");
+    expect(exploreView).toContain("turq-deferred-row");
+    expect(exploreView).toContain('"--turq-row-intrinsic-height": "72px"');
   });
 });

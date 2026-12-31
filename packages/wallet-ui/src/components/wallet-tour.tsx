@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import { supportsCssAnchorPositioning } from "../lib/popover-position";
 import { AccessibleDialog } from "./accessible-dialog";
@@ -35,7 +36,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="nav-explore"]',
     title: "Explore apps & savings",
     description:
-      "Open verified Stellar apps like TurqPulse to save XLM or USDC and keep permanent saved notes.",
+      "Open verified Stellar apps like TurqPulse to deposit and withdraw test XLM or USDC anytime.",
   },
   {
     selector: '[data-tour="nav-agents"]',
@@ -84,6 +85,7 @@ function scrollTargetIntoViewIfOffscreen(el: Element, rect: DOMRect): boolean {
 
 function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const { isCompact } = useWalletAuth();
+  const pathname = useOptionalPlatformNavigation()?.pathname ?? "";
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
   const [hasAnchorTarget, setHasAnchorTarget] = useState(false);
@@ -93,7 +95,17 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0]!;
 
   useEffect(() => {
+    const controller = new AbortController();
+    let rafId: number | null = null;
+    let observer: MutationObserver | null = null;
     let anchoredEl: Element | null = null;
+
+    const disconnectObserver = () => {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    };
 
     const clearAnchor = () => {
       if (anchoredEl && typeof anchoredEl.removeAttribute === "function") {
@@ -111,17 +123,39 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       }
     };
 
-    if (anchorPositioningSupported) {
-      let cancelled = false;
-      let rafId: number | null = null;
+    const schedule = (fn: () => void) => {
+      if (rafId !== null || controller.signal.aborted) return;
+      if (typeof window.requestAnimationFrame === "function") {
+        rafId = window.requestAnimationFrame(fn);
+      } else {
+        queueMicrotask(fn);
+      }
+    };
 
+    const ensureObserver = (onMutate: () => void) => {
+      if (
+        observer ||
+        controller.signal.aborted ||
+        typeof MutationObserver !== "function" ||
+        !document.body
+      ) {
+        return;
+      }
+      observer = new MutationObserver(() => {
+        onMutate();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    };
+
+    if (anchorPositioningSupported) {
       const resolveAnchorTarget = () => {
         rafId = null;
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const candidates = document.querySelectorAll(step.selector);
         for (const el of candidates) {
           const r = el.getBoundingClientRect();
           if (r.width > 0 && r.height > 0) {
+            disconnectObserver();
             scrollTargetIntoViewIfOffscreen(el, r);
             setAnchor(el);
             setHasAnchorTarget(true);
@@ -130,16 +164,14 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         }
         clearAnchor();
         setHasAnchorTarget(false);
+        ensureObserver(() => schedule(resolveAnchorTarget));
       };
 
-      if (typeof window.requestAnimationFrame === "function") {
-        rafId = window.requestAnimationFrame(resolveAnchorTarget);
-      } else {
-        queueMicrotask(resolveAnchorTarget);
-      }
+      schedule(resolveAnchorTarget);
 
       return () => {
-        cancelled = true;
+        controller.abort();
+        disconnectObserver();
         clearAnchor();
         if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
           window.cancelAnimationFrame(rafId);
@@ -148,8 +180,6 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       };
     }
 
-    const controller = new AbortController();
-    let rafId: number | null = null;
     let shouldAnimate = true;
     let hasScrolledIntoView = false;
 
@@ -160,6 +190,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       for (const el of candidates) {
         let r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
+          disconnectObserver();
           if (!hasScrolledIntoView) {
             hasScrolledIntoView = true;
             if (scrollTargetIntoViewIfOffscreen(el, r)) {
@@ -179,19 +210,15 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       }
       clearAnchor();
       setTargetRect(null);
-    };
-
-    const scheduleMeasure = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(measure);
+      ensureObserver(() => schedule(measure));
     };
 
     const handleViewportChange = () => {
       shouldAnimate = false;
-      scheduleMeasure();
+      schedule(measure);
     };
 
-    scheduleMeasure();
+    schedule(measure);
     window.addEventListener("resize", handleViewportChange, {
       passive: true,
       signal: controller.signal,
@@ -203,13 +230,14 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     });
     return () => {
       controller.abort();
+      disconnectObserver();
       clearAnchor();
-      if (rafId !== null) {
+      if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(rafId);
         rafId = null;
       }
     };
-  }, [anchorPositioningSupported, step.selector]);
+  }, [anchorPositioningSupported, step.selector, pathname]);
 
   const isLast = stepIdx === TOUR_STEPS.length - 1;
   const pad = isCompact ? 4 : 6;
