@@ -4,14 +4,12 @@ import {
   Contract,
   TransactionBuilder,
   nativeToScVal,
-  rpc,
-  scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
 import { TX_BROADCAST_TIMEOUT_MS, fetchWithTimeout } from "@turq/wallet-core/fetch-with-timeout";
 import {
   applySimulationToEnvelope,
-  createRpcServer,
+  simulateContractRead,
   simulateRawRpc,
 } from "@turq/wallet-core/stellar-xdr";
 import {
@@ -37,10 +35,6 @@ export interface SponsorResult {
   explorerUrl: string;
 }
 
-function createPulseRpcServer(): rpc.Server {
-  return createRpcServer(getStellarRpcUrl());
-}
-
 function toBigIntValue(val: unknown): bigint {
   if (typeof val === "bigint") return val;
   if (typeof val === "number") return BigInt(Math.trunc(val));
@@ -48,52 +42,65 @@ function toBigIntValue(val: unknown): bigint {
   return 0n;
 }
 
-async function simulateRead(
-  server: rpc.Server,
+function simulateRead(
+  rpcUrl: string,
   sourceAddress: string,
   contractId: string,
   method: string,
   args: xdr.ScVal[],
+  options?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<unknown> {
-  const source = new Account(sourceAddress, "0");
-  const tx = new TransactionBuilder(source, {
-    fee: "100",
+  return simulateContractRead({
+    rpcUrl,
+    sourceGAddress: sourceAddress,
+    contractId,
+    method,
+    args,
     networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  })
-    .addOperation(new Contract(contractId).call(method, ...args))
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(sim.error || `Contract read ${method} failed.`);
-  }
-  const retval = sim.result?.retval;
-  if (!retval) return null;
-  return scValToNative(retval);
+    timeoutMs: options?.timeoutMs,
+    signal: options?.signal,
+  });
 }
 
 export async function fetchAllBalances(params: {
   userCAddress: string;
   pulseContractId: string;
   relayerAddress: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }): Promise<PulseBalances> {
-  const server = createPulseRpcServer();
+  const rpcUrl = getStellarRpcUrl();
   const userSc = Address.fromString(params.userCAddress).toScVal();
   const xlmSc = Address.fromString(NATIVE_XLM_SAC_TESTNET).toScVal();
   const usdcSc = Address.fromString(USDC_SAC_TESTNET).toScVal();
+  const readOptions = { signal: params.signal, timeoutMs: params.timeoutMs };
 
   const [walletXlm, walletUsdc, vaultXlm, vaultUsdc] = await Promise.all([
-    simulateRead(server, params.relayerAddress, NATIVE_XLM_SAC_TESTNET, "balance", [userSc]),
-    simulateRead(server, params.relayerAddress, USDC_SAC_TESTNET, "balance", [userSc]),
-    simulateRead(server, params.relayerAddress, params.pulseContractId, "balance_of", [
-      userSc,
-      xlmSc,
-    ]),
-    simulateRead(server, params.relayerAddress, params.pulseContractId, "balance_of", [
-      userSc,
-      usdcSc,
-    ]),
+    simulateRead(
+      rpcUrl,
+      params.relayerAddress,
+      NATIVE_XLM_SAC_TESTNET,
+      "balance",
+      [userSc],
+      readOptions,
+    ),
+    simulateRead(rpcUrl, params.relayerAddress, USDC_SAC_TESTNET, "balance", [userSc], readOptions),
+    simulateRead(
+      rpcUrl,
+      params.relayerAddress,
+      params.pulseContractId,
+      "balance_of",
+      [userSc, xlmSc],
+      readOptions,
+    ),
+    simulateRead(
+      rpcUrl,
+      params.relayerAddress,
+      params.pulseContractId,
+      "balance_of",
+      [userSc, usdcSc],
+      readOptions,
+    ),
   ]);
 
   return {

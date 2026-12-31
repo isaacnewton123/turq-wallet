@@ -2,17 +2,19 @@
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { DappEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
+import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 import { TestnetBadge } from "../testnet-badge";
 
+const EAGER_DAPP_ROW_COUNT = 8;
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
 const DEFAULT_PULSE_TAGLINE = "Save XLM and USDC in a quantum-resistant savings vault.";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
@@ -61,6 +63,8 @@ export function ExploreView() {
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
+  const [dappsError, setDappsError] = useState<string | null>(null);
+  const [dappsRetryCount, setDappsRetryCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [customUrlError, setCustomUrlError] = useState<string | null>(null);
@@ -74,11 +78,15 @@ export function ExploreView() {
     void services.api
       .listDapps(undefined, controller.signal)
       .then((entries) => {
-        if (!controller.signal.aborted) setDapps(entries);
+        if (controller.signal.aborted) return;
+        setDapps(entries);
+        setDappsError(null);
       })
       .catch((err) => {
         if (controller.signal.aborted || isAbortError(err)) return;
-        announceNotice("error", services.formatActionableError(err));
+        const message = services.formatActionableError(err);
+        setDappsError(message);
+        announceNotice("error", message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setDappsLoading(false);
@@ -86,7 +94,13 @@ export function ExploreView() {
     return () => {
       controller.abort();
     };
-  }, [announceNotice, services]);
+  }, [announceNotice, dappsRetryCount, services]);
+
+  const handleRetryDapps = () => {
+    setDappsError(null);
+    setDappsLoading(true);
+    setDappsRetryCount((count) => count + 1);
+  };
 
   const pulseEntry = useMemo(() => dapps.find((d) => d.id === "turq-pulse") ?? null, [dapps]);
   const pulseTagline = pulseEntry?.tagline || DEFAULT_PULSE_TAGLINE;
@@ -117,8 +131,12 @@ export function ExploreView() {
     });
   }, [dapps, searchQuery]);
 
-  const hasNoMatches = !dappsLoading && !showPulseCard && filteredDapps.length === 0;
-  const showDirectorySheet = dappsLoading || filteredDapps.length > 0 || hasNoMatches;
+  const hasNoMatches = !dappsLoading && !dappsError && !showPulseCard && filteredDapps.length === 0;
+  const showDirectorySheet =
+    dappsLoading || Boolean(dappsError) || filteredDapps.length > 0 || hasNoMatches;
+  const showPulseTechDetails = Boolean(
+    pulseEntry?.technical_details || pulseContractDisplayId || pulseExplorerUrl,
+  );
 
   if (!identity) return null;
 
@@ -134,10 +152,7 @@ export function ExploreView() {
       </div>
 
       <div className="space-y-2.5">
-        <search
-          aria-label="Search and open dApp site"
-          className="surface-sheet block p-3 @sm/wallet:p-3.5"
-        >
+        <search aria-label="Search apps" className="surface-sheet block p-3 @sm/wallet:p-3.5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -262,19 +277,6 @@ export function ExploreView() {
 
             <div className="flex shrink-0 items-center gap-2">
               <a
-                href={pulseExplorerUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={fluidButtonClassName(
-                  "md-to-lg-wallet",
-                  "gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:gap-1.5 @sm/wallet:px-4",
-                )}
-              >
-                Details
-                <span className="sr-only"> for TurqPulse on StellarExpert</span>
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-              <a
                 href={pulseLaunchUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -290,14 +292,28 @@ export function ExploreView() {
               </a>
             </div>
           </div>
-          {pulseEntry?.technical_details && (
+          {showPulseTechDetails && (
             <TechDetails label="Technical details" testId="turq-pulse-tech-details">
               <div className="space-y-1.5">
-                <p className="leading-relaxed text-ink">{pulseEntry.technical_details}</p>
+                {pulseEntry?.technical_details && (
+                  <p className="leading-relaxed text-ink">{pulseEntry.technical_details}</p>
+                )}
                 {pulseContractDisplayId && (
                   <p className="break-all font-mono text-xs text-muted">
                     Contract: {pulseContractDisplayId}
                   </p>
+                )}
+                {pulseExplorerUrl && (
+                  <a
+                    href={pulseExplorerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    View on StellarExpert
+                    <span className="sr-only"> for TurqPulse</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
                 )}
               </div>
             </TechDetails>
@@ -320,12 +336,42 @@ export function ExploreView() {
         >
           {dappsLoading ? "Loading apps…" : hasNoMatches ? "No apps matched your search." : null}
         </StatusMessage>
+        {!dappsLoading && dappsError && (
+          <StatusBanner
+            tone="alert"
+            live={false}
+            data-testid="explore-dapps-error"
+            className="my-3 flex flex-col gap-2.5 rounded-2xl border border-danger/35 bg-well p-3.5 text-xs text-danger @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4"
+          >
+            <p className="min-w-0 leading-relaxed">{dappsError}</p>
+            <button
+              type="button"
+              data-testid="explore-dapps-retry-btn"
+              onClick={handleRetryDapps}
+              className={fluidButtonClassName(
+                "md-to-lg-wallet",
+                "shrink-0 rounded-full bg-surface px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+              )}
+            >
+              Retry
+            </button>
+          </StatusBanner>
+        )}
         {!dappsLoading && filteredDapps.length > 0 && (
           <ul className="m-0 list-none divide-y divide-hairline p-0">
-            {filteredDapps.map((entry) => {
+            {filteredDapps.map((entry, idx) => {
               const primaryHref = entry.app_url || entry.explorer_url;
+              const isDeferred = idx >= EAGER_DAPP_ROW_COUNT;
               return (
-                <li key={entry.id}>
+                <li
+                  key={entry.id}
+                  className={isDeferred ? "turq-deferred-row" : undefined}
+                  style={
+                    isDeferred
+                      ? ({ "--turq-row-intrinsic-height": "72px" } as CSSProperties)
+                      : undefined
+                  }
+                >
                   <a
                     href={primaryHref}
                     target="_blank"

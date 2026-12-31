@@ -145,6 +145,7 @@ function ResetWalletDialog({
             ref={ackRef}
             id={resolvedCheckboxId}
             checked={ack}
+            required
             disabled={busy}
             aria-invalid={Boolean(ackError)}
             aria-describedby={ackError ? ackErrorId : undefined}

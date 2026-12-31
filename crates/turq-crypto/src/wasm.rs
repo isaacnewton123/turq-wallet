@@ -119,28 +119,19 @@ impl WasmUnlockedSigner {
             .as_mut()
             .ok_or_else(|| JsValue::from_str("signer is locked"))
     }
-}
 
-#[wasm_bindgen]
-impl WasmUnlockedSigner {
-    /// Imports a 24-word BIP-39 phrase, derives ML-DSA-65 + `C...` once, encrypts the vault once
-    /// with default Argon2id parameters, and returns both vault metadata and an unlocked signer.
-    #[wasm_bindgen]
-    pub fn import_and_unlock(
+    fn import_with_address<F>(
         mnemonic_phrase: &str,
         passphrase: &str,
-        factory_c_address: &str,
-        network_passphrase: &str,
-    ) -> Result<WasmImportedVault, JsValue> {
+        resolve_c_address: F,
+    ) -> Result<WasmImportedVault, JsValue>
+    where
+        F: FnOnce(&TurqKeypair) -> Result<String, JsValue>,
+    {
         let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
         let seed = MlDsaSeed::from_mnemonic(&mnemonic).map_err(to_js_error)?;
         let keypair = TurqKeypair::from_seed(&seed);
-        let c_address = derive_smart_account_address(
-            factory_c_address,
-            network_passphrase,
-            keypair.public_key_bytes(),
-        )
-        .map_err(to_js_error)?;
+        let c_address = resolve_c_address(&keypair)?;
         let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
             &mnemonic,
             &keypair,
@@ -170,6 +161,28 @@ impl WasmUnlockedSigner {
             signer: Some(signer),
         })
     }
+}
+
+#[wasm_bindgen]
+impl WasmUnlockedSigner {
+    /// Imports a 24-word BIP-39 phrase, derives ML-DSA-65 + `C...` once, encrypts the vault once
+    /// with default Argon2id parameters, and returns both vault metadata and an unlocked signer.
+    #[wasm_bindgen]
+    pub fn import_and_unlock(
+        mnemonic_phrase: &str,
+        passphrase: &str,
+        factory_c_address: &str,
+        network_passphrase: &str,
+    ) -> Result<WasmImportedVault, JsValue> {
+        Self::import_with_address(mnemonic_phrase, passphrase, |keypair| {
+            derive_smart_account_address(
+                factory_c_address,
+                network_passphrase,
+                keypair.public_key_bytes(),
+            )
+            .map_err(to_js_error)
+        })
+    }
 
     /// Re-keys an existing `C...` Smart Account with a replacement 24-word BIP-39 phrase,
     /// encrypting the new vault bound to `c_address` and returning vault metadata and an unlocked signer.
@@ -179,37 +192,7 @@ impl WasmUnlockedSigner {
         passphrase: &str,
         c_address: &str,
     ) -> Result<WasmImportedVault, JsValue> {
-        let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
-        let seed = MlDsaSeed::from_mnemonic(&mnemonic).map_err(to_js_error)?;
-        let keypair = TurqKeypair::from_seed(&seed);
-        let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
-            &mnemonic,
-            &keypair,
-            passphrase,
-            c_address,
-            VaultParams::default(),
-        )
-        .map_err(to_js_error)?;
-        let vault_json =
-            serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let metadata = ImportedVaultMetadata {
-            identity: PublicIdentityResult::from_keypair(&keypair, c_address.to_owned()),
-            vault_json,
-        };
-        let metadata_json =
-            serde_json::to_string(&metadata).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let signer = Self {
-            inner: Some(UnlockedSignerState {
-                keypair,
-                c_address: c_address.to_owned(),
-                seed: Some(seed),
-                pending_c_address: None,
-            }),
-        };
-        Ok(WasmImportedVault {
-            metadata_json,
-            signer: Some(signer),
-        })
+        Self::import_with_address(mnemonic_phrase, passphrase, |_| Ok(c_address.to_owned()))
     }
 
     /// Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
