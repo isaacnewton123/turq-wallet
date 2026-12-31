@@ -46,7 +46,8 @@
     "./views/settings-view": "./src/components/views/settings-view.tsx",
     "./styles/a11y.css": "./src/styles/a11y.css",
     "./styles/base.css": "./src/styles/base.css",
-    "./testing/dom-shim": "./src/testing/dom-shim.ts"
+    "./testing/dom-shim": "./src/testing/dom-shim.ts",
+    "./testing/platform-adapter": "./src/testing/platform-adapter.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

@@ -70,6 +70,25 @@ pub fn sc_address_to_strkey(address: &ScAddress) -> Option<String> {
     }
 }
 
+/// Extracts a canonical `G...` or `C...` recipient StrKey from a Soroban `ScVal::Address`,
+/// normalizing `ScAddress::MuxedAccount` to its underlying `G...` account and
+/// `ScAddress::MuxedContract` to its underlying `C...` contract.
+#[must_use]
+pub fn scval_to_recipient_strkey(val: &ScVal) -> Option<String> {
+    let ScVal::Address(address) = val else {
+        return None;
+    };
+    match address {
+        ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(bytes)))) => {
+            Some(ed25519_strkey(*bytes))
+        }
+        ScAddress::Contract(ContractId(Hash(bytes))) => Some(contract_strkey(*bytes)),
+        ScAddress::MuxedAccount(muxed) => Some(ed25519_strkey(muxed.ed25519.0)),
+        ScAddress::MuxedContract(muxed) => Some(contract_strkey(muxed.contract_id.0 .0)),
+        _ => None,
+    }
+}
+
 /// Converts a classic `G...` StrKey into `AccountId`.
 pub fn g_address_to_account_id(g_address: &str) -> Result<AccountId, AppError> {
     let pk = stellar_strkey::ed25519::PublicKey::from_string(g_address).map_err(|_| {

@@ -111,11 +111,12 @@ sequenceDiagram
     Browser->>Browser: Generate 256-bit entropy -> 24 BIP-39 words
     Browser->>Browser: HKDF-SHA256 -> 32B ML-DSA seed -> 1952B pk (sk zeroized after vault encrypt)
     Browser->>Server: POST /api/v1/accounts/deploy { ml_dsa_public_key_hex }
-    Server->>RPC: Simulate TurqFactory.deploy_account(pk)
+    Server->>Server: Derive deterministic C... address from TurqFactory + pk
+    Server->>RPC: Batched getLedgerEntries preflight (factory, optional pulse, C... instance)
     alt Account already deployed (restore flow)
-        RPC-->>Server: Return existing deterministic C... address
+        RPC-->>Server: ContractInstance found (decode on-chain OwnerPk & short-circuit)
     else Fresh account
-        Server->>RPC: Submit fee-sponsored deploy_account tx (Ed25519 fee-payer)
+        Server->>RPC: Submit fee-sponsored TurqFactory.deploy_account(pk) tx (Ed25519 fee-payer)
         RPC-->>Server: Confirmed C... Contract ID + tx_hash
     end
     Server-->>Browser: { c_address, deployed, already_deployed, tx_hash, factory_contract_id }

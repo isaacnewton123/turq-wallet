@@ -1,107 +1,25 @@
 //! Integration, regression, and benchmark tests for the projected
 //! `list_approval_summaries_for_wallet` query (`GET /api/v1/approvals/{c_address}`).
 
+mod common;
+
 use std::time::Instant;
 
 use chrono::{TimeDelta, Utc};
-use sqlx::Row;
+use common::db_fixtures::{
+    explain_bound_query_plan, insert_approval, seed_wallet_and_token, ApprovalRowSeed, TokenSeed,
+    OTHER_WALLET, SAMPLE_CONTRACT, SAMPLE_RECIPIENT, TEST_WALLET, XLM_SAC,
+};
 use turq_server::db::{format_rfc3339, TurqDb};
 use turq_types::{ApprovalKind, ApprovalStatus, RiskFlag, StroopAmount};
 
-const TEST_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
-const OTHER_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TEST_TOKEN: &str = "tok_summary_perf";
-const XLM_SAC: &str = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const SAMPLE_CONTRACT: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4";
-const SAMPLE_RECIPIENT: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-
-async fn seed_wallet_and_token(db: &TurqDb, c_address: &str, token_id: &str) {
-    db.upsert_wallet(c_address, "aa".repeat(1952).as_str())
-        .await
-        .expect("upsert wallet");
-
-    let now = Utc::now();
-    let created_at = format_rfc3339(now);
-    let expires_at = format_rfc3339(now + TimeDelta::days(30));
-
-    sqlx::query(
-        "INSERT INTO scoped_tokens (
-            token_id, c_address, label, token_hash, scopes_json,
-            per_tx_limit_stroop, daily_limit_stroop, allowed_recipients,
-            allowed_contracts, expires_at, revoked_at, created_at
-         ) VALUES (?, ?, ?, ?, '[\"propose:transfer\",\"propose:contract_call\",\"read:policy\"]',
-                   '100000000000000000000000000000', '100000000000000000000000000000',
-                   '[]', '[]', ?, NULL, ?)",
-    )
-    .bind(token_id)
-    .bind(c_address)
-    .bind(format!("Token {token_id}"))
-    .bind(format!("hash_{token_id}"))
-    .bind(&expires_at)
-    .bind(&created_at)
-    .execute(db.pool())
-    .await
-    .expect("insert scoped_token");
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn insert_approval_row(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    approval_id: &str,
-    c_address: &str,
-    token_id: &str,
-    kind: &str,
-    status: &str,
-    asset_or_contract: &str,
-    method: &str,
-    recipient: Option<&str>,
-    amount_stroops: &str,
-    args_json: &str,
-    unsigned_xdr: &str,
-    risk_flags_json: &str,
-    summary: &str,
-    tx_hash: Option<&str>,
-    error_message: Option<&str>,
-    expires_at: &str,
-    created_at: &str,
-    updated_at: &str,
-) {
-    sqlx::query(
-        "INSERT INTO approval_requests (
-            approval_id, c_address, token_id, kind, status, asset_or_contract,
-            method, recipient, amount_stroops, args_json, unsigned_xdr,
-            risk_flags_json, summary, tx_hash, error_message,
-            expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(approval_id)
-    .bind(c_address)
-    .bind(token_id)
-    .bind(kind)
-    .bind(status)
-    .bind(asset_or_contract)
-    .bind(method)
-    .bind(recipient)
-    .bind(amount_stroops)
-    .bind(args_json)
-    .bind(unsigned_xdr)
-    .bind(risk_flags_json)
-    .bind(summary)
-    .bind(tx_hash)
-    .bind(error_message)
-    .bind(expires_at)
-    .bind(created_at)
-    .bind(updated_at)
-    .execute(&mut **tx)
-    .await
-    .expect("insert approval_request");
-}
 
 #[tokio::test]
 async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
     let db = TurqDb::connect(":memory:").await.expect("connect");
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
-    seed_wallet_and_token(&db, OTHER_WALLET, "tok_other").await;
+    seed_wallet_and_token(&db, &TokenSeed::new(TEST_WALLET, TEST_TOKEN)).await;
+    seed_wallet_and_token(&db, &TokenSeed::new(OTHER_WALLET, "tok_other")).await;
 
     let base = Utc::now();
     let future_exp = format_rfc3339(base + TimeDelta::hours(6));
@@ -170,51 +88,49 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
             ),
         };
 
-        insert_approval_row(
-            &mut tx,
-            &format!("apr_sum_{i:03}"),
-            TEST_WALLET,
-            TEST_TOKEN,
-            kind,
-            status,
-            asset,
-            method,
-            recipient,
-            &((i + 1) * 10_000).to_string(),
-            r#"{"to":"GAAA","amount":"10000"}"#,
-            "AAAA_SAMPLE_XDR",
-            risk_flags,
-            &format!("Approval summary #{i}"),
-            tx_hash,
-            error_message,
-            expires_at,
-            &created_at,
-            &updated_at,
+        let approval_id = format!("apr_sum_{i:03}");
+        let amount_stroops = ((i + 1) * 10_000).to_string();
+        let summary = format!("Approval summary #{i}");
+        insert_approval(
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: TEST_TOKEN,
+                kind,
+                status,
+                asset_or_contract: asset,
+                method,
+                recipient,
+                amount_stroops: &amount_stroops,
+                args_json: r#"{"to":"GAAA","amount":"10000"}"#,
+                unsigned_xdr: "AAAA_SAMPLE_XDR",
+                risk_flags_json: risk_flags,
+                summary: &summary,
+                tx_hash,
+                error_message,
+                expires_at,
+                created_at: &created_at,
+                updated_at: Some(updated_at.as_str()),
+            },
         )
         .await;
     }
 
     let other_ts = format_rfc3339(base + TimeDelta::seconds(10));
-    insert_approval_row(
-        &mut tx,
-        "apr_other_wallet",
-        OTHER_WALLET,
-        "tok_other",
-        "transfer",
-        "PENDING_APPROVAL",
-        XLM_SAC,
-        "transfer",
-        Some(SAMPLE_RECIPIENT),
-        "999999",
-        "{}",
-        "AAAA",
-        "[]",
-        "Other wallet approval",
-        None,
-        None,
-        &future_exp,
-        &other_ts,
-        &other_ts,
+    insert_approval(
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "apr_other_wallet",
+            c_address: OTHER_WALLET,
+            token_id: "tok_other",
+            status: "PENDING_APPROVAL",
+            amount_stroops: "999999",
+            summary: "Other wallet approval",
+            expires_at: &future_exp,
+            created_at: &other_ts,
+            ..Default::default()
+        },
     )
     .await;
 
@@ -298,14 +214,8 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         .await
         .expect("analyze");
 
-    let explain_details = |rows: Vec<sqlx::sqlite::SqliteRow>| -> String {
-        rows.into_iter()
-            .map(|r| r.try_get::<String, _>("detail").expect("detail"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-
-    let unfiltered_plan = explain_details(
+    let unfiltered_plan = explain_bound_query_plan(
+        &db,
         sqlx::query(
             "EXPLAIN QUERY PLAN
              SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
@@ -316,11 +226,10 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
              ORDER BY created_at DESC LIMIT ?",
         )
         .bind(TEST_WALLET)
-        .bind(50i64)
-        .fetch_all(db.pool())
-        .await
-        .expect("EXPLAIN unfiltered summary query"),
-    );
+        .bind(50i64),
+    )
+    .await
+    .join("\n");
     assert!(
         unfiltered_plan.contains("idx_approvals_wallet_created"),
         "expected idx_approvals_wallet_created in plan, got:\n{unfiltered_plan}"
@@ -330,7 +239,8 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         "unexpected TEMP B-TREE in unfiltered summary plan:\n{unfiltered_plan}"
     );
 
-    let filtered_plan = explain_details(
+    let filtered_plan = explain_bound_query_plan(
+        &db,
         sqlx::query(
             "EXPLAIN QUERY PLAN
              SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
@@ -342,11 +252,10 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         )
         .bind(TEST_WALLET)
         .bind(ApprovalStatus::ApprovedSettled.as_str())
-        .bind(50i64)
-        .fetch_all(db.pool())
-        .await
-        .expect("EXPLAIN filtered summary query"),
-    );
+        .bind(50i64),
+    )
+    .await
+    .join("\n");
     assert!(
         filtered_plan.contains("idx_approvals_wallet_status"),
         "expected idx_approvals_wallet_status in plan, got:\n{filtered_plan}"
@@ -360,7 +269,7 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
 #[tokio::test]
 async fn summary_query_skips_corrupt_args_json_and_large_unsigned_xdr() {
     let db = TurqDb::connect(":memory:").await.expect("connect");
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
+    seed_wallet_and_token(&db, &TokenSeed::new(TEST_WALLET, TEST_TOKEN)).await;
 
     let now = Utc::now();
     let created_at = format_rfc3339(now);
@@ -368,26 +277,22 @@ async fn summary_query_skips_corrupt_args_json_and_large_unsigned_xdr() {
     let large_xdr = "X".repeat(32 * 1024);
 
     let mut tx = db.pool().begin().await.expect("begin seed tx");
-    insert_approval_row(
-        &mut tx,
-        "apr_corrupt_args_1",
-        TEST_WALLET,
-        TEST_TOKEN,
-        "transfer",
-        "PENDING_APPROVAL",
-        XLM_SAC,
-        "transfer",
-        Some(SAMPLE_RECIPIENT),
-        "25000000",
-        "<<<NOT_VALID_JSON_ARGS_SENTINEL>>>",
-        &large_xdr,
-        r#"["NEW_RECIPIENT","LARGE_AMOUNT"]"#,
-        "Transfer 2.5 XLM",
-        None,
-        None,
-        &expires_at,
-        &created_at,
-        &created_at,
+    insert_approval(
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "apr_corrupt_args_1",
+            c_address: TEST_WALLET,
+            token_id: TEST_TOKEN,
+            status: "PENDING_APPROVAL",
+            amount_stroops: "25000000",
+            args_json: "<<<NOT_VALID_JSON_ARGS_SENTINEL>>>",
+            unsigned_xdr: &large_xdr,
+            risk_flags_json: r#"["NEW_RECIPIENT","LARGE_AMOUNT"]"#,
+            summary: "Transfer 2.5 XLM",
+            expires_at: &expires_at,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
     tx.commit().await.expect("commit seed tx");
@@ -433,7 +338,7 @@ async fn benchmark_list_approval_summaries_vs_list_approvals_100_rows() {
         .await
         .expect("connect");
 
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
+    seed_wallet_and_token(&db, &TokenSeed::new(TEST_WALLET, TEST_TOKEN)).await;
 
     let now = Utc::now();
     let future_exp = format_rfc3339(now + TimeDelta::hours(12));
@@ -461,30 +366,32 @@ async fn benchmark_list_approval_summaries_vs_list_approvals_100_rows() {
     let mut tx = db.pool().begin().await.expect("begin seed tx");
     for i in 0..num_rows {
         let ts = format_rfc3339(now - TimeDelta::seconds(num_rows - i));
-        insert_approval_row(
-            &mut tx,
-            &format!("apr_bench_{i:03}"),
-            TEST_WALLET,
-            TEST_TOKEN,
-            if i % 2 == 0 {
-                "transfer"
-            } else {
-                "contract_call"
+        let approval_id = format!("apr_bench_{i:03}");
+        let summary = format!("Benchmarked approval row #{i}");
+        insert_approval(
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: TEST_TOKEN,
+                kind: if i % 2 == 0 {
+                    "transfer"
+                } else {
+                    "contract_call"
+                },
+                status: "APPROVED_SETTLED",
+                asset_or_contract: if i % 2 == 0 { XLM_SAC } else { SAMPLE_CONTRACT },
+                method: if i % 2 == 0 { "transfer" } else { "swap" },
+                amount_stroops: "10000000",
+                args_json: &realistic_args,
+                unsigned_xdr: &realistic_xdr,
+                risk_flags_json: realistic_risk_flags,
+                summary: &summary,
+                tx_hash: Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+                expires_at: &future_exp,
+                created_at: &ts,
+                ..Default::default()
             },
-            "APPROVED_SETTLED",
-            if i % 2 == 0 { XLM_SAC } else { SAMPLE_CONTRACT },
-            if i % 2 == 0 { "transfer" } else { "swap" },
-            Some(SAMPLE_RECIPIENT),
-            "10000000",
-            &realistic_args,
-            &realistic_xdr,
-            realistic_risk_flags,
-            &format!("Benchmarked approval row #{i}"),
-            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
-            None,
-            &future_exp,
-            &ts,
-            &ts,
         )
         .await;
     }

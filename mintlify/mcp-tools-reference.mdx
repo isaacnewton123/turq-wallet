@@ -156,7 +156,7 @@ Validates contract allowlists and estimated spend, simulates any Soroban contrac
 
 Server-side policy enforcement on `turq_propose_contract_call`:
 - Blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`).
-- Extracts `i128` amounts from six SEP-41 methods (`transfer`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), rejecting missing or negative amounts with `INVALID_INPUT`.
+- Extracts `i128` amounts from seven SEP-41 methods (`transfer`, `transfer_muxed`, `approve`, `deposit`, `burn_from`, `transfer_from`, `burn`), rejecting missing or negative amounts with `INVALID_INPUT`.
 - Walks Recording Mode `SorobanAuthorizationEntry` trees (`root_invocation` and nested `sub_invocations`) up to depth `16`, blocking self-calls to `wallet_c_address` and unlisted nested contracts (`CONTRACT_NOT_ALLOWLISTED`) and rejecting deeper nesting or malformed entries (`INVALID_INPUT`).
 - Enforces `per_tx_limit_stroops` and rolling 24h `daily_limit_stroops` (summing `APPROVED_SETTLED`, `PENDING_APPROVAL`, and `SUBMITTING` rows) against `max(estimated_value_stroops, top_level_sep41_amount, recorded_auth_total)` (`POLICY_LIMIT_EXCEEDED`).
 

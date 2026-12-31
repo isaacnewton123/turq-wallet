@@ -6,6 +6,7 @@ import type {
   InspectedSorobanAuthPreimage,
   InspectedSorobanTransaction,
   InspectedSorobanTxAuth,
+  SorobanAuthRiskWarning,
 } from "@turq/wallet-core/stellar-xdr";
 import { truncateStrKey } from "@turq/wallet-core/stroops-format";
 import { useOptionalPlatformServices } from "../context/platform-adapter";
@@ -17,29 +18,29 @@ function useIsCompact(compact?: boolean): boolean {
   return compact ?? services?.surface.isCompact ?? false;
 }
 
-export function SorobanAuthRiskBanners({
-  inspected,
-  compact,
+function RiskBannerList({
+  warnings,
+  containerTestId,
+  itemTestIdPrefix,
+  isCompact = false,
 }: {
-  inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
-  compact?: boolean;
+  warnings: SorobanAuthRiskWarning[];
+  containerTestId: string;
+  itemTestIdPrefix: string;
+  isCompact?: boolean;
 }) {
-  const isCompact = useIsCompact(compact);
-  if (inspected.risks.warnings.length === 0) {
+  if (warnings.length === 0) {
     return null;
   }
 
   return (
-    <div
-      className={isCompact ? "space-y-2" : "space-y-2.5"}
-      data-testid="soroban-auth-risk-banners"
-    >
-      {inspected.risks.warnings.map((warning) =>
+    <div className={isCompact ? "space-y-2" : "space-y-2.5"} data-testid={containerTestId}>
+      {warnings.map((warning) =>
         warning.severity === "danger" ? (
           <ReviewErrorBox
             key={`${warning.code}-${warning.title}`}
             title={warning.title}
-            testId={`soroban-auth-risk-${warning.code.toLowerCase()}`}
+            testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
           >
             {warning.description}
           </ReviewErrorBox>
@@ -47,7 +48,7 @@ export function SorobanAuthRiskBanners({
           <ReviewWarningBox
             key={`${warning.code}-${warning.title}`}
             title={warning.title}
-            testId={`soroban-auth-risk-${warning.code.toLowerCase()}`}
+            testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
           >
             {warning.description}
           </ReviewWarningBox>
@@ -57,16 +58,204 @@ export function SorobanAuthRiskBanners({
   );
 }
 
+function formatNetworkStatus(networkName: string, networkMatchesExpected: boolean): string {
+  return networkMatchesExpected ? `${networkName} (Verified)` : `${networkName} (Mismatch)`;
+}
+
+function NetworkStatusRow({
+  networkName,
+  networkMatchesExpected,
+  testId,
+}: {
+  networkName: string;
+  networkMatchesExpected: boolean;
+  testId: string;
+}) {
+  return (
+    <ReviewRow
+      label="Network"
+      value={formatNetworkStatus(networkName, networkMatchesExpected)}
+      valueClassName={networkMatchesExpected ? "text-ink" : "text-danger"}
+      testId={testId}
+    />
+  );
+}
+
+function InvocationTargetRows({
+  invocation,
+  walletCAddress,
+  functionLabel,
+  contractTestId,
+  functionTestId,
+  showCreateContractDetails = false,
+}: {
+  invocation: DecodedSorobanInvocation;
+  walletCAddress?: string | null;
+  functionLabel: "Function" | "Method";
+  contractTestId?: string;
+  functionTestId?: string;
+  showCreateContractDetails?: boolean;
+}) {
+  const isSelfCall = Boolean(walletCAddress && invocation.contractId === walletCAddress);
+
+  return (
+    <>
+      {invocation.contractId ? (
+        <ReviewRow
+          label="Contract"
+          value={
+            <span title={invocation.contractId}>
+              {truncateStrKey(invocation.contractId, 6, 5)}
+              {isSelfCall ? " (Your Smart Account)" : ""}
+            </span>
+          }
+          valueClassName={isSelfCall ? "text-danger" : "text-ink"}
+          mono
+          testId={contractTestId}
+        />
+      ) : (
+        <ReviewRow
+          label="Action"
+          value={
+            invocation.kind === "upload_contract_wasm"
+              ? "Upload Contract WASM"
+              : "Create Contract (Host Function)"
+          }
+          testId={contractTestId}
+        />
+      )}
+
+      <ReviewRow
+        label={functionLabel}
+        value={invocation.functionName}
+        valueClassName={isSelfCall ? "text-danger" : "text-ink"}
+        mono
+        testId={functionTestId}
+      />
+
+      {showCreateContractDetails && invocation.createContractDetails?.deployerAddress && (
+        <ReviewRow
+          label="Deployer"
+          value={truncateStrKey(invocation.createContractDetails.deployerAddress, 6, 5)}
+          mono
+        />
+      )}
+
+      {showCreateContractDetails && invocation.createContractDetails?.wasmHashHex && (
+        <ReviewRow
+          label="WASM Hash"
+          value={truncateStrKey(invocation.createContractDetails.wasmHashHex, 8, 8)}
+          mono
+        />
+      )}
+    </>
+  );
+}
+
+function InvocationArgumentsRow({
+  args,
+  argsTruncated,
+  regionLabel,
+  isCompact = false,
+  testId,
+  containerClassName,
+  regionClassName,
+}: {
+  args: string[];
+  argsTruncated: boolean;
+  regionLabel: string;
+  isCompact?: boolean;
+  testId?: string;
+  containerClassName?: string;
+  regionClassName?: string;
+}) {
+  if (args.length === 0) {
+    return <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />;
+  }
+
+  return (
+    <div
+      className={containerClassName ?? `min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}
+      data-testid={testId}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-muted">Arguments ({args.length})</span>
+        {argsTruncated && <span className="text-2xs font-medium text-caution">Truncated</span>}
+      </div>
+      <ScrollableRegion
+        label={regionLabel}
+        className={
+          regionClassName ??
+          `mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`
+        }
+      >
+        <ol className="space-y-1 font-mono text-caption text-ink">
+          {args.map((arg, idx) => (
+            <li key={idx} className="wrap-anywhere">
+              <span className="text-muted">#{idx + 1}:</span> {arg}
+            </li>
+          ))}
+        </ol>
+      </ScrollableRegion>
+    </div>
+  );
+}
+
+function TruncatedValuesNotice({
+  visible,
+  isCompact = false,
+  testId,
+  message = "Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.",
+}: {
+  visible: boolean;
+  isCompact?: boolean;
+  testId?: string;
+  message?: string;
+}) {
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <p
+      className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
+      data-testid={testId}
+    >
+      {message}
+    </p>
+  );
+}
+
+export function SorobanAuthRiskBanners({
+  inspected,
+  compact,
+}: {
+  inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
+  compact?: boolean;
+}) {
+  const isCompact = useIsCompact(compact);
+  return (
+    <RiskBannerList
+      warnings={inspected.risks.warnings}
+      containerTestId="soroban-auth-risk-banners"
+      itemTestIdPrefix="soroban-auth-risk"
+      isCompact={isCompact}
+    />
+  );
+}
+
 function SubInvocationTree({
   invocations,
   walletCAddress,
   depth = 0,
   compact = false,
+  truncationNote = "Additional nested sub-invocations truncated — see View Details.",
 }: {
   invocations: DecodedSorobanInvocation[];
   walletCAddress?: string | null;
   depth?: number;
   compact?: boolean;
+  truncationNote?: string;
 }) {
   return (
     <ul
@@ -125,12 +314,11 @@ function SubInvocationTree({
                 walletCAddress={walletCAddress}
                 depth={depth + 1}
                 compact={compact}
+                truncationNote={truncationNote}
               />
             )}
             {inv.subInvocationsTruncated && (
-              <p className="mt-1 text-2xs text-caution">
-                Additional nested sub-invocations truncated — see View Details.
-              </p>
+              <p className="mt-1 text-2xs text-caution">{truncationNote}</p>
             )}
           </li>
         );
@@ -150,90 +338,31 @@ export function SorobanAuthReviewRows({
 }) {
   const isCompact = useIsCompact(compact);
   const { rootInvocation } = inspected;
-  const isRootSelfCall = Boolean(walletCAddress && rootInvocation.contractId === walletCAddress);
 
   return (
     <>
-      <ReviewRow
-        label="Network"
-        value={
-          inspected.networkMatchesExpected
-            ? `${inspected.networkName} (Verified)`
-            : `${inspected.networkName} (Mismatch)`
-        }
-        valueClassName={inspected.networkMatchesExpected ? "text-ink" : "text-danger"}
+      <NetworkStatusRow
+        networkName={inspected.networkName}
+        networkMatchesExpected={inspected.networkMatchesExpected}
         testId="soroban-auth-network"
       />
 
-      {rootInvocation.contractId ? (
-        <ReviewRow
-          label="Contract"
-          value={
-            <span title={rootInvocation.contractId}>
-              {truncateStrKey(rootInvocation.contractId, 6, 5)}
-              {isRootSelfCall ? " (Your Smart Account)" : ""}
-            </span>
-          }
-          valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
-          mono
-          testId="soroban-auth-contract"
-        />
-      ) : (
-        <ReviewRow
-          label="Action"
-          value="Create Contract (Host Function)"
-          testId="soroban-auth-contract"
-        />
-      )}
-
-      <ReviewRow
-        label="Function"
-        value={rootInvocation.functionName}
-        valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
-        mono
-        testId="soroban-auth-function"
+      <InvocationTargetRows
+        invocation={rootInvocation}
+        walletCAddress={walletCAddress}
+        functionLabel="Function"
+        contractTestId="soroban-auth-contract"
+        functionTestId="soroban-auth-function"
+        showCreateContractDetails
       />
 
-      {rootInvocation.createContractDetails?.deployerAddress && (
-        <ReviewRow
-          label="Deployer"
-          value={truncateStrKey(rootInvocation.createContractDetails.deployerAddress, 6, 5)}
-          mono
-        />
-      )}
-
-      {rootInvocation.createContractDetails?.wasmHashHex && (
-        <ReviewRow
-          label="WASM Hash"
-          value={truncateStrKey(rootInvocation.createContractDetails.wasmHashHex, 8, 8)}
-          mono
-        />
-      )}
-
-      {rootInvocation.args.length > 0 ? (
-        <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`} data-testid="soroban-auth-args">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
-            {rootInvocation.argsTruncated && (
-              <span className="text-2xs font-medium text-caution">Truncated</span>
-            )}
-          </div>
-          <ScrollableRegion
-            label="Contract arguments"
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
-          >
-            <ol className="space-y-1 font-mono text-caption text-ink">
-              {rootInvocation.args.map((arg, idx) => (
-                <li key={idx} className="wrap-anywhere">
-                  <span className="text-muted">#{idx + 1}:</span> {arg}
-                </li>
-              ))}
-            </ol>
-          </ScrollableRegion>
-        </div>
-      ) : (
-        <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
-      )}
+      <InvocationArgumentsRow
+        args={rootInvocation.args}
+        argsTruncated={rootInvocation.argsTruncated}
+        regionLabel="Contract arguments"
+        isCompact={isCompact}
+        testId="soroban-auth-args"
+      />
 
       {rootInvocation.subInvocations.length > 0 && (
         <div
@@ -265,15 +394,11 @@ export function SorobanAuthReviewRows({
 
       <ReviewRow label="Nonce" value={inspected.nonce} mono breakAll testId="soroban-auth-nonce" />
 
-      {inspected.hasTruncatedValues && (
-        <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
-          data-testid="soroban-auth-truncated-note"
-        >
-          Some deep or large values were truncated for safe display. Inspect the raw XDR in View
-          Details.
-        </p>
-      )}
+      <TruncatedValuesNotice
+        visible={inspected.hasTruncatedValues}
+        isCompact={isCompact}
+        testId="soroban-auth-truncated-note"
+      />
     </>
   );
 }
@@ -289,94 +414,31 @@ export function SorobanTransactionReviewRows({
 }) {
   const isCompact = useIsCompact(compact);
   const { outerInvocation, authEntries } = inspected;
-  const isOuterSelfCall = Boolean(walletCAddress && outerInvocation.contractId === walletCAddress);
 
   return (
     <>
-      <ReviewRow
-        label="Network"
-        value={
-          inspected.networkMatchesExpected
-            ? `${inspected.networkName} (Verified)`
-            : `${inspected.networkName} (Mismatch)`
-        }
-        valueClassName={inspected.networkMatchesExpected ? "text-ink" : "text-danger"}
+      <NetworkStatusRow
+        networkName={inspected.networkName}
+        networkMatchesExpected={inspected.networkMatchesExpected}
         testId="soroban-tx-network"
       />
 
-      {outerInvocation.contractId ? (
-        <ReviewRow
-          label="Contract"
-          value={
-            <span title={outerInvocation.contractId}>
-              {truncateStrKey(outerInvocation.contractId, 6, 5)}
-              {isOuterSelfCall ? " (Your Smart Account)" : ""}
-            </span>
-          }
-          valueClassName={isOuterSelfCall ? "text-danger" : "text-ink"}
-          mono
-          testId="soroban-tx-contract"
-        />
-      ) : (
-        <ReviewRow
-          label="Action"
-          value={
-            outerInvocation.kind === "upload_contract_wasm"
-              ? "Upload Contract WASM"
-              : "Create Contract (Host Function)"
-          }
-          testId="soroban-tx-contract"
-        />
-      )}
-
-      <ReviewRow
-        label="Function"
-        value={outerInvocation.functionName}
-        valueClassName={isOuterSelfCall ? "text-danger" : "text-ink"}
-        mono
-        testId="soroban-tx-function"
+      <InvocationTargetRows
+        invocation={outerInvocation}
+        walletCAddress={walletCAddress}
+        functionLabel="Function"
+        contractTestId="soroban-tx-contract"
+        functionTestId="soroban-tx-function"
+        showCreateContractDetails
       />
 
-      {outerInvocation.createContractDetails?.deployerAddress && (
-        <ReviewRow
-          label="Deployer"
-          value={truncateStrKey(outerInvocation.createContractDetails.deployerAddress, 6, 5)}
-          mono
-        />
-      )}
-
-      {outerInvocation.createContractDetails?.wasmHashHex && (
-        <ReviewRow
-          label="WASM Hash"
-          value={truncateStrKey(outerInvocation.createContractDetails.wasmHashHex, 8, 8)}
-          mono
-        />
-      )}
-
-      {outerInvocation.args.length > 0 ? (
-        <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`} data-testid="soroban-tx-args">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted">Arguments ({outerInvocation.args.length})</span>
-            {outerInvocation.argsTruncated && (
-              <span className="text-2xs font-medium text-caution">Truncated</span>
-            )}
-          </div>
-          <ScrollableRegion
-            label="Transaction arguments"
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
-          >
-            <ol className="space-y-1 font-mono text-caption text-ink">
-              {outerInvocation.args.map((arg, idx) => (
-                <li key={idx} className="wrap-anywhere">
-                  <span className="text-muted">#{idx + 1}:</span> {arg}
-                </li>
-              ))}
-            </ol>
-          </ScrollableRegion>
-        </div>
-      ) : (
-        <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
-      )}
+      <InvocationArgumentsRow
+        args={outerInvocation.args}
+        argsTruncated={outerInvocation.argsTruncated}
+        regionLabel="Transaction arguments"
+        isCompact={isCompact}
+        testId="soroban-tx-args"
+      />
 
       {authEntries.length > 0 ? (
         <div
@@ -433,15 +495,11 @@ export function SorobanTransactionReviewRows({
         <ReviewRow label="Authorizations" value="None" valueClassName="text-muted" />
       )}
 
-      {inspected.hasTruncatedValues && (
-        <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
-          data-testid="soroban-tx-truncated-note"
-        >
-          Some deep or large values were truncated for safe display. Inspect the raw XDR in View
-          Details.
-        </p>
-      )}
+      <TruncatedValuesNotice
+        visible={inspected.hasTruncatedValues}
+        isCompact={isCompact}
+        testId="soroban-tx-truncated-note"
+      />
     </>
   );
 }
@@ -474,75 +532,6 @@ export function UnverifiedAppSummaryNote({
   );
 }
 
-function InvocationSubtree({
-  invocations,
-  walletCAddress,
-  depth = 0,
-}: {
-  invocations: DecodedSorobanInvocation[];
-  walletCAddress?: string | null;
-  depth?: number;
-}) {
-  return (
-    <ul className={depth > 0 ? "mt-2 space-y-2 border-l border-hairline pl-3" : "space-y-2"}>
-      {invocations.map((inv, idx) => {
-        const isSelfCall = Boolean(walletCAddress && inv.contractId === walletCAddress);
-        return (
-          <li
-            key={`${depth}-${idx}-${inv.functionName}-${inv.contractId ?? inv.kind}`}
-            className="rounded-xl border border-hairline bg-card p-2.5 text-caption"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span
-                className={`font-mono font-semibold ${isSelfCall ? "text-danger" : "text-ink"}`}
-                translate="no"
-              >
-                {inv.functionName}
-              </span>
-              {inv.contractId ? (
-                <span
-                  className={`font-mono text-2xs ${
-                    isSelfCall ? "font-semibold text-danger" : "text-muted"
-                  }`}
-                  title={inv.contractId}
-                  translate="no"
-                >
-                  {truncateStrKey(inv.contractId, 6, 5)}
-                  {isSelfCall ? " (Your Smart Account)" : ""}
-                </span>
-              ) : (
-                <span className="font-mono text-2xs text-muted">{inv.kind}</span>
-              )}
-            </div>
-            {inv.args.length > 0 && (
-              <ol className="mt-1.5 space-y-0.5 font-mono text-2xs text-muted">
-                {inv.args.map((arg, argIdx) => (
-                  <li key={argIdx} className="wrap-anywhere">
-                    <span className="text-muted">#{argIdx + 1}:</span>{" "}
-                    <span className="text-ink">{arg}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {inv.subInvocations.length > 0 && (
-              <InvocationSubtree
-                invocations={inv.subInvocations}
-                walletCAddress={walletCAddress}
-                depth={depth + 1}
-              />
-            )}
-            {inv.subInvocationsTruncated && (
-              <p className="mt-1 text-2xs text-caution">
-                Additional nested sub-invocations truncated.
-              </p>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 function TxAuthEntryCard({
   entry,
   totalEntries,
@@ -553,7 +542,6 @@ function TxAuthEntryCard({
   walletCAddress?: string | null;
 }) {
   const { rootInvocation } = entry;
-  const isRootSelfCall = Boolean(walletCAddress && rootInvocation.contractId === walletCAddress);
   const signerLabel = entry.authorizingAddress
     ? `${truncateStrKey(entry.authorizingAddress, 6, 5)}${entry.matchesWallet ? " (Your Smart Account)" : ""}`
     : entry.credentialType === "sorobanCredentialsSourceAccount"
@@ -579,57 +567,23 @@ function TxAuthEntryCard({
         </span>
       </div>
 
-      {rootInvocation.contractId ? (
-        <ReviewRow
-          label="Contract"
-          value={
-            <span title={rootInvocation.contractId}>
-              {truncateStrKey(rootInvocation.contractId, 6, 5)}
-              {isRootSelfCall ? " (Your Smart Account)" : ""}
-            </span>
-          }
-          valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
-          mono
-        />
-      ) : (
-        <ReviewRow label="Action" value="Create Contract (Host Function)" />
-      )}
-
-      <ReviewRow
-        label="Method"
-        value={rootInvocation.functionName}
-        valueClassName={isRootSelfCall ? "text-danger" : "text-ink"}
-        mono
+      <InvocationTargetRows
+        invocation={rootInvocation}
+        walletCAddress={walletCAddress}
+        functionLabel="Method"
       />
 
-      {rootInvocation.args.length > 0 ? (
-        <div className="min-w-0 py-2.5 sm:py-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
-            {rootInvocation.argsTruncated && (
-              <span className="text-2xs font-medium text-caution">Truncated</span>
-            )}
-          </div>
-          <ScrollableRegion
-            label={
-              totalEntries > 1
-                ? `Authorization #${entry.index + 1} arguments`
-                : "Authorization arguments"
-            }
-            className="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2.5"
-          >
-            <ol className="space-y-1 font-mono text-caption text-ink">
-              {rootInvocation.args.map((arg, idx) => (
-                <li key={idx} className="wrap-anywhere">
-                  <span className="text-muted">#{idx + 1}:</span> {arg}
-                </li>
-              ))}
-            </ol>
-          </ScrollableRegion>
-        </div>
-      ) : (
-        <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
-      )}
+      <InvocationArgumentsRow
+        args={rootInvocation.args}
+        argsTruncated={rootInvocation.argsTruncated}
+        regionLabel={
+          totalEntries > 1
+            ? `Authorization #${entry.index + 1} arguments`
+            : "Authorization arguments"
+        }
+        containerClassName="min-w-0 py-2.5 sm:py-3"
+        regionClassName="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2.5"
+      />
 
       {rootInvocation.subInvocations.length > 0 ? (
         <div
@@ -639,9 +593,10 @@ function TxAuthEntryCard({
           <p className="mb-1.5 font-medium text-caution">
             Nested sub-invocations ({rootInvocation.subInvocations.length})
           </p>
-          <InvocationSubtree
+          <SubInvocationTree
             invocations={rootInvocation.subInvocations}
             walletCAddress={walletCAddress}
+            truncationNote="Additional nested sub-invocations truncated."
           />
           {rootInvocation.subInvocationsTruncated && (
             <p className="mt-1.5 text-2xs text-caution">
@@ -653,11 +608,11 @@ function TxAuthEntryCard({
         <ReviewRow label="Sub-invocations" value="None (leaf call)" valueClassName="text-success" />
       )}
 
-      {entry.hasTruncatedValues && (
-        <p className="py-2 text-caption text-caution">
-          Some deep or large values were truncated for safe display.
-        </p>
-      )}
+      <TruncatedValuesNotice
+        visible={entry.hasTruncatedValues}
+        isCompact
+        message="Some deep or large values were truncated for safe display."
+      />
     </ReviewSummaryWell>
   );
 }
@@ -671,29 +626,11 @@ export function SorobanTxAuthReview({
 }) {
   return (
     <div className="space-y-3" data-testid="approval-decoded-auth-section">
-      {inspected.risks.warnings.length > 0 && (
-        <div className="space-y-2.5" data-testid="approval-auth-risk-banners">
-          {inspected.risks.warnings.map((warning) =>
-            warning.severity === "danger" ? (
-              <ReviewErrorBox
-                key={`${warning.code}-${warning.title}`}
-                title={warning.title}
-                testId={`approval-auth-risk-${warning.code.toLowerCase()}`}
-              >
-                {warning.description}
-              </ReviewErrorBox>
-            ) : (
-              <ReviewWarningBox
-                key={`${warning.code}-${warning.title}`}
-                title={warning.title}
-                testId={`approval-auth-risk-${warning.code.toLowerCase()}`}
-              >
-                {warning.description}
-              </ReviewWarningBox>
-            ),
-          )}
-        </div>
-      )}
+      <RiskBannerList
+        warnings={inspected.risks.warnings}
+        containerTestId="approval-auth-risk-banners"
+        itemTestIdPrefix="approval-auth-risk"
+      />
 
       {inspected.entries.length > 0 && (
         <div className="space-y-2.5" data-testid="approval-auth-tree">
@@ -702,9 +639,7 @@ export function SorobanTxAuthReview({
               Decoded authorizations ({inspected.entries.length})
             </span>
             <span className="text-muted">
-              {inspected.networkMatchesExpected
-                ? `${inspected.networkName} (Verified)`
-                : `${inspected.networkName} (Mismatch)`}
+              {formatNetworkStatus(inspected.networkName, inspected.networkMatchesExpected)}
             </span>
           </div>
           {inspected.entries.map((entry) => (

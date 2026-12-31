@@ -13,11 +13,10 @@ import {
   WalletContext,
   type ApprovalItemResponse,
   type PlatformAdapter,
-  type PlatformImageProps,
-  type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
 import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { createMockPlatformAdapter as createBaseMockPlatformAdapter } from "@turq/wallet-ui/testing/platform-adapter";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
@@ -73,50 +72,34 @@ function createMockPlatformAdapter(overrides?: {
     returnValue: unknown;
   }>;
 }): PlatformAdapter {
-  return {
+  return createBaseMockPlatformAdapter({
     navigation: {
-      pathname: "/",
       searchParams: overrides?.searchParams ?? new URLSearchParams(),
-      fullPath: "/",
-      params: {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link: ({ href, children, ...rest }: PlatformLinkProps) =>
-        React.createElement("a", { href, ...rest }, children),
       approvalHref: (id: string) => `/approve?id=${id}`,
       pairingHref: (id: string) => `/agent/pair?id=${id}`,
     },
     surface: { surface: "tab", isCompact: false },
-    assets: {
-      resolveAssetUrl: (p: string) => p,
-      Image: ({ alt, preload, ...rest }: PlatformImageProps) => {
-        void preload;
-        return React.createElement("img", { alt, ...rest });
-      },
-    },
     services: {
-      stroops,
-      formatActionableError: (err: unknown) => (err instanceof Error ? err.message : String(err)),
       runtime: {
-        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-        getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
         getWebAppUrl: () => "http://127.0.0.1:3000",
       },
       api: {
-        listDapps: overrides?.listDapps ?? (() => new Promise(() => {})),
+        listDapps: (overrides?.listDapps ??
+          (() => new Promise(() => {}))) as PlatformAdapter["services"]["api"]["listDapps"],
         getApprovalItem: overrides?.getApprovalItem ?? (() => new Promise(() => {})),
       },
       cryptoWorker: {
         signAdminProof: vi.fn(),
       },
-      loadStellarXdr:
-        overrides?.loadStellarXdr ??
+      loadStellarXdr: (overrides?.loadStellarXdr ??
         (async () => ({
           runRecordingSimulation:
             overrides?.runRecordingSimulation ?? (() => new Promise(() => {})),
-        })),
+        }))) as unknown as PlatformAdapter["services"]["loadStellarXdr"],
     },
-  } as unknown as PlatformAdapter;
+  });
 }
 
 function createMockWallet(overrides?: Partial<WalletContextValue>): WalletContextValue {
