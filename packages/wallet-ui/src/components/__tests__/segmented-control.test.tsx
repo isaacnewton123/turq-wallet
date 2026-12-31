@@ -215,6 +215,10 @@ describe("SegmentedControl primitive", () => {
     expect(html).toContain('aria-label="System (Currently light)"');
     expect(html).toContain("turq-segment-active");
     expect(html).toMatch(/class="[^"]*border-2[^"]*border-transparent[^"]*"/);
+    expect(html).toContain("has-[:focus-visible]:outline-2");
+    expect(html).toContain("has-[:focus-visible]:outline-offset-2");
+    expect(html).toContain("has-[:focus-visible]:outline-primary");
+    expect(html).not.toContain("focus-within:outline-");
   });
 
   it("replaces all raw bg-tab-active call sites across wallet-ui and apps/pulse", () => {
@@ -246,6 +250,23 @@ describe("SegmentedControl primitive", () => {
     expect(pulseCss).toContain(
       '@source "../../../packages/wallet-ui/src/components/segmented-control.tsx";',
     );
+  });
+
+  it("uses keyboard-only has-[:focus-visible] outlines instead of focus-within on radio pills", () => {
+    const radioPillFiles = [
+      "packages/wallet-ui/src/components/segmented-control.tsx",
+      "packages/wallet-ui/src/components/views/audit-view.tsx",
+    ];
+
+    for (const relPath of radioPillFiles) {
+      const source = readFileSync(resolve(repoRoot, relPath), "utf8");
+      expect(source, `${relPath} should not contain focus-within:outline-`).not.toContain(
+        "focus-within:outline-",
+      );
+      expect(source, `${relPath} should use has-[:focus-visible]:outline-2`).toContain(
+        "has-[:focus-visible]:outline-2",
+      );
+    }
   });
 
   describe("mounted tab panels with hidden='until-found' and beforematch", () => {
@@ -301,9 +322,6 @@ describe("SegmentedControl primitive", () => {
           },
           cryptoWorker: {
             signAdminProof: vi.fn(async () => ({})),
-          },
-          agentPrompt: {
-            buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
           },
           runtime: {
             getWebAppUrl: () => "http://127.0.0.1:3000",

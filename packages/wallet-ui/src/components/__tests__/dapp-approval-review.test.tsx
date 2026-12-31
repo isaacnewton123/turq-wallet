@@ -98,9 +98,6 @@ describe("createDefaultPlatformServices", () => {
         getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
         getWebAppUrl: () => "https://app.turqwallet.xyz",
       },
-      agentPrompt: {
-        buildOneLineAgentPrompt: (origin) => origin,
-      },
     });
 
     expect(services.stroops.isValidCAddress(NATIVE_XLM_SAC_TESTNET)).toBe(true);

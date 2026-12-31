@@ -616,6 +616,7 @@ export function SettingsView() {
             label="Spending limit in XLM"
             srOnlyLabel
             error={errors.maxPerTx}
+            required
             className="min-w-0 w-full @sm/wallet:flex-1"
           >
             {(props) => (
@@ -796,6 +797,7 @@ export function SettingsView() {
                       ref={apiUrlRef}
                       name="apiUrl"
                       type="url"
+                      inputMode="url"
                       value={apiUrlInput}
                       onChange={(e) => {
                         setApiUrlInput(e.target.value);
@@ -822,6 +824,7 @@ export function SettingsView() {
                       ref={rpcUrlRef}
                       name="rpcUrl"
                       type="url"
+                      inputMode="url"
                       value={rpcUrlInput}
                       onChange={(e) => {
                         setRpcUrlInput(e.target.value);

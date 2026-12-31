@@ -458,6 +458,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                 ref={guidedAckRef}
                 id="rotate-guided-ack"
                 checked={guidedAck}
+                required
                 aria-invalid={Boolean(guidedForm.errors.guidedAck)}
                 aria-describedby={
                   guidedForm.errors.guidedAck ? "rotate-guided-ack-error" : undefined
@@ -523,6 +524,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                 id="rotate-pk-hex"
                 label="Replacement 1,952-byte ML-DSA-65 public key hex"
                 error={advancedForm.errors.rotatePkHex}
+                required
               >
                 {(props) => (
                   <input
@@ -550,6 +552,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                   ref={rotateAckRef}
                   id="rotate-ack"
                   checked={rotateAck}
+                  required
                   aria-invalid={Boolean(advancedForm.errors.rotateAck)}
                   aria-describedby={advancedForm.errors.rotateAck ? "rotate-ack-error" : undefined}
                   onChange={(e) => {

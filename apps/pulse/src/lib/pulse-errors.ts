@@ -1,3 +1,8 @@
+import {
+  isAbortError as isCoreAbortError,
+  isTimeoutError as isCoreTimeoutError,
+} from "@turq/wallet-core/fetch-with-timeout";
+
 export interface PulseUiError {
   message: string;
   technicalDetails?: string;
@@ -10,8 +15,9 @@ function extractErrorMessage(err: unknown): string {
 }
 
 function isTimeoutError(err: unknown, raw: string): boolean {
-  if (err instanceof Error && err.name === "AbortError") return true;
-  return /\b(timeout|timed out|abort(?:ed)?)\b/i.test(raw);
+  if (isCoreAbortError(err)) return false;
+  if (isCoreTimeoutError(err)) return true;
+  return /\b(timeout|timed out)\b/i.test(raw);
 }
 
 const PLAIN_WALLET_ERROR_PATTERNS = [
