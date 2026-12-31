@@ -32,53 +32,55 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-html,
-body {
-  font-family:
-    "Plus Jakarta Sans",
-    system-ui,
-    -apple-system,
-    sans-serif;
-  margin: 0;
-  padding: 0;
-  -webkit-font-smoothing: antialiased;
-}
+@layer base {
+  html,
+  body {
+    font-family:
+      "Plus Jakarta Sans",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
 
-html[data-turq-surface="popup"],
-html[data-turq-surface="popup"] body {
-  width: 380px;
-  min-height: 600px;
-  max-height: 600px;
-  overflow: hidden;
-}
+  html[data-turq-surface="popup"],
+  html[data-turq-surface="popup"] body {
+    width: 380px;
+    min-height: 600px;
+    max-height: 600px;
+    overflow: hidden;
+  }
 
-html[data-turq-surface="sidepanel"],
-html[data-turq-surface="sidepanel"] body {
-  width: 100%;
-  min-height: 100dvh;
-  overflow-x: clip;
-}
+  html[data-turq-surface="sidepanel"],
+  html[data-turq-surface="sidepanel"] body {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
 
-html[data-turq-surface="confirm"],
-html[data-turq-surface="confirm"] body {
-  width: 100%;
-  min-height: 100dvh;
-  overflow-x: clip;
-}
+  html[data-turq-surface="confirm"],
+  html[data-turq-surface="confirm"] body {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
 
-html[data-turq-surface="tab"],
-html[data-turq-surface="tab"] body {
-  width: 100%;
-  min-height: 100dvh;
-  overflow-x: clip;
-}
+  html[data-turq-surface="tab"],
+  html[data-turq-surface="tab"] body {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
 
-h1,
-h2,
-h3 {
-  font-family:
-    "Plus Jakarta Sans",
-    system-ui,
-    -apple-system,
-    sans-serif;
+  h1,
+  h2,
+  h3 {
+    font-family:
+      "Plus Jakarta Sans",
+      system-ui,
+      -apple-system,
+      sans-serif;
+  }
 }
