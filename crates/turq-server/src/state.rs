@@ -3,6 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
+use futures::stream::{self, StreamExt};
 use serde_json::json;
 use stellar_xdr::{
     ScAddress, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
@@ -18,7 +19,7 @@ use turq_types::{
 
 use crate::{
     activity::INDEXER_TIMEOUT,
-    auditor::ClassicAuditor,
+    auditor::{ClassicAuditor, MAX_CONCURRENT_ISSUER_FETCHES},
     config::ServerConfig,
     dapps::is_verified_contract,
     db::{ApprovalRecord, ApprovalSseEvent, AuthenticatedToken, NewApprovalParams, TurqDb},
@@ -666,18 +667,41 @@ impl AppState {
             .await
             .map_err(|code| (code, format_policy_rejection(code)))?;
 
-        // Simulate in Recording Mode OUTSIDE wallet_lock before final budget evaluation so we can
-        // inspect the full authorization tree (root_invocation and all nested sub_invocations).
-        let (unsigned_xdr, _latest_ledger, recorded_auth) = self
-            .relayer
-            .prepare_recording_proposal_with_auth(&input.contract_id, &input.method, encoded_args)
-            .await
-            .map_err(|code| {
-                (
-                    code,
-                    "Stellar RPC Recording Mode simulation failed".to_owned(),
-                )
-            })?;
+        let check_top_level_regulated = is_sep41_value_moving_method(&input.method)
+            && input.contract_id != NATIVE_XLM_SAC_TESTNET;
+
+        // Simulate in Recording Mode (overlapped with top-level regulated-asset lookup when
+        // applicable) OUTSIDE wallet_lock before final budget evaluation so we can inspect the
+        // full authorization tree (root_invocation and all nested sub_invocations).
+        let (top_level_regulated, sim_res) = if check_top_level_regulated {
+            tokio::join!(
+                self.auditor
+                    .is_sac_regulated_asset(self.relayer.g_address(), &input.contract_id),
+                self.relayer.prepare_recording_proposal_with_auth(
+                    &input.contract_id,
+                    &input.method,
+                    encoded_args,
+                ),
+            )
+        } else {
+            (
+                false,
+                self.relayer
+                    .prepare_recording_proposal_with_auth(
+                        &input.contract_id,
+                        &input.method,
+                        encoded_args,
+                    )
+                    .await,
+            )
+        };
+
+        let (unsigned_xdr, _latest_ledger, recorded_auth) = sim_res.map_err(|code| {
+            (
+                code,
+                "Stellar RPC Recording Mode simulation failed".to_owned(),
+            )
+        })?;
 
         // Preliminary recorded auth tree inspection OUTSIDE wallet_lock to fail fast on
         // disallowed nested contracts/recipients and discover non-native SEP-41 SAC contracts
@@ -689,27 +713,35 @@ impl AppState {
             &token.allowed_recipients,
         )?;
 
-        let mut regulated_candidates = Vec::new();
-        if is_sep41_value_moving_method(&input.method)
-            && input.contract_id != NATIVE_XLM_SAC_TESTNET
-        {
-            push_unique(&mut regulated_candidates, input.contract_id.clone());
-        }
-        for contract_id in &pre_lock_inspection.sep41_value_contracts {
-            if contract_id != NATIVE_XLM_SAC_TESTNET {
+        let mut is_regulated = top_level_regulated;
+        if !is_regulated {
+            let mut regulated_candidates = Vec::new();
+            for contract_id in &pre_lock_inspection.sep41_value_contracts {
+                if contract_id == NATIVE_XLM_SAC_TESTNET {
+                    continue;
+                }
+                if check_top_level_regulated && contract_id == &input.contract_id {
+                    continue;
+                }
                 push_unique(&mut regulated_candidates, contract_id.clone());
             }
-        }
 
-        let mut is_regulated = false;
-        for contract_id in &regulated_candidates {
-            if self
-                .auditor
-                .is_sac_regulated_asset(self.relayer.g_address(), contract_id)
-                .await
-            {
-                is_regulated = true;
-                break;
+            if !regulated_candidates.is_empty() {
+                let caller_g = self.relayer.g_address();
+                let mut probe_stream = stream::iter(regulated_candidates)
+                    .map(|contract_id| async move {
+                        self.auditor
+                            .is_sac_regulated_asset(caller_g, &contract_id)
+                            .await
+                    })
+                    .buffer_unordered(MAX_CONCURRENT_ISSUER_FETCHES);
+
+                while let Some(candidate_regulated) = probe_stream.next().await {
+                    if candidate_regulated {
+                        is_regulated = true;
+                        break;
+                    }
+                }
             }
         }
 
