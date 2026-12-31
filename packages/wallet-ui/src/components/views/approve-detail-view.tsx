@@ -25,7 +25,7 @@ import {
   summarizeSorobanTxAuth,
 } from "../soroban-auth-review";
 import { StatusMessage } from "../status-message";
-import { TechDetails } from "../tech-details";
+import { TechDetails, TechDetailsList, TechDetailsRow } from "../tech-details";
 
 export function ApproveDetailView() {
   const navigation = usePlatformNavigation();
@@ -354,9 +354,15 @@ export function ApproveDetailView() {
       >
         {addressMismatch && (
           <ReviewErrorBox title="Wrong unlocked wallet">
-            This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
-            while your current unlocked wallet is{" "}
-            <code className="break-all font-mono">{identity.c_address}</code>.
+            This request belongs to{" "}
+            <code className="break-all font-mono" translate="no">
+              {item.c_address}
+            </code>
+            , while your current unlocked wallet is{" "}
+            <code className="break-all font-mono" translate="no">
+              {identity.c_address}
+            </code>
+            .
           </ReviewErrorBox>
         )}
 
@@ -442,20 +448,16 @@ export function ApproveDetailView() {
               />
             )}
             <div className="min-w-0 space-y-2">
-              <p className="break-words">
-                <span className="text-ink">Request ID:</span>{" "}
-                <code className="break-all font-mono">{item.approval_id}</code>
-              </p>
-              <p className="break-words">
-                <span className="text-ink">Contract / Method:</span>{" "}
-                <code className="break-all font-mono">
-                  {item.asset_or_contract} ({item.method})
-                </code>
-              </p>
-              <p>
-                <span className="text-ink">Verification:</span>{" "}
-                <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
-              </p>
+              <TechDetailsList layout="inline">
+                <TechDetailsRow label="Request ID" value={item.approval_id} code breakAll />
+                <TechDetailsRow
+                  label="Contract / Method"
+                  value={`${item.asset_or_contract} (${item.method})`}
+                  code
+                  breakAll
+                />
+                <TechDetailsRow label="Verification" value="CAP-0087, ML-DSA-65 (3,309 B)" code />
+              </TechDetailsList>
               <ScrollableRegion
                 as="pre"
                 code

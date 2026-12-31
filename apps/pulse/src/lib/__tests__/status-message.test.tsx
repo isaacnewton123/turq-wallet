@@ -465,6 +465,25 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(techDetails.textContent).toContain("Protocol 30");
     expect(techDetails.textContent).toContain("#6500123");
 
+    const techDl = techDetails.findAll((el) => el.tagName === "DL")[0];
+    expect(techDl).toBeTruthy();
+    expect(techDl?.className).toMatch(/\bm-0\b/);
+    const techDts = techDetails.findAll((el) => el.tagName === "DT");
+    const techDds = techDetails.findAll((el) => el.tagName === "DD");
+    expect(techDts.length).toBeGreaterThanOrEqual(4);
+    expect(techDds.length).toBeGreaterThanOrEqual(4);
+    for (const dd of techDds) {
+      expect(dd.className).toMatch(/\bm-0\b/);
+    }
+    const vaultContractSpan = techDetails.findAll(
+      (el) => el.tagName === "SPAN" && el.getAttribute("translate") === "no",
+    )[0];
+    expect(vaultContractSpan?.textContent).toContain("CBBBB");
+    const mldsaDd = techDds.find((el) => el.textContent === "ML-DSA-65");
+    expect(mldsaDd?.getAttribute("translate")).toBe("no");
+    const protocolDd = techDds.find((el) => el.textContent === "Protocol 30");
+    expect(protocolDd?.getAttribute("translate")).toBe("no");
+
     const mainEl = dom.container.findAll((el) => el.tagName === "MAIN")[0]!;
     expect(mainEl.textContent).not.toContain("Smart Account");
     expect(mainEl.textContent).not.toContain("ML-DSA-65");

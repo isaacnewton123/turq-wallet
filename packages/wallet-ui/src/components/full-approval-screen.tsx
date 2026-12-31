@@ -24,7 +24,7 @@ import {
   ReviewWarningBox,
 } from "./review-card";
 import { StatusMessage } from "./status-message";
-import { TechDetails } from "./tech-details";
+import { TechDetails, TechDetailsList, TechDetailsRow } from "./tech-details";
 import { ThemeToggle } from "./theme-toggle";
 
 interface FullReviewScaffoldProps {
@@ -440,30 +440,28 @@ function FullTxApprovalInner({
       <ReviewErrorBox title="Transaction check failed">{simError || null}</ReviewErrorBox>
 
       <TechDetails label="View technical details">
-        <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
-          <div className="min-w-0">
-            <span className="text-muted">Contract</span>
-            <p className="mt-0.5 break-all font-mono text-ink" translate="no">
-              {target.contractId}
-            </p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Method</span>
-            <p className="mt-0.5 break-all font-mono text-primary">{target.method}</p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Verification</span>
-            <p className="mt-0.5 font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Sponsored resource fee</span>
-            <p className="mt-0.5 font-mono tabular-nums text-ink">
-              {simResult
+        <TechDetailsList layout="grid">
+          <TechDetailsRow label="Contract" value={target.contractId} code breakAll />
+          <TechDetailsRow
+            label="Method"
+            value={target.method}
+            code
+            breakAll
+            valueClassName="text-primary"
+          />
+          <TechDetailsRow label="Verification" value="CAP-0087, ML-DSA-65 (3,309 B)" code />
+          <TechDetailsRow
+            label="Sponsored resource fee"
+            value={
+              simResult
                 ? `${services.stroops.formatStroopsToUnits7(simResult.minResourceFeeStroops)} XLM`
-                : "Metered on confirmation"}
-            </p>
-          </div>
-        </div>
+                : "Metered on confirmation"
+            }
+            mono
+            translateNo={Boolean(simResult)}
+            valueClassName="tabular-nums text-ink"
+          />
+        </TechDetailsList>
       </TechDetails>
     </FullReviewScaffold>
   );

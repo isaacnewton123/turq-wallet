@@ -1061,7 +1061,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-mono text-ink hover:text-primary hover:underline"
                   >
-                    <span>{truncateAddress(pulseContractId, 5, 4)}</span>
+                    <span translate="no">{truncateAddress(pulseContractId, 5, 4)}</span>
                     <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
@@ -1069,11 +1069,15 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Signing</dt>
-                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  ML-DSA-65
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Network</dt>
-                <dd className="m-0 font-mono text-ink">Protocol 30</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  Protocol 30
+                </dd>
               </div>
               {health?.latestLedger != null ? (
                 <div className="flex items-center justify-between gap-2">

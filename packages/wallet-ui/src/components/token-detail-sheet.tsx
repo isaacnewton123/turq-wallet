@@ -8,7 +8,7 @@ import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
-import { TechDetails } from "./tech-details";
+import { TechDetails, TechDetailsList, TechDetailsRow } from "./tech-details";
 import { TestnetBadge } from "./testnet-badge";
 
 interface TokenDetailSheetProps {
@@ -238,56 +238,58 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
       </div>
 
       <TechDetails label="Technical details" testId="token-detail-tech-details">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-muted">Token contract</span>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <CopyButton
-                text={token.sac_address}
-                data-testid="token-detail-copy-contract"
-                label="Copy"
-                copiedLabel="Copied"
-                errorLabel="Copy failed"
-                iconClassName="h-3 w-3"
-                idleIconClassName="text-muted"
-                copiedIconClassName="text-success"
-                errorIconClassName="text-danger"
-                errorClassName="text-danger"
-                onCopySuccess={() =>
-                  announceNotice("success", "Token contract address copied.", { durationMs: 2400 })
-                }
-                onCopyError={() =>
-                  announceNotice(
-                    "error",
-                    "Could not copy token contract address. Select and copy it manually.",
-                  )
-                }
-                liveStatus={{
-                  copiedMessage: "Token contract address copied.",
-                  errorMessage:
-                    "Could not copy token contract address. Select and copy it manually.",
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-              />
-              <a
-                href={stroops.stellarExpertContractUrl(token.sac_address)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
-              >
-                Explorer
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            </div>
-          </div>
-          <p
-            data-testid="token-detail-contract-address"
-            className="break-all font-mono text-caption leading-relaxed text-ink"
-            translate="no"
-          >
-            {token.sac_address}
-          </p>
-        </div>
+        <TechDetailsList layout="stacked">
+          <TechDetailsRow
+            label="Token contract"
+            value={token.sac_address}
+            code
+            breakAll
+            testId="token-detail-contract-address"
+            valueClassName="text-caption leading-relaxed text-ink"
+            actions={
+              <>
+                <CopyButton
+                  text={token.sac_address}
+                  data-testid="token-detail-copy-contract"
+                  label="Copy"
+                  copiedLabel="Copied"
+                  errorLabel="Copy failed"
+                  iconClassName="h-3 w-3"
+                  idleIconClassName="text-muted"
+                  copiedIconClassName="text-success"
+                  errorIconClassName="text-danger"
+                  errorClassName="text-danger"
+                  onCopySuccess={() =>
+                    announceNotice("success", "Token contract address copied.", {
+                      durationMs: 2400,
+                    })
+                  }
+                  onCopyError={() =>
+                    announceNotice(
+                      "error",
+                      "Could not copy token contract address. Select and copy it manually.",
+                    )
+                  }
+                  liveStatus={{
+                    copiedMessage: "Token contract address copied.",
+                    errorMessage:
+                      "Could not copy token contract address. Select and copy it manually.",
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                />
+                <a
+                  href={stroops.stellarExpertContractUrl(token.sac_address)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+                >
+                  Explorer
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              </>
+            }
+          />
+        </TechDetailsList>
       </TechDetails>
     </AccessibleDialog>
   );
