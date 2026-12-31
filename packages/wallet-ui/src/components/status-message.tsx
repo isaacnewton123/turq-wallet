@@ -33,7 +33,7 @@ export interface StatusMessageProps extends HTMLAttributes<HTMLDivElement> {
   "data-testid"?: string;
 }
 
-function isEmptyStatusContent(content: ReactNode): boolean {
+export function isEmptyStatusContent(content: ReactNode): boolean {
   if (content === null || content === undefined || typeof content === "boolean") {
     return true;
   }
