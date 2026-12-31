@@ -41,6 +41,10 @@ pub struct RateLimitConfig {
     pub pairing_ip_hourly_limit: usize,
     /// Global hourly cap on browser pairing session starts.
     pub pairing_global_hourly_limit: usize,
+    /// Per-IP hourly cap on Streamable HTTP `/mcp` requests.
+    pub mcp_ip_hourly_limit: usize,
+    /// Global hourly cap on Streamable HTTP `/mcp` requests.
+    pub mcp_global_hourly_limit: usize,
 }
 
 impl From<&ServerConfig> for RateLimitConfig {
@@ -58,6 +62,8 @@ impl From<&ServerConfig> for RateLimitConfig {
             prepare_global_hourly_limit: cfg.prepare_global_hourly_limit,
             pairing_ip_hourly_limit: cfg.pairing_ip_hourly_limit,
             pairing_global_hourly_limit: cfg.pairing_global_hourly_limit,
+            mcp_ip_hourly_limit: cfg.mcp_ip_hourly_limit,
+            mcp_global_hourly_limit: cfg.mcp_global_hourly_limit,
         }
     }
 }
@@ -86,6 +92,8 @@ struct RateLimitState {
     prepare_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     pairing_global: VecDeque<Instant>,
     pairing_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+    mcp_global: VecDeque<Instant>,
+    mcp_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
 }
 
 impl Default for RateLimitState {
@@ -105,6 +113,8 @@ impl Default for RateLimitState {
             prepare_by_ip: HashMap::new(),
             pairing_global: VecDeque::new(),
             pairing_by_ip: HashMap::new(),
+            mcp_global: VecDeque::new(),
+            mcp_by_ip: HashMap::new(),
         }
     }
 }
@@ -167,6 +177,7 @@ impl EndpointRateLimiter {
             + guard.sponsor_by_wallet.len()
             + guard.prepare_by_ip.len()
             + guard.pairing_by_ip.len()
+            + guard.mcp_by_ip.len()
     }
 
     fn sweep_expired(&self, guard: &mut RateLimitState, now: Instant) {
@@ -175,6 +186,7 @@ impl EndpointRateLimiter {
         Self::prune_window(&mut guard.sponsor_global, now, HOUR);
         Self::prune_window(&mut guard.prepare_global, now, HOUR);
         Self::prune_window(&mut guard.pairing_global, now, HOUR);
+        Self::prune_window(&mut guard.mcp_global, now, HOUR);
 
         Self::sweep_window_map(&mut guard.deploy_by_ip, now);
         Self::sweep_window_map(&mut guard.fund_by_ip, now);
@@ -182,6 +194,7 @@ impl EndpointRateLimiter {
         Self::sweep_window_map(&mut guard.sponsor_by_wallet, now);
         Self::sweep_window_map(&mut guard.prepare_by_ip, now);
         Self::sweep_window_map(&mut guard.pairing_by_ip, now);
+        Self::sweep_window_map(&mut guard.mcp_by_ip, now);
 
         let cooldown = self.limits.fund_cooldown;
         guard
@@ -461,6 +474,26 @@ impl EndpointRateLimiter {
         )
     }
 
+    /// Consumes a Streamable HTTP `/mcp` request slot for `ip` using current wall clock.
+    pub fn check_mcp(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.check_mcp_at(ip, Instant::now())
+    }
+
+    /// Consumes a Streamable HTTP `/mcp` request slot at `now` if per-IP and global ceilings allow.
+    pub fn check_mcp_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
+        self.check_and_record_global_and_ip(
+            ip,
+            now,
+            GlobalIpLimit {
+                global_limit: self.limits.mcp_global_hourly_limit,
+                global_msg: "global MCP rate limit exceeded",
+                ip_limit: self.limits.mcp_ip_hourly_limit,
+                ip_msg: "per-IP MCP rate limit exceeded",
+            },
+            |state| (&mut state.mcp_global, &mut state.mcp_by_ip),
+        )
+    }
+
     /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
     #[cfg(test)]
     fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
@@ -471,7 +504,8 @@ impl EndpointRateLimiter {
             + usize::from(!guard.fund_global.is_empty())
             + usize::from(!guard.sponsor_global.is_empty())
             + usize::from(!guard.prepare_global.is_empty())
-            + usize::from(!guard.pairing_global.is_empty());
+            + usize::from(!guard.pairing_global.is_empty())
+            + usize::from(!guard.mcp_global.is_empty());
         Ok(count)
     }
 }
@@ -496,6 +530,8 @@ mod tests {
             prepare_global_hourly_limit: 4,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 4,
+            mcp_ip_hourly_limit: 2,
+            mcp_global_hourly_limit: 4,
         })
     }
 
@@ -628,6 +664,35 @@ mod tests {
     }
 
     #[test]
+    fn mcp_limits_enforce_per_ip_and_global_caps() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip1 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 30));
+        let ip2 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 31));
+
+        limiter.check_mcp_at(ip1, t0).unwrap();
+        limiter.check_mcp_at(ip1, t0).unwrap();
+        assert!(matches!(
+            limiter.check_mcp_at(ip1, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP MCP rate limit exceeded"
+        ));
+
+        limiter.check_mcp_at(ip2, t0).unwrap();
+        limiter.check_mcp_at(ip2, t0).unwrap();
+
+        let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 32));
+        assert!(matches!(
+            limiter.check_mcp_at(ip3, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "global MCP rate limit exceeded"
+        ));
+
+        let later = t0 + Duration::from_secs(3_660);
+        assert_eq!(limiter.sweep_and_count_at(later).unwrap(), 0);
+    }
+
+    #[test]
     fn dynamic_sweep_watermark_doubles_during_burst_without_sweeping_every_request() {
         let limiter = EndpointRateLimiter::with_limits(RateLimitConfig {
             deploy_ip_hourly_limit: 2,
@@ -642,6 +707,8 @@ mod tests {
             prepare_global_hourly_limit: 2_000,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 2_000,
+            mcp_ip_hourly_limit: 2,
+            mcp_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 
@@ -695,6 +762,8 @@ mod tests {
             prepare_global_hourly_limit: 2_000,
             pairing_ip_hourly_limit: 2,
             pairing_global_hourly_limit: 2_000,
+            mcp_ip_hourly_limit: 2,
+            mcp_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 

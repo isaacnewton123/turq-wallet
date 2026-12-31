@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,13 +19,10 @@ import {
   SendSignView,
   SettingsView,
   UnlockScreen,
-  createDefaultPlatformServices,
   type PairingSessionPublic,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
 } from "../../index";
 import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../../primitives";
 import {
@@ -36,6 +34,7 @@ import {
   type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -47,74 +46,30 @@ function makeAdapter(overrides?: {
   searchParams?: URLSearchParams;
   params?: Record<string, string | undefined>;
 }): PlatformAdapter {
-  const services = createDefaultPlatformServices({
-    api: {
-      listDapps: vi.fn(async () => []),
-      listTokens: vi.fn(async () => []),
-      getPairingSession: vi.fn(),
-      approvePairing: vi.fn(),
-      rejectPairing: vi.fn(),
-      ...(overrides?.api ?? {}),
-    } as unknown as PlatformApiClient,
-    formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-    isApiError: (err): err is { message: string; status: number; code?: string } => {
-      void err;
-      return false;
-    },
-    cryptoWorker: {
-      generateMnemonic: vi.fn(
-        async () =>
-          "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
-      ),
-      previewIdentity: vi.fn(async () => ({
-        c_address: WALLET_C,
-        public_key_hex: "aa".repeat(32),
-        public_key_sha256_hex: "bb".repeat(32),
-      })),
-      exportMnemonic: vi.fn(async () => "abandon ".repeat(24).trim()),
-      signAdminProof: vi.fn(async () => ({
-        signatureHex: "cc".repeat(32),
-        timestamp: 1700000000,
-      })),
-      ...(overrides?.cryptoWorker ?? {}),
-    } as unknown as PlatformCryptoWorker,
-    runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-      getWebAppUrl: () => "https://app.turqwallet.xyz",
-    },
-    agentPrompt: {
-      buildOneLineAgentPrompt: (origin) => origin,
-    },
-  });
-
-  const Link = ({ href, children, ...rest }: PlatformLinkProps) =>
-    React.createElement("a", { href, ...rest }, children);
-  const Image = ({ src, alt, preload, ...rest }: PlatformImageProps) => {
-    void preload;
-    return React.createElement("img", { src, alt, ...rest });
-  };
-
-  return {
-    surface: { surface: "web", isCompact: false },
+  return createMockPlatformAdapter({
     navigation: {
-      pathname: "/",
-      searchParams: overrides?.searchParams ?? new URLSearchParams(),
-      fullPath: "/",
-      params: overrides?.params ?? {},
+      searchParams: overrides?.searchParams,
+      params: overrides?.params,
       push: vi.fn(),
       replace: vi.fn(),
-      Link,
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
-    },
-    assets: {
-      Image,
-      resolveAssetUrl: (path: string) => path,
     },
     extension: overrides?.extension,
-    services,
-  };
+    services: {
+      api: overrides?.api,
+      isApiError: (err): err is { message: string; status: number; code?: string } => {
+        void err;
+        return false;
+      },
+      cryptoWorker: overrides?.cryptoWorker,
+      runtime: {
+        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
+        getWebAppUrl: () => "https://app.turqwallet.xyz",
+      },
+      agentPrompt: {
+        buildOneLineAgentPrompt: (origin) => origin,
+      },
+    },
+  });
 }
 
 function makeWalletContext(overrides?: WalletTestSlices): WalletTestSlices {
@@ -1452,12 +1407,8 @@ describe("Wallet form hardening", () => {
     expect(memoInput?.getAttribute("autocorrect")).toBeNull();
   });
 
-  it('base.css defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor', async () => {
-    const fsModule = "node:fs";
-    const fs = (await import(/* @vite-ignore */ fsModule)) as {
-      readFileSync: (path: URL, encoding: string) => string;
-    };
-    const css = fs.readFileSync(new URL("../../styles/base.css", import.meta.url), "utf8");
+  it('base.css defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor', () => {
+    const css = readFileSync(new URL("../../styles/base.css", import.meta.url), "utf8");
 
     expect(css).toContain('input[aria-invalid="true"]');
     expect(css).toContain('textarea[aria-invalid="true"]');

@@ -212,6 +212,16 @@ pub struct ServerConfig {
     pub pairing_ip_hourly_limit: usize,
     /// Global hourly cap on browser pairing session starts.
     pub pairing_global_hourly_limit: usize,
+    /// Per-IP hourly cap on Streamable HTTP `/mcp` requests.
+    pub mcp_ip_hourly_limit: usize,
+    /// Global hourly cap on Streamable HTTP `/mcp` requests.
+    pub mcp_global_hourly_limit: usize,
+    /// Maximum concurrent Streamable HTTP `/mcp` sessions across all tokens.
+    pub mcp_max_sessions_global: usize,
+    /// Maximum concurrent Streamable HTTP `/mcp` sessions per scoped agent token.
+    pub mcp_max_sessions_per_token: usize,
+    /// Idle keep-alive timeout in seconds for Streamable HTTP `/mcp` sessions (default 60s).
+    pub mcp_session_keep_alive_secs: u64,
     /// Allowed `Host` header values for Streamable HTTP MCP DNS-rebinding defense.
     pub mcp_allowed_hosts: Vec<String>,
     /// Validity TTL in seconds for newly created agent approval proposals (default 600s).
@@ -253,6 +263,11 @@ impl Default for ServerConfig {
             prepare_global_hourly_limit: 300,
             pairing_ip_hourly_limit: 30,
             pairing_global_hourly_limit: 300,
+            mcp_ip_hourly_limit: 600,
+            mcp_global_hourly_limit: 3_000,
+            mcp_max_sessions_global: 128,
+            mcp_max_sessions_per_token: 32,
+            mcp_session_keep_alive_secs: 60,
             mcp_allowed_hosts: vec![
                 "localhost".to_owned(),
                 "127.0.0.1".to_owned(),
@@ -446,6 +461,27 @@ impl ServerConfig {
                 "TURQ_PAIRING_GLOBAL_HOURLY_LIMIT",
                 defaults.pairing_global_hourly_limit,
             ),
+            mcp_ip_hourly_limit: env_parse(
+                "TURQ_MCP_IP_HOURLY_LIMIT",
+                defaults.mcp_ip_hourly_limit,
+            ),
+            mcp_global_hourly_limit: env_parse(
+                "TURQ_MCP_GLOBAL_HOURLY_LIMIT",
+                defaults.mcp_global_hourly_limit,
+            ),
+            mcp_max_sessions_global: env_parse(
+                "TURQ_MCP_MAX_SESSIONS_GLOBAL",
+                defaults.mcp_max_sessions_global,
+            ),
+            mcp_max_sessions_per_token: env_parse(
+                "TURQ_MCP_MAX_SESSIONS_PER_TOKEN",
+                defaults.mcp_max_sessions_per_token,
+            ),
+            mcp_session_keep_alive_secs: env_parse(
+                "TURQ_MCP_SESSION_KEEP_ALIVE_SECS",
+                defaults.mcp_session_keep_alive_secs,
+            )
+            .max(1),
             mcp_allowed_hosts,
             approval_ttl_secs: env_parse("TURQ_APPROVAL_TTL_SECS", defaults.approval_ttl_secs),
         }

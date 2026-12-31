@@ -1,17 +1,10 @@
 /// <reference types="vite/client" />
+import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import App from "../../App";
 import appSource from "../../App.tsx?raw";
-
-async function readCssFile(relativePath: string): Promise<string> {
-  const fsModule = "node:fs";
-  const fs = (await import(/* @vite-ignore */ fsModule)) as {
-    readFileSync: (path: URL, encoding: string) => string;
-  };
-  return fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
-}
 
 describe("TurqPulse vault form hardening", () => {
   it("renders mobile input hints and semantic attributes on the vault amount input", () => {
@@ -39,8 +32,8 @@ describe("TurqPulse vault form hardening", () => {
     expect(buttonTag).not.toContain("!amountInput.trim()");
   });
 
-  it('defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor in index.css', async () => {
-    const css = await readCssFile("../../index.css");
+  it('defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor in index.css', () => {
+    const css = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
 
     expect(css).toContain('input[aria-invalid="true"]');
     expect(css).toContain('textarea[aria-invalid="true"]');

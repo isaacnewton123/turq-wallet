@@ -9,6 +9,8 @@ import {
 
 export const SEGMENTED_TRACK_BASE_CLASS = "items-center border border-hairline bg-well";
 export const SEGMENTED_TRACK_DEFAULT_LAYOUT_CLASS = "inline-flex gap-1 rounded-full p-1";
+export const SEGMENTED_TABLIST_SCROLL_CLASS = "max-w-full flex-nowrap overflow-x-auto";
+export const SEGMENTED_TAB_ITEM_CLASS = "shrink-0 whitespace-nowrap";
 export const SEGMENTED_ITEM_BASE_CLASS = "rounded-full border-2 transition-colors duration-150";
 export const SEGMENTED_ITEM_ACTIVE_CLASS =
   "turq-segment-active border-tab-active-border bg-tab-active text-ink";
@@ -20,11 +22,33 @@ function joinClasses(...parts: Array<string | false | null | undefined>): string
   return parts.filter(Boolean).join(" ");
 }
 
+function uniqueClasses(...parts: Array<string | false | null | undefined>): string {
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    for (const token of part.split(/\s+/)) {
+      if (!token || seen.has(token)) continue;
+      seen.add(token);
+      tokens.push(token);
+    }
+  }
+  return tokens.join(" ");
+}
+
 export function segmentedTrackClassName(layoutClassName?: string): string {
   return joinClasses(
     SEGMENTED_TRACK_BASE_CLASS,
     layoutClassName ?? SEGMENTED_TRACK_DEFAULT_LAYOUT_CLASS,
   );
+}
+
+export function segmentedTablistTrackClassName(layoutClassName?: string): string {
+  const sanitizedLayout = (layoutClassName ?? SEGMENTED_TRACK_DEFAULT_LAYOUT_CLASS)
+    .split(/\s+/)
+    .filter((token) => token && token !== "flex-wrap" && token !== "flex-wrap-reverse")
+    .join(" ");
+  return uniqueClasses(SEGMENTED_TRACK_BASE_CLASS, sanitizedLayout, SEGMENTED_TABLIST_SCROLL_CLASS);
 }
 
 export function segmentedItemClassName(
@@ -172,8 +196,9 @@ export function SegmentedControl<
   }
 
   if (props.variant === "tabs") {
+    const tablistTrackClass = segmentedTablistTrackClassName(props.className);
     return (
-      <div role="tablist" aria-label={props.ariaLabel} className={trackClass}>
+      <div role="tablist" aria-label={props.ariaLabel} className={tablistTrackClass}>
         {props.items.map((item) => (
           <button
             key={item.value}
@@ -181,7 +206,12 @@ export function SegmentedControl<
             {...item.tabProps}
             data-testid={item.dataTestId}
             onClick={item.onSelect}
-            className={segmentedItemClassName(item.active, props.itemClassName, item.className)}
+            className={segmentedItemClassName(
+              item.active,
+              SEGMENTED_TAB_ITEM_CLASS,
+              props.itemClassName,
+              item.className,
+            )}
           >
             {item.label}
           </button>
