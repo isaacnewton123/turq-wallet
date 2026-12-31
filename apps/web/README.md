@@ -25,12 +25,12 @@ NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
 
 ## Brand Assets & Image Formats
 
-Canonical brand marks and icons live in `packages/wallet-ui/assets/`. Do not edit the staged copies in `apps/web/public/brand/` or `apps/web/src/app/apple-icon.png` directly — both paths are gitignored (`.gitignore`) and overwritten automatically:
+Canonical brand marks, icons, and font specs live in `@turq/wallet-ui` (see [`docs/ux-and-design-system.md`](../../docs/ux-and-design-system.md) for the full asset inventory, font weight ranges, and shared stylesheet contracts). Do not edit the staged copies in `apps/web/public/brand/` or `apps/web/src/app/apple-icon.png` directly — both paths are gitignored (`.gitignore`) and overwritten automatically:
 
-- `pnpm sync:assets` executes `apps/web/scripts/sync-brand-assets.mjs` to copy `brand/dark-mode-logo.png`, `brand/light-mode-logo.png`, and `icons/apple-icon.png` from `packages/wallet-ui/assets/` into `apps/web/public/brand/` and `apps/web/src/app/apple-icon.png`.
+- `pnpm sync:assets` executes `apps/web/scripts/sync-brand-assets.mjs`, which reads canonical primary brand logo and `apple-icon.png` paths from `@turq/wallet-ui/asset-manifest` and stages them into `apps/web/public/brand/` and `apps/web/src/app/apple-icon.png`.
 - Both `pnpm dev` and `pnpm build` run `node scripts/sync-brand-assets.mjs` before starting `next dev` or `next build`.
 - `apps/web/next.config.ts` configures `images: { formats: ["image/avif", "image/webp"] }` so Next.js Image Optimization serves AVIF and WebP variants automatically.
-- `Plus Jakarta Sans` and `JetBrains Mono` are loaded via `next/font/google` in `apps/web/src/app/layout.tsx` alongside shared base tokens from `@turq/wallet-ui/styles/base.css` (`apps/web/src/app/globals.css`).
+- `Plus Jakarta Sans` and `JetBrains Mono` are loaded as variable fonts via `next/font/google` in `apps/web/src/app/layout.tsx` alongside shared base tokens from `@turq/wallet-ui/styles/base.css` (`apps/web/src/app/globals.css`).
 
 ## Scripts
 

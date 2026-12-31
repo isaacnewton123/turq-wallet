@@ -18,6 +18,7 @@
     "./context/wallet-context": "./src/context/wallet-context.tsx",
     "./address-pill": "./src/components/address-pill.tsx",
     "./agent-setup-card": "./src/components/agent-setup-card.tsx",
+    "./approval-review-shell": "./src/components/approval-review-shell.tsx",
     "./brand-logo": "./src/components/brand-logo.tsx",
     "./compact-target": "./src/components/compact-target.tsx",
     "./dapp-approval-review": "./src/components/dapp-approval-review.tsx",

@@ -20,11 +20,11 @@ Production (`apps/pulse/vercel.json`) and `pnpm preview` (`apps/pulse/vite.confi
 
 ## Shared Assets & Fonts
 
-TurqPulse consumes its brand marks, PNG icons, and variable WOFF2 fonts directly from the canonical `packages/wallet-ui/assets/` directory (edit source files there rather than `dist/`):
+TurqPulse consumes its shared brand marks, PNG icons, variable WOFF2 fonts, and stylesheets from `@turq/wallet-ui` (see [`docs/ux-and-design-system.md`](../../docs/ux-and-design-system.md) for the canonical asset inventory, font weight ranges, and shared stylesheet contracts; edit source files in `packages/wallet-ui/assets/` rather than `dist/`):
 
-- **Vite Asset Plugin (`turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts`):** Serves during `pnpm dev` (`configureServer`) and emits into `dist/` during `pnpm build` (`generateBundle`) the 12 canonical AVIF/WebP/PNG brand logos (`brand/{dark,light}-mode-logo.png`, `-64.png`, `-64.avif`, `-128.avif`, `-64.webp`, `-128.webp`), the 2 PNG icons (`icon.png` and `apple-icon.png`), and the 2 variable WOFF2 fonts (`fonts/plus-jakarta-sans-400-normal.woff2` and `fonts/jetbrains-mono-400-normal.woff2`).
-- **Document Head Preloads & Icons (`apps/pulse/index.html`):** Preloads `/fonts/plus-jakarta-sans-400-normal.woff2` and `/fonts/jetbrains-mono-400-normal.woff2` (`rel="preload" as="font" type="font/woff2" crossorigin`), and links `<link rel="icon" href="/icon.png" type="image/png" sizes="96x96" />` and `<link rel="apple-touch-icon" href="/apple-icon.png" />`.
-- **Shared Stylesheets (`apps/pulse/src/index.css`):** Imports `@turq/wallet-ui/styles/fonts.css` (declaring `@font-face` rules for `Plus Jakarta Sans` `400 700` and `JetBrains Mono` `400 600` served from `/fonts/`) alongside `@turq/wallet-ui/styles/base.css`.
+- **Vite Asset Plugin (`turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts`):** Reads canonical brand, font, and icon paths from `@turq/wallet-ui/asset-manifest` to serve them during `pnpm dev` (`configureServer`) and emit them into `dist/` during `pnpm build` (`generateBundle`).
+- **Document Head Preloads & Icons (`apps/pulse/index.html`):** Preloads the variable WOFF2 fonts from `/fonts/` (`rel="preload" as="font" type="font/woff2" crossorigin`) and links `<link rel="icon" href="/icon.png" type="image/png" sizes="96x96" />` and `<link rel="apple-touch-icon" href="/apple-icon.png" />`.
+- **Shared Stylesheets (`apps/pulse/src/index.css`):** Imports `@turq/wallet-ui/styles/base.css` and `@turq/wallet-ui/styles/fonts.css` alongside explicit `@source` directives for shared `@turq/wallet-ui` primitives.
 
 ## Scripts
 

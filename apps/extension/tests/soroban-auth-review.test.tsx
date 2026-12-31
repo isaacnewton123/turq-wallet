@@ -15,7 +15,13 @@ import {
   deriveBootstrapFactoryId,
   inspectSorobanTransactionEnvelopeXdr,
 } from "@turq/wallet-core";
+import { resolvePendingDappRequest } from "@/lib/extension-bridge";
 import type { PendingDappApproval } from "@/lib/extension-types";
+
+vi.mock("@/lib/extension-bridge", () => ({
+  getPendingDappRequest: vi.fn(),
+  resolvePendingDappRequest: vi.fn().mockResolvedValue(undefined),
+}));
 
 const WALLET_C = deriveBootstrapFactoryId(TEST_RELAYER_G, STELLAR_TESTNET_PASSPHRASE);
 
@@ -120,5 +126,67 @@ describe("ConfirmDappView turq:sign_transaction review & fail-closed checks", ()
     expect(html).toContain("Invalid Soroban Transaction");
     expect(html).toMatch(/data-testid="dapp-confirm-approve-btn"[^>]*disabled=""/);
     expect(html).not.toContain("Harmless summary that must not appear as trusted");
+  });
+
+  it("resolves pending request immediately on decline without synchronous window.close and renders terminal controls", async () => {
+    vi.mocked(resolvePendingDappRequest).mockClear();
+    const request: PendingDappApproval = {
+      reqId: "req-decline-1",
+      origin: "https://app.example",
+      method: "turq:connect",
+      params: {
+        appName: "SampleApp",
+      },
+      createdAt: "2026-12-29T00:00:00.000Z",
+      expiresAt: Date.now() + 60_000,
+    };
+
+    const closeSpy = vi.fn();
+    const { FakeEvent, setupFakeDom, serializeFakeNode } =
+      await import("@turq/wallet-ui/testing/dom-shim");
+    const dom = setupFakeDom();
+    const root = createRoot(dom.container as unknown as Element);
+    const prevClose = (globalThis.window as { close?: unknown }).close;
+    Object.assign(globalThis.window, {
+      location: { search: "" },
+      close: closeSpy,
+    });
+
+    try {
+      await act(async () => {
+        root.render(<ConfirmDappView initialRequest={request} />);
+      });
+
+      const rejectBtn = dom.container.findAll(
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Reject",
+      )[0];
+      expect(rejectBtn).toBeTruthy();
+
+      await act(async () => {
+        rejectBtn?.dispatchEvent(new FakeEvent("click", { bubbles: true }));
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(resolvePendingDappRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reqId: "req-decline-1",
+          approved: false,
+        }),
+      );
+      expect(closeSpy).not.toHaveBeenCalled();
+
+      const html = dom.container.childNodes.map(serializeFakeNode).join("");
+      expect(html).toContain("Declined. Nothing was signed.");
+      expect(html).toContain("approval-terminal-close-btn");
+      expect(html).toContain("approval-cancel-autoclose-btn");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      Object.assign(globalThis.window, { close: prevClose });
+      dom.cleanup();
+    }
   });
 });

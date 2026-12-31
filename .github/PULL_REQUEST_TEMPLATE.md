@@ -20,7 +20,7 @@ Briefly describe what this pull request changes and why.
 
 See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CONTRIBUTING.md#verification-before-opening-a-pr) for the full canonical commands. Check every gate that applies to your changes and list results below:
 
-- [ ] Always-on checks: formatting (`pnpm format:check`), root script lint (`pnpm scripts:lint`), and CI filter parity (`pnpm verify:ci-filters`)
+- [ ] Always-on checks: formatting (`pnpm format:check`), root script lint (`pnpm scripts:lint`), root script tests (`pnpm scripts:test`), and CI filter parity (`pnpm verify:ci-filters`)
 - [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, `wasm-pack test`, and API docs parity (`pnpm verify:api-docs`)
 - [ ] Dependency audits (if applicable): `cargo deny check advisories licenses bans sources` and `pnpm audit:js` (`pnpm audit --audit-level=high`)
 - [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
