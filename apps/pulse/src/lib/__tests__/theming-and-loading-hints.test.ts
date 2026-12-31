@@ -1,4 +1,7 @@
 import { readFileSync } from "node:fs";
+import { BrandLogoPicture } from "@turq/wallet-ui/primitives";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 function readTextFile(relativePath: string): string {
@@ -77,7 +80,24 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
 
   it("sets explicit dimensions and high fetchPriority on the TurqPulse header logo", () => {
     expect(pulseAppTsx).toMatch(
-      /<img[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"/s,
+      /<BrandLogoPicture[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"[^>]*pictureClassName="shrink-0"[^>]*className="h-7 w-7 shrink-0 object-contain"/s,
+    );
+
+    const html = renderToStaticMarkup(
+      createElement(BrandLogoPicture, {
+        src: "/brand/dark-mode-logo.png",
+        alt: "TurqPulse",
+        width: 28,
+        height: 28,
+        fetchPriority: "high",
+        pictureClassName: "shrink-0",
+        className: "h-7 w-7 shrink-0 object-contain",
+      }),
+    );
+
+    expect(html).toMatch(/^<picture class="shrink-0">.*<\/picture>$/);
+    expect(html).toMatch(
+      /<img[^>]*alt="TurqPulse"[^>]*width="28"[^>]*height="28"[^>]*fetchpriority="high"/i,
     );
   });
 

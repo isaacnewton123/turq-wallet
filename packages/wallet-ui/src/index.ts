@@ -56,7 +56,13 @@ export {
   type AgentPolicySectionOrder,
 } from "./components/agent-policy-fields";
 export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
-export { BrandLogo } from "./components/brand-logo";
+export {
+  BrandLogo,
+  BrandLogoPicture,
+  resolveBrandLogoPictureSources,
+  type BrandLogoPictureProps,
+  type BrandLogoPictureSources,
+} from "./components/brand-logo";
 export {
   COMPACT_TEXT_LINK_CLASS,
   CompactActionLink,
