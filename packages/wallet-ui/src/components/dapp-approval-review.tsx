@@ -497,7 +497,9 @@ export function DappApprovalReview({
                 label="Balance impact"
                 value={plainSummary.balanceImpactLabel}
                 valueClassName={
-                  plainSummary.balanceImpactLabel.startsWith("+") ? "text-success" : "text-ink"
+                  plainSummary.balanceImpactLabel.startsWith("+")
+                    ? "tabular-nums text-success"
+                    : "tabular-nums text-ink"
                 }
                 compact={compact}
                 testId="dapp-review-balance-impact"

@@ -66,7 +66,11 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
     );
-    expect(walletUiBaseCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
+    expect(walletUiBaseCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*letter-spacing:\s*-0\.02em;/s);
+    expect(walletUiBaseCss).toMatch(
+      /h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6\s*\{[^}]*text-wrap:\s*balance;/s,
+    );
+    expect(walletUiBaseCss).toMatch(/(?:^|\n)\s*p\s*\{[^}]*text-wrap:\s*pretty;/s);
     expect(walletUiBaseCss).toMatch(
       /button,\s*a,\s*\[role="button"\]\s*\{[^}]*touch-action:\s*manipulation;/s,
     );
