@@ -203,15 +203,4 @@ export async function unsealSessionPassphrase(
   }
 }
 
-export function isAllowedDappOrigin(rawUrl: string | undefined): string | null {
-  if (!rawUrl) return null;
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.origin;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+export { isAllowedDappOrigin } from "@/lib/dapp-origin";

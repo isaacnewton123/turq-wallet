@@ -1,3 +1,4 @@
+import { isAllowedDappOrigin } from "@/lib/dapp-origin";
 import { version as EXTENSION_VERSION } from "../package.json";
 
 interface PendingRpc {
@@ -12,6 +13,8 @@ export default defineUnlistedScript(() => {
   if (existing?.isTurq) {
     return;
   }
+
+  const expectedOrigin = isAllowedDappOrigin(window.location.origin);
 
   let seq = 0;
   const pending = new Map<string, PendingRpc>();
@@ -30,7 +33,13 @@ export default defineUnlistedScript(() => {
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window || !event.data || typeof event.data !== "object") {
+    if (
+      !expectedOrigin ||
+      event.source !== window ||
+      event.origin !== expectedOrigin ||
+      !event.data ||
+      typeof event.data !== "object"
+    ) {
       return;
     }
     const data = event.data as {
@@ -69,8 +78,15 @@ export default defineUnlistedScript(() => {
     method: string,
     params: Record<string, unknown> = {},
   ): Promise<T> {
+    const targetOrigin = isAllowedDappOrigin(window.location.origin);
+    if (!targetOrigin || targetOrigin !== expectedOrigin) {
+      const err = new Error("Turq Wallet only connects to http:// or https:// sites.") as Error & {
+        code?: number;
+      };
+      err.code = 4100;
+      return Promise.reject(err);
+    }
     const id = `turq_${Date.now()}_${++seq}`;
-    const targetOrigin = window.location.origin === "null" ? "*" : window.location.origin;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, {
         resolve: (value) => resolve(value as T),

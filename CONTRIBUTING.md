@@ -79,6 +79,13 @@ actionlint -shellcheck "$(command -v shellcheck)"
 pnpm verify:ci-filters # verifies CI path filters and lefthook.yml api-docs-parity trigger coverage
 ```
 
+CI triggers and Merge Queue notes:
+
+- `.github/workflows/ci.yml` runs on `push` (to `main`), `pull_request`, `merge_group`, and `workflow_dispatch`, and always reports the `CI Status` aggregator check (`ci-status`).
+- `merge_group` runs diff `github.event.merge_group.base_sha` against `HEAD` (falling back to full CI if the base commit is unavailable) in an isolated concurrency group so GitHub Merge Queue can validate queued PRs against the latest `main` before merging.
+- `workflow_dispatch` lets maintainers run the full CI matrix on demand on any branch via GitHub Actions or `gh workflow run ci.yml` without pushing an empty commit.
+- Repository rulesets on `main` using **Merge Queue** should require the `CI Status` check (enabled only after `.github/workflows/ci.yml` with `merge_group:` is merged on `main`).
+
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) and `api_docs_parity`-scoped files (`docs/mcp-protocol.md`, `apps/extension/package.json`):
 
 ```bash

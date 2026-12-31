@@ -36,19 +36,9 @@ use common::{
 async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
     // 1. Deploy TurqAccount via REST relayer & verify idempotency.
-    let deploy_resp: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy 1")
-        .json()
-        .await
-        .expect("json 1");
+    let deploy_resp = harness.deploy_account(&kp).await;
     assert_eq!(deploy_resp["deployed"], true);
     assert_eq!(deploy_resp["already_deployed"], false);
     let c_address = deploy_resp["c_address"]
@@ -56,16 +46,7 @@ async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
         .expect("c_address")
         .to_owned();
 
-    let deploy_idem: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy 2")
-        .json()
-        .await
-        .expect("json 2");
+    let deploy_idem = harness.deploy_account(&kp).await;
     assert_eq!(deploy_idem["already_deployed"], true);
     assert_eq!(deploy_idem["c_address"], c_address);
 
@@ -113,39 +94,30 @@ async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
         )
         .await;
 
-    let token_req = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "E2E Agent Demo",
-        "scopes": [
-            "read:balances",
-            "read:policy",
-            "read:audit",
-            "read:dapps",
-            "read:activity",
-            "propose:transfer",
-            "propose:contract_call"
-        ],
-        "per_tx_limit_stroops": "200000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("token req");
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(token_req.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &token_req),
-    )
-    .send()
-    .await
-    .expect("create token")
-    .json()
-    .await
-    .expect("token json");
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "E2E Agent Demo",
+                "scopes": [
+                    "read:balances",
+                    "read:policy",
+                    "read:audit",
+                    "read:dapps",
+                    "read:activity",
+                    "propose:transfer",
+                    "propose:contract_call"
+                ],
+                "per_tx_limit_stroops": "200000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"]
         .as_str()
         .expect("raw_token")
@@ -304,16 +276,7 @@ async fn full_e2e_deploy_faucet_sse_mcp_agent_demo_and_settlement() {
 async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_address = dep["c_address"].as_str().expect("c_address").to_owned();
     let pulse_id = harness
         .state
@@ -324,37 +287,28 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
         .expect("pulse bootstrapped");
 
     // Issue scoped token with ALL permissions.
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Contract & Freeze Test",
-        "scopes": [
-            "read:balances",
-            "read:policy",
-            "read:activity",
-            "propose:transfer",
-            "propose:contract_call"
-        ],
-        "per_tx_limit_stroops": "50000000",
-        "daily_limit_stroops": "200000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("tok body");
-    let tok_res: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("create token")
-    .json()
-    .await
-    .expect("json");
+    let tok_res = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Contract & Freeze Test",
+                "scopes": [
+                    "read:balances",
+                    "read:policy",
+                    "read:activity",
+                    "propose:transfer",
+                    "propose:contract_call"
+                ],
+                "per_tx_limit_stroops": "50000000",
+                "daily_limit_stroops": "200000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let token_id = tok_res["token"]["token_id"]
         .as_str()
         .expect("token_id")
@@ -679,49 +633,30 @@ async fn mcp_contract_calls_kill_switches_and_stdio_transport() {
 async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let deploy = harness.deploy_account(&kp).await;
     let c_address = deploy["c_address"].as_str().unwrap().to_owned();
     let other_addr = dummy_g_address(42);
     let router_contract = dummy_c_address(77);
     let unlisted_token = dummy_c_address(88);
 
     // Create a scoped token capped at 10,000,000 stroops (1 XLM) per tx, 30,000,000 daily.
-    let create_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "SEP-41 Policy Regression Agent",
-        "scopes": ["read:balances", "read:policy", "propose:contract_call", "read:activity"],
-        "per_tx_limit_stroops": "10000000",
-        "daily_limit_stroops": "30000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(create_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &create_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "SEP-41 Policy Regression Agent",
+                "scopes": ["read:balances", "read:policy", "propose:contract_call", "read:activity"],
+                "per_tx_limit_stroops": "10000000",
+                "daily_limit_stroops": "30000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
 
     let mut headers = reqwest::header::HeaderMap::new();
@@ -1119,31 +1054,22 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
     let _ = client.cancel().await;
 
     // 7. Token with strict allowed_contracts must reject nested sub-invocation to unlisted contract.
-    let strict_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Strict Allowlist Agent",
-        "scopes": ["propose:contract_call"],
-        "per_tx_limit_stroops": "10000000",
-        "daily_limit_stroops": "30000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [&router_contract],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let strict_tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(strict_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &strict_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let strict_tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Strict Allowlist Agent",
+                "scopes": ["propose:contract_call"],
+                "per_tx_limit_stroops": "10000000",
+                "daily_limit_stroops": "30000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [&router_contract],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let strict_token = strict_tok_resp["raw_token"].as_str().unwrap().to_owned();
 
     harness
@@ -1207,46 +1133,27 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
 async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulated_sacs() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let deploy = harness.deploy_account(&kp).await;
     let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
 
     // Create a transfer-only scoped token (no propose:contract_call scope).
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Transfer-Only Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "50000000",
-        "daily_limit_stroops": "200000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Transfer-Only Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "50000000",
+                "daily_limit_stroops": "200000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
 
     let mut headers = reqwest::header::HeaderMap::new();
@@ -1498,31 +1405,22 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
     let _ = client.cancel().await;
 
     // 6. Token with strict allowed_contracts must reject transfer targeting an unlisted SAC.
-    let strict_tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Allowlisted Transfer Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "50000000",
-        "daily_limit_stroops": "200000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [NATIVE_XLM_SAC_TESTNET],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let strict_tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(strict_tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &strict_tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let strict_tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Allowlisted Transfer Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "50000000",
+                "daily_limit_stroops": "200000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [NATIVE_XLM_SAC_TESTNET],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let strict_raw = strict_tok_resp["raw_token"].as_str().unwrap().to_owned();
     let strict_auth = harness
         .state
@@ -1555,18 +1453,8 @@ async fn mcp_sep41_contract_call_enforces_recipient_allowlist_over_streamable_ht
 
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
-    let deploy_resp: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let deploy_resp = harness.deploy_account(&kp).await;
     let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
 
     // Fund the Smart Account so simulated XLM SAC transfers succeed.
@@ -1583,31 +1471,22 @@ async fn mcp_sep41_contract_call_enforces_recipient_allowlist_over_streamable_ht
     let allowed_g = dummy_g_address(91);
     let disallowed_g = dummy_g_address(92);
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_address,
-        "label": "Strict Recipient MCP Agent",
-        "scopes": ["propose:transfer", "propose:contract_call"],
-        "per_tx_limit_stroops": "50000000",
-        "daily_limit_stroops": "200000000",
-        "allowed_recipients": [&allowed_g],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": &c_address,
+                "label": "Strict Recipient MCP Agent",
+                "scopes": ["propose:transfer", "propose:contract_call"],
+                "per_tx_limit_stroops": "50000000",
+                "daily_limit_stroops": "200000000",
+                "allowed_recipients": [&allowed_g],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
 
     let transport = StreamableHttpClientTransport::from_config(

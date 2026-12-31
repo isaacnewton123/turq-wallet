@@ -23,18 +23,8 @@ async fn deploy_test_wallet(
     kp: &turq_crypto::TurqKeypair,
 ) -> (String, String) {
     let pk_hex = hex::encode(kp.public_key_bytes());
-    let deploy_resp = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy wallet");
-    assert_eq!(deploy_resp.status(), 200);
-    let c_address = deploy_resp.json::<Value>().await.unwrap()["c_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let deploy_resp = harness.deploy_account(kp).await;
+    let c_address = deploy_resp["c_address"].as_str().unwrap().to_owned();
     (c_address, pk_hex)
 }
 
@@ -137,31 +127,21 @@ async fn get_approval_item_reuses_verified_owner_pk_in_single_rpc_round_trip() {
     assert_eq!(fund_resp.status(), 200);
 
     // Issue a scoped token and create a pending approval item.
-    let token_body = serde_json::to_vec(&json!({
-        "c_address": c_address,
-        "label": "Approval Item Test Agent",
-        "scopes": ["propose:transfer", "read:balances"],
-        "per_tx_limit_stroops": "50000000",
-        "daily_limit_stroops": "200000000",
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(token_body.clone()),
-        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &token_body),
-    )
-    .send()
-    .await
-    .expect("create token");
-    assert_eq!(tok_resp.status(), 200);
-    let raw_token = tok_resp.json::<Value>().await.unwrap()["raw_token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let tok_resp = harness
+        .create_token(
+            &kp,
+            &c_address,
+            json!({
+                "c_address": c_address,
+                "label": "Approval Item Test Agent",
+                "scopes": ["propose:transfer", "read:balances"],
+                "per_tx_limit_stroops": "50000000",
+                "daily_limit_stroops": "200000000",
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
+    let raw_token = tok_resp["raw_token"].as_str().unwrap().to_owned();
     let auth_token = harness
         .state
         .db
