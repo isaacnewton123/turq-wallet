@@ -26,6 +26,15 @@ pub fn sc_addr(strkey: &str) -> ScVal {
     ScVal::Address(strkey_to_sc_address(strkey).expect("valid strkey"))
 }
 
+/// Converts a string slice into an [`ScVal::Symbol`].
+///
+/// # Panics
+///
+/// Panics if `name` is not a valid Soroban [`ScSymbol`].
+pub fn sc_sym(name: &str) -> ScVal {
+    ScVal::Symbol(ScSymbol(name.try_into().expect("valid ScSymbol")))
+}
+
 /// Builds a [`SorobanAuthorizedInvocation`] for a contract function call from a
 /// contract StrKey, method name, argument list, and nested sub-invocations.
 ///

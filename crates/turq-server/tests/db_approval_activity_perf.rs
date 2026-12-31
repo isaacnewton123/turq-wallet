@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use chrono::{TimeDelta, Utc};
 use common::db_fixtures::{
-    explain_bound_query_plan, insert_approval, seed_wallet_and_token, ApprovalRowSeed, TokenSeed,
-    OTHER_WALLET, SAMPLE_CONTRACT, SAMPLE_RECIPIENT, TEST_WALLET, XLM_SAC,
+    explain_bound_query_plan, insert_approval, seed_benchmark_approval_db, seed_wallet_and_token,
+    ApprovalRowSeed, TokenSeed, OTHER_WALLET, SAMPLE_CONTRACT, SAMPLE_RECIPIENT, TEST_WALLET,
+    XLM_SAC,
 };
 use turq_server::db::{format_rfc3339, TurqDb};
 use turq_types::{ApprovalKind, ApprovalStatus, StroopAmount};
@@ -266,78 +267,20 @@ async fn slim_activity_queries_do_not_read_xdr_or_parse_json_columns() {
 
 #[tokio::test]
 async fn benchmark_list_approval_activity_vs_list_approvals_100_rows() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let db_path = dir.path().join("approval_activity_bench.db");
-    let db = TurqDb::connect(db_path.to_str().expect("utf8 path"))
-        .await
-        .expect("connect");
-
-    seed_wallet_and_token(&db, &TokenSeed::new(TEST_WALLET, TEST_TOKEN)).await;
-
-    let now = Utc::now();
-    let future_exp = format_rfc3339(now + TimeDelta::hours(12));
-
-    // Realistic multi-kilobyte unsigned_xdr (~8 KiB), args_json (~2.5 KiB), and risk_flags_json payloads.
-    let realistic_xdr = "AAAAAgAAAAB".to_owned() + &"QmFzZTY0WGRyUGF5bG9hZA==".repeat(340);
-    let realistic_args = serde_json::json!({
-        "contract": SAMPLE_CONTRACT,
-        "method": "swap_exact_tokens_for_tokens",
-        "path": [XLM_SAC, SAMPLE_CONTRACT, XLM_SAC],
-        "deadline": 1_900_000_000u64,
-        "slippage_bps": 50,
-        "notes": "x".repeat(2048),
-        "route_hops": (0..16).map(|h| serde_json::json!({
-            "pool": format!("CPOOL{h:051}"),
-            "fee_bps": 30,
-            "expected_out": "1234567890"
-        })).collect::<Vec<_>>()
-    })
-    .to_string();
-    let realistic_risk_flags = r#"["NEW_RECIPIENT","UNVERIFIED_CONTRACT","LARGE_AMOUNT","HIGH_DAILY_UTILIZATION","REGULATED_ASSET_FLAG"]"#;
-
-    let num_rows = 100i64;
-    let mut tx = db.pool().begin().await.expect("begin seed tx");
-    for i in 0..num_rows {
-        let ts = format_rfc3339(now - TimeDelta::seconds(num_rows - i));
-        let approval_id = format!("apr_bench_{i:03}");
-        let summary = format!("Benchmarked activity row #{i}");
-        insert_approval(
-            &mut *tx,
-            &ApprovalRowSeed {
-                approval_id: &approval_id,
-                c_address: TEST_WALLET,
-                token_id: TEST_TOKEN,
-                kind: if i % 2 == 0 {
-                    "transfer"
-                } else {
-                    "contract_call"
-                },
-                status: "APPROVED_SETTLED",
-                asset_or_contract: if i % 2 == 0 { XLM_SAC } else { SAMPLE_CONTRACT },
-                method: if i % 2 == 0 { "transfer" } else { "swap" },
-                amount_stroops: "10000000",
-                args_json: &realistic_args,
-                unsigned_xdr: &realistic_xdr,
-                risk_flags_json: realistic_risk_flags,
-                summary: &summary,
-                tx_hash: Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
-                expires_at: &future_exp,
-                created_at: &ts,
-                ..Default::default()
-            },
-        )
-        .await;
-    }
-    tx.commit().await.expect("commit 100 benchmark rows");
+    let (_dir, db) = seed_benchmark_approval_db(
+        "approval_activity_bench.db",
+        TEST_TOKEN,
+        r#"["NEW_RECIPIENT","UNVERIFIED_CONTRACT","LARGE_AMOUNT","HIGH_DAILY_UTILIZATION","REGULATED_ASSET_FLAG"]"#,
+        "Benchmarked activity row",
+    )
+    .await;
 
     // Warm up SQLite page cache once for each query.
-    assert_eq!(
-        db.list_approvals_for_wallet(TEST_WALLET, None, 100)
-            .await
-            .expect("warmup baseline")
-            .len(),
-        100
-    );
+    let baseline_rows = db
+        .list_approvals_for_wallet(TEST_WALLET, None, 100)
+        .await
+        .expect("warmup baseline");
+    assert_eq!(baseline_rows.len(), 100);
     assert_eq!(
         db.list_approval_activity_for_wallet(TEST_WALLET, 100)
             .await
@@ -405,8 +348,8 @@ async fn benchmark_list_approval_activity_vs_list_approvals_100_rows() {
 
     eprintln!(
         "approval activity benchmark (100 rows, ~{}B xdr, ~{}B args_json, {iters_per_round} calls/round):",
-        realistic_xdr.len(),
-        realistic_args.len()
+        baseline_rows[0].unsigned_xdr.len(),
+        baseline_rows[0].args_json.to_string().len()
     );
     eprintln!(
         "  baseline list_approvals_for_wallet:         median={baseline_median:.3} ms/call (samples={baseline_ms:.3?})"

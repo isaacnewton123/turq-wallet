@@ -519,7 +519,6 @@ mod batch_and_parallel_tests {
         routing::{get, post},
         Json, Router,
     };
-    use serde::Deserialize;
     use serde_json::{json, Value};
     use stellar_xdr::{
         ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
@@ -533,7 +532,7 @@ mod batch_and_parallel_tests {
     };
     use turq_types::{AssetFlags, ExposureTier, StroopAmount, STELLAR_TESTNET_PASSPHRASE};
 
-    use crate::common::{dummy_g_address, InFlightGuard};
+    use crate::common::{dummy_g_address, InFlightGuard, RpcReq};
 
     #[derive(Default)]
     struct InstrumentedMockState {
@@ -567,14 +566,6 @@ mod batch_and_parallel_tests {
                 None
             }
         }
-    }
-
-    #[derive(Deserialize)]
-    struct RpcReq {
-        id: Value,
-        method: String,
-        #[serde(default)]
-        params: Value,
     }
 
     async fn spawn_instrumented_mock(
@@ -1205,5 +1196,199 @@ mod batch_and_parallel_tests {
         // Last 2 assets were in the failed 2-key RPC chunk -> treated as undeployed (false).
         assert!(!report.assets[100].sac_deployed);
         assert!(!report.assets[101].sac_deployed);
+    }
+
+    #[tokio::test]
+    async fn auditor_emits_plain_language_recommendations_and_blocker_details_for_all_tiers_and_codes(
+    ) {
+        let active_plain_g = dummy_g_address(60);
+        let active_reg_g = dummy_g_address(61);
+        let multisig_g = dummy_g_address(62);
+        let cosigner_g = dummy_g_address(63);
+        let dormant_g = dummy_g_address(64);
+        let locked_g = dummy_g_address(65);
+        let unfunded_g = dummy_g_address(66);
+        let reg_issuer = dummy_g_address(180);
+
+        let state = Arc::new(Mutex::new(InstrumentedMockState::default()));
+        {
+            let mut guard = state.lock().await;
+            guard.accounts.insert(
+                reg_issuer.clone(),
+                issuer_account_json(&reg_issuer, true, true, true, false),
+            );
+
+            // 1. Active exposed account without regulated blockers (with fractional trimmed XLM: 1250.5 - 10 = 1240.5)
+            guard.accounts.insert(
+                active_plain_g.clone(),
+                json!({
+                    "subentry_count": 0,
+                    "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                    "flags": {},
+                    "signers": [{ "key": &active_plain_g, "weight": 1, "type": "ed25519_public_key" }],
+                    "balances": [{ "asset_type": "native", "balance": "1250.5000000" }]
+                }),
+            );
+            guard.txs.insert(
+                active_plain_g.clone(),
+                vec![json!({ "source_account": &active_plain_g, "successful": true })],
+            );
+
+            // 2. Active exposed account with all 5 blocker codes on a single credit asset
+            guard.accounts.insert(
+                active_reg_g.clone(),
+                json!({
+                    "subentry_count": 1,
+                    "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                    "flags": {},
+                    "signers": [{ "key": &active_reg_g, "weight": 1, "type": "ed25519_public_key" }],
+                    "balances": [
+                        { "asset_type": "native", "balance": "101.5000000" },
+                        {
+                            "asset_type": "credit_alphanum4",
+                            "asset_code": "REG1",
+                            "asset_issuer": &reg_issuer,
+                            "balance": "50.0000000",
+                            "selling_liabilities": "10.0000000",
+                            "is_authorized": false,
+                            "is_clawback_enabled": true
+                        }
+                    ]
+                }),
+            );
+            guard.txs.insert(
+                active_reg_g.clone(),
+                vec![json!({ "source_account": &active_reg_g, "successful": true })],
+            );
+
+            // 3. Multisig exposed account
+            guard.accounts.insert(
+                multisig_g.clone(),
+                json!({
+                    "subentry_count": 0,
+                    "thresholds": { "low_threshold": 2, "med_threshold": 2, "high_threshold": 2 },
+                    "flags": {},
+                    "signers": [
+                        { "key": &multisig_g, "weight": 1, "type": "ed25519_public_key" },
+                        { "key": &cosigner_g, "weight": 1, "type": "ed25519_public_key" }
+                    ],
+                    "balances": [{ "asset_type": "native", "balance": "51.0000000" }]
+                }),
+            );
+
+            // 4. Dormant account
+            guard.accounts.insert(
+                dormant_g.clone(),
+                json!({
+                    "subentry_count": 0,
+                    "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                    "flags": {},
+                    "signers": [{ "key": &dormant_g, "weight": 1, "type": "ed25519_public_key" }],
+                    "balances": [{ "asset_type": "native", "balance": "21.0000000" }]
+                }),
+            );
+
+            // 5. Locked account
+            guard.accounts.insert(
+                locked_g.clone(),
+                json!({
+                    "subentry_count": 0,
+                    "thresholds": { "low_threshold": 1, "med_threshold": 1, "high_threshold": 1 },
+                    "flags": {},
+                    "signers": [{ "key": &locked_g, "weight": 0, "type": "ed25519_public_key" }],
+                    "balances": [{ "asset_type": "native", "balance": "10.0000000" }]
+                }),
+            );
+        }
+
+        let (_url, auditor) = spawn_instrumented_mock(state).await;
+
+        let forbidden_jargon = [
+            "Ed25519",
+            "ML-DSA-65",
+            "StrKey",
+            "SAC",
+            "CRITICAL:",
+            "HIGH:",
+            "MODERATE:",
+            "INFO:",
+            "TRUSTLINE_FROZEN",
+            "CLAWBACK_ENABLED",
+            "AUTH_REQUIRED",
+            "LIABILITIES_LOCKED",
+            "SAC_NOT_DEPLOYED",
+            ".0000000",
+        ];
+
+        let assert_plain_copy = |text: &str| {
+            assert!(!text.trim().is_empty(), "plain copy must be non-empty");
+            for term in forbidden_jargon {
+                assert!(
+                    !text.contains(term),
+                    "plain copy should not contain raw jargon `{term}`: {text}"
+                );
+            }
+        };
+
+        // 1. Active exposed (no regulated blockers)
+        let r_active = auditor.audit(&active_plain_g).await.expect("active audit");
+        assert_eq!(r_active.exposure_tier, ExposureTier::ExposedActiveEd25519);
+        assert!(r_active.recommended_action.contains("CRITICAL:"));
+        assert!(r_active.recommended_action_plain.contains("1,249.5 XLM"));
+        assert_plain_copy(&r_active.recommended_action_plain);
+
+        // 2. Active exposed with all 5 blocker codes
+        let r_reg = auditor.audit(&active_reg_g).await.expect("regulated audit");
+        assert_eq!(r_reg.exposure_tier, ExposureTier::ExposedActiveEd25519);
+        assert!(r_reg.recommended_action_plain.contains("100 XLM"));
+        assert_plain_copy(&r_reg.recommended_action_plain);
+        assert_eq!(r_reg.assets.len(), 1);
+        let asset = &r_reg.assets[0];
+        let expected_codes = vec![
+            "TRUSTLINE_FROZEN",
+            "CLAWBACK_ENABLED",
+            "AUTH_REQUIRED",
+            "LIABILITIES_LOCKED",
+            "SAC_NOT_DEPLOYED",
+        ];
+        assert_eq!(asset.blocking_reasons, expected_codes);
+        assert_eq!(asset.blocking_reason_details.len(), 5);
+        for (detail, expected_code) in asset
+            .blocking_reason_details
+            .iter()
+            .zip(expected_codes.iter())
+        {
+            assert_eq!(detail.code, *expected_code);
+            assert_plain_copy(&detail.message);
+        }
+
+        // 3. Multisig exposed
+        let r_multi = auditor.audit(&multisig_g).await.expect("multisig audit");
+        assert_eq!(r_multi.exposure_tier, ExposureTier::ExposedMultisigEd25519);
+        assert!(r_multi.recommended_action.contains("HIGH:"));
+        assert!(r_multi.recommended_action_plain.contains("50 XLM"));
+        assert_plain_copy(&r_multi.recommended_action_plain);
+
+        // 4. Dormant
+        let r_dormant = auditor.audit(&dormant_g).await.expect("dormant audit");
+        assert_eq!(r_dormant.exposure_tier, ExposureTier::DormantStrkeyPublic);
+        assert!(r_dormant.recommended_action.contains("MODERATE:"));
+        assert!(r_dormant.recommended_action_plain.contains("20 XLM"));
+        assert_plain_copy(&r_dormant.recommended_action_plain);
+
+        // 5. Locked
+        let r_locked = auditor.audit(&locked_g).await.expect("locked audit");
+        assert_eq!(
+            r_locked.exposure_tier,
+            ExposureTier::LockedIssuerOrContractManaged
+        );
+        assert!(r_locked.recommended_action.contains("INFO:"));
+        assert_plain_copy(&r_locked.recommended_action_plain);
+
+        // 6. Unfunded
+        let r_unfunded = auditor.audit(&unfunded_g).await.expect("unfunded audit");
+        assert_eq!(r_unfunded.exposure_tier, ExposureTier::Unfunded);
+        assert!(r_unfunded.recommended_action.contains("INFO:"));
+        assert_plain_copy(&r_unfunded.recommended_action_plain);
     }
 }

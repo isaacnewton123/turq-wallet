@@ -504,7 +504,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     expect(announceLive).toHaveBeenLastCalledWith("assertive", "Relayer rejected deployment");
   });
 
-  it("announces ExploreView search validation errors via announceLive without rendering a toast or inline role='alert'", async () => {
+  it("announces ExploreView custom app URL validation errors via announceLive without rendering a toast or inline role='alert'", async () => {
     const announceNotice = vi.fn();
     const announceLive = vi.fn();
     const adapter = makeAdapter();
@@ -521,8 +521,12 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
       await Promise.resolve();
     });
 
-    const form = findElement(dom.container, (el) => el.tagName === "FORM")!;
-    const input = findElement(dom.container, (el) => el.id === "dapp-search-input")!;
+    const disclosure = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "custom-app-url-disclosure",
+    )!;
+    const form = findElement(disclosure, (el) => el.tagName === "FORM")!;
+    const input = findElement(disclosure, (el) => el.id === "custom-app-url-input")!;
 
     // Empty submit
     await act(async () => {
@@ -531,12 +535,16 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     expect(announceLive).toHaveBeenNthCalledWith(
       1,
       "assertive",
-      "Enter an app name or website URL to open.",
+      "Enter an app URL starting with https:// or http://.",
     );
     expect(announceNotice).not.toHaveBeenCalled();
 
-    const errorId = input.getAttribute("aria-describedby");
-    const inlineError = findElement(dom.container, (el) => el.id === errorId);
+    const describedByIds = (input.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter(Boolean);
+    const errorId = describedByIds[1];
+    const inlineError = findElement(disclosure, (el) => el.id === errorId);
+    expect(inlineError).not.toBeNull();
     expect(inlineError?.getAttribute("role")).toBeNull();
 
     // Invalid URL submit
@@ -549,7 +557,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     expect(announceLive).toHaveBeenNthCalledWith(
       2,
       "assertive",
-      "Enter a valid domain or URL (for example, pulse.turqwallet.xyz).",
+      "Enter a valid http:// or https:// URL (for example, https://pulse.turqwallet.xyz).",
     );
     expect(announceNotice).not.toHaveBeenCalled();
   });

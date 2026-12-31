@@ -10,10 +10,48 @@ import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { DappEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
 import { StatusMessage } from "../status-message";
+import { TechDetails } from "../tech-details";
 import { TestnetBadge } from "../testnet-badge";
 
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
+const DEFAULT_PULSE_TAGLINE = "Save XLM and USDC in a quantum-resistant savings vault.";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
+
+function validateCustomAppUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Enter an app URL starting with https:// or http://." };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      ok: false,
+      error: "Enter a valid http:// or https:// URL (for example, https://pulse.turqwallet.xyz).",
+    };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { ok: false, error: "Only http:// or https:// app URLs can be opened." };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const isLocalhost = hostname === "localhost";
+  const labels = hostname.split(".");
+  const isValidDottedHost =
+    !hostname.startsWith(".") &&
+    !hostname.endsWith(".") &&
+    labels.length >= 2 &&
+    labels.every((label) => label.length > 0);
+  if (!isLocalhost && !isValidDottedHost) {
+    return {
+      ok: false,
+      error: "Enter a valid http:// or https:// URL with a full domain name or localhost.",
+    };
+  }
+  return { ok: true, url: parsed.toString() };
+}
 
 export function ExploreView() {
   const { services } = usePlatformServices();
@@ -24,9 +62,12 @@ export function ExploreView() {
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const searchErrorId = useId();
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [customUrl, setCustomUrl] = useState("");
+  const [customUrlError, setCustomUrlError] = useState<string | null>(null);
+  const customUrlLabelId = useId();
+  const customUrlHintId = useId();
+  const customUrlErrorId = useId();
+  const customUrlInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -48,22 +89,36 @@ export function ExploreView() {
   }, [announceNotice, services]);
 
   const pulseEntry = useMemo(() => dapps.find((d) => d.id === "turq-pulse") ?? null, [dapps]);
+  const pulseTagline = pulseEntry?.tagline || DEFAULT_PULSE_TAGLINE;
   const pulseLaunchUrl = pulseEntry?.app_url || PULSE_APP_URL;
   const pulseExplorerUrl =
     pulseEntry?.explorer_url ||
     (pulseContractId
       ? `https://stellar.expert/explorer/testnet/contract/${pulseContractId}`
       : "https://stellar.expert/explorer/testnet");
+  const pulseContractDisplayId = pulseEntry?.contract_id || pulseContractId;
+
+  const showPulseCard = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const haystack =
+      `TurqPulse ${pulseEntry?.name ?? ""} ${pulseTagline} ${pulseEntry?.technical_details ?? ""} ${pulseExplorerUrl} ${pulseLaunchUrl}`.toLowerCase();
+    return haystack.includes(q);
+  }, [pulseEntry, pulseExplorerUrl, pulseLaunchUrl, pulseTagline, searchQuery]);
 
   const filteredDapps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return dapps.filter((d) => {
       if (HIDDEN_TOKEN_IDS.has(d.id)) return false;
       if (!q) return true;
-      const haystack = `${d.name} ${d.tagline} ${d.explorer_url} ${d.app_url ?? ""}`.toLowerCase();
+      const haystack =
+        `${d.name} ${d.tagline} ${d.technical_details ?? ""} ${d.explorer_url} ${d.app_url ?? ""}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [dapps, searchQuery]);
+
+  const hasNoMatches = !dappsLoading && !showPulseCard && filteredDapps.length === 0;
+  const showDirectorySheet = dappsLoading || filteredDapps.length > 0 || hasNoMatches;
 
   if (!identity) return null;
 
@@ -78,140 +133,183 @@ export function ExploreView() {
         </p>
       </div>
 
-      <search
-        aria-label="Search and open dApp site"
-        className="surface-sheet block p-3 @sm/wallet:p-3.5"
-      >
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            const raw = searchQuery.trim();
-            if (!raw) {
-              const msg = "Enter an app name or website URL to open.";
-              setSearchError(msg);
-              announceLive("assertive", msg);
-              searchInputRef.current?.focus();
-              return;
-            }
-            try {
-              const candidate = /^https?:\/\//i.test(raw)
-                ? raw
-                : `https://${raw.replace(/\s+/g, "")}`;
-              const parsed = new URL(candidate);
-              if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-                const msg = "Only http:// or https:// app URLs can be opened.";
-                setSearchError(msg);
-                announceLive("assertive", msg);
-                searchInputRef.current?.focus();
-                return;
-              }
-              setSearchError(null);
-              window.open(parsed.toString(), "_blank", "noopener,noreferrer");
-            } catch {
-              const msg = "Enter a valid domain or URL (for example, pulse.turqwallet.xyz).";
-              setSearchError(msg);
-              announceLive("assertive", msg);
-              searchInputRef.current?.focus();
-            }
-          }}
+      <div className="space-y-2.5">
+        <search
+          aria-label="Search and open dApp site"
+          className="surface-sheet block p-3 @sm/wallet:p-3.5"
         >
-          <div className="flex flex-col gap-2 @md/wallet:flex-row @md/wallet:items-center">
-            <div className="relative flex min-w-0 w-full items-center @md/wallet:flex-1">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+            }}
+          >
+            <div className="relative flex min-w-0 w-full items-center">
               <Search
                 className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted"
                 aria-hidden="true"
               />
               <label htmlFor="dapp-search-input" className="sr-only">
-                Search apps or enter site URL
+                Search apps
               </label>
               <input
-                ref={searchInputRef}
                 id="dapp-search-input"
                 name="query"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  if (searchError) setSearchError(null);
                 }}
-                placeholder="Search apps or paste a URL"
+                placeholder="Search apps"
                 {...NON_PROSE_INPUT_PROPS}
                 enterKeyHint="search"
-                required
-                aria-invalid={Boolean(searchError)}
-                aria-describedby={searchError ? searchErrorId : undefined}
-                className={`w-full rounded-full border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted @sm/wallet:py-2.5 @sm/wallet:pr-4 @sm/wallet:text-sm ${
-                  searchError ? "border-danger" : "border-input-border"
-                }`}
+                className="w-full rounded-full border border-input-border bg-well py-2 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted @sm/wallet:py-2.5 @sm/wallet:pr-4 @sm/wallet:text-sm"
               />
             </div>
-            <button
-              type="submit"
-              className={fluidButtonClassName(
-                "md-to-lg-wallet",
-                "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
-              )}
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              Open
-            </button>
+          </form>
+        </search>
+
+        <TechDetails
+          label="Open a custom app URL"
+          labelId={customUrlLabelId}
+          testId="custom-app-url-disclosure"
+          className="px-1"
+        >
+          <form
+            noValidate
+            aria-labelledby={customUrlLabelId}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const result = validateCustomAppUrl(customUrl);
+              if (!result.ok) {
+                setCustomUrlError(result.error);
+                announceLive("assertive", result.error);
+                customUrlInputRef.current?.focus();
+                return;
+              }
+              setCustomUrlError(null);
+              window.open(result.url, "_blank", "noopener,noreferrer");
+            }}
+            className="space-y-2.5"
+          >
+            <div className="space-y-0.5">
+              <label htmlFor="custom-app-url-input" className="block text-xs font-medium text-ink">
+                App URL
+              </label>
+              <p id={customUrlHintId} className="text-xs text-muted">
+                Enter a full http:// or https:// website address.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 @md/wallet:flex-row @md/wallet:items-center">
+              <input
+                ref={customUrlInputRef}
+                id="custom-app-url-input"
+                name="customUrl"
+                type="url"
+                inputMode="url"
+                value={customUrl}
+                onChange={(e) => {
+                  setCustomUrl(e.target.value);
+                  if (customUrlError) setCustomUrlError(null);
+                }}
+                placeholder="https://pulse.turqwallet.xyz"
+                {...NON_PROSE_INPUT_PROPS}
+                enterKeyHint="go"
+                required
+                aria-invalid={customUrlError ? "true" : "false"}
+                aria-describedby={
+                  customUrlError ? `${customUrlHintId} ${customUrlErrorId}` : customUrlHintId
+                }
+                className={`min-w-0 w-full rounded-full border bg-surface px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 @sm/wallet:text-sm @md/wallet:flex-1 ${
+                  customUrlError ? "border-danger" : "border-input-border"
+                }`}
+              />
+              <button
+                type="submit"
+                className={fluidButtonClassName(
+                  "md-to-lg-wallet",
+                  "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
+                )}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Open site
+              </button>
+            </div>
+            {customUrlError && (
+              <p id={customUrlErrorId} className="px-1 text-xs text-danger">
+                {customUrlError}
+              </p>
+            )}
+          </form>
+        </TechDetails>
+      </div>
+
+      {showPulseCard && (
+        <section
+          data-testid="turq-pulse-featured-card"
+          className="surface-sheet flex min-w-0 flex-col gap-3 p-4 @sm/wallet:gap-4 @sm/wallet:p-6"
+        >
+          <div className="flex min-w-0 flex-col justify-between gap-3.5 @sm/wallet:gap-4 @md/wallet:flex-row @md/wallet:items-center">
+            <div className="min-w-0 space-y-1 @sm/wallet:space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">TurqPulse</h2>
+                <TestnetBadge tone="accent" data-testid="explore-testnet-badge" />
+              </div>
+              <p className="text-xs leading-relaxed text-muted @sm/wallet:text-sm">
+                {pulseTagline}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href={pulseExplorerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={fluidButtonClassName(
+                  "md-to-lg-wallet",
+                  "gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:gap-1.5 @sm/wallet:px-4",
+                )}
+              >
+                Details
+                <span className="sr-only"> for TurqPulse on StellarExpert</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+              <a
+                href={pulseLaunchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="launch-turq-pulse-link"
+                className={fluidButtonClassName(
+                  "md-to-lg-wallet",
+                  "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
+                )}
+              >
+                Open
+                <span className="sr-only"> TurqPulse</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </div>
           </div>
-          {searchError && (
-            <p id={searchErrorId} className="mt-2 px-1 text-xs text-danger">
-              {searchError}
-            </p>
+          {pulseEntry?.technical_details && (
+            <TechDetails label="Technical details" testId="turq-pulse-tech-details">
+              <div className="space-y-1.5">
+                <p className="leading-relaxed text-ink">{pulseEntry.technical_details}</p>
+                {pulseContractDisplayId && (
+                  <p className="break-all font-mono text-xs text-muted">
+                    Contract: {pulseContractDisplayId}
+                  </p>
+                )}
+              </div>
+            </TechDetails>
           )}
-        </form>
-      </search>
+        </section>
+      )}
 
       <section
-        data-testid="turq-pulse-featured-card"
-        className="surface-sheet flex min-w-0 flex-col justify-between gap-3.5 p-4 @sm/wallet:gap-4 @sm/wallet:p-6 @md/wallet:flex-row @md/wallet:items-center"
+        className={
+          showDirectorySheet ? "surface-sheet overflow-hidden px-4 py-1 @sm/wallet:px-5" : undefined
+        }
       >
-        <div className="min-w-0 space-y-1 @sm/wallet:space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-ink @sm/wallet:text-lg">TurqPulse</h2>
-            <TestnetBadge tone="accent" data-testid="explore-testnet-badge" />
-          </div>
-          <p className="text-xs leading-relaxed text-muted @sm/wallet:text-sm">
-            Post-quantum XLM and USDC savings vault on Stellar Protocol 30.
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <a
-            href={pulseExplorerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={fluidButtonClassName(
-              "md-to-lg-wallet",
-              "gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:gap-1.5 @sm/wallet:px-4",
-            )}
-          >
-            Contract
-            <span className="sr-only"> for TurqPulse on StellarExpert</span>
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
-          <a
-            href={pulseLaunchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="launch-turq-pulse-link"
-            className={fluidButtonClassName(
-              "md-to-lg-wallet",
-              "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
-            )}
-          >
-            Open
-            <span className="sr-only"> TurqPulse</span>
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </div>
-      </section>
-
-      <section className="surface-sheet overflow-hidden px-4 py-1 @sm/wallet:px-5">
         <StatusMessage
           debounceMs={dappsLoading || !searchQuery.trim() ? 0 : 300}
           className={
@@ -220,33 +318,30 @@ export function ExploreView() {
               : "py-4 text-center text-xs text-muted @sm/wallet:py-5"
           }
         >
-          {dappsLoading
-            ? "Loading apps…"
-            : filteredDapps.length === 0
-              ? "No apps matched your search."
-              : null}
+          {dappsLoading ? "Loading apps…" : hasNoMatches ? "No apps matched your search." : null}
         </StatusMessage>
         {!dappsLoading && filteredDapps.length > 0 && (
-          <div className="divide-y divide-hairline">
+          <ul className="m-0 list-none divide-y divide-hairline p-0">
             {filteredDapps.map((entry) => {
               const primaryHref = entry.app_url || entry.explorer_url;
               return (
-                <a
-                  key={entry.id}
-                  href={primaryHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 @sm/wallet:gap-4 @sm/wallet:py-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-ink">{entry.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
-                  </div>
-                  <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-                </a>
+                <li key={entry.id}>
+                  <a
+                    href={primaryHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:opacity-85 @sm/wallet:gap-4 @sm/wallet:py-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-ink">{entry.name}</p>
+                      <p className="mt-0.5 text-xs text-muted">{entry.tagline}</p>
+                    </div>
+                    <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  </a>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
     </div>

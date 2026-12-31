@@ -10,8 +10,8 @@ import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wa
 import type { ApprovalItemResponse } from "../../types";
 import { ApprovalReviewShell } from "../approval-review-shell";
 import { fluidButtonClassName } from "../fluid-button";
-import { FullReviewScaffold } from "../full-approval-screen";
-import { ReviewErrorBox, ReviewInlineGateCard } from "../review-card";
+import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
+import { ReviewErrorBox } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import {
   SorobanTxAuthReview,
@@ -19,6 +19,7 @@ import {
   summarizeSorobanTxAuth,
 } from "../soroban-auth-review";
 import { StatusMessage } from "../status-message";
+import { TechDetailsList, TechDetailsRow } from "../tech-details";
 
 export function ApproveDetailView() {
   const navigation = usePlatformNavigation();
@@ -169,26 +170,14 @@ export function ApproveDetailView() {
   let view: ReactNode;
 
   if (!isUnlocked || !identity) {
-    const lockedTitle =
-      status === "no_vault"
-        ? "Set up your wallet first"
-        : status === "loading"
-          ? "Loading request…"
-          : "Unlock your wallet";
-    const lockedSubtitle =
-      status === "no_vault"
-        ? "Create or import a Turq wallet before reviewing AI requests."
-        : status === "loading"
-          ? undefined
-          : "Unlock your wallet to review and approve this AI assistant request.";
     view = (
-      <FullReviewScaffold
+      <FullReviewGateScaffold
+        status={status}
         headerLabel="Approve AI Request"
-        title={lockedTitle}
-        subtitle={lockedSubtitle}
-      >
-        <ReviewInlineGateCard status={status} embedded loadingText="Loading AI request…" />
-      </FullReviewScaffold>
+        noVaultSubtitle="Create or import a Turq wallet before reviewing AI requests."
+        lockedSubtitle="Unlock your wallet to review and approve this AI assistant request."
+        loadingText="Loading AI request…"
+      />
     );
   } else if (effectiveLoading) {
     view = (
@@ -385,9 +374,15 @@ export function ApproveDetailView() {
         beforeReview={
           addressMismatch ? (
             <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
-              This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
-              while your current unlocked wallet is{" "}
-              <code className="break-all font-mono">{identity.c_address}</code>.
+              This request belongs to{" "}
+              <code className="break-all font-mono" translate="no">
+                {item.c_address}
+              </code>
+              , while your current unlocked wallet is{" "}
+              <code className="break-all font-mono" translate="no">
+                {identity.c_address}
+              </code>
+              .
             </ReviewErrorBox>
           ) : null
         }
@@ -453,20 +448,16 @@ export function ApproveDetailView() {
                 />
               )}
               <div className="min-w-0 space-y-2">
-                <p className="break-words">
-                  <span className="text-ink">Request ID:</span>{" "}
-                  <code className="break-all font-mono">{item.approval_id}</code>
-                </p>
-                <p className="break-words">
-                  <span className="text-ink">Contract / Method:</span>{" "}
-                  <code className="break-all font-mono">
-                    {item.asset_or_contract} ({item.method})
-                  </code>
-                </p>
-                <p>
-                  <span className="text-ink">Verification:</span>{" "}
-                  <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
-                </p>
+                <TechDetailsList layout="inline">
+                  <TechDetailsRow label="Request ID" value={item.approval_id} code breakAll />
+                  <TechDetailsRow
+                    label="Contract / Method"
+                    value={`${item.asset_or_contract} (${item.method})`}
+                    code
+                    breakAll
+                  />
+                  <TechDetailsRow label="Verification" value="CAP-0087, ML-DSA-65 (3,309 B)" code />
+                </TechDetailsList>
                 <ScrollableRegion
                   as="pre"
                   code

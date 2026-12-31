@@ -16,13 +16,8 @@ import type { PairingSessionPublic, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
 import { fluidButtonClassName } from "../fluid-button";
 import { focusFirstInvalidField, useFormErrors } from "../form-field";
-import { FullReviewScaffold } from "../full-approval-screen";
-import {
-  ReviewErrorBox,
-  ReviewInlineGateCard,
-  ReviewTwoButtonFooter,
-  ReviewWarningBox,
-} from "../review-card";
+import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
+import { ReviewErrorBox, ReviewTwoButtonFooter, ReviewWarningBox } from "../review-card";
 import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
@@ -127,26 +122,15 @@ export function AgentPairView() {
   let view: ReactNode;
 
   if (!isUnlocked || !identity) {
-    const lockedTitle =
-      status === "no_vault"
-        ? "Set up your wallet first"
-        : status === "loading"
-          ? "Loading request…"
-          : "Unlock to connect AI Assistant";
-    const lockedSubtitle =
-      status === "no_vault"
-        ? "Create or import a Turq wallet before connecting AI Assistants."
-        : status === "loading"
-          ? undefined
-          : "Unlock your wallet to review and approve this AI Assistant connection.";
     view = (
-      <FullReviewScaffold
+      <FullReviewGateScaffold
+        status={status}
         headerLabel="Sign in with Turq"
-        title={lockedTitle}
-        subtitle={lockedSubtitle}
-      >
-        <ReviewInlineGateCard status={status} embedded loadingText="Loading pairing request…" />
-      </FullReviewScaffold>
+        lockedTitle="Unlock to connect AI Assistant"
+        noVaultSubtitle="Create or import a Turq wallet before connecting AI Assistants."
+        lockedSubtitle="Unlock your wallet to review and approve this AI Assistant connection."
+        loadingText="Loading pairing request…"
+      />
     );
   } else if (effectiveLoading) {
     view = (

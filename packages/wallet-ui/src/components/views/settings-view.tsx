@@ -27,7 +27,7 @@ import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field"
 import { PasswordInput } from "../password-input";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
-import { TechDetails } from "../tech-details";
+import { TechDetails, TechDetailsList, TechDetailsRow } from "../tech-details";
 import { THEME_OPTIONS, useTurqTheme } from "../theme-toggle";
 
 const AUTO_LOCK_OPTIONS = [
@@ -583,15 +583,22 @@ export function SettingsView() {
               here.
             </p>
           ) : (
-            <div className="divide-y divide-hairline rounded-2xl bg-well px-3.5">
+            <ul className="m-0 list-none divide-y divide-hairline rounded-2xl bg-well p-0 px-3.5">
               {sites.map((site) => (
-                <div
+                <li
                   key={site.origin}
                   className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-ink">{site.appName || site.origin}</p>
-                    <p className="truncate font-mono text-caption text-muted">{site.origin}</p>
+                    <p
+                      className="truncate font-semibold text-ink"
+                      translate={!site.appName ? "no" : undefined}
+                    >
+                      {site.appName || site.origin}
+                    </p>
+                    <p className="truncate font-mono text-caption text-muted" translate="no">
+                      {site.origin}
+                    </p>
                   </div>
                   <button
                     ref={(el) => {
@@ -607,9 +614,9 @@ export function SettingsView() {
                   >
                     Disconnect
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </section>
       )}
@@ -907,22 +914,24 @@ export function SettingsView() {
           </div>
 
           <div className="min-w-0 space-y-2 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted">Smart Account (C…)</span>
-              <AddressPill address={identity.c_address} />
-            </div>
-            {factoryContractId && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted">TurqFactory</span>
-                <AddressPill address={factoryContractId} labelPrefix="TurqFactory" />
-              </div>
-            )}
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <span className="shrink-0 text-muted">ML-DSA-65 PK SHA-256</span>
-              <code className="min-w-0 break-all font-mono text-ink" translate="no">
-                {identity.public_key_sha256_hex}
-              </code>
-            </div>
+            <TechDetailsList layout="inline">
+              <TechDetailsRow
+                label="Smart Account (C…)"
+                value={<AddressPill address={identity.c_address} />}
+              />
+              {factoryContractId && (
+                <TechDetailsRow
+                  label="TurqFactory"
+                  value={<AddressPill address={factoryContractId} labelPrefix="TurqFactory" />}
+                />
+              )}
+              <TechDetailsRow
+                label="ML-DSA-65 PK SHA-256"
+                value={identity.public_key_sha256_hex}
+                code
+                breakAll
+              />
+            </TechDetailsList>
             <details className="group/full-pk">
               <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 touch-target-24 font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
                 <span>View full 1,952-byte public key hex</span>
