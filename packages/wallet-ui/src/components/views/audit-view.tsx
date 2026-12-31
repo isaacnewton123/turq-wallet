@@ -18,7 +18,7 @@ import {
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
-import type { ClassicAuditReport, ExposureTier } from "../../types";
+import type { AssetAuditEntry, ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
 import { CopyButton } from "../copy-button";
 import { fluidButtonClassName } from "../fluid-button";
@@ -55,6 +55,79 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
       };
   }
 }
+
+function parseStroopsSafe(stroops: string | undefined): bigint {
+  try {
+    return BigInt((stroops ?? "0").trim() || "0");
+  } catch {
+    return 0n;
+  }
+}
+
+const FALLBACK_BLOCKING_REASON_MESSAGES: Record<string, string> = {
+  TRUSTLINE_FROZEN: "This token balance is currently frozen by its issuer and cannot be moved.",
+  CLAWBACK_ENABLED: "The issuer can reclaim this token, so review issuer rules before moving it.",
+  AUTH_REQUIRED: "The issuer must approve your Turq wallet before you can move this token.",
+  LIABILITIES_LOCKED:
+    "Part of this balance is locked in open offers and cannot be moved until those offers are cancelled.",
+  SAC_NOT_DEPLOYED: "This token is not yet set up for smart-wallet transfers on this network.",
+};
+
+function resolveBlockingReasonMessages(asset: AssetAuditEntry): string[] {
+  if (asset.blocking_reason_details && asset.blocking_reason_details.length > 0) {
+    return asset.blocking_reason_details.map((detail) => detail.message);
+  }
+  return asset.blocking_reasons.map(
+    (code) =>
+      FALLBACK_BLOCKING_REASON_MESSAGES[code] ??
+      "This token has a transfer restriction set by its issuer.",
+  );
+}
+
+function resolvePlainRecommendation(
+  report: ClassicAuditReport,
+  formatAmount: (stroops: string) => string,
+): string {
+  const serverPlain = report.recommended_action_plain?.trim();
+  if (serverPlain) return serverPlain;
+
+  const hasRegulatedBlockers = report.assets.some((asset) =>
+    asset.blocking_reasons.some(
+      (code) =>
+        code === "TRUSTLINE_FROZEN" || code === "AUTH_REQUIRED" || code === "CLAWBACK_ENABLED",
+    ),
+  );
+  const hasXlm = parseStroopsSafe(report.xlm_migratable_stroops) > 0n;
+  const formattedXlm = formatAmount(report.xlm_migratable_stroops);
+
+  switch (report.exposure_tier) {
+    case "EXPOSED_ACTIVE_ED25519":
+      if (hasRegulatedBlockers) {
+        return hasXlm
+          ? `This account's signing key is already visible on Stellar. Move ${formattedXlm} XLM to your Turq wallet soon, and review the issuer restrictions below before moving restricted tokens.`
+          : "This account's signing key is already visible on Stellar. Review the issuer restrictions below before moving any remaining tokens to your Turq wallet.";
+      }
+      return hasXlm
+        ? `This account's signing key is already visible from past Stellar transactions. Move ${formattedXlm} XLM and any eligible tokens to your Turq wallet for stronger protection.`
+        : "This account's signing key is already visible from past Stellar transactions. Move any eligible tokens to your Turq wallet for stronger protection.";
+    case "EXPOSED_MULTISIG_ED25519":
+      return hasXlm
+        ? `This shared account uses classic signing keys that are visible on Stellar. Coordinate with the other signers to move ${formattedXlm} XLM to your Turq wallet.`
+        : "This shared account uses classic signing keys that are visible on Stellar. Coordinate with the other signers to move any eligible balances to your Turq wallet.";
+    case "DORMANT_STRKEY_PUBLIC":
+      return hasXlm
+        ? `This account has no recent outgoing transactions, so immediate risk is lower. You can move ${formattedXlm} XLM to your Turq wallet when ready.`
+        : "This account has no recent outgoing transactions, so immediate risk is lower. No XLM above the minimum reserve is available to move right now.";
+    case "LOCKED_ISSUER_OR_CONTRACT_MANAGED":
+      return "Classic signing is disabled on this account, so no funds can be moved with a classic key.";
+    case "UNFUNDED":
+      return "This classic account has not been activated on Stellar yet. Fund your Turq wallet directly instead of activating an older account.";
+  }
+}
+
+type MigrationWizardState = "unfunded" | "locked" | "no-funds" | "editable";
+type MigrationTransferStepState =
+  "selected-asset-empty" | "invalid-amount" | "loading-xdr" | "ready";
 
 export function AuditView() {
   const navigation = usePlatformNavigation();
@@ -115,13 +188,29 @@ export function AuditView() {
   const { errors, setError, clearError } = useFormErrors<"gAddress">();
   const gAddressRef = useRef<HTMLInputElement>(null);
 
+  const { reset: resetMigrationCopy } = migrationCopy;
   const applyAuditReport = useCallback(
     (res: ClassicAuditReport) => {
       setReport(res);
+      resetMigrationCopy();
+      const xlmMigratable = parseStroopsSafe(res.xlm_migratable_stroops);
+      if (xlmMigratable > 0n) {
+        setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
+        setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
+        return;
+      }
+      const firstMigratableAsset = res.assets.find(
+        (asset) => parseStroopsSafe(asset.migratable_stroops) > 0n,
+      );
+      if (firstMigratableAsset) {
+        setSelectedAssetSac(firstMigratableAsset.sac_address);
+        setMigrationUnitsInput(stroopsToEditableUnits(firstMigratableAsset.migratable_stroops));
+        return;
+      }
       setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
       setMigrationUnitsInput(stroopsToEditableUnits(res.xlm_migratable_stroops));
     },
-    [services.stroops.NATIVE_XLM_SAC_TESTNET, stroopsToEditableUnits],
+    [resetMigrationCopy, services.stroops.NATIVE_XLM_SAC_TESTNET, stroopsToEditableUnits],
   );
 
   const runAudit = useCallback(
@@ -234,8 +323,33 @@ export function AuditView() {
     return { migrationAmountStroops: amt, migrationAmountError: null };
   }, [migrationUnitsInput, report, selectedAssetCode, selectedMaxStroops, services]);
 
+  const selectedMaxStroopsBigInt = useMemo(
+    () => parseStroopsSafe(selectedMaxStroops),
+    [selectedMaxStroops],
+  );
+
+  const hasAnyMigratableFunds = useMemo(() => {
+    if (!report) return false;
+    if (parseStroopsSafe(report.xlm_migratable_stroops) > 0n) return true;
+    return report.assets.some((asset) => parseStroopsSafe(asset.migratable_stroops) > 0n);
+  }, [report]);
+
+  const migrationWizardState: MigrationWizardState | null = useMemo(() => {
+    if (!report) return null;
+    if (report.exposure_tier === "UNFUNDED") return "unfunded";
+    if (report.exposure_tier === "LOCKED_ISSUER_OR_CONTRACT_MANAGED") return "locked";
+    if (!hasAnyMigratableFunds) return "no-funds";
+    return "editable";
+  }, [hasAnyMigratableFunds, report]);
+
   const migrationPlan = useMemo(() => {
-    if (!report || !identity?.c_address || !stellarXdrMod || migrationAmountStroops === null) {
+    if (
+      !report ||
+      migrationWizardState !== "editable" ||
+      !identity?.c_address ||
+      !stellarXdrMod ||
+      migrationAmountStroops === null
+    ) {
       return null;
     }
     try {
@@ -249,7 +363,39 @@ export function AuditView() {
     } catch {
       return null;
     }
-  }, [identity, migrationAmountStroops, report, selectedAssetSac, services, stellarXdrMod]);
+  }, [
+    identity,
+    migrationAmountStroops,
+    migrationWizardState,
+    report,
+    selectedAssetSac,
+    services,
+    stellarXdrMod,
+  ]);
+
+  const migrationTransferStepState: MigrationTransferStepState = useMemo(() => {
+    if (selectedMaxStroopsBigInt <= 0n) return "selected-asset-empty";
+    if (migrationAmountError !== null) return "invalid-amount";
+    if (!migrationPlan) return "loading-xdr";
+    return "ready";
+  }, [migrationAmountError, migrationPlan, selectedMaxStroopsBigInt]);
+
+  const plainRecommendation = useMemo(() => {
+    if (!report) return "";
+    return resolvePlainRecommendation(report, (stroops) =>
+      services.stroops.formatFriendlyAmount(stroops),
+    );
+  }, [report, services.stroops]);
+
+  const technicalRestrictionCodes = useMemo(() => {
+    if (!report) return [];
+    return report.assets
+      .filter((asset) => asset.blocking_reasons.length > 0)
+      .map((asset) => ({
+        code: asset.code,
+        reasons: asset.blocking_reasons,
+      }));
+  }, [report]);
 
   if (!identity) return null;
 
@@ -372,8 +518,11 @@ export function AuditView() {
                 </div>
               </div>
 
-              <p className="text-xs leading-relaxed text-ink wrap-anywhere @sm/wallet:text-sm">
-                {report.recommended_action}
+              <p
+                data-testid="audit-recommended-action"
+                className="text-xs leading-relaxed text-ink wrap-anywhere @sm/wallet:text-sm"
+              >
+                {plainRecommendation}
               </p>
 
               <div className="grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-3 @sm/wallet:gap-3">
@@ -427,6 +576,16 @@ export function AuditView() {
                     </dd>
                   </div>
                 </dl>
+                {technicalRestrictionCodes.length > 0 && (
+                  <div className="mt-2.5 border-t border-hairline pt-2.5 @sm/wallet:mt-3 @sm/wallet:pt-3">
+                    <p className="text-muted">Restriction codes</p>
+                    <p className="mt-0.5 break-all font-mono text-ink">
+                      {technicalRestrictionCodes
+                        .map((entry) => `${entry.code}: ${entry.reasons.join(", ")}`)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                )}
               </TechDetails>
             </section>
 
@@ -477,19 +636,23 @@ export function AuditView() {
                         )}
                       </div>
 
-                      {asset.blocking_reasons.length > 0 && (
-                        <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
-                          <AlertTriangle
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
-                            {asset.blocking_reasons.map((reason, idx) => (
-                              <li key={idx}>{reason}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                      {(() => {
+                        const blockerMessages = resolveBlockingReasonMessages(asset);
+                        if (blockerMessages.length === 0) return null;
+                        return (
+                          <div className="flex items-start gap-2 rounded-2xl border border-caution/30 bg-container p-3 text-caution">
+                            <AlertTriangle
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <ul className="min-w-0 flex-1 list-disc space-y-0.5 pl-4 wrap-anywhere">
+                              {blockerMessages.map((reason, idx) => (
+                                <li key={idx}>{reason}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>
@@ -514,48 +677,51 @@ export function AuditView() {
               </span>
             </div>
 
-            <p className="text-xs leading-relaxed text-muted">
-              Turq prepares an unsigned transfer that you review and sign yourself in Stellar Lab.
-              Turq never asks for your secret key.
-            </p>
+            {migrationWizardState === "unfunded" && (
+              <div
+                data-testid="migration-status-card"
+                className="rounded-2xl border border-hairline bg-well p-3.5 text-xs leading-relaxed text-muted @sm/wallet:p-4"
+              >
+                This classic account is not yet activated on Stellar, so there are no funds to move.
+                Fund your Turq wallet directly instead.
+              </div>
+            )}
 
-            <div className="space-y-4">
-              <fieldset className="min-w-0 border-0 p-0">
-                <legend className="mb-2 block text-xs font-medium text-ink">
-                  1. Choose token to move
-                </legend>
-                <div className="flex flex-wrap gap-2">
-                  <label
-                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
-                      selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
-                        ? "border-primary bg-secondary-container text-on-secondary-container"
-                        : "border-hairline bg-well text-ink hover:bg-container-high"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={tokenGroupName}
-                      value={services.stroops.NATIVE_XLM_SAC_TESTNET}
-                      checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
-                      onChange={() => {
-                        setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
-                        setMigrationUnitsInput(
-                          stroopsToEditableUnits(report.xlm_migratable_stroops),
-                        );
-                      }}
-                      className="sr-only"
-                    />
-                    <span>
-                      XLM ({services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
-                    </span>
-                  </label>
-                  {report.assets.map((a) => {
-                    const active = selectedAssetSac === a.sac_address;
-                    return (
+            {migrationWizardState === "locked" && (
+              <div
+                data-testid="migration-status-card"
+                className="rounded-2xl border border-hairline bg-well p-3.5 text-xs leading-relaxed text-muted @sm/wallet:p-4"
+              >
+                Classic signing is disabled on this account, so funds cannot be moved with a classic
+                key.
+              </div>
+            )}
+
+            {migrationWizardState === "no-funds" && (
+              <div
+                data-testid="migration-status-card"
+                className="rounded-2xl border border-hairline bg-well p-3.5 text-xs leading-relaxed text-muted @sm/wallet:p-4"
+              >
+                No funds above the minimum Stellar reserve are available to move from this account.
+              </div>
+            )}
+
+            {migrationWizardState === "editable" && (
+              <>
+                <p className="text-xs leading-relaxed text-muted">
+                  Turq prepares an unsigned transfer that you review and sign yourself in Stellar
+                  Lab. Turq never asks for your secret key.
+                </p>
+
+                <div className="space-y-4">
+                  <fieldset className="min-w-0 border-0 p-0">
+                    <legend className="mb-2 block text-xs font-medium text-ink">
+                      1. Choose token to move
+                    </legend>
+                    <div className="flex flex-wrap gap-2">
                       <label
-                        key={a.sac_address}
                         className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
-                          active
+                          selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
                         }`}
@@ -563,164 +729,224 @@ export function AuditView() {
                         <input
                           type="radio"
                           name={tokenGroupName}
-                          value={a.sac_address}
-                          checked={active}
+                          value={services.stroops.NATIVE_XLM_SAC_TESTNET}
+                          checked={selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET}
                           onChange={() => {
-                            setSelectedAssetSac(a.sac_address);
-                            setMigrationUnitsInput(stroopsToEditableUnits(a.migratable_stroops));
+                            setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
+                            setMigrationUnitsInput(
+                              stroopsToEditableUnits(report.xlm_migratable_stroops),
+                            );
                           }}
                           className="sr-only"
                         />
                         <span>
-                          {a.code} ({services.stroops.formatFriendlyAmount(a.migratable_stroops)})
+                          XLM (
+                          {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)})
                         </span>
                       </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
+                      {report.assets.map((a) => {
+                        const active = selectedAssetSac === a.sac_address;
+                        return (
+                          <label
+                            key={a.sac_address}
+                            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
+                              active
+                                ? "border-primary bg-secondary-container text-on-secondary-container"
+                                : "border-hairline bg-well text-ink hover:bg-container-high"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={tokenGroupName}
+                              value={a.sac_address}
+                              checked={active}
+                              onChange={() => {
+                                setSelectedAssetSac(a.sac_address);
+                                setMigrationUnitsInput(
+                                  stroopsToEditableUnits(a.migratable_stroops),
+                                );
+                              }}
+                              className="sr-only"
+                            />
+                            <span>
+                              {a.code} (
+                              {services.stroops.formatFriendlyAmount(a.migratable_stroops)})
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
 
-              <FormField
-                id="migrate-amount-units"
-                label="2. Amount to move to your Turq wallet"
-                labelClassName="text-xs font-medium text-ink"
-                labelTrailing={
-                  <CompactTextButton
-                    onClick={() =>
-                      setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
+                  <FormField
+                    id="migrate-amount-units"
+                    label="2. Amount to move to your Turq wallet"
+                    labelClassName="text-xs font-medium text-ink"
+                    labelTrailing={
+                      <CompactTextButton
+                        onClick={() =>
+                          setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
+                        }
+                        className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high"
+                      >
+                        Max
+                      </CompactTextButton>
                     }
-                    className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high"
+                    error={selectedMaxStroopsBigInt > 0n ? migrationAmountError : null}
                   >
-                    Max
-                  </CompactTextButton>
-                }
-                error={migrationAmountError}
-              >
-                {(fieldProps) => (
-                  <input
-                    {...fieldProps}
-                    {...NON_PROSE_INPUT_PROPS}
-                    name="migrationAmount"
-                    type="text"
-                    inputMode="decimal"
-                    enterKeyHint="done"
-                    value={migrationUnitsInput}
-                    onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                    className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4 ${
-                      migrationAmountError ? "border-danger" : "border-input-border"
-                    }`}
-                  />
-                )}
-              </FormField>
-            </div>
+                    {(fieldProps) => (
+                      <input
+                        {...fieldProps}
+                        {...NON_PROSE_INPUT_PROPS}
+                        name="migrationAmount"
+                        type="text"
+                        inputMode="decimal"
+                        enterKeyHint="done"
+                        value={migrationUnitsInput}
+                        onChange={(e) => setMigrationUnitsInput(e.target.value)}
+                        className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4 ${
+                          selectedMaxStroopsBigInt > 0n && migrationAmountError
+                            ? "border-danger"
+                            : "border-input-border"
+                        }`}
+                      />
+                    )}
+                  </FormField>
+                </div>
 
-            {migrationPlan ? (
-              <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
-                <div className="space-y-1.5">
-                  <p className="font-medium text-ink">3. Sign the transfer in Stellar Lab</p>
-                  <ol className="list-decimal space-y-1 pl-4 text-muted">
-                    <li>
-                      Click the button below to copy your unsigned transfer and open Stellar Lab.
-                    </li>
-                    <li>
-                      Paste the transfer in Stellar Lab, review the details, and sign with your
-                      classic account.
-                    </li>
-                    <li>
-                      Return here and refresh your balance once Stellar confirms the transfer.
-                    </li>
-                  </ol>
-                  <p className="text-caption text-muted">
-                    Turq copies only the unsigned transfer and never asks for your secret key.
+                {migrationTransferStepState === "selected-asset-empty" && (
+                  <p className="text-xs text-muted">
+                    No migratable {selectedAssetCode} balance is available. Choose another token
+                    above with an available balance to prepare a transfer.
                   </p>
-                </div>
+                )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.open(
-                        services.stroops.STELLAR_LAB_TESTNET_IMPORT_URL,
-                        "_blank",
-                        "noopener,noreferrer",
-                      );
-                      void migrationCopy.copy(migrationPlan.unsignedXdrB64);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                  >
-                    Copy transfer &amp; open Stellar Lab
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void refreshWalletState()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-card px-3.5 py-2 font-medium text-ink hover:bg-container-high"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Refresh balance
-                  </button>
-                </div>
+                {migrationTransferStepState === "loading-xdr" && (
+                  <p className="text-xs text-muted">Preparing your unsigned transfer…</p>
+                )}
 
-                <TechDetails label="Advanced export">
-                  <div className="min-w-0 space-y-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">Command-line export</span>
+                {migrationTransferStepState === "ready" && migrationPlan && (
+                  <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
+                    <div className="space-y-1.5">
+                      <p className="font-medium text-ink">3. Sign the transfer in Stellar Lab</p>
+                      <ol className="list-decimal space-y-1 pl-4 text-muted">
+                        <li>Click Copy unsigned transfer below to copy the transaction payload.</li>
+                        <li>
+                          Click Open Stellar Lab, paste the transfer, review the details, and sign
+                          with your classic account.
+                        </li>
+                        <li>
+                          Return here and refresh your balance once Stellar confirms the transfer.
+                        </li>
+                      </ol>
+                      <p className="text-caption text-muted">
+                        Turq copies only the unsigned transfer and never asks for your secret key.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <CopyButton
-                          status={exportCopy.getStatus("cli")}
-                          onCopy={() => exportCopy.copy(migrationPlan.cliCommand, "cli")}
-                          label="Copy command"
+                          status={migrationCopy.status}
+                          onCopy={() => migrationCopy.copy(migrationPlan.unsignedXdrB64)}
+                          label="Copy unsigned transfer"
                           copiedLabel="Copied"
                           errorLabel="Copy failed"
-                          iconClassName="h-3 w-3"
-                          errorIconClassName="text-danger"
-                          errorClassName="text-danger"
-                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                          iconClassName="h-3.5 w-3.5"
+                          errorClassName="bg-danger text-on-danger"
+                          liveStatus={{
+                            copiedMessage: "Copied",
+                            errorMessage: "Copy failed",
+                            testId: "migration-copy-status",
+                          }}
+                          data-testid="copy-unsigned-transfer-button"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                         />
+                        <a
+                          href={services.stroops.STELLAR_LAB_TESTNET_IMPORT_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="open-stellar-lab-link"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-hairline bg-card px-4 py-2 font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+                        >
+                          <span>Open Stellar Lab</span>
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
                       </div>
-                      <ScrollableRegion
-                        as="pre"
-                        code
-                        label="Migration CLI command"
-                        data-testid="migration-cli-command"
-                        className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
+                      <button
+                        type="button"
+                        onClick={() => void refreshWalletState()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-card px-3.5 py-2 font-medium text-ink hover:bg-container-high"
                       >
-                        {migrationPlan.cliCommand}
-                      </ScrollableRegion>
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Refresh balance
+                      </button>
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">Transaction payload</span>
-                        <CopyButton
-                          status={exportCopy.getStatus("xdr")}
-                          onCopy={() => exportCopy.copy(migrationPlan.unsignedXdrB64, "xdr")}
-                          label="Copy payload"
-                          copiedLabel="Copied"
-                          errorLabel="Copy failed"
-                          iconClassName="h-3 w-3"
-                          errorIconClassName="text-danger"
-                          errorClassName="text-danger"
-                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
-                        />
+
+                    {migrationCopy.status === "error" && (
+                      <p className="text-caption text-danger">
+                        Clipboard access was denied. Open Advanced export below to copy the unsigned
+                        transfer manually.
+                      </p>
+                    )}
+
+                    <TechDetails label="Advanced export">
+                      <div className="min-w-0 space-y-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-ink">Command-line export</span>
+                            <CopyButton
+                              status={exportCopy.getStatus("cli")}
+                              onCopy={() => exportCopy.copy(migrationPlan.cliCommand, "cli")}
+                              label="Copy command"
+                              copiedLabel="Copied"
+                              errorLabel="Copy failed"
+                              iconClassName="h-3 w-3"
+                              errorIconClassName="text-danger"
+                              errorClassName="text-danger"
+                              className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                            />
+                          </div>
+                          <ScrollableRegion
+                            as="pre"
+                            code
+                            label="Migration CLI command"
+                            data-testid="migration-cli-command"
+                            className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
+                          >
+                            {migrationPlan.cliCommand}
+                          </ScrollableRegion>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-ink">Transaction payload</span>
+                            <CopyButton
+                              status={exportCopy.getStatus("xdr")}
+                              onCopy={() => exportCopy.copy(migrationPlan.unsignedXdrB64, "xdr")}
+                              label="Copy payload"
+                              copiedLabel="Copied"
+                              errorLabel="Copy failed"
+                              iconClassName="h-3 w-3"
+                              errorIconClassName="text-danger"
+                              errorClassName="text-danger"
+                              className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                            />
+                          </div>
+                          <ScrollableRegion
+                            as="pre"
+                            code
+                            label="Migration transaction payload XDR"
+                            data-testid="migration-unsigned-xdr"
+                            className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"
+                          >
+                            {migrationPlan.unsignedXdrB64}
+                          </ScrollableRegion>
+                        </div>
                       </div>
-                      <ScrollableRegion
-                        as="pre"
-                        code
-                        label="Migration transaction payload XDR"
-                        data-testid="migration-unsigned-xdr"
-                        className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"
-                      >
-                        {migrationPlan.unsignedXdrB64}
-                      </ScrollableRegion>
-                    </div>
+                    </TechDetails>
                   </div>
-                </TechDetails>
-              </div>
-            ) : (
-              <p className="text-xs text-muted">
-                No funds above the minimum reserve are available to move. Choose an asset with
-                balance above to generate your transfer.
-              </p>
+                )}
+              </>
             )}
           </section>
         </div>

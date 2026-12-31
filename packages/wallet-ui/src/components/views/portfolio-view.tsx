@@ -299,7 +299,9 @@ export function PortfolioView() {
             )}
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{faucetBusy ? "Adding…" : "Get free test XLM"}</span>
+            <span className="min-w-0 whitespace-normal break-words text-center">
+              {faucetBusy ? "Adding…" : "Get free test XLM"}
+            </span>
           </button>
 
           <a

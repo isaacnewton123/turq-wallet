@@ -15,7 +15,7 @@
  * 5. `ApprovalItemResponse` required non-null `ml_dsa_pk_hex` and `network_passphrase`.
  * 6. `DappArgSpec` & `DappMethodSpec` schemas and `DappsResponse` reference.
  * 7. `StartPairingRequest` `client_type` maxLength and `requested_ttl_seconds` bounds.
- * 8. `ClassicAuditReport.assets[].flags` required keys from `AssetFlags`.
+ * 8. `ClassicAuditReport`, `AssetAuditEntry`, `BlockingReasonDetail`, and `AssetFlags` required keys.
  * 9. `GET /api/v1/approvals/{target}` `limit` default value.
  * 10. `ApprovalSummary` schema fields, `GET /api/v1/approvals/{target}` schema reference, and
  *     projected summary wording in `mintlify/api-reference.mdx`.
@@ -550,22 +550,98 @@ function verifyStartPairingBounds(routesRs, openapiYaml, errors) {
 }
 
 function verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors) {
-  const flagsBody = extractRustStructBody(auditRs, "AssetFlags");
-  if (!flagsBody) {
-    errors.push("[audit.rs] Could not locate struct AssetFlags.");
+  const auditSchema = extractYamlBlock(openapiYaml, 4, "ClassicAuditReport");
+  if (!auditSchema) {
+    errors.push("[openapi.yaml] Missing components.schemas.ClassicAuditReport.");
   } else {
-    const flagFields = parseRustStructFields(flagsBody).filter((f) => !f.isOption);
-    const auditSchema = extractYamlBlock(openapiYaml, 4, "ClassicAuditReport");
-    const flagsBlock = auditSchema ? extractYamlBlock(auditSchema, 14, "flags") : null;
-    if (!flagsBlock) {
-      errors.push("[openapi.yaml] Missing ClassicAuditReport.assets[].flags schema.");
+    const reportBody = extractRustStructBody(auditRs, "ClassicAuditReport");
+    if (!reportBody) {
+      errors.push("[audit.rs] Could not locate struct ClassicAuditReport.");
     } else {
-      const requiredFlags = extractRequiredFields(flagsBlock);
-      for (const field of flagFields) {
-        if (!requiredFlags.has(field.jsonName)) {
-          errors.push(
-            `[openapi.yaml] ClassicAuditReport.assets[].flags must require "${field.jsonName}".`,
-          );
+      const reportFields = parseRustStructFields(reportBody).filter((f) => !f.isOption);
+      const requiredReport = extractRequiredFields(auditSchema);
+      for (const field of reportFields) {
+        if (!extractYamlBlock(auditSchema, 8, field.jsonName)) {
+          errors.push(`[openapi.yaml] ClassicAuditReport is missing property "${field.jsonName}".`);
+        }
+        if (!requiredReport.has(field.jsonName)) {
+          errors.push(`[openapi.yaml] ClassicAuditReport must require "${field.jsonName}".`);
+        }
+      }
+    }
+
+    const assetsBlock = extractYamlBlock(auditSchema, 8, "assets");
+    const assetEntryBody = extractRustStructBody(auditRs, "AssetAuditEntry");
+    if (!assetEntryBody) {
+      errors.push("[audit.rs] Could not locate struct AssetAuditEntry.");
+    } else if (!assetsBlock) {
+      errors.push("[openapi.yaml] Missing ClassicAuditReport.assets schema.");
+    } else {
+      const assetFields = parseRustStructFields(assetEntryBody).filter((f) => !f.isOption);
+      const assetItemsBlock = extractYamlBlock(assetsBlock, 10, "items");
+      if (!assetItemsBlock) {
+        errors.push("[openapi.yaml] Missing ClassicAuditReport.assets.items schema.");
+      } else {
+        const requiredAssetFields = extractRequiredFields(assetItemsBlock);
+        for (const field of assetFields) {
+          if (!extractYamlBlock(assetItemsBlock, 14, field.jsonName)) {
+            errors.push(
+              `[openapi.yaml] ClassicAuditReport.assets[] is missing property "${field.jsonName}".`,
+            );
+          }
+          if (!requiredAssetFields.has(field.jsonName)) {
+            errors.push(
+              `[openapi.yaml] ClassicAuditReport.assets[] must require "${field.jsonName}".`,
+            );
+          }
+        }
+      }
+    }
+
+    const detailBody = extractRustStructBody(auditRs, "BlockingReasonDetail");
+    if (!detailBody) {
+      errors.push("[audit.rs] Could not locate struct BlockingReasonDetail.");
+    } else {
+      const detailFields = parseRustStructFields(detailBody).filter((f) => !f.isOption);
+      const detailsBlock = extractYamlBlock(auditSchema, 14, "blocking_reason_details");
+      const detailItemsBlock = detailsBlock ? extractYamlBlock(detailsBlock, 16, "items") : null;
+      if (!detailItemsBlock) {
+        errors.push(
+          "[openapi.yaml] Missing ClassicAuditReport.assets[].blocking_reason_details.items schema.",
+        );
+      } else {
+        const requiredDetailFields = extractRequiredFields(detailItemsBlock);
+        for (const field of detailFields) {
+          if (!extractYamlBlock(detailItemsBlock, 20, field.jsonName)) {
+            errors.push(
+              `[openapi.yaml] ClassicAuditReport.assets[].blocking_reason_details[] is missing property "${field.jsonName}".`,
+            );
+          }
+          if (!requiredDetailFields.has(field.jsonName)) {
+            errors.push(
+              `[openapi.yaml] ClassicAuditReport.assets[].blocking_reason_details[] must require "${field.jsonName}".`,
+            );
+          }
+        }
+      }
+    }
+
+    const flagsBody = extractRustStructBody(auditRs, "AssetFlags");
+    if (!flagsBody) {
+      errors.push("[audit.rs] Could not locate struct AssetFlags.");
+    } else {
+      const flagFields = parseRustStructFields(flagsBody).filter((f) => !f.isOption);
+      const flagsBlock = extractYamlBlock(auditSchema, 14, "flags");
+      if (!flagsBlock) {
+        errors.push("[openapi.yaml] Missing ClassicAuditReport.assets[].flags schema.");
+      } else {
+        const requiredFlags = extractRequiredFields(flagsBlock);
+        for (const field of flagFields) {
+          if (!requiredFlags.has(field.jsonName)) {
+            errors.push(
+              `[openapi.yaml] ClassicAuditReport.assets[].flags must require "${field.jsonName}".`,
+            );
+          }
         }
       }
     }
