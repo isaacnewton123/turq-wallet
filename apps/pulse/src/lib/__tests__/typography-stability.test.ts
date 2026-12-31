@@ -6,6 +6,10 @@ import { describe, expect, it } from "vitest";
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const pulseSrcDir = resolve(currentDir, "../..");
 const pulseIndexCssPath = resolve(pulseSrcDir, "index.css");
+const walletUiFontsCssPath = resolve(
+  pulseSrcDir,
+  "../../../packages/wallet-ui/src/styles/fonts.css",
+);
 
 function collectNonTestSourceFiles(dir: string): string[] {
   const results: string[] = [];
@@ -27,6 +31,7 @@ function collectNonTestSourceFiles(dir: string): string[] {
 
 describe("Pulse rem typography tokens and font stability", () => {
   const css = readFileSync(pulseIndexCssPath, "utf8");
+  const sharedFontsCss = readFileSync(walletUiFontsCssPath, "utf8");
 
   it("defines shared rem typography tokens in @theme inline", () => {
     expect(css).toContain("--text-3xs: 0.5625rem;");
@@ -37,11 +42,19 @@ describe("Pulse rem typography tokens and font stability", () => {
     expect(css).toContain("--text-display-lg: 2.75rem;");
   });
 
-  it("declares font-weight ranges 500 700 for Plus Jakarta Sans 600 and 400 600 for JetBrains Mono 400", () => {
-    expect(css).toMatch(
-      /@font-face\s*\{[^}]*font-family:\s*"Plus Jakarta Sans";[^}]*font-weight:\s*500\s+700;[^}]*plus-jakarta-sans-600-normal\.woff2/,
+  it("imports shared @turq/wallet-ui/styles/fonts.css with a single Plus Jakarta Sans 400 700 and JetBrains Mono 400 600 declaration", () => {
+    expect(css).toContain('@import "@turq/wallet-ui/styles/fonts.css";');
+    expect(css).not.toContain("@font-face");
+
+    const plusJakartaRules = sharedFontsCss.match(
+      /@font-face\s*\{[^}]*font-family:\s*"Plus Jakarta Sans";[^}]*\}/g,
     );
-    expect(css).toMatch(
+    expect(plusJakartaRules).toHaveLength(1);
+    expect(sharedFontsCss).toMatch(
+      /@font-face\s*\{[^}]*font-family:\s*"Plus Jakarta Sans";[^}]*font-weight:\s*400\s+700;[^}]*plus-jakarta-sans-400-normal\.woff2/,
+    );
+    expect(sharedFontsCss).not.toContain("plus-jakarta-sans-600-normal.woff2");
+    expect(sharedFontsCss).toMatch(
       /@font-face\s*\{[^}]*font-family:\s*"JetBrains Mono";[^}]*font-weight:\s*400\s+600;[^}]*jetbrains-mono-400-normal\.woff2/,
     );
   });
