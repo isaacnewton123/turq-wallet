@@ -419,9 +419,8 @@ export function ApprovalReviewShell({
     footer
   );
 
-  const shouldMountRejectedStatus = Boolean(
-    rejectedStatusTestId || terminalState?.outcome === "rejected",
-  );
+  const showRiskBanners = Boolean(review && !hasVisibleError && !review.hideWarningBanner);
+  const activeRiskWarnings = showRiskBanners ? riskWarnings : [];
 
   return (
     <FullReviewScaffold
@@ -444,154 +443,148 @@ export function ApprovalReviewShell({
         >
           {beforeReview}
 
-          {errorBox && (
-            <ReviewErrorBox title={errorBox.title} compact={compact} testId={errorBox.testId}>
-              {hasVisibleError ? (
-                <div className="space-y-2">
-                  <div>{errorBox.message}</div>
-                  {errorBox.onRetry && (
-                    <button
-                      type="button"
-                      onClick={errorBox.onRetry}
-                      disabled={errorBox.retryDisabled}
-                      data-testid={errorBox.retryTestId ?? "approval-retry-check-btn"}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-well disabled:opacity-45"
+          <ReviewErrorBox title={errorBox?.title} compact={compact} testId={errorBox?.testId}>
+            {hasVisibleError && errorBox ? (
+              <div className="space-y-2">
+                <div>{errorBox.message}</div>
+                {errorBox.onRetry && (
+                  <button
+                    type="button"
+                    onClick={errorBox.onRetry}
+                    disabled={errorBox.retryDisabled}
+                    data-testid={errorBox.retryTestId ?? "approval-retry-check-btn"}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-card px-3 py-1 text-caption font-semibold text-ink transition-colors hover:bg-well disabled:opacity-45"
+                  >
+                    <RotateCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{errorBox.retryLabel ?? "Retry check"}</span>
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </ReviewErrorBox>
+
+          <RiskBannerList
+            warnings={activeRiskWarnings}
+            containerTestId={review?.riskBannersContainerTestId ?? "approval-risk-banners"}
+            itemTestIdPrefix={review?.riskBannersItemTestIdPrefix ?? "approval-risk"}
+            compact={compact}
+          />
+
+          {showRiskBanners && activeRiskWarnings.length === 0 && review?.defaultWarning ? (
+            <ReviewWarningBox title={review.defaultWarning.title} compact={compact}>
+              {review.defaultWarning.body}
+            </ReviewWarningBox>
+          ) : null}
+
+          {review && showBundledActions && bundledActions.length > 0 && (
+            <details
+              open={shouldAutoOpenBundledActions}
+              data-testid="approval-bundled-actions"
+              className="group w-full min-w-0 max-w-full rounded-2xl border border-caution/35 bg-well text-xs"
+            >
+              <summary
+                className={`flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden ${
+                  compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
+                }`}
+              >
+                <span>Bundled actions ({bundledActions.length})</span>
+                <ChevronDown
+                  className="h-3.5 w-3.5 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div
+                className={`border-t border-hairline ${
+                  compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
+                }`}
+              >
+                <ul className="space-y-2" data-testid="approval-bundled-actions-list">
+                  {bundledActions.map((item, idx) => (
+                    <li
+                      key={item.id}
+                      data-testid={`approval-bundled-action-${idx}`}
+                      className="rounded-xl border border-hairline bg-card p-2.5"
                     >
-                      <RotateCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{errorBox.retryLabel ?? "Retry check"}</span>
-                    </button>
-                  )}
-                </div>
-              ) : null}
-            </ReviewErrorBox>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span
+                          className={`font-semibold ${
+                            item.isSelfCall ? "text-danger" : "text-ink"
+                          }`}
+                        >
+                          {item.actionLabel}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.balanceImpactLabel && (
+                            <span
+                              className={`font-semibold tabular-nums ${
+                                item.balanceImpactLabel.startsWith("+")
+                                  ? "text-success"
+                                  : "text-ink"
+                              }`}
+                            >
+                              {item.balanceImpactLabel}
+                            </span>
+                          )}
+                          {item.authIndex !== undefined ? (
+                            <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-muted">
+                              Auth #{item.authIndex}
+                            </span>
+                          ) : item.depth > 0 ? (
+                            <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-caution">
+                              Nested call
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      {item.recipientAddress && (
+                        <p className="mt-1 text-caption text-muted">
+                          Recipient:{" "}
+                          <code
+                            className="break-all font-mono text-ink"
+                            title={item.recipientAddress}
+                            translate="no"
+                          >
+                            {truncateStrKey(item.recipientAddress, 6, 5)}
+                          </code>
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
           )}
+
+          {review?.hero && (
+            <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
+              <p className="text-caption font-medium text-muted @sm/wallet:text-xs">
+                {review.hero.label}
+              </p>
+              <p
+                className={
+                  review.hero.valueClassName ??
+                  "mt-0.5 text-lg font-semibold tabular-nums text-ink @sm/wallet:mt-1 @sm/wallet:text-xl"
+                }
+              >
+                {review.hero.value}
+              </p>
+            </div>
+          )}
+
+          <StatusMessage
+            data-testid={statusMessage?.testId}
+            className={
+              statusMessage?.className ??
+              (compact
+                ? "rounded-2xl border border-hairline bg-well p-2.5 text-center text-xs text-muted"
+                : "rounded-2xl border border-hairline bg-well p-3 text-center text-xs text-muted @sm/wallet:p-3.5")
+            }
+          >
+            {review && statusMessage ? statusMessage.text : null}
+          </StatusMessage>
 
           {review && (
             <>
-              {!hasVisibleError &&
-                !review.hideWarningBanner &&
-                (riskWarnings.length > 0 ? (
-                  <RiskBannerList
-                    warnings={riskWarnings}
-                    containerTestId={review.riskBannersContainerTestId ?? "approval-risk-banners"}
-                    itemTestIdPrefix={review.riskBannersItemTestIdPrefix ?? "approval-risk"}
-                    compact={compact}
-                  />
-                ) : review.defaultWarning ? (
-                  <ReviewWarningBox title={review.defaultWarning.title} compact={compact}>
-                    {review.defaultWarning.body}
-                  </ReviewWarningBox>
-                ) : null)}
-
-              {showBundledActions && bundledActions.length > 0 && (
-                <details
-                  open={shouldAutoOpenBundledActions}
-                  data-testid="approval-bundled-actions"
-                  className="group w-full min-w-0 max-w-full rounded-2xl border border-caution/35 bg-well text-xs"
-                >
-                  <summary
-                    className={`flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden ${
-                      compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
-                    }`}
-                  >
-                    <span>Bundled actions ({bundledActions.length})</span>
-                    <ChevronDown
-                      className="h-3.5 w-3.5 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <div
-                    className={`border-t border-hairline ${
-                      compact ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4"
-                    }`}
-                  >
-                    <ul className="space-y-2" data-testid="approval-bundled-actions-list">
-                      {bundledActions.map((item, idx) => (
-                        <li
-                          key={item.id}
-                          data-testid={`approval-bundled-action-${idx}`}
-                          className="rounded-xl border border-hairline bg-card p-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span
-                              className={`font-semibold ${
-                                item.isSelfCall ? "text-danger" : "text-ink"
-                              }`}
-                            >
-                              {item.actionLabel}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {item.balanceImpactLabel && (
-                                <span
-                                  className={`font-semibold tabular-nums ${
-                                    item.balanceImpactLabel.startsWith("+")
-                                      ? "text-success"
-                                      : "text-ink"
-                                  }`}
-                                >
-                                  {item.balanceImpactLabel}
-                                </span>
-                              )}
-                              {item.authIndex !== undefined ? (
-                                <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-muted">
-                                  Auth #{item.authIndex}
-                                </span>
-                              ) : item.depth > 0 ? (
-                                <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-caution">
-                                  Nested call
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                          {item.recipientAddress && (
-                            <p className="mt-1 text-caption text-muted">
-                              Recipient:{" "}
-                              <code
-                                className="break-all font-mono text-ink"
-                                title={item.recipientAddress}
-                                translate="no"
-                              >
-                                {truncateStrKey(item.recipientAddress, 6, 5)}
-                              </code>
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </details>
-              )}
-
-              {review.hero && (
-                <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
-                  <p className="text-caption font-medium text-muted @sm/wallet:text-xs">
-                    {review.hero.label}
-                  </p>
-                  <p
-                    className={
-                      review.hero.valueClassName ??
-                      "mt-0.5 text-lg font-semibold tabular-nums text-ink @sm/wallet:mt-1 @sm/wallet:text-xl"
-                    }
-                  >
-                    {review.hero.value}
-                  </p>
-                </div>
-              )}
-
-              {statusMessage && (
-                <StatusMessage
-                  data-testid={statusMessage.testId}
-                  className={
-                    statusMessage.className ??
-                    (compact
-                      ? "rounded-2xl border border-hairline bg-well p-2.5 text-center text-xs text-muted"
-                      : "rounded-2xl border border-hairline bg-well p-3 text-center text-xs text-muted @sm/wallet:p-3.5")
-                  }
-                >
-                  {statusMessage.text}
-                </StatusMessage>
-              )}
-
               <ReviewSummaryWell
                 compact={compact}
                 header={review.summaryHeader}
@@ -717,14 +710,12 @@ export function ApprovalReviewShell({
         </div>
       ) : null}
 
-      {shouldMountRejectedStatus && (
-        <StatusMessage
-          data-testid={rejectedStatusTestId ?? "approval-terminal-rejected"}
-          className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
-        >
-          {terminalState?.outcome === "rejected" ? terminalState.message : null}
-        </StatusMessage>
-      )}
+      <StatusMessage
+        data-testid={rejectedStatusTestId ?? "approval-terminal-rejected"}
+        className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
+      >
+        {terminalState?.outcome === "rejected" ? terminalState.message : null}
+      </StatusMessage>
 
       {terminalState?.outcome === "approved" && (
         <div

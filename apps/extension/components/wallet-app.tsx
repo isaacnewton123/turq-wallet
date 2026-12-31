@@ -1,6 +1,7 @@
 import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
+import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { PortfolioView } from "@turq/wallet-ui/views/portfolio-view";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
 import { ExtensionShell } from "@/components/extension-shell";
 import {
@@ -60,64 +61,69 @@ function DocumentTitleSync() {
   return null;
 }
 
-function RouteViewFallback() {
+function RouteViewFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
+  useEffect(() => {
+    onLoadingChange(true);
+    return () => {
+      onLoadingChange(false);
+    };
+  }, [onLoadingChange]);
+
   return (
-    <div role="status" className="py-12 text-center text-sm text-muted">
+    <div aria-hidden="true" className="py-12 text-center text-sm text-muted">
       Loading…
     </div>
   );
 }
 
-function ActiveRouteView() {
+export function ActiveRouteView() {
   const { pathname } = useExtensionRouter();
+  const [routeLoading, setRouteLoading] = useState(false);
+  const handleLoadingChange = useCallback((loading: boolean) => {
+    setRouteLoading(loading);
+  }, []);
 
+  let routeView: ReactNode;
   switch (pathname) {
     case "/send":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <SendSignView />
-        </Suspense>
-      );
+      routeView = <SendSignView />;
+      break;
     case "/explore":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <ExploreView />
-        </Suspense>
-      );
+      routeView = <ExploreView />;
+      break;
     case "/agents":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <AgentsView />
-        </Suspense>
-      );
+      routeView = <AgentsView />;
+      break;
     case "/audit":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <AuditView />
-        </Suspense>
-      );
+      routeView = <AuditView />;
+      break;
     case "/settings":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <SettingsView />
-        </Suspense>
-      );
+      routeView = <SettingsView />;
+      break;
     case "/pair":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <AgentPairView />
-        </Suspense>
-      );
+      routeView = <AgentPairView />;
+      break;
     case "/approve":
-      return (
-        <Suspense fallback={<RouteViewFallback />}>
-          <ApproveDetailView />
-        </Suspense>
-      );
+      routeView = <ApproveDetailView />;
+      break;
     case "/":
     default:
-      return <PortfolioView />;
+      routeView = <PortfolioView />;
+      break;
   }
+
+  return (
+    <>
+      <StatusMessage className="sr-only">{routeLoading ? "Loading…" : null}</StatusMessage>
+      {pathname === "/" ? (
+        routeView
+      ) : (
+        <Suspense fallback={<RouteViewFallback onLoadingChange={handleLoadingChange} />}>
+          {routeView}
+        </Suspense>
+      )}
+    </>
+  );
 }
 
 export function WalletApp({ surface }: { surface: ExtensionSurface }) {

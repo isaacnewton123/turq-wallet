@@ -14,6 +14,7 @@ import {
   PlatformAdapterProvider,
   ReviewErrorBox,
   ReviewInlineGateCard,
+  SendSignView,
   StatusMessage,
   WalletShell,
   type ApprovalItemResponse,
@@ -79,6 +80,7 @@ function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {
     approvals: [],
     activity: [],
     refreshWalletState: vi.fn(),
+    refreshHealth: vi.fn(async () => null),
     announceNotice: vi.fn(),
     unlock: vi.fn(),
     ...overrides,
@@ -663,6 +665,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(alertNode.getAttribute("data-testid")).toBe("invalid-auth-preimage-alert");
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Could not read approval request");
+    expect(dom.container.textContent).not.toContain("Verify the requested permission");
 
     const txDeferred = createDeferred<PlatformStellarXdr>();
     const txAdapter = createTestAdapter({ loadStellarXdr: () => txDeferred.promise });
@@ -765,6 +768,60 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(alertNode.textContent).toContain(
       "Signing is disabled until the transaction can be decoded.",
     );
+  });
+
+  it("keeps zero-balance StatusBanner mounted in SendSignView without rendering send-faucet-btn while inactive", async () => {
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams(`asset=${NATIVE_XLM_SAC_TESTNET}`),
+    });
+
+    const renderWithBalance = async (amountStroops: string) => {
+      await act(async () => {
+        root!.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider
+              value={createTestWallet({
+                accountInfo: makeAccountInfo({
+                  balances: [
+                    {
+                      asset: "XLM",
+                      sac_address: NATIVE_XLM_SAC_TESTNET,
+                      amount_stroops: amountStroops,
+                      display: amountStroops === "0" ? "0.0000000" : "100.0000000",
+                    },
+                  ],
+                }),
+              })}
+            >
+              <SendSignView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+    };
+
+    await renderWithBalance("1000000000");
+
+    const statusNodes = findStatusNodes(dom.container);
+    expect(statusNodes).toHaveLength(1);
+    const zeroBalanceNode = statusNodes[0]!;
+    expect(zeroBalanceNode.className).toBe("sr-only");
+    expect(zeroBalanceNode.getAttribute("data-testid")).toBeNull();
+    expect(zeroBalanceNode.textContent).toBe("");
+    expect(zeroBalanceNode.childNodes).toHaveLength(0);
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "send-faucet-btn"),
+    ).toHaveLength(0);
+
+    await renderWithBalance("0");
+
+    expect(findStatusNodes(dom.container)).toEqual([zeroBalanceNode]);
+    expect(zeroBalanceNode.getAttribute("data-testid")).toBe("send-zero-balance-guard");
+    expect(zeroBalanceNode.className).toContain("border-caution/35");
+    expect(zeroBalanceNode.textContent).toContain("Your XLM balance is 0");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "send-faucet-btn"),
+    ).toHaveLength(1);
   });
 
   it("recovers focus via restoreFocusTo (ref, resolver, and main h1 fallback) when an inline button unmounts, without stealing active focus", async () => {
