@@ -11,6 +11,7 @@ import {
   ExploreView,
   PlatformAdapterProvider,
   type PlatformAdapter,
+  type WalletActionsContextValue,
 } from "../../index";
 import { setupFakeDom as installFakeDom, type FakeElement } from "../../testing/dom-shim";
 import {
@@ -86,11 +87,12 @@ function renderWithProviders(
   element: React.ReactNode,
   options?: {
     cAddress?: string;
-    announceNotice?: ReturnType<typeof vi.fn>;
+    announceNotice?: WalletActionsContextValue["announceNotice"];
   },
 ) {
   const cAddress = options?.cAddress ?? MOCK_C_ADDRESS;
-  const announceNotice = options?.announceNotice ?? vi.fn();
+  const announceNotice =
+    options?.announceNotice ?? vi.fn<WalletActionsContextValue["announceNotice"]>();
   return React.createElement(
     PlatformAdapterProvider,
     { adapter },
@@ -121,7 +123,7 @@ function renderWithProviders(
 describe("shared wallet views AbortSignal lifecycle", () => {
   it("aborts listDapps on ExploreView unmount without error notices and surfaces timeouts", async () => {
     const signals: Array<AbortSignal | undefined> = [];
-    const announceNotice = vi.fn();
+    const announceNotice = vi.fn<WalletActionsContextValue["announceNotice"]>();
     const listDapps = vi.fn((_category?: string, signal?: AbortSignal) => {
       signals.push(signal);
       return createAbortAwarePromise<never>(signal).promise;
@@ -165,7 +167,7 @@ describe("shared wallet views AbortSignal lifecycle", () => {
 
   it("aborts listTokens on AgentsView unmount and account switch without error notices", async () => {
     const signals: Array<AbortSignal | undefined> = [];
-    const announceNotice = vi.fn();
+    const announceNotice = vi.fn<WalletActionsContextValue["announceNotice"]>();
     const listTokens = vi.fn((_cAddress: string, _signAdmin: unknown, signal?: AbortSignal) => {
       signals.push(signal);
       return createAbortAwarePromise<never>(signal).promise;
@@ -233,7 +235,7 @@ describe("shared wallet views AbortSignal lifecycle", () => {
 
   it("aborts auditClassicAccount on AuditView unmount and query change without error notices", async () => {
     const signals: Array<AbortSignal | undefined> = [];
-    const announceNotice = vi.fn();
+    const announceNotice = vi.fn<WalletActionsContextValue["announceNotice"]>();
     const auditClassicAccount = vi.fn((_gAddress: string, signal?: AbortSignal) => {
       signals.push(signal);
       return createAbortAwarePromise<never>(signal).promise;
