@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import {
   applyReleaseGovernance,
@@ -13,7 +12,7 @@ import {
   validatePolicy,
 } from "./sync-release-governance.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 const POLICY_PATH = path.join(REPO_ROOT, ".github", "release-governance.json");
 

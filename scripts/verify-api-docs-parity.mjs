@@ -35,9 +35,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
@@ -1168,9 +1167,9 @@ function verify() {
 function isMainModule() {
   if (!process.argv[1]) return false;
   try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename);
   } catch {
-    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+    return path.resolve(process.argv[1]) === import.meta.filename;
   }
 }
 

@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import {
   type PopoverRectLike,
 } from "../popover-position";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 
 function createFakePopoverElement(rect: PopoverRectLike): FallbackPopoverElement & {
   dispatch(type: string, event: Record<string, unknown>): void;
