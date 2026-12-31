@@ -35,22 +35,3 @@ export async function generateQrMatrix(text: string): Promise<QrMatrix> {
     rows,
   };
 }
-
-/** Generates a crisp white-backed SVG QR code string for a wallet address. */
-export async function generateQrSvg(text: string): Promise<string> {
-  const clean = text.trim();
-  if (!clean) {
-    throw new Error("Cannot generate a QR code for an empty value");
-  }
-  const svg = await QRCode.toString(clean, {
-    type: "svg",
-    errorCorrectionLevel: "M",
-    margin: DEFAULT_QR_MARGIN,
-    width: 208,
-    color: {
-      dark: "#070B0E",
-      light: "#FFFFFF",
-    },
-  });
-  return svg.replace(/<svg\b/, '<svg aria-hidden="true"');
-}

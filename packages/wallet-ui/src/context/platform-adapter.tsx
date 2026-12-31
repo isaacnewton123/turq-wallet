@@ -340,7 +340,6 @@ export interface PlatformServicesAdapter {
   };
   qr: {
     generateQrMatrix: (text: string) => Promise<QrMatrix>;
-    generateQrSvg: (text: string) => Promise<string>;
   };
   agentPrompt: {
     buildOneLineAgentPrompt: (webOrigin: string) => string;
@@ -434,10 +433,6 @@ const DEFAULT_QR_SERVICE: PlatformServicesAdapter["qr"] = {
   generateQrMatrix: async (text: string) => {
     const { generateQrMatrix } = await import("@turq/wallet-core/qr");
     return generateQrMatrix(text);
-  },
-  generateQrSvg: async (text: string) => {
-    const { generateQrSvg } = await import("@turq/wallet-core/qr");
-    return generateQrSvg(text);
   },
 };
 

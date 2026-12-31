@@ -94,11 +94,7 @@
   }
 
   .skip-link:focus,
-  .skip-link:focus-visible,
-  html.dark .skip-link:focus,
-  html.dark .skip-link:focus-visible,
-  .dark .skip-link:focus,
-  .dark .skip-link:focus-visible {
+  .skip-link:focus-visible {
     background-color: Canvas;
     color: CanvasText;
     border: 2px solid ButtonBorder;

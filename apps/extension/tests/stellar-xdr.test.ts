@@ -19,7 +19,6 @@ import {
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
-  inspectSorobanTransactionXdr,
   signAndEnforceEnvelope,
 } from "@turq/wallet-core";
 import {
@@ -73,12 +72,17 @@ describe("pure-Uint8Array stellar-xdr helpers", () => {
     expect(env.type).toBe("envelopeTypeTx");
     if (env.type !== "envelopeTypeTx") return;
     expect(env.v1.tx.operations).toHaveLength(1);
-
-    const inspected = inspectSorobanTransactionXdr(baseXdr);
-    expect(inspected.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
-    expect(inspected.method).toBe("transfer");
-    expect(inspected.argCount).toBe(3);
-    expect(inspected.operationType).toBe("invokeHostFunction");
+    const op = env.v1.tx.operations[0];
+    expect(op?.body.type).toBe("invokeHostFunction");
+    if (op?.body.type !== "invokeHostFunction") return;
+    const hostFn = op.body.invokeHostFunctionOp.hostFunction;
+    expect(hostFn.type).toBe("hostFunctionTypeInvokeContract");
+    if (hostFn.type !== "hostFunctionTypeInvokeContract") return;
+    expect(Address.fromScAddress(hostFn.invokeContract.contractAddress).toString()).toBe(
+      NATIVE_XLM_SAC_TESTNET,
+    );
+    expect(hostFn.invokeContract.functionName.toString()).toBe("transfer");
+    expect(hostFn.invokeContract.args).toHaveLength(3);
   });
 
   it("builds unsigned classic migration XDR and CLI command", () => {

@@ -452,5 +452,3 @@ export function createTurqApiClient(getBaseUrl: () => string) {
     },
   };
 }
-
-export type TurqApiClient = ReturnType<typeof createTurqApiClient>;

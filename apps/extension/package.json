@@ -33,14 +33,12 @@
     "@turq/wallet-core": "workspace:*",
     "@turq/wallet-ui": "workspace:*",
     "lucide-react": "^1.93.0",
-    "qrcode": "^1.5.4",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@tailwindcss/vite": "^4.1.4",
-    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",

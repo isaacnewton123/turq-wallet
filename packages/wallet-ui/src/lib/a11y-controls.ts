@@ -2,8 +2,6 @@
 
 import { useCallback, useId, useRef, type KeyboardEvent } from "react";
 
-export type RovingKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
-
 /**
  * Computes the next active index for a horizontal roving-tabindex group
  * (tablist, radiogroup, or toolbar) in response to ArrowLeft, ArrowRight,

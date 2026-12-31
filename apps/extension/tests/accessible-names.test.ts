@@ -3,7 +3,7 @@ import path from "node:path";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import * as stroops from "@turq/wallet-core/stroops";
+import * as stroops from "@turq/wallet-core/stroops-format";
 import {
   AccountMenu,
   AddressPill,
