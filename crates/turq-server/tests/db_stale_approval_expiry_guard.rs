@@ -3,109 +3,60 @@
 //! covering-index `SELECT EXISTS(...)` pre-check so read-only endpoints do not
 //! acquire SQLite's single writer lock when no pending approvals are expired.
 
+mod common;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{TimeDelta, Utc};
+use common::db_fixtures::{
+    explain_bound_query_plan, insert_approval, seed_wallet_and_token, ApprovalRowSeed, TokenSeed,
+    OTHER_WALLET, TEST_WALLET,
+};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode};
-use sqlx::{Connection, Row};
+use sqlx::Connection;
 use turq_server::db::{format_rfc3339, TurqDb};
 use turq_types::{ApprovalStatus, StroopAmount};
 
-const TEST_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
-const OTHER_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TEST_TOKEN: &str = "tok_expiry_guard";
 const OTHER_TOKEN: &str = "tok_expiry_guard_other";
-const XLM_SAC: &str = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const SAMPLE_RECIPIENT: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
-async fn seed_wallet_and_token(db: &TurqDb, c_address: &str, token_id: &str) {
-    db.upsert_wallet(c_address, "aa".repeat(1952).as_str())
-        .await
-        .expect("upsert wallet");
-
-    let now = Utc::now();
-    let created_at = format_rfc3339(now);
-    let expires_at = format_rfc3339(now + TimeDelta::days(30));
-
-    sqlx::query(
-        "INSERT INTO scoped_tokens (
-            token_id, c_address, label, token_hash, scopes_json,
-            per_tx_limit_stroop, daily_limit_stroop, allowed_recipients,
-            allowed_contracts, expires_at, revoked_at, created_at
-         ) VALUES (?, ?, ?, ?, '[\"propose:transfer\",\"read:policy\",\"read:activity\"]',
-                   '1000000000000', '10000000000000',
-                   '[]', '[]', ?, NULL, ?)",
-    )
-    .bind(token_id)
-    .bind(c_address)
-    .bind(format!("Token {token_id}"))
-    .bind(format!("hash_{token_id}"))
-    .bind(&expires_at)
-    .bind(&created_at)
-    .execute(db.pool())
-    .await
-    .expect("insert scoped_token");
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn insert_approval(
-    db: &TurqDb,
-    approval_id: &str,
-    c_address: &str,
-    token_id: &str,
-    status: &str,
-    amount_stroops: &str,
-    expires_at: &str,
-    created_at: &str,
-) {
-    sqlx::query(
-        "INSERT INTO approval_requests (
-            approval_id, c_address, token_id, kind, status, asset_or_contract,
-            method, recipient, amount_stroops, args_json, unsigned_xdr,
-            risk_flags_json, summary, tx_hash, error_message,
-            expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, 'transfer', ?, ?, 'transfer', ?, ?, '{}', 'AAAA', '[]',
-                   'test approval', NULL, NULL, ?, ?, ?)",
-    )
-    .bind(approval_id)
-    .bind(c_address)
-    .bind(token_id)
-    .bind(status)
-    .bind(XLM_SAC)
-    .bind(SAMPLE_RECIPIENT)
-    .bind(amount_stroops)
-    .bind(expires_at)
-    .bind(created_at)
-    .bind(created_at)
-    .execute(db.pool())
-    .await
-    .expect("insert approval_request");
+fn expiry_token_seed<'a>(c_address: &'a str, token_id: &'a str) -> TokenSeed<'a> {
+    TokenSeed {
+        scopes_json: r#"["propose:transfer","read:policy","read:activity"]"#,
+        per_tx_limit_stroop: "1000000000000",
+        daily_limit_stroop: "10000000000000",
+        ..TokenSeed::new(c_address, token_id)
+    }
 }
 
 #[tokio::test]
 async fn explain_query_plan_stale_approval_exists_uses_covering_index() {
     let db = TurqDb::connect(":memory:").await.expect("connect");
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
+    seed_wallet_and_token(&db, &expiry_token_seed(TEST_WALLET, TEST_TOKEN)).await;
 
     let now = Utc::now();
     let created_at = format_rfc3339(now);
     let future_exp = format_rfc3339(now + TimeDelta::hours(1));
 
     for i in 0..50 {
+        let approval_id = format!("apr_plan_{i:03}");
         insert_approval(
-            &db,
-            &format!("apr_plan_{i:03}"),
-            TEST_WALLET,
-            TEST_TOKEN,
-            if i % 5 == 0 {
-                "PENDING_APPROVAL"
-            } else {
-                "APPROVED_SETTLED"
+            db.pool(),
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: TEST_TOKEN,
+                status: if i % 5 == 0 {
+                    "PENDING_APPROVAL"
+                } else {
+                    "APPROVED_SETTLED"
+                },
+                amount_stroops: "1000",
+                expires_at: &future_exp,
+                created_at: &created_at,
+                ..Default::default()
             },
-            "1000",
-            &future_exp,
-            &created_at,
         )
         .await;
     }
@@ -115,27 +66,23 @@ async fn explain_query_plan_stale_approval_exists_uses_covering_index() {
         .await
         .expect("analyze");
 
-    let rows = sqlx::query(
-        "EXPLAIN QUERY PLAN
-         SELECT EXISTS(
-             SELECT 1
-             FROM approval_requests
-             WHERE c_address = ?
-               AND status = 'PENDING_APPROVAL'
-               AND expires_at <= ?
-         )",
+    let plan = explain_bound_query_plan(
+        &db,
+        sqlx::query(
+            "EXPLAIN QUERY PLAN
+             SELECT EXISTS(
+                 SELECT 1
+                 FROM approval_requests
+                 WHERE c_address = ?
+                   AND status = 'PENDING_APPROVAL'
+                   AND expires_at <= ?
+             )",
+        )
+        .bind(TEST_WALLET)
+        .bind(&created_at),
     )
-    .bind(TEST_WALLET)
-    .bind(&created_at)
-    .fetch_all(db.pool())
     .await
-    .expect("EXPLAIN QUERY PLAN");
-
-    let plan = rows
-        .into_iter()
-        .map(|row| row.try_get::<String, _>("detail").expect("detail column"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    .join("\n");
 
     assert!(
         plan.contains("COVERING INDEX idx_approvals_wallet_pending_expires"),
@@ -159,8 +106,8 @@ async fn read_paths_succeed_without_write_lock_when_no_approvals_are_expired() {
         .await
         .expect("connect");
 
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
-    seed_wallet_and_token(&db, OTHER_WALLET, OTHER_TOKEN).await;
+    seed_wallet_and_token(&db, &expiry_token_seed(TEST_WALLET, TEST_TOKEN)).await;
+    seed_wallet_and_token(&db, &expiry_token_seed(OTHER_WALLET, OTHER_TOKEN)).await;
 
     let now = Utc::now();
     let created_at = format_rfc3339(now - TimeDelta::minutes(5));
@@ -169,37 +116,46 @@ async fn read_paths_succeed_without_write_lock_when_no_approvals_are_expired() {
 
     // TEST_WALLET has settled, already-expired, and unexpired pending approvals (none expired-pending).
     insert_approval(
-        &db,
-        "apr_settled",
-        TEST_WALLET,
-        TEST_TOKEN,
-        "APPROVED_SETTLED",
-        "100000",
-        &past_exp,
-        &created_at,
+        db.pool(),
+        &ApprovalRowSeed {
+            approval_id: "apr_settled",
+            c_address: TEST_WALLET,
+            token_id: TEST_TOKEN,
+            status: "APPROVED_SETTLED",
+            amount_stroops: "100000",
+            expires_at: &past_exp,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
     insert_approval(
-        &db,
-        "apr_unexpired_pending",
-        TEST_WALLET,
-        TEST_TOKEN,
-        "PENDING_APPROVAL",
-        "250000",
-        &future_exp,
-        &created_at,
+        db.pool(),
+        &ApprovalRowSeed {
+            approval_id: "apr_unexpired_pending",
+            c_address: TEST_WALLET,
+            token_id: TEST_TOKEN,
+            status: "PENDING_APPROVAL",
+            amount_stroops: "250000",
+            expires_at: &future_exp,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
     // OTHER_WALLET has an expired pending approval; reads for TEST_WALLET must ignore it.
     insert_approval(
-        &db,
-        "apr_other_expired_pending",
-        OTHER_WALLET,
-        OTHER_TOKEN,
-        "PENDING_APPROVAL",
-        "500000",
-        &past_exp,
-        &created_at,
+        db.pool(),
+        &ApprovalRowSeed {
+            approval_id: "apr_other_expired_pending",
+            c_address: OTHER_WALLET,
+            token_id: OTHER_TOKEN,
+            status: "PENDING_APPROVAL",
+            amount_stroops: "500000",
+            expires_at: &past_exp,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
 
@@ -272,7 +228,7 @@ async fn expired_pending_approval_transitions_to_expired_and_frees_rolling_24h_b
         .await
         .expect("connect");
 
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
+    seed_wallet_and_token(&db, &expiry_token_seed(TEST_WALLET, TEST_TOKEN)).await;
 
     let now = Utc::now();
     let created_at = format_rfc3339(now - TimeDelta::minutes(10));
@@ -280,25 +236,31 @@ async fn expired_pending_approval_transitions_to_expired_and_frees_rolling_24h_b
     let future_exp = format_rfc3339(now + TimeDelta::hours(1));
 
     insert_approval(
-        &db,
-        "apr_stale_pending",
-        TEST_WALLET,
-        TEST_TOKEN,
-        "PENDING_APPROVAL",
-        "700000",
-        &expired_at,
-        &created_at,
+        db.pool(),
+        &ApprovalRowSeed {
+            approval_id: "apr_stale_pending",
+            c_address: TEST_WALLET,
+            token_id: TEST_TOKEN,
+            status: "PENDING_APPROVAL",
+            amount_stroops: "700000",
+            expires_at: &expired_at,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
     insert_approval(
-        &db,
-        "apr_active_pending",
-        TEST_WALLET,
-        TEST_TOKEN,
-        "PENDING_APPROVAL",
-        "300000",
-        &future_exp,
-        &created_at,
+        db.pool(),
+        &ApprovalRowSeed {
+            approval_id: "apr_active_pending",
+            c_address: TEST_WALLET,
+            token_id: TEST_TOKEN,
+            status: "PENDING_APPROVAL",
+            amount_stroops: "300000",
+            expires_at: &future_exp,
+            created_at: &created_at,
+            ..Default::default()
+        },
     )
     .await;
 
@@ -388,25 +350,29 @@ async fn concurrent_dashboard_reads_reduce_contention_latency_vs_unconditional_u
             .expect("connect"),
     );
 
-    seed_wallet_and_token(&db, TEST_WALLET, TEST_TOKEN).await;
+    seed_wallet_and_token(&db, &expiry_token_seed(TEST_WALLET, TEST_TOKEN)).await;
 
     let now = Utc::now();
     let future_exp = format_rfc3339(now + TimeDelta::hours(6));
     for i in 0..20i64 {
         let ts = format_rfc3339(now - TimeDelta::seconds(30 - i));
+        let approval_id = format!("apr_bench_{i:02}");
         insert_approval(
-            &db,
-            &format!("apr_bench_{i:02}"),
-            TEST_WALLET,
-            TEST_TOKEN,
-            if i == 19 {
-                "PENDING_APPROVAL"
-            } else {
-                "APPROVED_SETTLED"
+            db.pool(),
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: TEST_TOKEN,
+                status: if i == 19 {
+                    "PENDING_APPROVAL"
+                } else {
+                    "APPROVED_SETTLED"
+                },
+                amount_stroops: "10000",
+                expires_at: &future_exp,
+                created_at: &ts,
+                ..Default::default()
             },
-            "10000",
-            &future_exp,
-            &ts,
         )
         .await;
     }

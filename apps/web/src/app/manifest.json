@@ -1,7 +1,23 @@
 {
+  "id": "/",
   "name": "Turq Wallet",
   "short_name": "Turq",
+  "description": "Self-custodial Stellar smart wallet using FIPS 204 ML-DSA-65 on Protocol 30 (CAP-0087), with classic account audits and scoped AI assistant approvals.",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
+    {
+      "src": "/web-app-manifest-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/web-app-manifest-192x192.png",
       "sizes": "192x192",
