@@ -1877,7 +1877,7 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
     };
 
     // 1. First call: 80M recorded auth (with 0 estimated_value_stroops) succeeds and consumes 80M.
-    // Expected policy loads: 1 preliminary (pre-simulation) + 1 under wallet_lock = 2 total.
+    // Expected policy loads: 0 preflight (in-memory) + 1 under wallet_lock = 1 total.
     let loads_before_1 = harness.state.db.policy_load_count();
     let prop1 = harness
         .state
@@ -1886,8 +1886,8 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
         .expect("first 80M contract call should succeed");
     let loads_delta_1 = harness.state.db.policy_load_count() - loads_before_1;
     assert_eq!(
-        loads_delta_1, 2,
-        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_1}"
+        loads_delta_1, 1,
+        "expected 1 locked policy load for propose_contract_call_action, got {loads_delta_1}"
     );
     let rec1 = harness
         .state
@@ -1908,8 +1908,8 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
     assert_eq!(err2.0, McpErrorCode::PolicyLimitExceeded);
     let loads_delta_2 = harness.state.db.policy_load_count() - loads_before_2;
     assert_eq!(
-        loads_delta_2, 2,
-        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_2}"
+        loads_delta_2, 1,
+        "expected 1 locked policy load for rejected propose_contract_call_action, got {loads_delta_2}"
     );
 
     // 3. Third call: 70M recorded auth brings rolling 24h total to exact 150M daily limit -> succeeds.
@@ -1921,8 +1921,8 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
         .expect("70M contract call reaching exact 150M daily limit should succeed");
     let loads_delta_3 = harness.state.db.policy_load_count() - loads_before_3;
     assert_eq!(
-        loads_delta_3, 2,
-        "expected 1 preliminary + 1 locked policy load (2 total), got {loads_delta_3}"
+        loads_delta_3, 1,
+        "expected 1 locked policy load for propose_contract_call_action, got {loads_delta_3}"
     );
     let rec3 = harness
         .state
