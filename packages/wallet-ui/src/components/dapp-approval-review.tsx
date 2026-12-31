@@ -81,7 +81,6 @@ export interface DappApprovalReviewProps {
   terminalState?: ApprovalTerminalState | null;
   rejectedStatusTestId?: string;
   beforeReview?: React.ReactNode;
-  afterReview?: React.ReactNode;
 }
 
 export function getDappReviewCopy(
@@ -102,7 +101,7 @@ export function getDappReviewCopy(
     case "turq:sign_auth_entry":
       return {
         headerLabel: "Authorization Request",
-        title: "Approve app action",
+        title: `Approve action for ${appLabel}`,
         subtitle: `${requestingOrigin} wants your approval to run an action with your wallet`,
         warningTitle: "Verify the requested permission",
         warningBody: "Approving lets this app complete the requested action using your wallet.",
@@ -350,7 +349,6 @@ export function DappApprovalReview({
   terminalState = null,
   rejectedStatusTestId,
   beforeReview,
-  afterReview,
 }: DappApprovalReviewProps) {
   const copy = getDappReviewCopy(request, requestingOrigin);
   const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
@@ -399,7 +397,6 @@ export function DappApprovalReview({
       terminalState={terminalState}
       rejectedStatusTestId={rejectedStatusTestId}
       beforeReview={beforeReview}
-      afterReview={afterReview}
       actions={
         request && showFooter
           ? {

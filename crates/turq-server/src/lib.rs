@@ -23,3 +23,9 @@ pub mod xdr_guard;
 pub use config::ServerConfig;
 pub use routes::build_router;
 pub use state::AppState;
+
+pub(crate) fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

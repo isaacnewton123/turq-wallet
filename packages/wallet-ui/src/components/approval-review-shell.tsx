@@ -5,7 +5,7 @@ import { friendlyRiskMeta, truncateStrKey } from "@turq/wallet-core/stroops-form
 import { CheckCircle2, ChevronDown, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
-import type { RiskFlag } from "../types";
+import type { ApprovalKind, RiskFlag } from "../types";
 import { fluidButtonClassName } from "./fluid-button";
 import { FullReviewScaffold } from "./full-approval-screen";
 import {
@@ -26,6 +26,29 @@ import { TechDetails } from "./tech-details";
 
 const defaultFormatError = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
+
+/** Resolves a human-readable AI assistant label from server metadata, falling back cleanly to a truncated token ID. */
+export function resolveAssistantRequesterLabel(
+  tokenLabel: string | null | undefined,
+  tokenId: string,
+  fallbackLabel?: string | null,
+): string {
+  const direct = tokenLabel?.trim();
+  if (direct) return direct;
+  const fallback = fallbackLabel?.trim();
+  if (fallback) return fallback;
+  return truncateStrKey(tokenId, 10, 4);
+}
+
+/** Returns true when an approval is a contract_call with a zero stroop amount (no direct token transfer). */
+export function isZeroValueContractCall(kind: ApprovalKind, amountStroops: string): boolean {
+  if (kind !== "contract_call") return false;
+  try {
+    return BigInt(amountStroops.trim() || "0") === 0n;
+  } catch {
+    return false;
+  }
+}
 
 export interface ApprovalSimulationState<T> {
   loading: boolean;

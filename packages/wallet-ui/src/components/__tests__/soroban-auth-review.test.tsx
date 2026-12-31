@@ -16,7 +16,6 @@ import {
 } from "@turq/wallet-core";
 import {
   SorobanAuthReviewRows,
-  SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,
@@ -26,6 +25,7 @@ import {
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
 } from "../../index";
+import { RiskBannerList } from "../soroban-auth-review";
 import { findElement, findElements, setupFakeDom } from "../../testing/dom-shim";
 
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -88,7 +88,11 @@ describe("Soroban auth review components", () => {
 
     const html = renderToStaticMarkup(
       <div>
-        <SorobanAuthRiskBanners inspected={parsed.data} />
+        <RiskBannerList
+          warnings={parsed.data.risks.warnings}
+          containerTestId="soroban-auth-risk-banners"
+          itemTestIdPrefix="soroban-auth-risk"
+        />
         <SorobanAuthReviewRows inspected={parsed.data} walletCAddress={WALLET_C} />
         <UnverifiedAppSummaryNote summary="Claim 100 XLM reward" />
       </div>,
@@ -121,7 +125,11 @@ describe("Soroban auth review components", () => {
 
       const html = renderToStaticMarkup(
         <div>
-          <SorobanAuthRiskBanners inspected={parsed.data} />
+          <RiskBannerList
+            warnings={parsed.data.risks.warnings}
+            containerTestId="soroban-auth-risk-banners"
+            itemTestIdPrefix="soroban-auth-risk"
+          />
           <SorobanAuthReviewRows inspected={parsed.data} walletCAddress={WALLET_C} />
           <UnverifiedAppSummaryNote summary="Harmless login check" />
         </div>,
@@ -147,7 +155,11 @@ describe("Soroban auth review components", () => {
 
     const html = renderToStaticMarkup(
       <div>
-        <SorobanAuthRiskBanners inspected={parsed.data} />
+        <RiskBannerList
+          warnings={parsed.data.risks.warnings}
+          containerTestId="soroban-auth-risk-banners"
+          itemTestIdPrefix="soroban-auth-risk"
+        />
         <SorobanAuthReviewRows inspected={parsed.data} walletCAddress={WALLET_C} />
       </div>,
     );

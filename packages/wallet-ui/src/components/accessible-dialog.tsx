@@ -9,6 +9,7 @@ export interface AccessibleDialogProps {
   children: ReactNode;
   onClose: () => void;
   modal?: boolean;
+  dismissible?: boolean;
   labelledBy?: string;
   describedBy?: string;
   ariaLabel?: string;
@@ -22,6 +23,7 @@ export function AccessibleDialog({
   children,
   onClose,
   modal = true,
+  dismissible = true,
   labelledBy,
   describedBy,
   ariaLabel,
@@ -35,12 +37,15 @@ export function AccessibleDialog({
   useDialogFocus({
     dialogRef,
     modal,
+    dismissible,
     onClose,
     initialFocusRef,
     focusKey,
   });
 
-  const modalAttrs = modal ? ({ closedby: "any" } as Record<string, string>) : {};
+  const modalAttrs = modal
+    ? ({ closedby: dismissible ? "any" : "none" } as Record<string, string>)
+    : {};
 
   return (
     <dialog

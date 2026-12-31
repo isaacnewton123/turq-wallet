@@ -1,0 +1,440 @@
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  KeyRotationModal,
+  OnboardingStudio,
+  PlatformAdapterProvider,
+  RecoveryPhraseModal,
+  type PlatformAdapter,
+  type PlatformCryptoWorker,
+} from "../../index";
+import {
+  FakeElement,
+  FakeEvent,
+  findElement,
+  findElements,
+  setInputValue,
+  setupFakeDom,
+  type FakeDomEnv,
+  type FakeNode,
+} from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
+import { RecoveryPhraseGrid } from "../recovery-phrase-grid";
+
+const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const VALID_24_WORDS =
+  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+const REPLACEMENT_24_WORDS =
+  "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title";
+const PADDED_24_WORDS = `  \n  ${VALID_24_WORDS.replaceAll(" ", "   ")}\t\n  `;
+const NEW_PK_HEX = "ab".repeat(1952);
+const NEW_PK_SHA256_HEX = "cd".repeat(32);
+
+const COPY_ERROR_MESSAGE =
+  "Could not copy recovery phrase. Write down or select the words manually.";
+
+const MOCK_TX_RESPONSE = {
+  tx_hash: "tx-hash-123",
+  status: "SUCCESS",
+  ledger: 12345,
+  fee_stroops: 100,
+  stellar_lab_url: "https://lab.stellar.org/tx/tx-hash-123",
+};
+
+function makeAdapter(cryptoWorkerOverrides?: Partial<PlatformCryptoWorker>): PlatformAdapter {
+  return createMockPlatformAdapter({
+    services: {
+      cryptoWorker: {
+        generateMnemonic: vi.fn(async () => REPLACEMENT_24_WORDS),
+        validateMnemonic: vi.fn(async () => true),
+        previewIdentity: vi.fn(async () => ({
+          c_address: WALLET_C,
+          public_key_hex: NEW_PK_HEX,
+          public_key_sha256_hex: NEW_PK_SHA256_HEX,
+          deploy_salt_hex: "00".repeat(32),
+        })),
+        exportMnemonic: vi.fn(async () => VALID_24_WORDS),
+        ...cryptoWorkerOverrides,
+      },
+    },
+  });
+}
+
+function setCheckboxChecked(input: FakeElement, checked: boolean) {
+  input.checked = checked;
+  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+  if (!reactPropsKey) throw new Error("Missing React props on FakeElement");
+  const onChange = (
+    input as unknown as Record<string, { onChange?: (e: { target: { checked: boolean } }) => void }>
+  )[reactPropsKey]?.onChange;
+  onChange?.({ target: { checked } });
+}
+
+function findParentForm(el: FakeNode | null): FakeElement | null {
+  let cur: FakeNode | null = el;
+  while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
+    cur = cur.parentNode;
+  }
+  return cur instanceof FakeElement ? cur : null;
+}
+
+function findCopyStatusRegion(rootEl: FakeElement): FakeElement | null {
+  return findElement(
+    rootEl,
+    (el) =>
+      el.tagName === "SPAN" &&
+      el.getAttribute("role") === "status" &&
+      el.getAttribute("aria-live") === "polite" &&
+      el.getAttribute("aria-atomic") === "true",
+  );
+}
+
+describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
+  let dom: FakeDomEnv;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    dom = setupFakeDom();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    dom.cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  async function assertCopySuccessAndFailure(params: {
+    buttonLabel: string;
+    expectedCopiedNotice: string;
+    expectedCopiedText: string;
+    announceNotice: ReturnType<typeof vi.fn>;
+    writeText: ReturnType<typeof vi.fn>;
+  }) {
+    const copyButton = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes(params.buttonLabel),
+    );
+    expect(copyButton).not.toBeNull();
+
+    const liveStatus = findCopyStatusRegion(dom.container);
+    expect(liveStatus).not.toBeNull();
+    expect(liveStatus?.textContent).toBe("");
+
+    // First click succeeds
+    await act(async () => {
+      copyButton!.click();
+      await Promise.resolve();
+    });
+
+    expect(params.writeText).toHaveBeenCalledWith(params.expectedCopiedText);
+    expect(copyButton!.getAttribute("data-copy-status")).toBe("copied");
+    expect(copyButton!.textContent).toContain("Copied");
+    expect(liveStatus!.textContent.trim()).toBe(params.expectedCopiedNotice);
+    expect(params.announceNotice).toHaveBeenCalledWith("success", params.expectedCopiedNotice, {
+      durationMs: 2400,
+    });
+
+    // Second click fails
+    await act(async () => {
+      copyButton!.click();
+      await Promise.resolve();
+    });
+
+    expect(copyButton!.getAttribute("data-copy-status")).toBe("error");
+    expect(copyButton!.textContent).toContain("Copy failed");
+    expect(copyButton!.className).toContain("text-danger");
+    expect(liveStatus!.textContent.trim()).toBe(COPY_ERROR_MESSAGE);
+    expect(params.announceNotice).toHaveBeenLastCalledWith("error", COPY_ERROR_MESSAGE);
+  }
+
+  it("normalizes whitespace, supports viewport and container responsive modes, and handles loading state", async () => {
+    root = createRoot(dom.container as unknown as Element);
+
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseGrid
+          mnemonic={PADDED_24_WORDS}
+          testId="custom-grid"
+          responsiveMode="container"
+        />,
+      );
+    });
+
+    const containerGrid = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "custom-grid",
+    );
+    expect(containerGrid?.tagName).toBe("OL");
+    expect(containerGrid?.className).toContain("@xs/wallet:grid-cols-3");
+    expect(containerGrid?.className).toContain("@md/wallet:grid-cols-4");
+
+    const items = findElements(containerGrid!, (el) => el.tagName === "LI");
+    expect(items.length).toBe(24);
+    expect(items[0]?.getAttribute("translate")).toBe("no");
+    expect(items[0]?.className).toContain("@sm/wallet:px-2.5");
+    expect(items[0]?.textContent).toContain("1.");
+    expect(items[0]?.textContent).toContain("abandon");
+    expect(items[23]?.textContent).toContain("24.");
+    expect(items[23]?.textContent).toContain("art");
+
+    const indexSpan = findElement(items[0]!, (el) => el.tagName === "SPAN");
+    expect(indexSpan?.getAttribute("aria-hidden")).toBe("true");
+    expect(indexSpan?.className).toContain("@sm/wallet:text-caption");
+
+    // Empty / whitespace-only mnemonic renders 0 items
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseGrid mnemonic={"   \n\t  "} testId="empty-grid" responsiveMode="viewport" />,
+      );
+    });
+    const viewportGrid = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "empty-grid",
+    );
+    expect(viewportGrid?.className).toContain("sm:grid-cols-3");
+    expect(viewportGrid?.className).toContain("md:grid-cols-4");
+    expect(findElements(viewportGrid!, (el) => el.tagName === "LI").length).toBe(0);
+
+    // Loading state replaces grid with message while keeping action slots
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseGrid
+          mnemonic=""
+          testId="loading-grid"
+          loading={true}
+          loadingMessage="Generating words…"
+          leadingActions={<span data-testid="lead-slot">Lead</span>}
+          trailingActions={<button type="button">New phrase</button>}
+        />,
+      );
+    });
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "loading-grid"),
+    ).toBeNull();
+    expect(dom.container.textContent).toContain("Generating words…");
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "lead-slot"),
+    ).not.toBeNull();
+    expect(dom.container.textContent).toContain("New phrase");
+  });
+
+  it("wires clipboard error handling and liveStatus in RecoveryPhraseModal", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const announceNotice = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseModal
+          mnemonic={VALID_24_WORDS}
+          onClose={vi.fn()}
+          announceNotice={announceNotice}
+          autoHideSeconds={60}
+        />,
+      );
+    });
+
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "recovery-phrase-grid"),
+    ).not.toBeNull();
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+      ),
+    ).not.toBeNull();
+
+    await assertCopySuccessAndFailure({
+      buttonLabel: "Copy phrase",
+      expectedCopiedNotice: "Recovery phrase copied.",
+      expectedCopiedText: VALID_24_WORDS,
+      announceNotice,
+      writeText,
+    });
+  });
+
+  it("wires clipboard error handling and liveStatus in KeyRotationModal guided rotation branch", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const announceNotice = vi.fn();
+    const adapter = makeAdapter();
+    const wallet = createWalletTestSlices({ announceNotice });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <KeyRotationModal open={true} onClose={vi.fn()} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "guided-rotation-mnemonic-grid",
+      ),
+    ).not.toBeNull();
+
+    await assertCopySuccessAndFailure({
+      buttonLabel: "Copy phrase",
+      expectedCopiedNotice: "Replacement recovery phrase copied.",
+      expectedCopiedText: REPLACEMENT_24_WORDS,
+      announceNotice,
+      writeText,
+    });
+  });
+
+  it("wires clipboard error handling and liveStatus in KeyRotationModal rekey partial-failure branch", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const announceNotice = vi.fn();
+    const adapter = makeAdapter();
+    const requestTxApproval = vi.fn(async () => MOCK_TX_RESPONSE);
+    const rekeyVault = vi.fn().mockRejectedValueOnce(new Error("IndexedDB quota exceeded"));
+    const wallet = createWalletTestSlices({
+      announceNotice,
+      requestTxApproval,
+      rekeyVault,
+    });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <KeyRotationModal open={true} onClose={vi.fn()} />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const ackCheckbox = findElement(dom.container, (el) => el.id === "rotate-guided-ack");
+    const form = findParentForm(ackCheckbox);
+    await act(async () => {
+      setCheckboxChecked(ackCheckbox!, true);
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await vi.waitFor(() => {
+        expect(rekeyVault).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "rekey-recovery-mnemonic-grid",
+      ),
+    ).not.toBeNull();
+
+    await assertCopySuccessAndFailure({
+      buttonLabel: "Copy new phrase",
+      expectedCopiedNotice: "Replacement recovery phrase copied.",
+      expectedCopiedText: REPLACEMENT_24_WORDS,
+      announceNotice,
+      writeText,
+    });
+  });
+
+  it("normalizes words and wires clipboard error handling and liveStatus in OnboardingStudio", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const announceNotice = vi.fn();
+    const adapter = makeAdapter({
+      generateMnemonic: vi.fn(async () => PADDED_24_WORDS),
+    });
+    const wallet: WalletTestSlices = createWalletTestSlices({
+      status: "no_vault",
+      identity: null,
+      announceNotice,
+    });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <OnboardingStudio />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Step 1 -> Step 2 (Create)
+    const createBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "onboard-create-btn",
+    );
+    await act(async () => {
+      createBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    // Step 2 -> Step 3 (Password)
+    const pwInput = findElement(dom.container, (el) => el.id === "onboard-password");
+    const confirmInput = findElement(dom.container, (el) => el.id === "onboard-password-confirm");
+    const pwForm = findParentForm(pwInput);
+    act(() => {
+      setInputValue(pwInput!, "strongpass123");
+      setInputValue(confirmInput!, "strongpass123");
+    });
+    await act(async () => {
+      pwForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const grid = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "mnemonic-grid",
+    );
+    expect(grid).not.toBeNull();
+    expect(grid?.className).toContain("@xs/wallet:grid-cols-3");
+    expect(grid?.className).toContain("@md/wallet:grid-cols-4");
+    const wordItems = findElements(grid!, (el) => el.tagName === "LI");
+    expect(wordItems).toHaveLength(24);
+    expect(wordItems[0]?.textContent).toContain("abandon");
+    expect(wordItems[23]?.textContent).toContain("art");
+
+    await assertCopySuccessAndFailure({
+      buttonLabel: "Copy phrase",
+      expectedCopiedNotice: "Recovery phrase copied.",
+      expectedCopiedText: PADDED_24_WORDS,
+      announceNotice,
+      writeText,
+    });
+  });
+});

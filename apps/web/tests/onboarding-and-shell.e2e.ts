@@ -61,10 +61,14 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       () => window.matchMedia("(prefers-color-scheme: dark)").matches,
     );
     await expect(browser.locator("html")).not.toHaveAttribute("class", /\bdark\b/);
-    await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
+    const activeLogoTestId = osPrefersDark ? "brand-logo-img-dark" : "brand-logo-img-light";
+    const hiddenLogoTestId = osPrefersDark ? "brand-logo-img-light" : "brand-logo-img-dark";
+    await expect(screen.getByTestId(activeLogoTestId)).toBeVisible();
+    await expect(screen.getByTestId(activeLogoTestId)).toHaveAttribute(
       "src",
       osPrefersDark ? /dark-mode-logo\.png/ : /light-mode-logo\.png/,
     );
+    await expect(screen.getByTestId(hiddenLogoTestId)).toBeHidden();
     await expect
       .poll(() =>
         browser.evaluate(() => {
@@ -112,10 +116,14 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await openAccountMenu(screen);
     await screen.getByTestId(`menu-theme-option-${opposite}`).tap();
 
-    await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
+    const oppositeLogoTestId = opposite === "dark" ? "brand-logo-img-dark" : "brand-logo-img-light";
+    const previousLogoTestId = opposite === "dark" ? "brand-logo-img-light" : "brand-logo-img-dark";
+    await expect(screen.getByTestId(oppositeLogoTestId)).toBeVisible();
+    await expect(screen.getByTestId(oppositeLogoTestId)).toHaveAttribute(
       "src",
       opposite === "dark" ? /dark-mode-logo\.png/ : /light-mode-logo\.png/,
     );
+    await expect(screen.getByTestId(previousLogoTestId)).toBeHidden();
     await expect
       .poll(() =>
         browser.evaluate(() => ({
@@ -348,6 +356,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await openAccountMenu(screen);
     await screen.getByTestId("menu-settings-link").tap();
     await screen.getByRole("button", "Remove wallet").tap();
+    await screen.getByLabel("I have my 24-word recovery phrase", { exact: false }).check();
     await screen.getByTestId("confirm-wipe-vault-btn").tap();
 
     await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();

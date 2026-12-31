@@ -174,25 +174,18 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
 
   it("uses @sm/wallet: and lg-to-xl-wallet across review primitives with zero viewport sm: utilities", () => {
     const reviewHtml = renderInSurface(
-      <ReviewCard
-        title="Approve transaction"
-        subtitle="Review details before signing."
-        accountAddress={TEST_C_ADDRESS}
-        onClose={vi.fn()}
-        footer={
-          <ReviewTwoButtonFooter
-            cancelLabel="Cancel"
-            onCancel={vi.fn()}
-            confirmLabel="Approve"
-            onConfirm={vi.fn()}
-          />
-        }
-      >
+      <ReviewCard title="Approve transaction" subtitle="Review details before signing.">
         <ReviewSummaryWell>
           <ReviewRow label="Action" value="transfer" mono />
         </ReviewSummaryWell>
         <ReviewWarningBox title="Heads up">Check recipient address.</ReviewWarningBox>
         <ReviewErrorBox title="Simulation failed">Insufficient balance.</ReviewErrorBox>
+        <ReviewTwoButtonFooter
+          cancelLabel="Cancel"
+          onCancel={vi.fn()}
+          confirmLabel="Approve"
+          onConfirm={vi.fn()}
+        />
       </ReviewCard>,
       "web",
     );
@@ -366,14 +359,23 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
       "utf8",
     );
 
+    const recoveryPhraseGridSource = readFileSync(
+      resolve(REPO_ROOT, "packages/wallet-ui/src/components/recovery-phrase-grid.tsx"),
+      "utf8",
+    );
+
+    expect(recoveryPhraseGridSource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+
     expect(keyRotationSource).toContain("sm:w-[calc(100dvw-2rem)]");
-    expect(keyRotationSource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(keyRotationSource).toContain('responsiveMode="dialog"');
+    expect(keyRotationSource).not.toContain('responsiveMode="viewport"');
     expect(keyRotationSource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
       /(?:^|[\s"'`])(?:sm|md):/,
     );
 
     expect(recoverySource).toContain("sm:w-[calc(100dvw-2rem)]");
-    expect(recoverySource).toContain("@sm/dialog:grid-cols-3 @md/dialog:grid-cols-4");
+    expect(recoverySource).toContain('responsiveMode="dialog"');
+    expect(recoverySource).not.toContain('responsiveMode="viewport"');
     expect(recoverySource.replaceAll("sm:w-[calc(100dvw-2rem)]", "")).not.toMatch(
       /(?:^|[\s"'`])(?:sm|md):/,
     );

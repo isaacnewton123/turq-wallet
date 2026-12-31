@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck, X } from "lucide-react";
+import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
@@ -14,15 +14,9 @@ interface ReviewCardProps {
   title?: string;
   headingLevel?: "h1" | "h2";
   subtitle?: string;
-  accountAddress?: string | null;
-  accountLabel?: string;
   hideHeader?: boolean;
   compact?: boolean;
-  onClose?: () => void;
-  closeDisabled?: boolean;
-  closeLabel?: string;
   maxWidthClass?: string;
-  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -30,18 +24,11 @@ export function ReviewCard({
   title,
   headingLevel = "h1",
   subtitle,
-  accountAddress,
-  accountLabel = "Main Wallet",
   hideHeader = false,
   compact = false,
-  onClose,
-  closeDisabled = false,
-  closeLabel = "Close review dialog",
   maxWidthClass = "max-w-[440px]",
-  footer,
   children,
 }: ReviewCardProps) {
-  const { services } = usePlatformServices();
   const HeadingTag = headingLevel;
   const shouldRenderHeader = !hideHeader;
 
@@ -51,18 +38,6 @@ export function ReviewCard({
         compact ? "p-4" : "p-5 @sm/wallet:p-7"
       }`}
     >
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={closeDisabled}
-          aria-label={closeLabel}
-          className="absolute right-3.5 top-3.5 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40 @sm/wallet:right-4 @sm/wallet:top-4"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
-
       {shouldRenderHeader && (
         <header className="flex flex-col items-center text-center">
           <BrandLogo size={compact ? 28 : 32} showWordmark={false} />
@@ -76,16 +51,6 @@ export function ReviewCard({
               {subtitle}
             </p>
           )}
-
-          {accountAddress && (
-            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption @sm/wallet:mt-3.5 @sm/wallet:px-3.5 @sm/wallet:py-1.5 @sm/wallet:text-xs">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-              <span className="font-medium text-ink">{accountLabel}</span>
-              <span className="font-mono text-muted" translate="no">
-                ({services.stroops.truncateStrKey(accountAddress, 4, 4)})
-              </span>
-            </div>
-          )}
         </header>
       )}
 
@@ -96,12 +61,6 @@ export function ReviewCard({
       >
         {children}
       </div>
-
-      {footer && (
-        <footer className="mt-5 border-t border-hairline pt-4 @sm/wallet:mt-6 @sm/wallet:pt-5">
-          {footer}
-        </footer>
-      )}
     </article>
   );
 }

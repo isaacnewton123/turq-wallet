@@ -153,6 +153,7 @@ export {
   RecoveryPhraseModal,
   type RecoveryPhraseModalProps,
 } from "./components/recovery-phrase-modal";
+export { ResetWalletModal, type ResetWalletModalProps } from "./components/reset-wallet-modal";
 export {
   ReviewCard,
   ReviewErrorBox,
@@ -187,7 +188,6 @@ export {
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   SorobanAuthReviewRows,
-  SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,
