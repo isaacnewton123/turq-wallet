@@ -144,6 +144,7 @@ impl MockTurqMcp {
             xlm_migratable_stroops: StroopAmount(40_000_000),
             assets: vec![],
             recommended_action: "Migrate to Turq Smart Account".to_owned(),
+            recommended_action_plain: "Move your funds into your Turq wallet.".to_owned(),
         }))
     }
 

@@ -414,6 +414,7 @@ components:
         - xlm_migratable_stroops
         - assets
         - recommended_action
+        - recommended_action_plain
       properties:
         g_address:
           type: string
@@ -456,7 +457,7 @@ components:
           type: array
           items:
             type: object
-            required: [code, issuer, sac_address, sac_deployed, balance_stroops, migratable_stroops, flags, trustline_authorized, blocking_reasons]
+            required: [code, issuer, sac_address, sac_deployed, balance_stroops, migratable_stroops, flags, trustline_authorized, blocking_reasons, blocking_reason_details]
             properties:
               code:
                 type: string
@@ -488,8 +489,21 @@ components:
                 type: array
                 items:
                   type: string
+              blocking_reason_details:
+                type: array
+                items:
+                  type: object
+                  required: [code, message]
+                  properties:
+                    code:
+                      type: string
+                    message:
+                      type: string
         recommended_action:
           type: string
+        recommended_action_plain:
+          type: string
+          description: Plain-language summary of the recommended next step for wallet clients.
     DappArgSpec:
       type: object
       required: [name, type]
