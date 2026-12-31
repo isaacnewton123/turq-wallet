@@ -12,7 +12,8 @@
  *    for all direct and transitive `workspace:*` dependencies declared in
  *    `apps/* /package.json` and `packages/* /package.json`.
  * 3. Triggers every dependent CI job (and its conditional upstream `needs` jobs)
- *    for all relative cross-workspace imports found in `apps/* /scripts/**`.
+ *    for all relative cross-workspace and shared `scripts/` imports found in
+ *    `apps/* /scripts/**` and `apps/* /tests/**`.
  * 4. Ensures workspaces exporting generated Rust WASM bindings trigger on `rust`
  *    changes and depend on `rust-build-artifacts`.
  * 5. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
@@ -231,32 +232,36 @@ function discoverCrossWorkspaceScriptImports(workspaces) {
   const edges = [];
   for (const wsDir of workspaces.keys()) {
     if (!wsDir.startsWith("apps/")) continue;
-    const scriptsDir = path.join(REPO_ROOT, wsDir, "scripts");
-    if (!fs.existsSync(scriptsDir)) continue;
-    for (const fileAbs of walkFiles(scriptsDir)) {
-      if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
-      const source = fs.readFileSync(fileAbs, "utf8");
-      for (const specifier of extractRelativeImportSpecifiers(source)) {
-        const targetAbs = resolveImportTarget(fileAbs, specifier);
-        const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
-        const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
-        if (targetWorkspace && targetWorkspace !== wsDir) {
-          edges.push({
-            consumerWorkspace: wsDir,
-            importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-            targetRel,
-            targetWorkspace,
-          });
-          const ext = path.extname(targetRel);
-          if (ext && ext !== ".ts") {
-            const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
-            if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
-              edges.push({
-                consumerWorkspace: wsDir,
-                importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
-                targetRel: dtsRel,
-                targetWorkspace,
-              });
+    for (const subDir of ["scripts", "tests"]) {
+      const scanDir = path.join(REPO_ROOT, wsDir, subDir);
+      if (!fs.existsSync(scanDir)) continue;
+      for (const fileAbs of walkFiles(scanDir)) {
+        if (!SCRIPT_EXTENSIONS.has(path.extname(fileAbs))) continue;
+        const source = fs.readFileSync(fileAbs, "utf8");
+        for (const specifier of extractRelativeImportSpecifiers(source)) {
+          const targetAbs = resolveImportTarget(fileAbs, specifier);
+          const targetRel = toPosix(path.relative(REPO_ROOT, targetAbs));
+          const targetWorkspace = findOwnerWorkspace(targetRel, workspaces);
+          const isExternalWorkspace = Boolean(targetWorkspace && targetWorkspace !== wsDir);
+          const isSharedRootScript = targetRel.startsWith("scripts/");
+          if (isExternalWorkspace || isSharedRootScript) {
+            edges.push({
+              consumerWorkspace: wsDir,
+              importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+              targetRel,
+              targetWorkspace: targetWorkspace ?? "scripts",
+            });
+            const ext = path.extname(targetRel);
+            if (ext && ext !== ".ts") {
+              const dtsRel = `${targetRel.slice(0, -ext.length)}.d.ts`;
+              if (fs.existsSync(path.join(REPO_ROOT, dtsRel))) {
+                edges.push({
+                  consumerWorkspace: wsDir,
+                  importerRel: toPosix(path.relative(REPO_ROOT, fileAbs)),
+                  targetRel: dtsRel,
+                  targetWorkspace: targetWorkspace ?? "scripts",
+                });
+              }
             }
           }
         }
@@ -426,7 +431,7 @@ function parseYamlScalar(rawValue) {
   return unquoted || null;
 }
 
-function extractRustCacheSharedKey(jobLines) {
+function extractRustCacheSharedKeyFromSteps(jobLines) {
   let stepsStart = -1;
   let stepsIndent = -1;
   for (let i = 0; i < jobLines.length; i += 1) {
@@ -438,7 +443,7 @@ function extractRustCacheSharedKey(jobLines) {
     }
   }
   if (stepsStart === -1) {
-    return null;
+    return { found: false, sharedKey: null };
   }
 
   const steps = [];
@@ -515,8 +520,154 @@ function extractRustCacheSharedKey(jobLines) {
     }
 
     if (isRustCacheStep) {
-      return sharedKey;
+      return { found: true, sharedKey };
     }
+  }
+
+  return { found: false, sharedKey: null };
+}
+
+function extractReusableWorkflowCall(jobLines) {
+  let usesPath = null;
+  const withInputs = new Map();
+
+  for (let i = 0; i < jobLines.length; i += 1) {
+    const line = jobLines[i];
+    const usesMatch = line.match(/^ {4}uses:\s*(.+)$/);
+    if (usesMatch) {
+      const parsed = parseYamlScalar(usesMatch[1]);
+      if (parsed && parsed.startsWith("./")) {
+        usesPath = parsed;
+      }
+      continue;
+    }
+
+    if (/^ {4}with:\s*(?:#.*)?$/.test(line)) {
+      for (let j = i + 1; j < jobLines.length; j += 1) {
+        const withLine = jobLines[j];
+        const trimmed = withLine.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const withIndent = withLine.length - withLine.trimStart().length;
+        if (withIndent <= 4) {
+          break;
+        }
+        const inputMatch = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+        if (inputMatch) {
+          const parsed = parseYamlScalar(inputMatch[2]);
+          withInputs.set(inputMatch[1], parsed && parsed.length > 0 ? parsed : null);
+        }
+      }
+    }
+  }
+
+  return usesPath ? { usesPath, withInputs } : null;
+}
+
+function extractWorkflowCallInputDefaults(workflowContent) {
+  const defaults = new Map();
+  const lines = workflowContent.split(/\r?\n/);
+
+  const onStart = lines.findIndex((line) => /^(?:on|"on"|'on'):\s*(?:#.*)?$/.test(line));
+  if (onStart === -1) return defaults;
+
+  let workflowCallStart = -1;
+  let workflowCallIndent = -1;
+  for (let i = onStart + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent === 0) break;
+    const match = line.match(/^( +)workflow_call:\s*(?:#.*)?$/);
+    if (match) {
+      workflowCallStart = i + 1;
+      workflowCallIndent = match[1].length;
+      break;
+    }
+  }
+  if (workflowCallStart === -1) return defaults;
+
+  let inputsStart = -1;
+  let inputsIndent = -1;
+  for (let i = workflowCallStart; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent <= workflowCallIndent) break;
+    const match = line.match(/^( +)inputs:\s*(?:#.*)?$/);
+    if (match) {
+      inputsStart = i + 1;
+      inputsIndent = match[1].length;
+      break;
+    }
+  }
+  if (inputsStart === -1) return defaults;
+
+  let inputKeyIndent = -1;
+  let currentInput = null;
+  for (let i = inputsStart; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent <= inputsIndent) break;
+
+    if (inputKeyIndent === -1) {
+      inputKeyIndent = indent;
+    }
+    if (indent === inputKeyIndent) {
+      const nameMatch = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(?:#.*)?$/);
+      currentInput = nameMatch ? nameMatch[1] : null;
+      continue;
+    }
+    if (currentInput && indent > inputKeyIndent) {
+      const defaultMatch = trimmed.match(/^default:\s*(.*)$/);
+      if (defaultMatch) {
+        const parsed = parseYamlScalar(defaultMatch[1]);
+        defaults.set(currentInput, parsed && parsed.length > 0 ? parsed : null);
+      }
+    }
+  }
+
+  return defaults;
+}
+
+function extractRustCacheSharedKey(jobLines) {
+  const inlineResult = extractRustCacheSharedKeyFromSteps(jobLines);
+  if (inlineResult.found) {
+    return inlineResult.sharedKey;
+  }
+
+  const reusableCall = extractReusableWorkflowCall(jobLines);
+  if (!reusableCall) {
+    return null;
+  }
+
+  const reusablePathAbs = path.resolve(REPO_ROOT, reusableCall.usesPath);
+  if (!fs.existsSync(reusablePathAbs)) {
+    return null;
+  }
+
+  const reusableContent = fs.readFileSync(reusablePathAbs, "utf8");
+  const inputDefaults = extractWorkflowCallInputDefaults(reusableContent);
+  const reusableJobs = extractJobBlocks(reusableContent, reusableCall.usesPath);
+
+  for (const reusableJobLines of reusableJobs.values()) {
+    const result = extractRustCacheSharedKeyFromSteps(reusableJobLines);
+    if (!result.found) continue;
+    if (!result.sharedKey) return null;
+
+    const inputExprMatch = result.sharedKey.match(/^\$\{\{\s*inputs\.([a-zA-Z0-9_-]+)\s*\}\}$/);
+    if (inputExprMatch) {
+      const inputName = inputExprMatch[1];
+      if (reusableCall.withInputs.has(inputName)) {
+        return reusableCall.withInputs.get(inputName);
+      }
+      return inputDefaults.get(inputName) ?? null;
+    }
+
+    return result.sharedKey;
   }
 
   return null;
@@ -725,12 +876,26 @@ function verify() {
     }
   }
 
-  // 2. Verify CI workflow and parity script itself trigger `ci_config`.
+  // 2. Verify CI workflow, local composite actions, and parity script itself trigger `ci_config`.
   for (const requiredCiPath of [CI_WORKFLOW_REL, PARITY_SCRIPT_REL]) {
     const flags = classifyPath(requiredCiPath, workflow.changes.caseRules);
     if (!flags.includes("ci_config")) {
       errors.push(
         `[changes] Path '${requiredCiPath}' must match 'ci_config=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
+      );
+    }
+  }
+
+  const actionFiles = walkFiles(path.join(REPO_ROOT, ".github", "actions")).map((fileAbs) =>
+    toPosix(path.relative(REPO_ROOT, fileAbs)),
+  );
+  const requiredActionPaths =
+    actionFiles.length > 0 ? actionFiles : [".github/actions/example/action.yml"];
+  for (const actionPath of requiredActionPaths) {
+    const flags = classifyPath(actionPath, workflow.changes.caseRules);
+    if (!flags.includes("ci_config") || !flags.includes("workflow_files")) {
+      errors.push(
+        `[changes] Path '${actionPath}' must match both 'ci_config=true' and 'workflow_files=true' in .github/workflows/ci.yml (matched: ${flags.join(", ") || "none"}).`,
       );
     }
   }

@@ -47,6 +47,7 @@ pre-commit:
       glob:
         - ".github/workflows/ci.yml"
         - ".github/workflows/release.yml"
+        - ".github/workflows/reusable-rust-build.yml"
         - "scripts/verify-ci-path-filters.mjs"
         - "apps/*/package.json"
         - "packages/*/package.json"

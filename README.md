@@ -1,8 +1,8 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./brand/dark-mode-logo.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./brand/light-mode-logo.png" />
-    <img src="./brand/dark-mode-logo.png" alt="Turq geometric lattice emblem" width="84" />
+    <source media="(prefers-color-scheme: dark)" srcset="./packages/wallet-ui/assets/brand/dark-mode-logo.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./packages/wallet-ui/assets/brand/light-mode-logo.png" />
+    <img src="./packages/wallet-ui/assets/brand/dark-mode-logo.png" alt="Turq geometric lattice emblem" width="84" />
   </picture>
 
   <h1>Turq</h1>
@@ -114,7 +114,6 @@ flowchart LR
 
 ```text
 turq-wallet/
-├── brand/                         # Light and dark mode vector/raster brand assets
 ├── contracts/
 │   ├── turq-account/              # Soroban ML-DSA-65 CustomAccountInterface contract
 │   ├── turq-factory/              # Deterministic salt-based account deployer
@@ -126,7 +125,7 @@ turq-wallet/
 │   └── turq-agent-demo/           # Headless CLI MCP client for end-to-end agent flow verification
 ├── packages/
 │   ├── wallet-core/               # Shared @turq/wallet-core types, stroops, API client, crypto worker & WASM bindings
-│   └── wallet-ui/                 # Shared @turq/wallet-ui views, components & PlatformAdapterProvider boundary
+│   └── wallet-ui/                 # Shared @turq/wallet-ui views, components, brand/font assets & PlatformAdapterProvider boundary
 ├── apps/
 │   ├── web/                       # Standalone Next.js App Router Web Wallet (Turq Wallet)
 │   ├── extension/                 # Multi-browser wallet extension (Chrome, Brave, Edge, Opera, Firefox)

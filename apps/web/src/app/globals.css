@@ -8,17 +8,19 @@
   --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-html,
-body {
-  font-family:
-    var(--font-sans),
-    system-ui,
-    -apple-system,
-    sans-serif;
-}
+@layer base {
+  html,
+  body {
+    font-family:
+      var(--font-sans),
+      system-ui,
+      -apple-system,
+      sans-serif;
+  }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  }
 }

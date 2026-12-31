@@ -650,22 +650,19 @@ impl AppState {
         let pulse_id = self.relayer.current_pulse_id().await.ok().flatten();
         let is_verified = is_verified_contract(pulse_id.as_deref(), &input.contract_id);
 
-        // Preliminary policy check (token access, freeze state, contract/recipient allowlists, and
-        // top-level budget) before invoking Soroban RPC simulation.
+        // Fast zero-lock preflight against immutable token limits/allowlists before external I/O.
         let top_level_recipients: Vec<String> = top_level_recipient.iter().cloned().collect();
-        let _ = self
-            .db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                &input.contract_id,
-                preliminary_value,
-                is_verified,
-                &top_level_recipients,
-                false,
-                now,
-            )
-            .await
-            .map_err(|code| (code, format_policy_rejection(code)))?;
+        let preflight_policy = preflight_guardrails(token, now);
+        let _ = TurqDb::evaluate_contract_call_with_policy(
+            &preflight_policy,
+            &input.contract_id,
+            preliminary_value,
+            is_verified,
+            &top_level_recipients,
+            false,
+            false,
+        )
+        .map_err(|code| (code, format_policy_rejection(code)))?;
 
         let check_top_level_regulated = is_sep41_value_moving_method(&input.method)
             && input.contract_id != NATIVE_XLM_SAC_TESTNET;
