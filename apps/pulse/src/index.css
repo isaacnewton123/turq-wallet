@@ -4,30 +4,7 @@
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
 @import "@turq/wallet-ui/styles/a11y.css";
-
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/plus-jakarta-sans-400-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 500 700;
-  font-display: swap;
-  src: url("/fonts/plus-jakarta-sans-600-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400 600;
-  font-display: swap;
-  src: url("/fonts/jetbrains-mono-400-normal.woff2") format("woff2");
-}
+@import "@turq/wallet-ui/styles/fonts.css";
 
 :root {
   color-scheme: light dark;
