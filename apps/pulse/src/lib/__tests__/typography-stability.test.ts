@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const currentDir = import.meta.dirname;
 const pulseSrcDir = resolve(currentDir, "../..");
 const pulseIndexCssPath = resolve(pulseSrcDir, "index.css");
+const walletUiBaseCssPath = resolve(pulseSrcDir, "../../../packages/wallet-ui/src/styles/base.css");
 const walletUiFontsCssPath = resolve(
   pulseSrcDir,
   "../../../packages/wallet-ui/src/styles/fonts.css",
@@ -172,15 +173,18 @@ function collectNonTestSourceFiles(dir: string): string[] {
 
 describe("Pulse rem typography tokens and font stability", () => {
   const css = readFileSync(pulseIndexCssPath, "utf8");
+  const sharedBaseCss = readFileSync(walletUiBaseCssPath, "utf8");
   const sharedFontsCss = readFileSync(walletUiFontsCssPath, "utf8");
 
-  it("defines shared rem typography tokens in @theme inline", () => {
-    expect(css).toContain("--text-3xs: 0.5625rem;");
-    expect(css).toContain("--text-2xs: 0.625rem;");
-    expect(css).toContain("--text-caption: 0.6875rem;");
-    expect(css).toContain("--text-display-sm: 1.75rem;");
-    expect(css).toContain("--text-display-md: 2rem;");
-    expect(css).toContain("--text-display-lg: 2.75rem;");
+  it("imports shared base.css for rem typography tokens instead of duplicating them", () => {
+    expect(css).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(css).not.toContain("--text-3xs:");
+    expect(sharedBaseCss).toContain("--text-3xs: 0.5625rem;");
+    expect(sharedBaseCss).toContain("--text-2xs: 0.625rem;");
+    expect(sharedBaseCss).toContain("--text-caption: 0.6875rem;");
+    expect(sharedBaseCss).toContain("--text-display-sm: 1.75rem;");
+    expect(sharedBaseCss).toContain("--text-display-md: 2rem;");
+    expect(sharedBaseCss).toContain("--text-display-lg: 2.75rem;");
   });
 
   it("imports shared @turq/wallet-ui/styles/fonts.css with Plus Jakarta Sans 400 700 and JetBrains Mono 400 700 declarations", () => {
@@ -213,9 +217,10 @@ describe("Pulse rem typography tokens and font stability", () => {
     }
   });
 
-  it("applies font-size-adjust: from-font to html, body and .font-mono", () => {
-    expect(css).toMatch(/html,\s*body\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
-    expect(css).toMatch(/\.font-mono\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
+  it("inherits font-size-adjust: from-font on html, body and .font-mono from shared base.css", () => {
+    expect(sharedBaseCss).toMatch(/html,\s*body\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
+    expect(sharedBaseCss).toMatch(/\.font-mono\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
+    expect(css).not.toContain("font-size-adjust");
   });
 
   it("contains zero hardcoded text-[...px] utilities in non-test Pulse source files", () => {

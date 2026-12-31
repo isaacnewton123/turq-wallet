@@ -12,14 +12,12 @@ use rmcp::{
     ServiceExt,
 };
 use serde_json::{json, Value};
-use stellar_xdr::{
-    InvokeContractArgs, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
-};
+use stellar_xdr::ScVal;
 use turq_agent_demo::{run_demo_flow, DemoConfig};
 use turq_server::{
     mcp::TurqMcpServer,
-    tx_builder::{i128_to_scval, sign_soroban_auth_entries, strkey_to_sc_address},
+    test_fixtures::{contract_invocation, sc_addr, AuthEntryBuilder},
+    tx_builder::{i128_to_scval, sign_soroban_auth_entries},
 };
 use turq_types::{
     ApprovalStatus, GetWalletOverviewOutput, McpErrorCode, McpErrorPayload, ProposeActionOutput,
@@ -845,61 +843,41 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .unwrap();
     assert_eq!(muxed_rec.amount_stroops, StroopAmount(6_000_000));
 
-    // Helper to build a recorded SorobanAuthorizationEntry for `c_address`.
-    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
-    let other_sc = strkey_to_sc_address(&other_addr).unwrap();
-    let make_sub = |contract: &str, method: &str, args: Vec<ScVal>| SorobanAuthorizedInvocation {
-        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-            contract_address: strkey_to_sc_address(contract).unwrap(),
-            function_name: ScSymbol(method.try_into().unwrap()),
-            args: args.try_into().unwrap(),
-        }),
-        sub_invocations: Vec::new().try_into().unwrap(),
-    };
-    let make_wrapper_auth = |method: &str, subs: Vec<SorobanAuthorizedInvocation>| {
-        vec![SorobanAuthorizationEntry {
-            credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-                address: wallet_sc.clone(),
-                nonce: 101,
-                signature_expiration_ledger: 60_000,
-                signature: ScVal::Void,
-            }),
-            root_invocation: SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                    contract_address: strkey_to_sc_address(&router_contract).unwrap(),
-                    function_name: ScSymbol(method.try_into().unwrap()),
-                    args: vec![ScVal::Address(wallet_sc.clone())].try_into().unwrap(),
-                }),
-                sub_invocations: subs.try_into().unwrap(),
-            },
-        }]
-    };
-
     // 4. Nested sub-invocations exceeding cap (7M transfer + 4M burn = 11M > 10M) must fail.
     harness
         .stellar
         .set_custom_recorded_auth(
             &router_contract,
             "swap_over_cap",
-            make_wrapper_auth(
-                "swap_over_cap",
-                vec![
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "transfer",
-                        vec![
-                            ScVal::Address(wallet_sc.clone()),
-                            ScVal::Address(other_sc.clone()),
-                            i128_to_scval(7_000_000),
-                        ],
-                    ),
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "burn",
-                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(4_000_000)],
-                    ),
-                ],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_over_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "transfer",
+                            vec![
+                                sc_addr(&c_address),
+                                sc_addr(&other_addr),
+                                i128_to_scval(7_000_000),
+                            ],
+                            vec![],
+                        ),
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "burn",
+                            vec![sc_addr(&c_address), i128_to_scval(4_000_000)],
+                            vec![],
+                        ),
+                    ],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_over = client
@@ -929,18 +907,27 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "muxed_over_cap",
-            make_wrapper_auth(
-                "muxed_over_cap",
-                vec![make_sub(
-                    NATIVE_XLM_SAC_TESTNET,
-                    "transfer_muxed",
-                    vec![
-                        ScVal::Address(wallet_sc.clone()),
-                        ScVal::Address(other_sc.clone()),
-                        i128_to_scval(11_000_000),
-                    ],
-                )],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "muxed_over_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer_muxed",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&other_addr),
+                            i128_to_scval(11_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_muxed_over = client
@@ -971,25 +958,35 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "swap_within_cap",
-            make_wrapper_auth(
-                "swap_within_cap",
-                vec![
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "transfer",
-                        vec![
-                            ScVal::Address(wallet_sc.clone()),
-                            ScVal::Address(other_sc.clone()),
-                            i128_to_scval(3_000_000),
-                        ],
-                    ),
-                    make_sub(
-                        NATIVE_XLM_SAC_TESTNET,
-                        "burn",
-                        vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(3_000_000)],
-                    ),
-                ],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "swap_within_cap",
+                    vec![sc_addr(&c_address)],
+                    vec![
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "transfer",
+                            vec![
+                                sc_addr(&c_address),
+                                sc_addr(&other_addr),
+                                i128_to_scval(3_000_000),
+                            ],
+                            vec![],
+                        ),
+                        contract_invocation(
+                            NATIVE_XLM_SAC_TESTNET,
+                            "burn",
+                            vec![sc_addr(&c_address), i128_to_scval(3_000_000)],
+                            vec![],
+                        ),
+                    ],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_ok = client
@@ -1025,10 +1022,23 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "evil_self_sub",
-            make_wrapper_auth(
-                "evil_self_sub",
-                vec![make_sub(&c_address, "set_frozen", vec![ScVal::Bool(false)])],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "evil_self_sub",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        &c_address,
+                        "set_frozen",
+                        vec![ScVal::Bool(false)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let self_sub_res = client
@@ -1078,14 +1088,23 @@ async fn mcp_contract_calls_enforce_all_sep41_methods_and_recorded_auth_trees() 
         .set_custom_recorded_auth(
             &router_contract,
             "unlisted_sub",
-            make_wrapper_auth(
-                "unlisted_sub",
-                vec![make_sub(
-                    &unlisted_token,
-                    "burn",
-                    vec![ScVal::Address(wallet_sc.clone()), i128_to_scval(1_000_000)],
-                )],
-            ),
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &router_contract,
+                    "unlisted_sub",
+                    vec![sc_addr(&c_address)],
+                    vec![contract_invocation(
+                        &unlisted_token,
+                        "burn",
+                        vec![sc_addr(&c_address), i128_to_scval(1_000_000)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(101)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
 
@@ -1177,29 +1196,6 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
     let recipient_g = dummy_g_address(77);
     let malicious_contract = dummy_c_address(78);
     let custom_sac = dummy_c_address(79);
-    let wallet_sc = strkey_to_sc_address(&c_address).unwrap();
-    let recipient_sc = strkey_to_sc_address(&recipient_g).unwrap();
-
-    let make_inv =
-        |contract: &str, method: &str, args: Vec<ScVal>, subs: Vec<SorobanAuthorizedInvocation>| {
-            SorobanAuthorizedInvocation {
-                function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                    contract_address: strkey_to_sc_address(contract).unwrap(),
-                    function_name: ScSymbol(method.try_into().unwrap()),
-                    args: args.try_into().unwrap(),
-                }),
-                sub_invocations: subs.try_into().unwrap(),
-            }
-        };
-    let make_entry = |root: SorobanAuthorizedInvocation| SorobanAuthorizationEntry {
-        credentials: SorobanCredentials::AddressV2(SorobanAddressCredentials {
-            address: wallet_sc.clone(),
-            nonce: 202,
-            signature_expiration_ledger: 60_000,
-            signature: ScVal::Void,
-        }),
-        root_invocation: root,
-    };
 
     // 1. Transfer targeting the bound wallet Smart Account itself must be rejected.
     let self_target_res = client
@@ -1223,21 +1219,27 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(10_000_000),
-                ],
-                vec![make_inv(
-                    &c_address,
-                    "set_frozen",
-                    vec![ScVal::Bool(false)],
-                    vec![],
-                )],
-            ))],
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
+                    "transfer",
+                    vec![
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(10_000_000),
+                    ],
+                    vec![contract_invocation(
+                        &c_address,
+                        "set_frozen",
+                        vec![ScVal::Bool(false)],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_self_res = client
@@ -1264,25 +1266,31 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(10_000_000),
-                ],
-                vec![make_inv(
-                    NATIVE_XLM_SAC_TESTNET,
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
                     "transfer",
                     vec![
-                        ScVal::Address(wallet_sc.clone()),
-                        ScVal::Address(recipient_sc.clone()),
-                        i128_to_scval(1_000_000),
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(10_000_000),
                     ],
-                    vec![],
-                )],
-            ))],
+                    vec![contract_invocation(
+                        NATIVE_XLM_SAC_TESTNET,
+                        "transfer",
+                        vec![
+                            sc_addr(&c_address),
+                            sc_addr(&recipient_g),
+                            i128_to_scval(1_000_000),
+                        ],
+                        vec![],
+                    )],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let nested_drain_res = client
@@ -1306,16 +1314,22 @@ async fn transfer_only_agent_enforces_strict_leaf_sac_and_allows_custom_regulate
         .set_custom_recorded_auth(
             &malicious_contract,
             "transfer",
-            vec![make_entry(make_inv(
-                &malicious_contract,
-                "transfer",
-                vec![
-                    ScVal::Address(wallet_sc.clone()),
-                    ScVal::Address(recipient_sc.clone()),
-                    i128_to_scval(40_000_000),
-                ],
-                vec![],
-            ))],
+            vec![AuthEntryBuilder::address_v2(
+                &c_address,
+                contract_invocation(
+                    &malicious_contract,
+                    "transfer",
+                    vec![
+                        sc_addr(&c_address),
+                        sc_addr(&recipient_g),
+                        i128_to_scval(40_000_000),
+                    ],
+                    vec![],
+                ),
+            )
+            .with_nonce(202)
+            .with_expiration_ledger(60_000)
+            .build()],
         )
         .await;
     let mismatch_res = client
@@ -1595,35 +1609,46 @@ async fn create_test_scoped_token(
     c_address: &str,
     label: &str,
 ) -> (String, String) {
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": c_address,
-        "label": label,
-        "scopes": ["read:balances", "read:policy"],
-        "per_tx_limit_stroops": "10000000",
-        "daily_limit_stroops": "100000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .unwrap();
-    let tok_resp: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(kp, c_address, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
+    let tok_resp = harness
+        .create_token(
+            kp,
+            c_address,
+            json!({
+                "c_address": c_address,
+                "label": label,
+                "scopes": ["read:balances", "read:policy"],
+                "per_tx_limit_stroops": "10000000",
+                "daily_limit_stroops": "100000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     (
         tok_resp["token"]["token_id"].as_str().unwrap().to_owned(),
         tok_resp["raw_token"].as_str().unwrap().to_owned(),
     )
+}
+
+async fn post_mcp(
+    harness: &common::TestHarness,
+    bearer_token: Option<&str>,
+    session_id: Option<&str>,
+    body: String,
+) -> reqwest::Response {
+    let mut req = harness
+        .http
+        .post(format!("{}/mcp", harness.base_url))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream");
+    if let Some(token) = bearer_token {
+        req = req.header("Authorization", format!("Bearer {token}"));
+    }
+    if let Some(sid) = session_id {
+        req = req.header("Mcp-Session-Id", sid);
+    }
+    req.body(body).send().await.unwrap()
 }
 
 #[tokio::test]
@@ -1635,18 +1660,8 @@ async fn mcp_http_enforces_auth_body_limit_rate_limit_and_cors_preflight() {
     .await;
 
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let c_address = deploy["c_address"].as_str().unwrap().to_owned();
+    let deploy = harness.deploy_account(&kp).await;
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
 
     let (token_id, raw_token) =
         create_test_scoped_token(&harness, &kp, &c_address, "HTTP Guard Agent").await;
@@ -1697,61 +1712,35 @@ async fn mcp_http_enforces_auth_body_limit_rate_limit_and_cors_preflight() {
         }
     })
     .to_string();
-    let oversized_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_token}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(oversized_payload)
-        .send()
-        .await
-        .unwrap();
+    let oversized_resp = post_mcp(&harness, Some(&raw_token), None, oversized_payload).await;
     assert_eq!(oversized_resp.status(), 413);
 
     // 3. Unauthenticated POST /mcp initialize returns 401 Unauthorized (request #1 of 6).
-    let unauth_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let unauth_resp = post_mcp(&harness, None, None, init_payload.clone()).await;
     assert_eq!(unauth_resp.status(), 401);
     assert!(unauth_resp.headers().get("mcp-session-id").is_none());
     let unauth_json: Value = unauth_resp.json().await.unwrap();
     assert_eq!(unauth_json["error"]["code"], "UNAUTHORIZED");
 
     // 4. Invalid bearer token returns 401 Unauthorized (request #2 of 6).
-    let invalid_resp = harness
-        .http
-        .post(&mcp_url)
-        .header(
-            "Authorization",
-            "Bearer turq_tok_00000000000000000000000000",
-        )
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let invalid_resp = post_mcp(
+        &harness,
+        Some("turq_tok_00000000000000000000000000"),
+        None,
+        init_payload.clone(),
+    )
+    .await;
     assert_eq!(invalid_resp.status(), 401);
     assert!(invalid_resp.headers().get("mcp-session-id").is_none());
 
     // 5. Expired bearer token returns 401 TOKEN_EXPIRED (request #3 of 6).
-    let expired_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {expired_raw_token}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let expired_resp = post_mcp(
+        &harness,
+        Some(&expired_raw_token),
+        None,
+        init_payload.clone(),
+    )
+    .await;
     assert_eq!(expired_resp.status(), 401);
     assert!(expired_resp.headers().get("mcp-session-id").is_none());
     let expired_json: Value = expired_resp.json().await.unwrap();
@@ -1775,16 +1764,7 @@ async fn mcp_http_enforces_auth_body_limit_rate_limit_and_cors_preflight() {
     .unwrap();
     assert_eq!(revoke_resp.status(), 200);
 
-    let revoked_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_token}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let revoked_resp = post_mcp(&harness, Some(&raw_token), None, init_payload.clone()).await;
     assert_eq!(revoked_resp.status(), 401);
     assert!(revoked_resp.headers().get("mcp-session-id").is_none());
     let revoked_json: Value = revoked_resp.json().await.unwrap();
@@ -1792,27 +1772,11 @@ async fn mcp_http_enforces_auth_body_limit_rate_limit_and_cors_preflight() {
 
     // 7. Exhaust remaining per-IP /mcp rate limit (requests #5 and #6), then verify #7 returns 429.
     for _ in 0..2 {
-        let resp = harness
-            .http
-            .post(&mcp_url)
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json, text/event-stream")
-            .body(init_payload.clone())
-            .send()
-            .await
-            .unwrap();
+        let resp = post_mcp(&harness, None, None, init_payload.clone()).await;
         assert_eq!(resp.status(), 401);
     }
 
-    let rate_limited = harness
-        .http
-        .post(&mcp_url)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload)
-        .send()
-        .await
-        .unwrap();
+    let rate_limited = post_mcp(&harness, None, None, init_payload).await;
     assert_eq!(rate_limited.status(), 429);
     assert!(rate_limited.headers().get("retry-after").is_some());
 }
@@ -1827,18 +1791,8 @@ async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots(
     .await;
 
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let c_address = deploy["c_address"].as_str().unwrap().to_owned();
+    let deploy = harness.deploy_account(&kp).await;
+    let c_address = deploy["c_address"].as_str().expect("c_address").to_owned();
 
     let (_tok1_id, raw_tok1) =
         create_test_scoped_token(&harness, &kp, &c_address, "Session Cap Agent 1").await;
@@ -1851,16 +1805,7 @@ async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots(
     // Open 2 sessions with token 1 (hits per-token cap = 2).
     let mut tok1_sessions = Vec::new();
     for _ in 0..2 {
-        let resp = harness
-            .http
-            .post(&mcp_url)
-            .header("Authorization", format!("Bearer {raw_tok1}"))
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json, text/event-stream")
-            .body(init_payload.clone())
-            .send()
-            .await
-            .unwrap();
+        let resp = post_mcp(&harness, Some(&raw_tok1), None, init_payload.clone()).await;
         assert_eq!(resp.status(), 200);
         let sid = resp
             .headers()
@@ -1873,44 +1818,22 @@ async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots(
     }
 
     // 3rd concurrent session for token 1 is rejected with 429 Too Many Requests.
-    let tok1_over_cap = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok1}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let tok1_over_cap = post_mcp(&harness, Some(&raw_tok1), None, init_payload.clone()).await;
     assert_eq!(tok1_over_cap.status(), 429);
     assert!(tok1_over_cap.headers().get("retry-after").is_some());
 
     // Cross-token use of token 1's session ID with token 2 is rejected with 401 Unauthorized.
-    let hijack_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok2}"))
-        .header("Mcp-Session-Id", &tok1_sessions[0])
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string())
-        .send()
-        .await
-        .unwrap();
+    let hijack_resp = post_mcp(
+        &harness,
+        Some(&raw_tok2),
+        Some(&tok1_sessions[0]),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string(),
+    )
+    .await;
     assert_eq!(hijack_resp.status(), 401);
 
     // Token 2 can open 1 session (reaching global cap = 3).
-    let tok2_resp = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok2}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let tok2_resp = post_mcp(&harness, Some(&raw_tok2), None, init_payload.clone()).await;
     assert_eq!(tok2_resp.status(), 200);
     let tok2_sid = tok2_resp
         .headers()
@@ -1921,16 +1844,7 @@ async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots(
         .to_owned();
 
     // 2nd session for token 2 hits global cap (3) -> 503 Service Unavailable.
-    let global_over_cap = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok2}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let global_over_cap = post_mcp(&harness, Some(&raw_tok2), None, init_payload.clone()).await;
     assert_eq!(global_over_cap.status(), 503);
     assert!(global_over_cap.headers().get("retry-after").is_some());
 
@@ -1946,32 +1860,14 @@ async fn mcp_http_enforces_per_token_and_global_session_caps_and_releases_slots(
     assert!(delete_resp.status().is_success());
 
     // Now token 2 can open its 2nd session cleanly.
-    let tok2_second = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok2}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload.clone())
-        .send()
-        .await
-        .unwrap();
+    let tok2_second = post_mcp(&harness, Some(&raw_tok2), None, init_payload.clone()).await;
     assert_eq!(tok2_second.status(), 200);
 
     // Wait past the 2-second idle keep-alive timeout so all idle sessions expire and release slots.
     tokio::time::sleep(std::time::Duration::from_millis(2_400)).await;
 
     // After idle expiry, token 1 can open a fresh session even without explicit DELETEs.
-    let post_expiry = harness
-        .http
-        .post(&mcp_url)
-        .header("Authorization", format!("Bearer {raw_tok1}"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .body(init_payload)
-        .send()
-        .await
-        .unwrap();
+    let post_expiry = post_mcp(&harness, Some(&raw_tok1), None, init_payload).await;
     assert_eq!(post_expiry.status(), 200);
 
     // Silence unused warning if tok2_sid wasn't explicitly deleted before idle expiry.

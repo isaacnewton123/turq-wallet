@@ -46,6 +46,13 @@ import {
   parseUnits7ToStroops,
   truncateAddress,
 } from "./lib/format";
+import {
+  formatBalanceError,
+  formatConnectError,
+  formatHealthError,
+  formatTransactionError,
+  type PulseUiError,
+} from "./lib/pulse-errors";
 import type { PulseBalances } from "./lib/pulse-chain";
 import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
 import {
@@ -81,7 +88,7 @@ export default function App() {
     changeEvent: "turq-pulse-theme-change",
   });
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthError, setHealthError] = useState<PulseUiError | null>(null);
 
   const [extensionReady, setExtensionReady] = useState<boolean>(isExtensionInstalled);
   const [account, setAccount] = useState<TurqAccount | null>(null);
@@ -153,11 +160,12 @@ export default function App() {
   const [vaultAction, setVaultAction] = useState<VaultAction>("deposit");
   const [amountInput, setAmountInput] = useState("");
   const [balances, setBalances] = useState<PulseBalances>(ZERO_BALANCES);
+  const [balanceError, setBalanceError] = useState<PulseUiError | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const [txStep, setTxStep] = useState<string | null>(null);
   const [txCompletionMessage, setTxCompletionMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<PulseUiError | null>(null);
   const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
   const actionErrorId = useId();
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -179,7 +187,7 @@ export default function App() {
       setHealthError(null);
       return info;
     } catch (err) {
-      setHealthError(err instanceof Error ? err.message : "Could not reach Stellar Testnet.");
+      setHealthError(formatHealthError(err));
       return null;
     }
   }, []);
@@ -194,7 +202,7 @@ export default function App() {
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setHealthError(err instanceof Error ? err.message : "Could not reach Stellar Testnet.");
+        setHealthError(formatHealthError(err));
       });
     return () => {
       controller.abort();
@@ -225,6 +233,7 @@ export default function App() {
         setAccount(null);
         setWalletMode(null);
         setBalances(ZERO_BALANCES);
+        setBalanceError(null);
         setTxCompletionMessage(null);
       } else {
         setAccount((prev) => (prev ? { ...prev, cAddress: obj.cAddress! } : prev));
@@ -234,6 +243,7 @@ export default function App() {
       setAccount(null);
       setWalletMode(null);
       setBalances(ZERO_BALANCES);
+      setBalanceError(null);
       setTxCompletionMessage(null);
     };
 
@@ -258,6 +268,7 @@ export default function App() {
       if (!targetAddr || !activeHealth) return;
       setRefreshing(true);
       setActionError(null);
+      setBalanceError(null);
       try {
         const { fetchAllBalances } = await loadPulseChain();
         const nextBalances = await fetchAllBalances({
@@ -266,8 +277,11 @@ export default function App() {
           relayerAddress: activeHealth.relayerAddress,
         });
         setBalances(nextBalances);
+        setBalanceError(null);
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : "Could not refresh balances.");
+        const mapped = formatBalanceError(err);
+        setBalanceError(mapped);
+        setActionError(mapped);
       } finally {
         setRefreshing(false);
       }
@@ -288,11 +302,16 @@ export default function App() {
         }),
       )
       .then((nextBalances) => {
-        if (active) setBalances(nextBalances);
+        if (active) {
+          setBalances(nextBalances);
+          setBalanceError(null);
+        }
       })
       .catch((err) => {
         if (active) {
-          setActionError(err instanceof Error ? err.message : "Could not refresh balances.");
+          const mapped = formatBalanceError(err);
+          setBalanceError(mapped);
+          setActionError(mapped);
         }
       });
     return () => {
@@ -314,7 +333,7 @@ export default function App() {
         await loadHealth();
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not connect Turq Wallet.");
+      setActionError(formatConnectError(err));
     } finally {
       setConnectBusy(false);
     }
@@ -328,6 +347,7 @@ export default function App() {
     setAccount(null);
     setWalletMode(null);
     setBalances(ZERO_BALANCES);
+    setBalanceError(null);
     setActionError(null);
     setTxStep(null);
     setTxCompletionMessage(null);
@@ -363,17 +383,19 @@ export default function App() {
     try {
       stroops = parseUnits7ToStroops(amountInput);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Invalid amount.");
+      setActionError({ message: err instanceof Error ? err.message : "Invalid amount." });
       amountInputRef.current?.focus();
       return;
     }
     if (vaultAction === "withdraw" && stroops > activeVaultStroops) {
-      setActionError(`Amount exceeds your ${activeAsset.symbol} vault balance.`);
+      setActionError({ message: `Amount exceeds your ${activeAsset.symbol} vault balance.` });
       amountInputRef.current?.focus();
       return;
     }
     if (vaultAction === "deposit" && stroops > activeWalletStroops) {
-      setActionError(`Amount exceeds your available wallet ${activeAsset.symbol} balance.`);
+      setActionError({
+        message: `Amount exceeds your available wallet ${activeAsset.symbol} balance.`,
+      });
       amountInputRef.current?.focus();
       return;
     }
@@ -431,7 +453,7 @@ export default function App() {
     } catch (err) {
       setTxStep(null);
       setTxCompletionMessage(null);
-      setActionError(err instanceof Error ? err.message : "Transaction failed.");
+      setActionError(formatTransactionError(err));
     }
   };
 
@@ -454,18 +476,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <a
-              href={stellarExpertContractUrl(pulseContractId)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden items-center gap-1.5 rounded-full border border-hairline bg-well px-3 py-1.5 font-mono text-caption text-muted transition-colors hover:text-ink sm:inline-flex"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-              <span>{truncateAddress(pulseContractId, 5, 4)}</span>
-              <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </a>
-
             <button
               type="button"
               onClick={toggleTheme}
@@ -554,7 +564,7 @@ export default function App() {
                   role="region"
                   aria-labelledby={connectTriggerId}
                   data-testid="pulse-connect-dropdown"
-                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
+                  className="turq-disclosure-popover turq-pulse-connect-popover surface-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
                 >
                   <button
                     type="button"
@@ -576,9 +586,7 @@ export default function App() {
                     className="flex w-full items-center justify-between rounded-2xl bg-well px-3.5 py-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-container-high disabled:opacity-45"
                   >
                     <span>Turq Web Wallet</span>
-                    <span className="text-caption font-medium text-muted">
-                      {new URL(getWebWalletUrl()).host}
-                    </span>
+                    <span className="text-caption font-medium text-muted">Open in browser</span>
                   </button>
                   {!extensionReady && (
                     <a
@@ -606,22 +614,40 @@ export default function App() {
       >
         <div className="space-y-1.5">
           <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-display-md">
-            Save XLM and USDC with post-quantum security.
+            Save XLM and USDC on Stellar Testnet.
           </h1>
           <p className="text-sm text-muted">
-            Stellar Testnet savings vault protected by your Turq Smart Account.
+            Deposit and withdraw test funds anytime with Turq Wallet.
           </p>
         </div>
 
         <StatusMessage
           politeness="assertive"
           data-testid="pulse-health-error"
-          className="flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {healthError ? (
             <>
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{healthError}</span>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 space-y-1">
+                  <span className="block break-words">{healthError.message}</span>
+                  {healthError.technicalDetails ? (
+                    <details className="text-caption">
+                      <summary className="cursor-pointer font-medium underline">
+                        Technical details
+                      </summary>
+                      <p className="mt-1 break-words font-mono">{healthError.technicalDetails}</p>
+                    </details>
+                  ) : null}
+                </div>
+              </div>
+              <CompactTextButton
+                onClick={() => void loadHealth()}
+                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+              >
+                Try again
+              </CompactTextButton>
             </>
           ) : null}
         </StatusMessage>
@@ -631,7 +657,9 @@ export default function App() {
           className={
             txStep
               ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
-              : "sr-only"
+              : txCompletionMessage
+                ? "flex items-start justify-between gap-3 rounded-2xl border border-success/35 bg-well px-4 py-3 text-xs font-semibold text-success"
+                : undefined
           }
         >
           {txStep ? (
@@ -639,9 +667,20 @@ export default function App() {
               <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
               <span>{txStep}</span>
             </>
-          ) : (
-            txCompletionMessage
-          )}
+          ) : txCompletionMessage ? (
+            <>
+              <div className="flex min-w-0 items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="break-words">{txCompletionMessage}</span>
+              </div>
+              <CompactTextButton
+                onClick={() => setTxCompletionMessage(null)}
+                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+              >
+                Dismiss
+              </CompactTextButton>
+            </>
+          ) : null}
         </StatusMessage>
 
         <StatusMessage
@@ -652,9 +691,19 @@ export default function App() {
         >
           {actionError ? (
             <>
-              <div className="flex items-start gap-2">
+              <div className="flex min-w-0 items-start gap-2">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="break-words">{actionError}</span>
+                <div className="min-w-0 space-y-1">
+                  <span className="block break-words">{actionError.message}</span>
+                  {actionError.technicalDetails ? (
+                    <details className="text-caption">
+                      <summary className="cursor-pointer font-medium underline">
+                        Technical details
+                      </summary>
+                      <p className="mt-1 break-words font-mono">{actionError.technicalDetails}</p>
+                    </details>
+                  ) : null}
+                </div>
               </div>
               <CompactTextButton
                 onClick={() => {
@@ -669,7 +718,7 @@ export default function App() {
           ) : null}
         </StatusMessage>
 
-        <section className="pulse-sheet space-y-3 p-5 sm:p-6">
+        <section className="surface-sheet space-y-3 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">Balances</h2>
             <button
@@ -690,6 +739,34 @@ export default function App() {
             </button>
           </div>
 
+          {balanceError ? (
+            <div
+              data-testid="pulse-balance-error"
+              className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+            >
+              <div className="flex min-w-0 items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 space-y-1">
+                  <span className="block break-words">{balanceError.message}</span>
+                  {balanceError.technicalDetails ? (
+                    <details className="text-caption">
+                      <summary className="cursor-pointer font-medium underline">
+                        Technical details
+                      </summary>
+                      <p className="mt-1 break-words font-mono">{balanceError.technicalDetails}</p>
+                    </details>
+                  ) : null}
+                </div>
+              </div>
+              <CompactTextButton
+                onClick={() => void refreshBalances()}
+                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+              >
+                Try again
+              </CompactTextButton>
+            </div>
+          ) : null}
+
           <div
             {...getToggleGroupProps("Select vault asset")}
             className="grid grid-cols-1 gap-3 sm:grid-cols-2"
@@ -707,7 +784,7 @@ export default function App() {
                   {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
                   onClick={() => setVaultAsset(key)}
-                  className={`flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors ${
+                  className={`flex flex-col gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                     selected
                       ? "border-primary bg-secondary-container/40"
                       : "border-hairline bg-well hover:bg-container-high"
@@ -717,17 +794,29 @@ export default function App() {
                     <span className="text-sm font-semibold text-ink">{cfg.name}</span>
                     <span className="text-xs font-medium text-muted">{cfg.symbol}</span>
                   </div>
-                  <div>
-                    <p
-                      data-testid={`pulse-vault-balance-${key}`}
-                      className="font-mono text-xl font-semibold tabular-nums text-ink"
-                    >
-                      {account ? formatBalanceDisplay(vaultBal) : "—"}
-                    </p>
-                    <p className="mt-0.5 text-caption text-muted">
-                      Saved · Wallet:{" "}
-                      {account ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}` : "—"}
-                    </p>
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-caption text-muted">In vault</span>
+                      <span
+                        data-testid={`pulse-vault-balance-${key}`}
+                        className="font-mono text-lg font-semibold tabular-nums text-ink"
+                      >
+                        {account && !balanceError
+                          ? `${formatBalanceDisplay(vaultBal)} ${cfg.symbol}`
+                          : "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-caption text-muted">In wallet</span>
+                      <span
+                        data-testid={`pulse-wallet-balance-${key}`}
+                        className="font-mono text-xs tabular-nums text-muted"
+                      >
+                        {account && !balanceError
+                          ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}`
+                          : "—"}
+                      </span>
+                    </div>
                   </div>
                 </button>
               );
@@ -735,7 +824,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="pulse-sheet space-y-5 p-5 sm:p-6">
+        <section className="surface-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SegmentedControl
               variant="toggle"
@@ -762,14 +851,25 @@ export default function App() {
             <span className="font-mono text-xs text-muted">
               Available:{" "}
               <span className="text-ink">
-                {account
-                  ? `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`
-                  : "Connect wallet"}
+                {!account
+                  ? "Connect wallet"
+                  : balanceError
+                    ? "Unavailable"
+                    : `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`}
               </span>
             </span>
           </div>
 
           <form noValidate onSubmit={(e) => void handleVaultSubmit(e)} className="space-y-4">
+            {!account ? (
+              <p
+                data-testid="pulse-disconnected-prompt"
+                className="rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
+              >
+                Connect Turq Wallet to view your balances and enter an amount.
+              </p>
+            ) : null}
+
             <div>
               <label htmlFor="pulse-vault-amount" className="block text-xs font-medium text-ink">
                 Amount ({activeAsset.symbol})
@@ -783,6 +883,7 @@ export default function App() {
                 {...NON_PROSE_INPUT_PROPS}
                 enterKeyHint="done"
                 required
+                disabled={!account}
                 value={amountInput}
                 onChange={(e) => {
                   setAmountInput(e.target.value);
@@ -791,7 +892,7 @@ export default function App() {
                 placeholder="0.00"
                 aria-invalid={Boolean(actionError)}
                 aria-describedby={actionError ? actionErrorId : undefined}
-                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted ${
+                className={`mt-1.5 w-full rounded-2xl border bg-well px-4 py-3.5 font-mono text-2xl font-semibold tabular-nums text-ink placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-55 ${
                   actionError ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -800,7 +901,7 @@ export default function App() {
                   <button
                     key={pct}
                     type="button"
-                    disabled={!account || maxForAction <= 0n}
+                    disabled={!account || Boolean(balanceError) || maxForAction <= 0n}
                     onClick={() => handlePreset(pct)}
                     className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high disabled:opacity-40"
                   >
@@ -808,16 +909,37 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              {account &&
+              !balanceError &&
+              !refreshing &&
+              vaultAction === "deposit" &&
+              activeWalletStroops === 0n ? (
+                <div
+                  data-testid="pulse-zero-balance-helper"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs text-muted"
+                >
+                  <span>No {activeAsset.symbol} in your wallet yet.</span>
+                  <a
+                    href={getWebWalletUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                  >
+                    Get free Testnet XLM in Turq Wallet
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  </a>
+                </div>
+              ) : null}
             </div>
 
             <dl className="m-0 divide-y divide-hairline rounded-2xl border border-hairline bg-well px-4 text-xs">
               <div className="flex items-center justify-between py-2.5">
                 <dt className="text-muted">Network fee</dt>
-                <dd className="m-0 font-semibold text-success">Free (Sponsored on Testnet)</dd>
+                <dd className="m-0 font-semibold text-success">Free on Testnet</dd>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <dt className="text-muted">Authorization</dt>
-                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
+                <dt className="text-muted">Approval</dt>
+                <dd className="m-0 font-medium text-ink">Sign in Turq Wallet</dd>
               </div>
             </dl>
 
@@ -851,7 +973,7 @@ export default function App() {
         </section>
 
         {receipts.length > 0 && (
-          <section className="pulse-sheet space-y-3 p-5 sm:p-6">
+          <section className="surface-sheet space-y-3 p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-ink">Confirmed transactions</h2>
             <ul className="list-none m-0 p-0 divide-y divide-hairline">
               {receipts.map((item) => (
@@ -881,45 +1003,82 @@ export default function App() {
       </main>
 
       <footer className="border-t border-hairline bg-surface">
-        <div className="mx-auto flex max-w-[820px] flex-col gap-2 px-4 py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span>TurqPulse · Stellar Protocol 30 Testnet</span>
-            {health?.latestLedger && (
-              <span className="font-mono tabular-nums">Ledger #{health.latestLedger}</span>
-            )}
+        <div className="mx-auto flex max-w-[820px] flex-col gap-3 px-4 py-5 text-xs text-muted sm:px-6">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>TurqPulse · Stellar Testnet savings vault</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <CompactTextLink
+                href={LANDING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-ink"
+              >
+                turqwallet.xyz
+              </CompactTextLink>
+              <CompactTextLink
+                href={getWebWalletUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-ink"
+              >
+                Web Wallet
+              </CompactTextLink>
+              <CompactTextLink
+                href={DOCS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-ink"
+              >
+                Docs
+              </CompactTextLink>
+              <CompactTextLink
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="text-primary hover:underline"
+              >
+                {SUPPORT_EMAIL}
+              </CompactTextLink>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <CompactTextLink
-              href={LANDING_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-ink"
-            >
-              turqwallet.xyz
-            </CompactTextLink>
-            <CompactTextLink
-              href={getWebWalletUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-ink"
-            >
-              Web Wallet
-            </CompactTextLink>
-            <CompactTextLink
-              href={DOCS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-ink"
-            >
-              Docs
-            </CompactTextLink>
-            <CompactTextLink
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-primary hover:underline"
-            >
-              {SUPPORT_EMAIL}
-            </CompactTextLink>
-          </div>
+
+          <details
+            data-testid="pulse-technical-details"
+            className="rounded-2xl border border-hairline bg-well px-3.5 py-2 text-caption"
+          >
+            <summary className="cursor-pointer font-medium text-muted transition-colors hover:text-ink">
+              Technical details
+            </summary>
+            <dl className="m-0 mt-2.5 grid grid-cols-1 gap-2 border-t border-hairline pt-2.5 sm:grid-cols-2">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Vault contract</dt>
+                <dd className="m-0">
+                  <a
+                    href={stellarExpertContractUrl(pulseContractId)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-ink hover:text-primary hover:underline"
+                  >
+                    <span>{truncateAddress(pulseContractId, 5, 4)}</span>
+                    <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Signing</dt>
+                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Network</dt>
+                <dd className="m-0 font-mono text-ink">Protocol 30</dd>
+              </div>
+              {health?.latestLedger != null ? (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted">Latest ledger</dt>
+                  <dd className="m-0 font-mono tabular-nums text-ink">#{health.latestLedger}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </details>
         </div>
       </footer>
     </div>

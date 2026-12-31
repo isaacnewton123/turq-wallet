@@ -478,6 +478,7 @@ export function SendSignView() {
                 <>
                   <input
                     {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
                     ref={amountRef}
                     name="amount"
                     type="text"

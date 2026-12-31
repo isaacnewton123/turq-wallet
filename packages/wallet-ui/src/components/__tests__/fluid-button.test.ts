@@ -43,7 +43,8 @@ function collectTsxFiles(dir: string): string[] {
       entry === ".wxt" ||
       entry === "dist" ||
       entry === "coverage" ||
-      entry === "__tests__"
+      entry === "__tests__" ||
+      entry === "tests"
     ) {
       continue;
     }
@@ -265,11 +266,12 @@ describe("Fluid button helpers and static fixed-height guard", () => {
     ]);
   });
 
-  it("keeps packages/wallet-ui, apps/web, and apps/pulse free of fixed h-8..h-11 text-bearing buttons and links", () => {
+  it("keeps packages/wallet-ui, apps/web, apps/pulse, and apps/extension free of fixed h-8..h-11 text-bearing buttons and links", () => {
     const files = [
       ...collectTsxFiles(resolve(REPO_ROOT, "packages/wallet-ui/src")),
       ...collectTsxFiles(resolve(REPO_ROOT, "apps/web/src")),
       ...collectTsxFiles(resolve(REPO_ROOT, "apps/pulse/src")),
+      ...collectTsxFiles(resolve(REPO_ROOT, "apps/extension")),
     ];
 
     const violations: FixedHeightViolation[] = [];
