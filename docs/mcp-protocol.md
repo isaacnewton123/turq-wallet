@@ -123,7 +123,7 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   }
   ```
   (`category` optional: `"all" | "defi" | "payments" | "oracles" | "rwa" | "agentic"`)
-- **Output:** `{ "dapps": [...] }`, wrapping an array of directory entries with `id`, `name`, `category`, `tagline`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, `explorer_url`, and optional `app_url` (for example `https://pulse.turqwallet.xyz`). `turq_list_dapps` exposes `deposit` and `withdraw` for TurqPulse; direct contract bytecode also retains `attest`.
+- **Output:** `{ "dapps": [...] }`, wrapping an array of directory entries with `id`, `name`, `category`, `tagline`, optional `technical_details`, `network`, `contract_id`, `live_on_testnet`, `verified`, `methods`, `explorer_url`, and optional `app_url` (for example `https://pulse.turqwallet.xyz`). `turq_list_dapps` exposes `deposit` and `withdraw` for TurqPulse; direct contract bytecode also retains `attest`.
 
 ### 3.5 `turq_propose_transfer`
 

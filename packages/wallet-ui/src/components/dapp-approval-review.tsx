@@ -25,6 +25,7 @@ import {
   summarizeSorobanAuthPreimage,
   summarizeSorobanTransaction,
 } from "./soroban-auth-review";
+import { TechDetailsList, TechDetailsRow } from "./tech-details";
 
 export interface DappApprovalRequest {
   method: TurqConnectMethod;
@@ -566,31 +567,49 @@ export function DappApprovalReview({
                     </>
                   )}
                   <div className="min-w-0 space-y-1.5 border-t border-hairline pt-2 @sm/wallet:space-y-2">
-                    <p>
-                      <span className="text-ink">Method:</span>{" "}
-                      <code className="break-all font-mono">{request.method}</code>
-                    </p>
-                    <p>
-                      <span className="text-ink">Signature:</span>{" "}
-                      <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
-                    </p>
-                    {inspectedAuth && (
-                      <>
-                        <p>
-                          <span className="text-ink">Payload SHA-256:</span>{" "}
-                          <code
-                            className="break-all font-mono text-ink"
-                            data-testid="soroban-auth-payload-hex"
-                          >
-                            {inspectedAuth.payloadHex}
-                          </code>
-                        </p>
-                        <p>
-                          <span className="text-ink">Network ID:</span>{" "}
-                          <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
-                        </p>
-                      </>
-                    )}
+                    <TechDetailsList layout="inline" className="space-y-1.5 @sm/wallet:space-y-2">
+                      <TechDetailsRow label="Method" value={request.method} code breakAll />
+                      <TechDetailsRow label="Signature" value="CAP-0087, ML-DSA-65" code />
+                      {inspectedAuth && (
+                        <>
+                          <TechDetailsRow
+                            label="Payload SHA-256"
+                            value={inspectedAuth.payloadHex}
+                            code
+                            breakAll
+                            testId="soroban-auth-payload-hex"
+                          />
+                          <TechDetailsRow
+                            label="Network ID"
+                            value={inspectedAuth.networkIdHex}
+                            code
+                            breakAll
+                          />
+                        </>
+                      )}
+                      {inspectedTx && (
+                        <>
+                          <TechDetailsRow
+                            label="Network ID"
+                            value={inspectedTx.networkIdHex}
+                            code
+                            breakAll
+                          />
+                          <TechDetailsRow
+                            label="Network Passphrase"
+                            value={inspectedTx.networkPassphrase}
+                            code
+                            breakAll
+                          />
+                          <TechDetailsRow
+                            label="Auth Entries"
+                            value={`${inspectedTx.totalAuthEntryCount} (${inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)`}
+                            mono
+                            translateNo={false}
+                          />
+                        </>
+                      )}
+                    </TechDetailsList>
                     {request.preimageXdr && (
                       <div className="space-y-1">
                         <p className="text-ink">Preimage XDR (base64):</p>
@@ -604,27 +623,6 @@ export function DappApprovalReview({
                           {request.preimageXdr}
                         </ScrollableRegion>
                       </div>
-                    )}
-                    {inspectedTx && (
-                      <>
-                        <p>
-                          <span className="text-ink">Network ID:</span>{" "}
-                          <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
-                        </p>
-                        <p>
-                          <span className="text-ink">Network Passphrase:</span>{" "}
-                          <code className="break-all font-mono">
-                            {inspectedTx.networkPassphrase}
-                          </code>
-                        </p>
-                        <p>
-                          <span className="text-ink">Auth Entries:</span>{" "}
-                          <span className="font-mono text-ink">
-                            {inspectedTx.totalAuthEntryCount} (
-                            {inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
-                          </span>
-                        </p>
-                      </>
                     )}
                     {request.unsignedXdr && (
                       <ScrollableRegion

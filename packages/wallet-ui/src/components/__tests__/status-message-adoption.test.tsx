@@ -766,4 +766,133 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       "Signing is disabled until the transaction can be decoded.",
     );
   });
+
+  it("recovers focus via restoreFocusTo (ref, resolver, and main h1 fallback) when an inline button unmounts, without stealing active focus", async () => {
+    await act(async () => {
+      root?.unmount();
+    });
+    dom.cleanup();
+
+    let domRef: ReturnType<typeof setupFakeDom> | null = null;
+    dom = setupFakeDom({
+      querySelectorAll: (selector: string) => {
+        if (!domRef) return [];
+        const body = domRef.doc.body;
+        if (selector === "main h1") {
+          const mains = body.findAll((el) => el.tagName === "MAIN" && !el.hidden);
+          for (const main of mains) {
+            const heading = main.findAll((el) => el.tagName === "H1")[0];
+            if (heading) return [heading];
+          }
+          return [];
+        }
+        return [];
+      },
+    });
+    domRef = dom;
+    root = createRoot(dom.container as unknown as Element);
+
+    function Harness({
+      showMessage,
+      inputDisabled = false,
+      useResolver = false,
+    }: {
+      showMessage: boolean;
+      inputDisabled?: boolean;
+      useResolver?: boolean;
+    }) {
+      const inputRef = React.useRef<HTMLInputElement>(null);
+      const altBtnRef = React.useRef<HTMLButtonElement>(null);
+
+      return (
+        <main>
+          <h1 data-testid="fallback-heading">Workspace</h1>
+          <StatusMessage
+            data-testid="recoverable-banner"
+            restoreFocusTo={useResolver ? () => altBtnRef.current : inputRef}
+          >
+            {showMessage ? (
+              <button type="button" data-testid="banner-dismiss">
+                Dismiss
+              </button>
+            ) : null}
+          </StatusMessage>
+          <input ref={inputRef} data-testid="target-input" disabled={inputDisabled} />
+          <button ref={altBtnRef} type="button" data-testid="alt-target-btn">
+            Alt target
+          </button>
+          <button type="button" data-testid="unrelated-btn">
+            Unrelated
+          </button>
+        </main>
+      );
+    }
+
+    // 1. Ref target receives focus when focused inline button unmounts.
+    await act(async () => {
+      root!.render(<Harness showMessage />);
+    });
+    const dismissBtn1 = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "banner-dismiss",
+    )[0]!;
+    const targetInput = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "target-input",
+    )[0]!;
+    dismissBtn1.focus();
+    expect(dom.doc.activeElement).toBe(dismissBtn1);
+
+    await act(async () => {
+      root!.render(<Harness showMessage={false} />);
+    });
+    expect(dom.doc.activeElement).toBe(targetInput);
+
+    // 2. Resolver target receives focus when focused inline button unmounts.
+    await act(async () => {
+      root!.render(<Harness showMessage useResolver />);
+    });
+    const dismissBtn2 = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "banner-dismiss",
+    )[0]!;
+    const altBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "alt-target-btn",
+    )[0]!;
+    dismissBtn2.focus();
+
+    await act(async () => {
+      root!.render(<Harness showMessage={false} useResolver />);
+    });
+    expect(dom.doc.activeElement).toBe(altBtn);
+
+    // 3. Disabled ref target falls back to main h1 (tabindex="-1").
+    await act(async () => {
+      root!.render(<Harness showMessage inputDisabled />);
+    });
+    const dismissBtn3 = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "banner-dismiss",
+    )[0]!;
+    const heading = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "fallback-heading",
+    )[0]!;
+    dismissBtn3.focus();
+
+    await act(async () => {
+      root!.render(<Harness showMessage={false} inputDisabled />);
+    });
+    expect(dom.doc.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+
+    // 4. Clearing banner while focus is on an unrelated control leaves focus untouched.
+    await act(async () => {
+      root!.render(<Harness showMessage />);
+    });
+    const unrelatedBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "unrelated-btn",
+    )[0]!;
+    unrelatedBtn.focus();
+
+    await act(async () => {
+      root!.render(<Harness showMessage={false} />);
+    });
+    expect(dom.doc.activeElement).toBe(unrelatedBtn);
+  });
 });

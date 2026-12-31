@@ -498,6 +498,137 @@ describe("Soroban auth review components", () => {
     expect(typeof SorobanTransactionReviewRows).toBe("function");
   });
 
+  it("summarizes fallback transfer/transfer_from, burn/burn_from, and mint using the last valid unsigned amount", () => {
+    const fallbackTransfer = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer_from",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("i128", "10000000"),
+          encodeTypedScVal("i128", "25000000"),
+          encodeTypedScVal("i128", "-5000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(fallbackTransfer.ok).toBe(true);
+    if (fallbackTransfer.ok) {
+      expect(summarizeSorobanAuthPreimage(fallbackTransfer.data, WALLET_C)).toEqual({
+        actionLabel: "Send 2.50 XLM",
+        balanceImpactLabel: "-2.50 XLM",
+        recipientAddress: null,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const fallbackTransferNoAmount = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer",
+        args: [encodeTypedScVal("address", WALLET_C)],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(fallbackTransferNoAmount.ok).toBe(true);
+    if (fallbackTransferNoAmount.ok) {
+      expect(summarizeSorobanAuthPreimage(fallbackTransferNoAmount.data, WALLET_C)).toEqual({
+        actionLabel: "Transfer XLM",
+        balanceImpactLabel: null,
+        recipientAddress: null,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const burnWithMultipleNumbers = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: USDC_SAC_TESTNET,
+        functionName: "burn_from",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("i128", "10000000"),
+          encodeTypedScVal("i128", "35000000"),
+          encodeTypedScVal("address", RELAYER_G),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(burnWithMultipleNumbers.ok).toBe(true);
+    if (burnWithMultipleNumbers.ok) {
+      expect(summarizeSorobanAuthPreimage(burnWithMultipleNumbers.data, WALLET_C)).toEqual({
+        actionLabel: "Burn 3.50 USDC",
+        balanceImpactLabel: "-3.50 USDC",
+        recipientAddress: null,
+        tokenSymbol: "USDC",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const burnNoAmount = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: USDC_SAC_TESTNET,
+        functionName: "burn",
+        args: [encodeTypedScVal("address", WALLET_C)],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(burnNoAmount.ok).toBe(true);
+    if (burnNoAmount.ok) {
+      expect(summarizeSorobanAuthPreimage(burnNoAmount.data, WALLET_C)).toEqual({
+        actionLabel: "Burn USDC",
+        balanceImpactLabel: null,
+        recipientAddress: null,
+        tokenSymbol: "USDC",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const mintWithMultipleNumbers = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "mint",
+        args: [
+          encodeTypedScVal("address", WALLET_C),
+          encodeTypedScVal("i128", "10000000"),
+          encodeTypedScVal("i128", "42500000"),
+          encodeTypedScVal("i128", "-1000000"),
+        ],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(mintWithMultipleNumbers.ok).toBe(true);
+    if (mintWithMultipleNumbers.ok) {
+      expect(summarizeSorobanAuthPreimage(mintWithMultipleNumbers.data, WALLET_C)).toEqual({
+        actionLabel: "Mint 4.25 XLM",
+        balanceImpactLabel: "+4.25 XLM",
+        recipientAddress: null,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+
+    const mintNoAmount = inspectSorobanAuthPreimageXdr(
+      makePreimageB64({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "mint",
+        args: [],
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(mintNoAmount.ok).toBe(true);
+    if (mintNoAmount.ok) {
+      expect(summarizeSorobanAuthPreimage(mintNoAmount.data, WALLET_C)).toEqual({
+        actionLabel: "Mint XLM",
+        balanceImpactLabel: null,
+        recipientAddress: null,
+        tokenSymbol: "XLM",
+        additionalActionsCount: 0,
+      });
+    }
+  });
+
   describe("focusable InspectableAddress disclosures", () => {
     afterEach(() => {
       vi.useRealTimers();

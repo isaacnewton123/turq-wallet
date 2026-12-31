@@ -14,8 +14,10 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
-    Row, SqlitePool,
+    sqlite::{
+        SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow, SqliteSynchronous,
+    },
+    QueryBuilder, Row, Sqlite, SqlitePool,
 };
 use tokio::sync::{watch, Mutex};
 use turq_crypto::{hash_scoped_token, verify_scoped_token_hash, ML_DSA_65_PK_LEN};
@@ -1563,7 +1565,7 @@ impl TurqDb {
         let Some(row) = row else {
             return Ok(None);
         };
-        let record = Self::row_to_approval(row)?;
+        let record = ApprovalRecord::from_reader(&ApprovalRowReader::new(&row))?;
         if record.status == ApprovalStatus::PendingApproval
             && parse_rfc3339(&record.expires_at).is_some_and(|exp| now >= exp)
         {
@@ -1592,48 +1594,49 @@ impl TurqDb {
             .bind(approval_id)
             .fetch_optional(&self.pool)
             .await?;
-        row.map(Self::row_to_approval).transpose()
+        row.as_ref()
+            .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
+            .transpose()
+    }
+
+    async fn list_approval_projection<T: ApprovalProjection>(
+        &self,
+        c_address: &str,
+        status_filter: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> Result<Vec<T>, AppError> {
+        let now = Utc::now();
+        self.expire_stale_approvals_for_wallet(c_address, now)
+            .await?;
+        let bounded_limit = i64::from(limit.clamp(1, 100));
+
+        let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
+        qb.push(T::COLUMNS);
+        qb.push(" FROM approval_requests WHERE c_address = ");
+        qb.push_bind(c_address);
+        if let Some(status) = status_filter {
+            qb.push(" AND status = ");
+            qb.push_bind(status.as_str());
+        }
+        qb.push(" ORDER BY created_at DESC LIMIT ");
+        qb.push_bind(bounded_limit);
+
+        let rows = qb.build().fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|row| T::from_reader(&ApprovalRowReader::new(row)))
+            .collect()
     }
 
     /// Lists approval requests for `c_address`, optionally filtered by status.
+    #[cfg(any(test, feature = "test-utils"))]
     pub async fn list_approvals_for_wallet(
         &self,
         c_address: &str,
         status_filter: Option<ApprovalStatus>,
         limit: u32,
     ) -> Result<Vec<ApprovalRecord>, AppError> {
-        let now = Utc::now();
-        self.expire_stale_approvals_for_wallet(c_address, now)
-            .await?;
-        let bounded_limit = i64::from(limit.clamp(1, 100));
-
-        let rows = match status_filter {
-            Some(status) => {
-                sqlx::query(
-                    "SELECT * FROM approval_requests
-                     WHERE c_address = ? AND status = ?
-                     ORDER BY created_at DESC LIMIT ?",
-                )
-                .bind(c_address)
-                .bind(status.as_str())
-                .bind(bounded_limit)
-                .fetch_all(&self.pool)
-                .await?
-            }
-            None => {
-                sqlx::query(
-                    "SELECT * FROM approval_requests
-                     WHERE c_address = ?
-                     ORDER BY created_at DESC LIMIT ?",
-                )
-                .bind(c_address)
-                .bind(bounded_limit)
-                .fetch_all(&self.pool)
-                .await?
-            }
-        };
-
-        rows.into_iter().map(Self::row_to_approval).collect()
+        self.list_approval_projection(c_address, status_filter, limit)
+            .await
     }
 
     /// Lists projected approval summaries for `c_address`, optionally filtered by
@@ -1644,46 +1647,8 @@ impl TurqDb {
         status_filter: Option<ApprovalStatus>,
         limit: u32,
     ) -> Result<Vec<ApprovalSummary>, AppError> {
-        let now = Utc::now();
-        self.expire_stale_approvals_for_wallet(c_address, now)
-            .await?;
-        let bounded_limit = i64::from(limit.clamp(1, 100));
-
-        let rows = match status_filter {
-            Some(status) => {
-                sqlx::query(
-                    "SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
-                            method, recipient, amount_stroops, risk_flags_json, summary,
-                            tx_hash, error_message, expires_at, created_at, updated_at
-                     FROM approval_requests
-                     WHERE c_address = ? AND status = ?
-                     ORDER BY created_at DESC LIMIT ?",
-                )
-                .bind(c_address)
-                .bind(status.as_str())
-                .bind(bounded_limit)
-                .fetch_all(&self.pool)
-                .await?
-            }
-            None => {
-                sqlx::query(
-                    "SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
-                            method, recipient, amount_stroops, risk_flags_json, summary,
-                            tx_hash, error_message, expires_at, created_at, updated_at
-                     FROM approval_requests
-                     WHERE c_address = ?
-                     ORDER BY created_at DESC LIMIT ?",
-                )
-                .bind(c_address)
-                .bind(bounded_limit)
-                .fetch_all(&self.pool)
-                .await?
-            }
-        };
-
-        rows.into_iter()
-            .map(Self::row_to_approval_summary)
-            .collect()
+        self.list_approval_projection(c_address, status_filter, limit)
+            .await
     }
 
     /// Lists projected approval activity rows for `c_address` without reading
@@ -1693,26 +1658,7 @@ impl TurqDb {
         c_address: &str,
         limit: u32,
     ) -> Result<Vec<ApprovalActivityRow>, AppError> {
-        let now = Utc::now();
-        self.expire_stale_approvals_for_wallet(c_address, now)
-            .await?;
-        let bounded_limit = i64::from(limit.clamp(1, 100));
-
-        let rows = sqlx::query(
-            "SELECT approval_id, kind, status, asset_or_contract, method, recipient,
-                    amount_stroops, summary, tx_hash, created_at, updated_at
-             FROM approval_requests
-             WHERE c_address = ?
-             ORDER BY created_at DESC LIMIT ?",
-        )
-        .bind(c_address)
-        .bind(bounded_limit)
-        .fetch_all(&self.pool)
-        .await?;
-
-        rows.into_iter()
-            .map(Self::row_to_approval_activity)
-            .collect()
+        self.list_approval_projection(c_address, None, limit).await
     }
 
     /// Lists recent activity entries formatted for `turq_list_recent_activity`.
@@ -1904,7 +1850,9 @@ impl TurqDb {
         )
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter().map(Self::row_to_approval).collect()
+        rows.iter()
+            .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
+            .collect()
     }
 
     /// Revokes a scoped token owned by `owner_c_address` and cancels its pending approvals.
@@ -1956,8 +1904,8 @@ impl TurqDb {
         .await?;
 
         let cancelled: Vec<ApprovalRecord> = cancelled_rows
-            .into_iter()
-            .map(Self::row_to_approval)
+            .iter()
+            .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
             .collect::<Result<Vec<_>, _>>()?;
         let cancelled_ids: Vec<&str> = cancelled.iter().map(|r| r.approval_id.as_str()).collect();
 
@@ -2423,8 +2371,8 @@ impl TurqDb {
             .fetch_all(&mut *tx)
             .await?;
             cancelled = cancelled_rows
-                .into_iter()
-                .map(Self::row_to_approval)
+                .iter()
+                .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
                 .collect::<Result<Vec<_>, _>>()?;
         }
 
@@ -2516,86 +2464,6 @@ impl TurqDb {
         Ok(())
     }
 
-    fn row_to_approval(row: sqlx::sqlite::SqliteRow) -> Result<ApprovalRecord, AppError> {
-        let kind_str: String = row.try_get("kind")?;
-        let status_str: String = row.try_get("status")?;
-        let args_str: String = row.try_get("args_json")?;
-        let flags_str: String = row.try_get("risk_flags_json")?;
-        let amount_str: String = row.try_get("amount_stroops")?;
-
-        Ok(ApprovalRecord {
-            approval_id: row.try_get("approval_id")?,
-            c_address: row.try_get("c_address")?,
-            token_id: row.try_get("token_id")?,
-            kind: str_to_approval_kind(&kind_str)?,
-            status: str_to_approval_status(&status_str)?,
-            asset_or_contract: row.try_get("asset_or_contract")?,
-            method: row.try_get("method")?,
-            recipient: row.try_get("recipient")?,
-            amount_stroops: amount_str.parse()?,
-            args_json: serde_json::from_str(&args_str)
-                .map_err(|e| AppError::Internal(format!("corrupt args_json: {e}")))?,
-            unsigned_xdr: row.try_get("unsigned_xdr")?,
-            risk_flags: serde_json::from_str(&flags_str)
-                .map_err(|e| AppError::Internal(format!("corrupt risk_flags_json: {e}")))?,
-            summary: row.try_get("summary")?,
-            tx_hash: row.try_get("tx_hash")?,
-            error_message: row.try_get("error_message")?,
-            expires_at: row.try_get("expires_at")?,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        })
-    }
-
-    fn row_to_approval_summary(row: sqlx::sqlite::SqliteRow) -> Result<ApprovalSummary, AppError> {
-        let kind_str: String = row.try_get("kind")?;
-        let status_str: String = row.try_get("status")?;
-        let flags_str: String = row.try_get("risk_flags_json")?;
-        let amount_str: String = row.try_get("amount_stroops")?;
-
-        Ok(ApprovalSummary {
-            approval_id: row.try_get("approval_id")?,
-            c_address: row.try_get("c_address")?,
-            token_id: row.try_get("token_id")?,
-            kind: str_to_approval_kind(&kind_str)?,
-            status: str_to_approval_status(&status_str)?,
-            asset_or_contract: row.try_get("asset_or_contract")?,
-            method: row.try_get("method")?,
-            recipient: row.try_get("recipient")?,
-            amount_stroops: amount_str.parse()?,
-            risk_flags: serde_json::from_str(&flags_str)
-                .map_err(|e| AppError::Internal(format!("corrupt risk_flags_json: {e}")))?,
-            summary: row.try_get("summary")?,
-            tx_hash: row.try_get("tx_hash")?,
-            error_message: row.try_get("error_message")?,
-            expires_at: row.try_get("expires_at")?,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        })
-    }
-
-    fn row_to_approval_activity(
-        row: sqlx::sqlite::SqliteRow,
-    ) -> Result<ApprovalActivityRow, AppError> {
-        let kind_str: String = row.try_get("kind")?;
-        let status_str: String = row.try_get("status")?;
-        let amount_str: String = row.try_get("amount_stroops")?;
-
-        Ok(ApprovalActivityRow {
-            approval_id: row.try_get("approval_id")?,
-            kind: str_to_approval_kind(&kind_str)?,
-            status: str_to_approval_status(&status_str)?,
-            asset_or_contract: row.try_get("asset_or_contract")?,
-            method: row.try_get("method")?,
-            recipient: row.try_get("recipient")?,
-            amount_stroops: amount_str.parse()?,
-            summary: row.try_get("summary")?,
-            tx_hash: row.try_get("tx_hash")?,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        })
-    }
-
     fn row_to_pairing_session(
         row: sqlx::sqlite::SqliteRow,
     ) -> Result<PairingSessionPublic, AppError> {
@@ -2624,6 +2492,182 @@ impl TurqDb {
             expires_at: row.try_get("expires_at")?,
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
+        })
+    }
+}
+
+struct ApprovalRowReader<'a>(&'a SqliteRow);
+
+impl<'a> ApprovalRowReader<'a> {
+    fn new(row: &'a SqliteRow) -> Self {
+        Self(row)
+    }
+
+    fn string(&self, column: &str) -> Result<String, AppError> {
+        Ok(self.0.try_get(column)?)
+    }
+
+    fn opt_string(&self, column: &str) -> Result<Option<String>, AppError> {
+        Ok(self.0.try_get(column)?)
+    }
+
+    fn approval_id(&self) -> Result<String, AppError> {
+        self.string("approval_id")
+    }
+
+    fn c_address(&self) -> Result<String, AppError> {
+        self.string("c_address")
+    }
+
+    fn token_id(&self) -> Result<String, AppError> {
+        self.string("token_id")
+    }
+
+    fn kind(&self) -> Result<ApprovalKind, AppError> {
+        let raw: String = self.0.try_get("kind")?;
+        str_to_approval_kind(&raw)
+    }
+
+    fn status(&self) -> Result<ApprovalStatus, AppError> {
+        let raw: String = self.0.try_get("status")?;
+        str_to_approval_status(&raw)
+    }
+
+    fn asset_or_contract(&self) -> Result<String, AppError> {
+        self.string("asset_or_contract")
+    }
+
+    fn method(&self) -> Result<String, AppError> {
+        self.string("method")
+    }
+
+    fn recipient(&self) -> Result<Option<String>, AppError> {
+        self.opt_string("recipient")
+    }
+
+    fn amount_stroops(&self) -> Result<StroopAmount, AppError> {
+        let raw: String = self.0.try_get("amount_stroops")?;
+        Ok(raw.parse()?)
+    }
+
+    fn args_json(&self) -> Result<serde_json::Value, AppError> {
+        let raw: String = self.0.try_get("args_json")?;
+        serde_json::from_str(&raw)
+            .map_err(|e| AppError::Internal(format!("corrupt args_json: {e}")))
+    }
+
+    fn unsigned_xdr(&self) -> Result<String, AppError> {
+        self.string("unsigned_xdr")
+    }
+
+    fn risk_flags(&self) -> Result<Vec<RiskFlag>, AppError> {
+        let raw: String = self.0.try_get("risk_flags_json")?;
+        serde_json::from_str(&raw)
+            .map_err(|e| AppError::Internal(format!("corrupt risk_flags_json: {e}")))
+    }
+
+    fn summary(&self) -> Result<String, AppError> {
+        self.string("summary")
+    }
+
+    fn tx_hash(&self) -> Result<Option<String>, AppError> {
+        self.opt_string("tx_hash")
+    }
+
+    fn error_message(&self) -> Result<Option<String>, AppError> {
+        self.opt_string("error_message")
+    }
+
+    fn expires_at(&self) -> Result<String, AppError> {
+        self.string("expires_at")
+    }
+
+    fn created_at(&self) -> Result<String, AppError> {
+        self.string("created_at")
+    }
+
+    fn updated_at(&self) -> Result<String, AppError> {
+        self.string("updated_at")
+    }
+}
+
+trait ApprovalProjection: Sized {
+    const COLUMNS: &'static str;
+
+    fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError>;
+}
+
+impl ApprovalProjection for ApprovalRecord {
+    const COLUMNS: &'static str = "*";
+
+    fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
+        Ok(Self {
+            approval_id: reader.approval_id()?,
+            c_address: reader.c_address()?,
+            token_id: reader.token_id()?,
+            kind: reader.kind()?,
+            status: reader.status()?,
+            asset_or_contract: reader.asset_or_contract()?,
+            method: reader.method()?,
+            recipient: reader.recipient()?,
+            amount_stroops: reader.amount_stroops()?,
+            args_json: reader.args_json()?,
+            unsigned_xdr: reader.unsigned_xdr()?,
+            risk_flags: reader.risk_flags()?,
+            summary: reader.summary()?,
+            tx_hash: reader.tx_hash()?,
+            error_message: reader.error_message()?,
+            expires_at: reader.expires_at()?,
+            created_at: reader.created_at()?,
+            updated_at: reader.updated_at()?,
+        })
+    }
+}
+
+impl ApprovalProjection for ApprovalSummary {
+    const COLUMNS: &'static str = "approval_id, c_address, token_id, kind, status, \
+        asset_or_contract, method, recipient, amount_stroops, risk_flags_json, summary, \
+        tx_hash, error_message, expires_at, created_at, updated_at";
+
+    fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
+        Ok(Self {
+            approval_id: reader.approval_id()?,
+            c_address: reader.c_address()?,
+            token_id: reader.token_id()?,
+            kind: reader.kind()?,
+            status: reader.status()?,
+            asset_or_contract: reader.asset_or_contract()?,
+            method: reader.method()?,
+            recipient: reader.recipient()?,
+            amount_stroops: reader.amount_stroops()?,
+            risk_flags: reader.risk_flags()?,
+            summary: reader.summary()?,
+            tx_hash: reader.tx_hash()?,
+            error_message: reader.error_message()?,
+            expires_at: reader.expires_at()?,
+            created_at: reader.created_at()?,
+            updated_at: reader.updated_at()?,
+        })
+    }
+}
+
+impl ApprovalProjection for ApprovalActivityRow {
+    const COLUMNS: &'static str = "approval_id, kind, status, asset_or_contract, method, \
+        recipient, amount_stroops, summary, tx_hash, created_at, updated_at";
+
+    fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
+        Ok(Self {
+            approval_id: reader.approval_id()?,
+            kind: reader.kind()?,
+            status: reader.status()?,
+            asset_or_contract: reader.asset_or_contract()?,
+            method: reader.method()?,
+            recipient: reader.recipient()?,
+            amount_stroops: reader.amount_stroops()?,
+            summary: reader.summary()?,
+            tx_hash: reader.tx_hash()?,
+            created_at: reader.created_at()?,
+            updated_at: reader.updated_at()?,
         })
     }
 }

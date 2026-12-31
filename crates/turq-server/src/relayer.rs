@@ -611,6 +611,7 @@ impl Relayer {
     }
 
     /// Deploys a deterministic `TurqAccount` via `TurqFactory::deploy_account` and registers it in SQLite.
+    #[cfg(any(test, feature = "test-utils"))]
     pub async fn deploy_turq_account(
         &self,
         ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],

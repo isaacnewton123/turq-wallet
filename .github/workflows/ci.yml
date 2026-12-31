@@ -166,7 +166,7 @@ jobs:
                 packages/wallet-ui/*)
                   wallet_ui=true
                   ;;
-                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|scripts/verify-bundle-guardrails.mjs)
+                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|packages/eslint-config/*|scripts/verify-bundle-guardrails.mjs)
                   workspace_js=true
                   ;;
                 apps/web/scripts/mock-stellar-testnet.mjs|apps/web/scripts/mock-stellar-testnet.d.ts)
@@ -239,16 +239,15 @@ jobs:
           RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
         run: echo "key=${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"
 
+      - name: Load Rust artifact paths
+        id: rust-artifact-paths
+        uses: ./.github/actions/load-rust-artifact-paths
+
       - name: Check Rust build artifacts cache
         id: rust-artifacts-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            target/wasm32v1-none/release/turq_account.wasm
-            target/wasm32v1-none/release/turq_factory.wasm
-            target/wasm32v1-none/release/turq_pulse.wasm
-            packages/wallet-core/wasm/
-            target/debug/turq-server
+          path: ${{ steps.rust-artifact-paths.outputs.paths }}
           key: ${{ steps.rust-cache-key.outputs.key }}
           lookup-only: true
 

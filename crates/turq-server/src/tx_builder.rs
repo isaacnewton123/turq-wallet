@@ -7,16 +7,20 @@ use stellar_xdr::{
     CreateContractArgsV2, Hash, HostFunction, Int128Parts, InvokeContractArgs,
     InvokeHostFunctionOp, LedgerKey, LedgerKeyAccount, LedgerKeyContractData, Limits, Memo,
     MuxedAccount, Operation, OperationBody, Preconditions, PublicKey, ReadXdr, ScAddress, ScBytes,
-    ScString, ScSymbol, ScVal, ScVec, SequenceNumber, SorobanAddressCredentials,
-    SorobanAuthorizationEntry, SorobanCredentials, Transaction, TransactionEnvelope,
+    ScString, ScSymbol, ScVal, ScVec, SequenceNumber, Transaction, TransactionEnvelope,
     TransactionExt, TransactionV1Envelope, UInt128Parts, Uint256, WriteXdr,
 };
+#[cfg(any(test, feature = "test-utils"))]
+use stellar_xdr::{SorobanAddressCredentials, SorobanAuthorizationEntry, SorobanCredentials};
+#[cfg(any(test, feature = "test-utils"))]
 use turq_crypto::TurqKeypair;
 use turq_types::{ContractCallArg, StroopAmount};
 
+#[cfg(any(test, feature = "test-utils"))]
+use crate::xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope};
 use crate::{
     error::AppError,
-    xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes, RPC_XDR_LIMITS},
+    xdr_guard::{sha256_bytes, RPC_XDR_LIMITS},
 };
 
 const MAX_ARG_DEPTH: usize = 8;
@@ -575,6 +579,7 @@ pub fn contract_instance_ledger_key_b64(c_address: &str) -> Result<String, AppEr
 
 /// Signs all `SorobanAuthorizationEntry` entries matching `signer_c_address` inside a base64
 /// `TransactionEnvelope` using `TurqKeypair` (`ML-DSA-65` with `turq:soroban-auth:v1`).
+#[cfg(any(test, feature = "test-utils"))]
 pub fn sign_soroban_auth_entries(
     unsigned_tx_xdr_b64: &str,
     network_passphrase: &str,
@@ -644,6 +649,7 @@ pub fn sign_soroban_auth_entries(
         .map_err(|e| AppError::Internal(format!("encode signed TransactionEnvelope: {e}")))
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 fn address_credentials_mut(
     entry: &mut SorobanAuthorizationEntry,
 ) -> Option<&mut SorobanAddressCredentials> {

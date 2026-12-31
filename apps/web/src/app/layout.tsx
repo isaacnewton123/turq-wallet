@@ -1,5 +1,10 @@
 import { WalletProvider } from "@turq/wallet-ui/context/wallet-context";
 import { SkipLink } from "@turq/wallet-ui/skip-link";
+import {
+  THEME_COLOR_SCHEME_DEFAULT,
+  VIEWPORT_THEME_COLORS,
+  buildThemeInitScript,
+} from "@turq/wallet-ui/theme-bootstrap";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { headers } from "next/headers";
@@ -50,14 +55,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f7fa" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
-  ],
-  colorScheme: "light dark",
+  themeColor: VIEWPORT_THEME_COLORS.map((entry) => ({ ...entry })),
+  colorScheme: THEME_COLOR_SCHEME_DEFAULT,
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('turq_theme');if(s==='light'||s==='dark'){var m=document.querySelector('meta[name="color-scheme"]');if(!m){m=document.createElement('meta');m.name='color-scheme';document.head.appendChild(m);}m.content=s;var c=s==='dark'?'#000000':'#f5f7fa';var ts=document.querySelectorAll('meta[name="theme-color"]');if(ts.length){ts[0].removeAttribute('media');ts[0].setAttribute('content',c);for(var i=1;i<ts.length;i++){ts[i].setAttribute('media','not all');ts[i].setAttribute('content',c);}}else if(document.head){var t=document.createElement('meta');t.setAttribute('name','theme-color');t.setAttribute('content',c);document.head.appendChild(t);}}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = buildThemeInitScript({ createMissingColorSchemeMeta: true });
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const requestHeaders = await headers();
