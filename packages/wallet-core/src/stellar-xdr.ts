@@ -497,13 +497,6 @@ export async function resolveExpirationLedger(rpcUrl: string): Promise<number> {
   }
 }
 
-export const HIGH_RISK_SELF_CALL_METHODS = [
-  "rotate_signer",
-  "upgrade",
-  "set_frozen",
-  "set_max_per_tx",
-] as const;
-
 export interface DecodedCreateContractDetails {
   executableType: string;
   wasmHashHex?: string;

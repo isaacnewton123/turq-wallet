@@ -30,12 +30,12 @@ describe("shared wallet-ui CSS theme token WCAG 2.2 AA contrast", () => {
     "--error",
   ] as const;
 
-  it("declares color-scheme: light dark, :has() meta overrides, and 27 light-dark() tokens without html.dark", () => {
+  it("declares color-scheme: light dark, :has() meta overrides, and 22 light-dark() tokens without html.dark", () => {
     expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
     expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
     expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
     expect(css).not.toMatch(/\bhtml\.dark\b/);
-    expect(pairCount).toBe(27);
+    expect(pairCount).toBe(22);
   });
 
   it("maps --input-border to Tailwind --color-input-border", () => {
