@@ -4,7 +4,6 @@ import {
   AlertOctagon,
   ChevronDown,
   Eye,
-  EyeOff,
   Globe,
   HelpCircle,
   KeyRound,
@@ -21,10 +20,11 @@ import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
-import { CompactCheckbox } from "../compact-target";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { KeyRotationModal } from "../key-rotation-modal";
 import { PasswordInput } from "../password-input";
+import { RecoveryPhraseModal } from "../recovery-phrase-modal";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
 import { TechDetails, TechDetailsList, TechDetailsRow } from "../tech-details";
@@ -101,24 +101,20 @@ export function SettingsView() {
       ? maxPerTxDraft.value
       : formattedLiveLimit;
 
-  // Key rotation (advanced)
-  const [rotatePkHex, setRotatePkHex] = useState("");
-  const [rotateAck, setRotateAck] = useState(false);
+  // Key rotation modal
+  const [keyRotationOpen, setKeyRotationOpen] = useState(false);
 
   // Reset wallet confirmation
   const [confirmWipe, setConfirmWipe] = useState(false);
 
-  type SettingsField = "maxPerTx" | "rotatePkHex" | "rotateAck";
+  type SettingsField = "maxPerTx";
   type RevealField = "revealPassphrase";
   type EndpointField = "apiUrl" | "rpcUrl";
-  const { errors, setError, setErrors, clearError } = useFormErrors<SettingsField>();
+  const { errors, setError, clearError } = useFormErrors<SettingsField>();
   const revealForm = useFormErrors<RevealField>();
   const endpointsForm = useFormErrors<EndpointField>();
   const maxPerTxRef = useRef<HTMLInputElement>(null);
-  const rotatePkHexRef = useRef<HTMLInputElement>(null);
-  const rotateAckRef = useRef<HTMLInputElement>(null);
   const revealPassphraseRef = useRef<HTMLInputElement>(null);
-  const hideMnemonicBtnRef = useRef<HTMLButtonElement>(null);
   const removeWalletBtnRef = useRef<HTMLButtonElement>(null);
   const cancelWipeBtnRef = useRef<HTMLButtonElement>(null);
   const connectedSitesHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -171,9 +167,13 @@ export function SettingsView() {
   const { arm: armMnemonicFocus } = useFocusTransition({
     transitionKey: isMnemonicRevealed,
     requireArmed: true,
-    resolveTarget: (revealed) =>
-      revealed ? hideMnemonicBtnRef.current : revealPassphraseRef.current,
+    resolveTarget: (revealed) => (revealed ? null : revealPassphraseRef.current),
   });
+
+  const handleCloseRecoveryPhrase = useCallback(() => {
+    armMnemonicFocus();
+    setRevealedMnemonic(null);
+  }, [armMnemonicFocus]);
 
   const { arm: armWipeFocus } = useFocusTransition({
     transitionKey: confirmWipe,
@@ -238,7 +238,6 @@ export function SettingsView() {
     revealForm.clearError("revealPassphrase");
     try {
       const phrase = await services.cryptoWorker.exportMnemonic(revealPassphrase);
-      armMnemonicFocus();
       setRevealedMnemonic(phrase);
       setRevealPassphrase("");
     } catch (err) {
@@ -282,47 +281,6 @@ export function SettingsView() {
       summary,
       balanceDeltaLabel: "Wallet safety rule",
     });
-  };
-
-  const handleRotateSigner = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const cleanHex = rotatePkHex.trim().replace(/^0x/i, "");
-    const nextErrors: Partial<Record<SettingsField, string>> = {};
-    if (!/^[0-9a-fA-F]{3904}$/.test(cleanHex)) {
-      nextErrors.rotatePkHex = "Replacement public key must be 3,904 hex characters (1,952 bytes).";
-    }
-    if (!rotateAck) {
-      nextErrors.rotateAck = "Confirm that you hold the recovery phrase for the replacement key.";
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors({
-        ...(errors.maxPerTx ? { maxPerTx: errors.maxPerTx } : {}),
-        ...nextErrors,
-      });
-      focusFirstInvalidField(["rotatePkHex", "rotateAck"], nextErrors, {
-        rotatePkHex: rotatePkHexRef,
-        rotateAck: rotateAckRef,
-      });
-      return;
-    }
-    clearError("rotatePkHex");
-    clearError("rotateAck");
-
-    const stellarXdr = await services.loadStellarXdr();
-    const receipt = await requestTxApproval({
-      originLabel: "Key rotation",
-      contractId: identity.c_address,
-      method: "rotate_signer",
-      args: [stellarXdr.encodeTypedScVal("bytes", cleanHex)],
-      summary: "Rotate account signing key",
-      balanceDeltaLabel: "Signing key update",
-      riskFlags: ["LARGE_AMOUNT"],
-    });
-    if (receipt) {
-      setRotatePkHex("");
-      setRotateAck(false);
-      announceNotice("success", "Account signing key updated.");
-    }
   };
 
   const handleDisconnectSite = async (origin: string, triggerEl: HTMLButtonElement | null) => {
@@ -709,68 +667,54 @@ export function SettingsView() {
           </h2>
         </div>
 
-        {revealedMnemonic ? (
-          <div className="min-w-0 space-y-3 rounded-2xl border border-caution/40 bg-well p-3.5 @sm/wallet:p-4">
-            <p className="break-words font-mono text-xs leading-relaxed text-ink" translate="no">
-              {revealedMnemonic}
-            </p>
-            <button
-              ref={hideMnemonicBtnRef}
-              type="button"
-              onClick={() => {
-                armMnemonicFocus();
-                setRevealedMnemonic(null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-card px-4 py-1.5 text-xs font-semibold text-ink"
-            >
-              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              Hide recovery phrase
-            </button>
-          </div>
-        ) : (
-          <form
-            aria-labelledby="settings-recovery-phrase-heading"
-            noValidate
-            onSubmit={(e) => void handleExportMnemonic(e)}
+        <form
+          aria-labelledby="settings-recovery-phrase-heading"
+          noValidate
+          onSubmit={(e) => void handleExportMnemonic(e)}
+        >
+          <FormField
+            id="reveal-passphrase"
+            label="Wallet password"
+            error={revealForm.errors.revealPassphrase}
+            className="min-w-0 w-full"
           >
-            <FormField
-              id="reveal-passphrase"
-              label="Wallet password"
-              error={revealForm.errors.revealPassphrase}
-              className="min-w-0 w-full"
-            >
-              {(props) => (
-                <div className="mt-1.5 flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:gap-3">
-                  <PasswordInput
-                    {...props}
-                    ref={revealPassphraseRef}
-                    name="current-password"
-                    autoComplete="current-password"
-                    enterKeyHint="done"
-                    value={revealPassphrase}
-                    onChange={(e) => {
-                      setRevealPassphrase(e.target.value);
-                      revealForm.clearError("revealPassphrase");
-                    }}
-                    placeholder="Enter password to view your 24 words"
-                    required
-                    wrapperClassName="min-w-0 w-full @sm/wallet:flex-1"
-                    className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
-                      revealForm.errors.revealPassphrase ? "border-danger" : "border-input-border"
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:py-2.5"
-                  >
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    Show recovery phrase
-                  </button>
-                </div>
-              )}
-            </FormField>
-          </form>
-        )}
+            {(props) => (
+              <div className="mt-1.5 flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:gap-3">
+                <PasswordInput
+                  {...props}
+                  ref={revealPassphraseRef}
+                  name="current-password"
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  value={revealPassphrase}
+                  onChange={(e) => {
+                    setRevealPassphrase(e.target.value);
+                    revealForm.clearError("revealPassphrase");
+                  }}
+                  placeholder="Enter password to view your 24 words"
+                  required
+                  wrapperClassName="min-w-0 w-full @sm/wallet:flex-1"
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
+                    revealForm.errors.revealPassphrase ? "border-danger" : "border-input-border"
+                  }`}
+                />
+                <button
+                  type="submit"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:py-2.5"
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  Show recovery phrase
+                </button>
+              </div>
+            )}
+          </FormField>
+        </form>
+
+        <RecoveryPhraseModal
+          mnemonic={revealedMnemonic}
+          onClose={handleCloseRecoveryPhrase}
+          announceNotice={announceNotice}
+        />
       </section>
 
       {/* Collapsible Advanced Cryptography & Key Rotation */}
@@ -952,75 +896,25 @@ export function SettingsView() {
             </details>
           </div>
 
-          <form
-            aria-labelledby="settings-rotate-signer-heading"
-            noValidate
-            onSubmit={(e) => void handleRotateSigner(e)}
-            className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4"
-          >
+          <div className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
             <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
               Rotate ML-DSA-65 signing key
             </p>
             <p className="text-xs leading-relaxed text-muted">
-              Replacing your signing key changes which key can approve transactions for this
-              account. Once rotated, your old signing key immediately stops working. Pasting a raw
-              3,904-character hex public key is intended for advanced recovery workflows where you
-              have already generated and backed up a replacement key.
+              Generate a fresh 24-word replacement key and automatically update your local encrypted
+              vault after on-chain confirmation, or rotate to a raw 3,904-character hex public key
+              for CLI recovery workflows.
             </p>
-            <FormField
-              id="rotate-pk-hex"
-              label="Replacement 1952-byte ML-DSA-65 public key hex"
-              srOnlyLabel
-              error={errors.rotatePkHex}
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  {...NON_PROSE_INPUT_PROPS}
-                  ref={rotatePkHexRef}
-                  name="rotatePkHex"
-                  type="text"
-                  value={rotatePkHex}
-                  onChange={(e) => {
-                    setRotatePkHex(e.target.value);
-                    clearError("rotatePkHex");
-                  }}
-                  placeholder="3,904 hex chars (1,952 bytes)"
-                  enterKeyHint="done"
-                  className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-3.5 ${
-                    errors.rotatePkHex ? "border-danger" : "border-input-border"
-                  }`}
-                />
-              )}
-            </FormField>
-            <div className="space-y-1">
-              <CompactCheckbox
-                ref={rotateAckRef}
-                id="rotate-ack"
-                checked={rotateAck}
-                aria-invalid={Boolean(errors.rotateAck)}
-                aria-describedby={errors.rotateAck ? "rotate-ack-error" : undefined}
-                onChange={(e) => {
-                  setRotateAck(e.target.checked);
-                  clearError("rotateAck");
-                }}
-                labelClassName="text-caption text-muted"
-              >
-                I hold the recovery phrase for this replacement key.
-              </CompactCheckbox>
-              {errors.rotateAck && (
-                <p id="rotate-ack-error" className="text-xs font-medium text-danger">
-                  {errors.rotateAck}
-                </p>
-              )}
-            </div>
             <button
-              type="submit"
+              type="button"
+              data-testid="open-key-rotation-btn"
+              onClick={() => setKeyRotationOpen(true)}
               className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution transition-colors duration-150 hover:bg-container-high"
             >
               Rotate signing key
             </button>
-          </form>
+          </div>
+          <KeyRotationModal open={keyRotationOpen} onClose={() => setKeyRotationOpen(false)} />
         </div>
       </TechDetails>
 

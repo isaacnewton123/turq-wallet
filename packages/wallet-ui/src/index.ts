@@ -132,9 +132,15 @@ export {
   FullTxApprovalView,
   type FullReviewGateScaffoldProps,
 } from "./components/full-approval-screen";
+export { KeyRotationModal, type KeyRotationModalProps } from "./components/key-rotation-modal";
 export { OnboardingStudio } from "./components/onboarding-studio";
 export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
+export {
+  DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS,
+  RecoveryPhraseModal,
+  type RecoveryPhraseModalProps,
+} from "./components/recovery-phrase-modal";
 export {
   ReviewCard,
   ReviewErrorBox,

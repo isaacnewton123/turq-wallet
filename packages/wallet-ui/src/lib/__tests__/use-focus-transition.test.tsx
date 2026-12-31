@@ -88,12 +88,21 @@ function makeAdapter(overrides?: {
     },
     cryptoWorker: {
       generateMnemonic: vi.fn(async () => VALID_24_WORDS),
+      validateMnemonic: vi.fn(async () => true),
       previewIdentity: vi.fn(async () => ({
         c_address: WALLET_C,
         public_key_hex: "aa".repeat(32),
         public_key_sha256_hex: "bb".repeat(32),
       })),
       exportMnemonic: vi.fn(async () => VALID_24_WORDS),
+      rekeyVault: vi.fn(async () => ({
+        status: "unlocked" as const,
+        identity: {
+          c_address: WALLET_C,
+          public_key_hex: "dd".repeat(32),
+          public_key_sha256_hex: "ee".repeat(32),
+        },
+      })),
       signAdminProof: vi.fn(async () => ({
         signatureHex: "cc".repeat(32),
         timestamp: 1700000000,
