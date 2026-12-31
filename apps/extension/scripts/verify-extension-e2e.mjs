@@ -25,6 +25,44 @@ assert.ok(
   "apps/extension/package.json must define a non-empty version",
 );
 
+function parseCspDirectives(csp) {
+  const directives = new Map();
+  for (const part of csp.split(";")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [name, ...values] = trimmed.split(/\s+/);
+    if (name) {
+      directives.set(name.toLowerCase(), values);
+    }
+  }
+  return directives;
+}
+
+function assertHardenedExtensionCsp(csp, target) {
+  assert.equal(typeof csp, "string", `${target} CSP must be a string`);
+  const directives = parseCspDirectives(csp);
+  assert.ok(
+    directives.get("script-src")?.includes("'self'") &&
+      directives.get("script-src")?.includes("'wasm-unsafe-eval'"),
+    `${target} CSP script-src must allow 'self' and 'wasm-unsafe-eval' (got: ${csp})`,
+  );
+  assert.deepEqual(
+    directives.get("object-src"),
+    ["'none'"],
+    `${target} CSP must enforce object-src 'none' (got: ${csp})`,
+  );
+  assert.deepEqual(
+    directives.get("base-uri"),
+    ["'none'"],
+    `${target} CSP must enforce base-uri 'none' (got: ${csp})`,
+  );
+  assert.deepEqual(
+    directives.get("frame-ancestors"),
+    ["'none'"],
+    `${target} CSP must enforce frame-ancestors 'none' (got: ${csp})`,
+  );
+}
+
 function verifyAllManifests() {
   console.log("[1/6] Verifying generated manifests across all 5 browser targets...");
 
@@ -34,10 +72,7 @@ function verifyAllManifests() {
     const m = readJson(manifestPath);
     assert.equal(m.manifest_version, 3, `${target} should be MV3`);
     assert.equal(m.version, EXPECTED_VERSION, `${target} should be version ${EXPECTED_VERSION}`);
-    assert.ok(
-      m.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
-      `${target} CSP must allow 'wasm-unsafe-eval'`,
-    );
+    assertHardenedExtensionCsp(m.content_security_policy?.extension_pages, target);
     assert.ok(
       Array.isArray(m.permissions) && m.permissions.includes("sidePanel"),
       `${target} must request sidePanel permission`,
@@ -53,10 +88,7 @@ function verifyAllManifests() {
   const opera = readJson(operaPath);
   assert.equal(opera.manifest_version, 3, "opera-mv3 should be MV3");
   assert.equal(opera.version, EXPECTED_VERSION, `opera-mv3 should be version ${EXPECTED_VERSION}`);
-  assert.ok(
-    opera.content_security_policy?.extension_pages?.includes("'wasm-unsafe-eval'"),
-    "opera-mv3 CSP must allow 'wasm-unsafe-eval'",
-  );
+  assertHardenedExtensionCsp(opera.content_security_policy?.extension_pages, "opera-mv3");
   assert.ok(
     Array.isArray(opera.permissions) && !opera.permissions.includes("sidePanel"),
     "opera-mv3 must not request sidePanel permission",
@@ -73,11 +105,7 @@ function verifyAllManifests() {
   const ff = readJson(ffPath);
   assert.equal(ff.manifest_version, 2, "firefox-mv2 should be MV2");
   assert.equal(ff.version, EXPECTED_VERSION, `firefox-mv2 should be version ${EXPECTED_VERSION}`);
-  assert.equal(typeof ff.content_security_policy, "string", "firefox-mv2 CSP must be a string");
-  assert.ok(
-    ff.content_security_policy.includes("'wasm-unsafe-eval'"),
-    "firefox-mv2 CSP must allow 'wasm-unsafe-eval'",
-  );
+  assertHardenedExtensionCsp(ff.content_security_policy, "firefox-mv2");
   assert.equal(
     ff.browser_specific_settings?.gecko?.id,
     "extension@turqwallet.xyz",
