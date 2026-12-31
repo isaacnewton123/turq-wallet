@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   Account,
   Address,
@@ -19,6 +19,7 @@ import {
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
+  signAndEnforceEnvelope,
 } from "@turq/wallet-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -334,6 +335,116 @@ describe("inspectSorobanAuthPreimageXdr", () => {
       expect(res.data.rootInvocation.args[0]).toContain("max depth reached");
     }
   });
+
+  it("fails closed on a 257-node invocation tree hiding walletCAddress.rotate_signer or upgrade", () => {
+    const makeBenignSub = () =>
+      new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      });
+
+    for (const hiddenMethod of ["rotate_signer", "upgrade"] as const) {
+      const hiddenSelfCall = new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(WALLET_C).toScAddress(),
+            functionName: hiddenMethod,
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      });
+
+      // 1 root + 255 benign sub-invocations + 1 hidden self-call = 257 nodes (> MAX_RISK_SCAN_NODES)
+      const subInvocations = Array.from({ length: 255 }, () => makeBenignSub());
+      subInvocations.push(hiddenSelfCall);
+
+      const paddedB64 = buildSampleAuthPreimage({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer",
+        subInvocations,
+      });
+
+      const res = inspectSorobanAuthPreimageXdr(paddedB64, { walletCAddress: WALLET_C });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain("256-node safety limit");
+      }
+    }
+
+    // Exactly 256 nodes (1 root + 254 benign + 1 rotate_signer) is inspected completely and flagged
+    const exact256Subs = Array.from({ length: 254 }, () => makeBenignSub());
+    exact256Subs.push(
+      new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(WALLET_C).toScAddress(),
+            functionName: "rotate_signer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    );
+    const exact256Res = inspectSorobanAuthPreimageXdr(
+      buildSampleAuthPreimage({
+        contractId: NATIVE_XLM_SAC_TESTNET,
+        functionName: "transfer",
+        subInvocations: exact256Subs,
+      }),
+      { walletCAddress: WALLET_C },
+    );
+    expect(exact256Res.ok).toBe(true);
+    if (exact256Res.ok) {
+      expect(exact256Res.data.risks.hasSelfCallDanger).toBe(true);
+      expect(
+        exact256Res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER"),
+      ).toBe(true);
+    }
+  });
+
+  it("fails closed when Address.fromScAddress throws on a sub-invocation beyond UI display cap", () => {
+    const subs = Array.from({ length: 35 }, () => {
+      return new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      });
+    });
+    const b64 = buildSampleAuthPreimage({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      subInvocations: subs,
+    });
+
+    const origFromScAddress = Address.fromScAddress.bind(Address);
+    let callCount = 0;
+    const spy = vi.spyOn(Address, "fromScAddress").mockImplementation((scAddr) => {
+      callCount += 1;
+      // decodeInvocationTree visits root + 32 subs (33 calls); fail on the 34th sub inside collectRawContractCalls
+      if (callCount === 67) {
+        throw new Error("corrupt ScAddress");
+      }
+      return origFromScAddress(scAddr);
+    });
+    try {
+      const res = inspectSorobanAuthPreimageXdr(b64, { walletCAddress: WALLET_C });
+      expect(res.ok).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("inspectSorobanTransactionAuthXdr", () => {
@@ -455,6 +566,63 @@ describe("inspectSorobanTransactionAuthXdr", () => {
   it("rejects malformed transaction XDR", () => {
     expect(inspectSorobanTransactionAuthXdr("").ok).toBe(false);
     expect(inspectSorobanTransactionAuthXdr("AAAA").ok).toBe(false);
+  });
+
+  it("fails closed on 257-node sub-invocation padding and 257-entry auth padding", () => {
+    const makeBenignSub = () =>
+      new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      });
+
+    const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const paddedSubEntry = makeAddressAuthEntry({
+      signerAddress: WALLET_C,
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+      subInvocations: [...Array.from({ length: 255 }, () => makeBenignSub()), hiddenRotate],
+    });
+    const subRes = inspectSorobanTransactionAuthXdr(buildTxWithAuth([paddedSubEntry]), {
+      walletCAddress: WALLET_C,
+    });
+    expect(subRes.ok).toBe(false);
+
+    const multiAuthEntries = Array.from({ length: 256 }, (_, idx) =>
+      makeAddressAuthEntry({
+        signerAddress: WALLET_C,
+        contractId: USDC_SAC_TESTNET,
+        functionName: "transfer",
+        nonce: BigInt(idx + 1),
+      }),
+    );
+    multiAuthEntries.push(
+      makeAddressAuthEntry({
+        signerAddress: WALLET_C,
+        contractId: WALLET_C,
+        functionName: "rotate_signer",
+        nonce: 257n,
+      }),
+    );
+    const multiRes = inspectSorobanTransactionAuthXdr(buildTxWithAuth(multiAuthEntries), {
+      walletCAddress: WALLET_C,
+    });
+    expect(multiRes.ok).toBe(false);
   });
 });
 
@@ -652,5 +820,92 @@ describe("inspectSorobanTransactionEnvelopeXdr", () => {
       .build()
       .toXDR();
     expect(inspectSorobanTransactionEnvelopeXdr(multiOpTx).ok).toBe(false);
+  });
+
+  it("fails closed on 257-node sub-invocation padding and 257-entry auth padding, and blocks signAndEnforceEnvelope", async () => {
+    const makeBenignSub = () =>
+      new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      });
+
+    const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+
+    const paddedSubTx = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "claim_reward",
+      authEntries: [
+        makeAddressAuthEntry({
+          signerAddress: WALLET_C,
+          contractId: NATIVE_XLM_SAC_TESTNET,
+          functionName: "claim_reward",
+          subInvocations: [...Array.from({ length: 255 }, () => makeBenignSub()), hiddenRotate],
+        }),
+      ],
+    });
+
+    const subInspectRes = inspectSorobanTransactionEnvelopeXdr(paddedSubTx, {
+      walletCAddress: WALLET_C,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    expect(subInspectRes.ok).toBe(false);
+
+    const multiAuthEntries = Array.from({ length: 256 }, (_, idx) =>
+      makeAddressAuthEntry({
+        signerAddress: WALLET_C,
+        contractId: USDC_SAC_TESTNET,
+        functionName: "transfer",
+        nonce: BigInt(idx + 1),
+      }),
+    );
+    multiAuthEntries.push(
+      makeAddressAuthEntry({
+        signerAddress: WALLET_C,
+        contractId: WALLET_C,
+        functionName: "rotate_signer",
+        nonce: 257n,
+      }),
+    );
+    const multiEntryTx = buildSampleSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "claim_reward",
+      authEntries: multiAuthEntries,
+    });
+
+    const multiInspectRes = inspectSorobanTransactionEnvelopeXdr(multiEntryTx, {
+      walletCAddress: WALLET_C,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    expect(multiInspectRes.ok).toBe(false);
+
+    const signPayloadHex = vi.fn(async () => "aa".repeat(64));
+    for (const truncatedXdr of [paddedSubTx, multiEntryTx]) {
+      await expect(
+        signAndEnforceEnvelope({
+          rpcUrl: "https://soroban-testnet.stellar.org",
+          assembledXdrB64: truncatedXdr,
+          walletCAddress: WALLET_C,
+          networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          expirationLedger: 7_000_000,
+          signPayloadHex,
+        }),
+      ).rejects.toThrow(/256-node safety limit/);
+    }
+    expect(signPayloadHex).not.toHaveBeenCalled();
   });
 });

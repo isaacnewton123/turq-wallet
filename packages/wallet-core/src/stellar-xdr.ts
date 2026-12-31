@@ -394,6 +394,23 @@ export async function signAndEnforceEnvelope(params: {
   const preEnv = xdr.TransactionEnvelope.fromXDR(params.assembledXdrB64, "base64");
   const invokeOp = getInvokeOp(preEnv);
 
+  const riskScanState = { visited: 0 };
+  for (const entry of invokeOp.auth) {
+    const addr = getCredentialAddressStr(entry);
+    if (addr !== params.walletCAddress) {
+      continue;
+    }
+    const { truncated } = collectRawContractCalls(entry.rootInvocation, {
+      scanState: riskScanState,
+      treatRootAsNested: true,
+    });
+    if (truncated) {
+      throw new Error(
+        `Refusing to sign transaction: authorization risk scan exceeded the ${MAX_RISK_SCAN_NODES}-node safety limit or encountered an unparseable contract address.`,
+      );
+    }
+  }
+
   const signedAuths: xdr.SorobanAuthorizationEntry[] = [];
   for (const entry of invokeOp.auth) {
     const addr = getCredentialAddressStr(entry);
@@ -868,12 +885,16 @@ function collectRawContractCalls(
     scanState?: { visited: number };
     treatRootAsNested?: boolean;
   },
-): Array<{ contractId: string; functionName: string; isNested: boolean }> {
-  const out: Array<{ contractId: string; functionName: string; isNested: boolean }> = [];
+): {
+  calls: Array<{ contractId: string; functionName: string; isNested: boolean }>;
+  truncated: boolean;
+} {
+  const calls: Array<{ contractId: string; functionName: string; isNested: boolean }> = [];
   const queue: Array<{ inv: xdr.SorobanAuthorizedInvocation; isNested: boolean }> = [
     { inv: root, isNested: Boolean(options?.treatRootAsNested) },
   ];
   const scanState = options?.scanState ?? { visited: 0 };
+  let truncated = false;
   while (queue.length > 0 && scanState.visited < MAX_RISK_SCAN_NODES) {
     const next = queue.shift()!;
     scanState.visited += 1;
@@ -883,16 +904,20 @@ function collectRawContractCalls(
           next.inv.function.contractFn.contractAddress,
         ).toString();
         const functionName = next.inv.function.contractFn.functionName.toString();
-        out.push({ contractId, functionName, isNested: next.isNested });
+        calls.push({ contractId, functionName, isNested: next.isNested });
       } catch {
-        // Ignore unparseable address during risk scan
+        // Fail closed when any contract address cannot be parsed during risk scanning.
+        truncated = true;
       }
     }
     for (const sub of next.inv.subInvocations) {
       queue.push({ inv: sub, isNested: true });
     }
   }
-  return out;
+  if (queue.length > 0) {
+    truncated = true;
+  }
+  return { calls, truncated };
 }
 
 export function evaluateSorobanAuthRisks(params: {
@@ -1077,7 +1102,13 @@ export function inspectSorobanAuthPreimageXdr(
 
     const treeState = { truncated: false, count: 0 };
     const rootInvocation = decodeInvocationTree(invocation, 0, treeState);
-    const rawCalls = collectRawContractCalls(invocation);
+    const { calls: rawCalls, truncated: riskScanTruncated } = collectRawContractCalls(invocation);
+    if (riskScanTruncated) {
+      return {
+        ok: false,
+        error: `Authorization risk scan could not inspect every invocation node (exceeded ${MAX_RISK_SCAN_NODES}-node safety limit or encountered an unparseable contract address). Signing is disabled.`,
+      };
+    }
     const risks = evaluateSorobanAuthRisks({
       networkIdHex,
       networkName,
@@ -1221,7 +1252,11 @@ export function inspectSorobanTransactionAuthXdr(
     let hasNestedSubInvocations = false;
     let hasTruncatedValues = false;
 
-    const entries: DecodedSorobanAuthReviewEntry[] = ihf.auth.map((entry, index) => {
+    const riskScanState = { visited: 0 };
+    const entries: DecodedSorobanAuthReviewEntry[] = [];
+    for (let index = 0; index < ihf.auth.length; index++) {
+      const entry = ihf.auth[index];
+      if (!entry) continue;
       const creds = getAddressCreds(entry.credentials);
       const authorizingAddress = creds ? Address.fromScAddress(creds.address).toString() : null;
       const usesDelegates = entry.credentials.type === "sorobanCredentialsAddressWithDelegates";
@@ -1238,6 +1273,17 @@ export function inspectSorobanTransactionAuthXdr(
         walletAuthCount += 1;
       }
 
+      const { calls: rawCalls, truncated: riskScanTruncated } = collectRawContractCalls(
+        entry.rootInvocation,
+        { scanState: riskScanState },
+      );
+      if (riskScanTruncated) {
+        return {
+          ok: false,
+          error: `Transaction authorization risk scan could not inspect every invocation node (exceeded ${MAX_RISK_SCAN_NODES}-node safety limit or encountered an unparseable contract address). Signing is disabled.`,
+        };
+      }
+
       const treeState = { truncated: false, count: 0 };
       const rootInvocation = decodeInvocationTree(entry.rootInvocation, 0, treeState);
       const hasSubInvocations = rootInvocation.subInvocations.length > 0;
@@ -1248,7 +1294,6 @@ export function inspectSorobanTransactionAuthXdr(
         hasTruncatedValues = true;
       }
 
-      const rawCalls = collectRawContractCalls(entry.rootInvocation);
       const entryRisks = evaluateSorobanAuthRisks({
         networkIdHex,
         networkName,
@@ -1285,7 +1330,7 @@ export function inspectSorobanTransactionAuthXdr(
         });
       }
 
-      return {
+      entries.push({
         index,
         credentialType: entry.credentials.type,
         authorizingAddress,
@@ -1298,8 +1343,8 @@ export function inspectSorobanTransactionAuthXdr(
         hasSubInvocations,
         hasTruncatedValues: treeState.truncated,
         risks: entryRisks,
-      };
-    });
+      });
+    }
 
     if (hasNestedSubInvocations) {
       pushAggregateWarning({
@@ -1527,10 +1572,19 @@ export function inspectSorobanTransactionEnvelopeXdr(
       const matchesWallet = Boolean(normalizedWallet && credentialAddress === normalizedWallet);
       if (matchesWallet) {
         matchingWalletAuthEntryCount += 1;
-        const entryCalls = collectRawContractCalls(entry.rootInvocation, {
-          scanState: riskScanState,
-          treatRootAsNested: true,
-        });
+        const { calls: entryCalls, truncated: riskScanTruncated } = collectRawContractCalls(
+          entry.rootInvocation,
+          {
+            scanState: riskScanState,
+            treatRootAsNested: true,
+          },
+        );
+        if (riskScanTruncated) {
+          return {
+            ok: false,
+            error: `Transaction authorization risk scan could not inspect every invocation node (exceeded ${MAX_RISK_SCAN_NODES}-node safety limit or encountered an unparseable contract address). Signing is disabled.`,
+          };
+        }
         rawCalls.push(...entryCalls);
       }
 
