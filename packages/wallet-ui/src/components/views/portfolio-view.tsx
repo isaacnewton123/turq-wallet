@@ -71,7 +71,7 @@ export function formatActivityDate(iso: string): string {
 export function PortfolioView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
-  const { isCompact, identity, factoryContractId } = useWalletAuth();
+  const { identity, factoryContractId } = useWalletAuth();
   const { accountInfo, activity } = useWalletData();
   const {
     fundFromFaucet,
@@ -165,15 +165,13 @@ export function PortfolioView() {
   };
 
   return (
-    <div
-      className={`mx-auto w-full min-w-0 max-w-[520px] ${isCompact ? "space-y-3.5" : "space-y-5"}`}
-    >
+    <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-3.5 @sm/wallet:space-y-5">
       {needsDeploy && (
         <div
           data-testid="portfolio-deploy-banner"
-          className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+          className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-4 @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:p-5"
         >
-          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+          <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
             <p className="text-sm font-semibold text-ink">Activation required</p>
             <p className="text-xs leading-relaxed text-muted">
               Your Smart Account needs one free activation on Stellar Testnet.
@@ -184,9 +182,9 @@ export function PortfolioView() {
             data-testid="portfolio-deploy-btn"
             onClick={() => void handleDeploy()}
             disabled={deployBusy || faucetBusy}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-10 sm:gap-2 sm:px-5"
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:h-10 @sm/wallet:gap-2 @sm/wallet:px-5"
           >
-            <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+            <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
             <span>{deployBusy ? "Deploying…" : "Deploy Smart Account"}</span>
           </button>
         </div>
@@ -195,24 +193,18 @@ export function PortfolioView() {
       <section
         data-tour="hero-balance"
         aria-label="Portfolio summary"
-        className={`surface-sheet min-w-0 ${isCompact ? "space-y-4 p-4" : "space-y-6 p-6 sm:p-7"}`}
+        className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7"
       >
         <div className="flex items-center justify-between gap-2">
-          <span
-            className={`inline-flex items-center rounded-full bg-secondary-container font-semibold text-on-secondary-container ${
-              isCompact ? "gap-1 px-2.5 py-0.5 text-[11px]" : "gap-1.5 px-3 py-1 text-xs"
-            }`}
-          >
-            <ShieldCheck className={isCompact ? "h-3 w-3" : "h-3.5 w-3.5"} aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container @sm/wallet:gap-1.5 @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs">
+            <ShieldCheck className="h-3 w-3 @sm/wallet:h-3.5 @sm/wallet:w-3.5" aria-hidden="true" />
             {isFrozen ? "Paused" : "Quantum-safe"}
           </span>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 @sm/wallet:gap-2">
             <span
               role="status"
-              className={`inline-flex items-center gap-1.5 rounded-full bg-well font-medium text-muted ${
-                isCompact ? "px-2.5 py-0.5 text-[11px]" : "px-3 py-1 text-xs"
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-0.5 text-[11px] font-medium text-muted @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
               Testnet
@@ -222,9 +214,7 @@ export function PortfolioView() {
               onClick={() => void handleRefresh()}
               disabled={refreshBusy}
               aria-label="Refresh balances"
-              className={`inline-flex items-center justify-center rounded-full bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink disabled:opacity-50 ${
-                isCompact ? "h-7 w-7" : "h-8 w-8"
-              }`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink disabled:opacity-50 @sm/wallet:h-8 @sm/wallet:w-8"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshBusy ? "motion-safe:animate-spin" : ""}`}
@@ -234,17 +224,13 @@ export function PortfolioView() {
           </div>
         </div>
 
-        <div className="space-y-1 text-center sm:space-y-1.5">
+        <div className="space-y-1 text-center @sm/wallet:space-y-1.5">
           <h1
             data-testid="portfolio-xlm-balance"
-            className={`font-semibold tracking-tight tabular-nums text-ink ${
-              isCompact ? "text-3xl" : "text-4xl sm:text-[44px]"
-            }`}
+            className="text-3xl font-semibold tracking-tight tabular-nums text-ink @sm/wallet:text-4xl @md/wallet:text-[44px]"
           >
             {services.stroops.formatFriendlyAmount(primaryXlmStroops)}{" "}
-            <span className={`font-medium text-muted ${isCompact ? "text-lg" : "text-2xl"}`}>
-              XLM
-            </span>
+            <span className="text-lg font-medium text-muted @sm/wallet:text-2xl">XLM</span>
           </h1>
 
           {primaryXlmStroops === "0" && (
@@ -252,15 +238,11 @@ export function PortfolioView() {
           )}
         </div>
 
-        <div
-          className={`grid gap-2 ${isCompact ? "grid-cols-2" : "grid-cols-2 gap-2.5 sm:grid-cols-4"}`}
-        >
+        <div className="grid grid-cols-2 gap-2 @md/wallet:grid-cols-4 @md/wallet:gap-2.5">
           <Link
             href="/send"
             data-tour="action-send"
-            className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 ${
-              isCompact ? "h-10" : "h-11"
-            }`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-11"
           >
             <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Send</span>
@@ -269,9 +251,7 @@ export function PortfolioView() {
           <button
             type="button"
             onClick={openReceiveModal}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high ${
-              isCompact ? "h-10" : "h-11"
-            }`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-11"
           >
             <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>Receive</span>
@@ -283,9 +263,7 @@ export function PortfolioView() {
             data-testid="faucet-btn"
             onClick={() => void handleFund()}
             disabled={faucetBusy}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 ${
-              isCompact ? "h-10" : "h-11"
-            }`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50 @sm/wallet:h-11"
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="truncate">{faucetBusy ? "Adding…" : "Get Testnet XLM"}</span>
@@ -295,9 +273,7 @@ export function PortfolioView() {
             href="https://pulse.turqwallet.xyz"
             target="_blank"
             rel="noopener noreferrer"
-            className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high ${
-              isCompact ? "h-10" : "h-11"
-            }`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-11"
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>Savings</span>
@@ -305,9 +281,7 @@ export function PortfolioView() {
         </div>
       </section>
 
-      <section
-        className={`surface-sheet min-w-0 ${isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"}`}
-      >
+      <section className="surface-sheet min-w-0 space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-5 @md/wallet:p-6">
         <div
           role="tablist"
           aria-label="Wallet items"
@@ -317,7 +291,7 @@ export function PortfolioView() {
             type="button"
             {...walletTabs.getTabProps("tokens")}
             onClick={() => setHomeTab("tokens")}
-            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 @sm/wallet:px-3.5 ${
               homeTab === "tokens" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
             }`}
           >
@@ -327,7 +301,7 @@ export function PortfolioView() {
             type="button"
             {...walletTabs.getTabProps("activity")}
             onClick={() => setHomeTab("activity")}
-            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-3.5 ${
+            className={`flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 @sm/wallet:px-3.5 ${
               homeTab === "activity" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
             }`}
           >
@@ -350,30 +324,30 @@ export function PortfolioView() {
                     type="button"
                     data-testid={`balance-card-${entry.sac_address}`}
                     onClick={() => setSelectedTokenSac(entry.sac_address)}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well sm:px-2 sm:py-3.5"
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2 @sm/wallet:py-3.5"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
                       <div
                         aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container sm:h-10 sm:w-10 sm:text-xs"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
                       >
                         {meta.symbol.slice(0, 4)}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="text-[11px] text-muted sm:text-xs">{meta.symbol}</p>
+                        <p className="text-[11px] text-muted @sm/wallet:text-xs">{meta.symbol}</p>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+                    <div className="flex shrink-0 items-center gap-2 @sm/wallet:gap-2.5">
                       <div className="text-right">
                         <p
                           data-testid={`balance-value-${entry.sac_address}`}
-                          className="text-sm font-semibold tabular-nums text-ink sm:text-base"
+                          className="text-sm font-semibold tabular-nums text-ink @sm/wallet:text-base"
                         >
                           {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
                         </p>
-                        <p className="text-[11px] text-muted sm:text-xs">{meta.symbol}</p>
+                        <p className="text-[11px] text-muted @sm/wallet:text-xs">{meta.symbol}</p>
                       </div>
                       <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
                     </div>
@@ -385,7 +359,7 @@ export function PortfolioView() {
           <div {...walletTabs.getTabPanelProps("activity")} hidden={homeTab !== "activity"}>
             {homeTab === "activity" &&
               (activityRows.length === 0 ? (
-                <div className="space-y-1 rounded-2xl bg-well p-5 text-center sm:space-y-1.5 sm:p-6">
+                <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
                   <p className="text-xs font-semibold text-ink">No activity yet</p>
                   <p className="text-xs text-muted">
                     Your transfers, faucet drips, and AI approvals appear here.
@@ -401,26 +375,26 @@ export function PortfolioView() {
                       <li
                         key={row.id}
                         data-testid="activity-row"
-                        className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 sm:gap-4 sm:py-3.5"
+                        className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 @sm/wallet:gap-4 @sm/wallet:py-3.5"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
                           <div
                             aria-hidden="true"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary sm:h-9 sm:w-9"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-primary @sm/wallet:h-9 @sm/wallet:w-9"
                           >
                             {row.direction === "in" ? (
-                              <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                              <ArrowDownLeft className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
                             ) : row.direction === "self" ? (
-                              <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                              <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
                             ) : (
-                              <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                              <ArrowUpRight className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-ink sm:text-sm">
+                            <p className="truncate text-xs font-medium text-ink @sm/wallet:text-sm">
                               {row.summary}
                             </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted sm:text-xs">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted @sm/wallet:text-xs">
                               <span>{sourceLabel(row.source)}</span>
                               <span>{formatActivityDate(row.created_at)}</span>
                               {row.tx_hash && (
@@ -441,14 +415,14 @@ export function PortfolioView() {
 
                         <div className="shrink-0 text-right">
                           {hasAmount && (
-                            <p className="text-xs font-semibold tabular-nums text-ink sm:text-sm">
+                            <p className="text-xs font-semibold tabular-nums text-ink @sm/wallet:text-sm">
                               {prefix}
                               {services.stroops.formatFriendlyAmount(row.amount_stroops)}
                               {row.symbol ? ` ${row.symbol}` : ""}
                             </p>
                           )}
                           <p
-                            className={`text-[10px] font-semibold sm:text-[11px] ${statusTextStyle(row.status)}`}
+                            className={`text-[10px] font-semibold @sm/wallet:text-[11px] ${statusTextStyle(row.status)}`}
                           >
                             {services.stroops.friendlyApprovalStatus(row.status)}
                           </p>

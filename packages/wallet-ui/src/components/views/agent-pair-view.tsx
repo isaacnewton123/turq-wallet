@@ -125,7 +125,7 @@ export function AgentPairView() {
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
       >
-        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted sm:p-6">
+        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted @sm/wallet:p-6">
           Loading assistant connection request…
         </div>
       </FullReviewScaffold>
@@ -283,12 +283,12 @@ export function AgentPairView() {
         )
       }
     >
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs sm:px-4 sm:py-3">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-well px-3.5 py-2.5 text-xs @sm/wallet:px-4 @sm/wallet:py-3">
         <span className="text-muted">Confirmation code</span>
         <span
           data-testid="pair-user-code"
           translate="no"
-          className="rounded-lg border border-hairline bg-card px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-primary sm:px-2.5 sm:py-1"
+          className="rounded-lg border border-hairline bg-card px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-primary @sm/wallet:px-2.5 @sm/wallet:py-1"
         >
           {session.user_code}
         </span>
@@ -305,9 +305,9 @@ export function AgentPairView() {
       <div className="space-y-2">
         <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
         <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
-          <div className="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container sm:h-8 sm:w-8">
-              <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
+              <Eye className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink">See your balances and activity</p>
@@ -317,9 +317,9 @@ export function AgentPairView() {
             </div>
           </div>
 
-          <div className="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container sm:h-8 sm:w-8">
-              <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
+              <Sparkles className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink">
@@ -335,9 +335,9 @@ export function AgentPairView() {
             </div>
           </div>
 
-          <div className="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container sm:h-8 sm:w-8">
-              <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
+              <Lock className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink">Your recovery words stay private</p>
@@ -353,15 +353,15 @@ export function AgentPairView() {
         ref={detailsRef}
         className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well"
       >
-        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container sm:px-4 sm:py-3 [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container @sm/wallet:px-4 @sm/wallet:py-3 [&::-webkit-details-marker]:hidden">
           <span>View Details &amp; Limits</span>
           <ChevronDown
             className="h-4 w-4 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
-        <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs sm:space-y-4 sm:px-4 sm:py-4">
-          <div className="space-y-1.5 sm:space-y-2">
+        <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs @sm/wallet:space-y-4 @sm/wallet:px-4 @sm/wallet:py-4">
+          <div className="space-y-1.5 @sm/wallet:space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted">Daily Limit</span>
               <span className="font-mono font-semibold tabular-nums text-ink">
@@ -410,7 +410,7 @@ export function AgentPairView() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-2 gap-2.5 @sm/wallet:gap-3">
                 <FormField
                   id="pair-pertx-input"
                   label="Max per request (XLM)"
@@ -477,7 +477,7 @@ export function AgentPairView() {
                     return (
                       <label
                         key={opt.seconds}
-                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3 ${
                           active
                             ? "bg-tab-active text-ink"
                             : "border border-hairline bg-card text-muted hover:text-ink"
@@ -529,10 +529,10 @@ export function AgentPairView() {
         <StatusBanner
           tone="status"
           data-testid="pair-approved-banner"
-          className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container sm:gap-2.5 sm:p-4"
+          className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div className="min-w-0 space-y-0.5 sm:space-y-1">
+          <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
             <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
             <p className="text-[11px] opacity-90">
               {session.status === "CLAIMED"
@@ -547,7 +547,7 @@ export function AgentPairView() {
         <StatusBanner
           tone="status"
           data-testid="pair-rejected-banner"
-          className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution sm:p-4"
+          className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Connection declined. Nothing was authorized.</span>

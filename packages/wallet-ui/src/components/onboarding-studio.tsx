@@ -316,10 +316,10 @@ export function OnboardingStudio() {
       <main
         id="main-workspace"
         tabIndex={-1}
-        className="flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8"
+        className="@container/wallet flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8"
       >
-        <div className="w-full min-w-0 max-w-[500px] space-y-4 sm:space-y-5">
-          <div aria-hidden="true" className="grid grid-cols-4 gap-1.5 px-1 sm:gap-2">
+        <div className="w-full min-w-0 max-w-[500px] space-y-4 @sm/wallet:space-y-5">
+          <div aria-hidden="true" className="grid grid-cols-4 gap-1.5 px-1 @sm/wallet:gap-2">
             {[1, 2, 3, 4].map((idx) => (
               <div
                 key={idx}
@@ -330,23 +330,21 @@ export function OnboardingStudio() {
             ))}
           </div>
 
-          <article
-            className={`surface-sheet min-w-0 overflow-hidden ${isCompact ? "p-5" : "p-7 sm:p-9"}`}
-          >
+          <article className="surface-sheet min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
             {effectiveStep === 1 && (
-              <div className="space-y-6 sm:space-y-7">
-                <header className="flex flex-col items-center space-y-2.5 text-center sm:space-y-3">
+              <div className="space-y-6 @sm/wallet:space-y-7">
+                <header className="flex flex-col items-center space-y-2.5 text-center @sm/wallet:space-y-3">
                   <BrandLogo size={isCompact ? 38 : 40} />
-                  <h1 className="pt-1 text-xl font-semibold tracking-tight text-ink sm:text-[28px]">
+                  <h1 className="pt-1 text-xl font-semibold tracking-tight text-ink @md/wallet:text-[28px]">
                     Your quantum-safe Stellar wallet
                   </h1>
-                  <p className="max-w-sm text-xs leading-relaxed text-muted sm:text-sm">
+                  <p className="max-w-sm text-xs leading-relaxed text-muted @sm/wallet:text-sm">
                     Send tokens, explore Stellar apps, and set safe spending rules for AI
                     assistants. Your keys stay on this device.
                   </p>
                 </header>
 
-                <div className="space-y-2.5 sm:space-y-3">
+                <div className="space-y-2.5 @sm/wallet:space-y-3">
                   <button
                     type="button"
                     data-testid="onboard-create-btn"
@@ -384,7 +382,11 @@ export function OnboardingStudio() {
             {/* Create Path Step 2 OR Import Path Step 3: Create Password */}
             {((flow === "create" && effectiveStep === 2) ||
               (flow === "import" && effectiveStep === 3)) && (
-              <form noValidate onSubmit={handlePasswordContinue} className="space-y-4 sm:space-y-5">
+              <form
+                noValidate
+                onSubmit={handlePasswordContinue}
+                className="space-y-4 @sm/wallet:space-y-5"
+              >
                 <CompactTextButton
                   onClick={goBack}
                   className="gap-1.5 rounded-md text-xs font-semibold text-muted hover:text-ink"
@@ -394,16 +396,16 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink sm:text-xl">
+                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
                     {flow === "create" ? "Create a password" : "Create a password for this device"}
                   </h1>
-                  <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
+                  <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
                     This locks your wallet on this browser so nobody else using your device can open
                     it.
                   </p>
                 </div>
 
-                <div className="space-y-3.5 sm:space-y-4">
+                <div className="space-y-3.5 @sm/wallet:space-y-4">
                   <div>
                     <label
                       htmlFor="onboard-password"
@@ -436,7 +438,7 @@ export function OnboardingStudio() {
                         errorMsg ? `${passwordHintId} ${passwordErrorId}` : passwordHintId
                       }
                       wrapperClassName="mt-1.5"
-                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted @sm/wallet:py-3 ${
                         errorMsg && errorTarget !== "confirm"
                           ? "border-danger"
                           : "border-input-border"
@@ -471,7 +473,7 @@ export function OnboardingStudio() {
                       aria-invalid={Boolean(errorMsg && errorTarget === "confirm")}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}
                       wrapperClassName="mt-1.5"
-                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                      className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted @sm/wallet:py-3 ${
                         errorMsg && errorTarget === "confirm"
                           ? "border-danger"
                           : "border-input-border"
@@ -484,7 +486,7 @@ export function OnboardingStudio() {
                   <div
                     id={passwordErrorId}
                     role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}
                   </div>
@@ -512,7 +514,7 @@ export function OnboardingStudio() {
                   e.preventDefault();
                   void handleFinalDeploy();
                 }}
-                className="space-y-4 sm:space-y-5"
+                className="space-y-4 @sm/wallet:space-y-5"
               >
                 <CompactTextButton
                   onClick={goBack}
@@ -524,10 +526,10 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink sm:text-xl">
+                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
                     Save your recovery phrase
                   </h1>
-                  <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
+                  <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
                     Write these 24 words down somewhere safe. Nobody at Turq can reset or recover
                     them if lost.
                   </p>
@@ -537,7 +539,7 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     onClick={() => void handleCopyMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
                   >
                     {copiedPhrase ? (
                       <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
@@ -549,7 +551,7 @@ export function OnboardingStudio() {
                   <button
                     type="button"
                     onClick={() => void loadNewMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                     New phrase
@@ -558,19 +560,15 @@ export function OnboardingStudio() {
 
                 <div
                   data-testid="mnemonic-grid"
-                  className={`grid gap-1.5 ${isCompact ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}
+                  className="grid grid-cols-2 gap-1.5 @xs/wallet:grid-cols-3 @md/wallet:grid-cols-4"
                 >
                   {generatedWords.map((word, idx) => (
                     <div
                       key={`${idx}-${word}`}
-                      className={`flex min-w-0 items-center rounded-xl bg-well font-mono ${
-                        isCompact ? "gap-1 px-2 py-1.5 text-[11px]" : "gap-1.5 px-2.5 py-2 text-xs"
-                      }`}
+                      className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-[11px] @sm/wallet:gap-1.5 @sm/wallet:px-2.5 @sm/wallet:py-2 @sm/wallet:text-xs"
                       translate="no"
                     >
-                      <span
-                        className={`shrink-0 text-muted ${isCompact ? "text-[10px]" : "text-[11px]"}`}
-                      >
+                      <span className="shrink-0 text-[10px] text-muted @sm/wallet:text-[11px]">
                         {idx + 1}.
                       </span>
                       <span className="min-w-0 truncate font-medium text-ink">{word}</span>
@@ -580,7 +578,7 @@ export function OnboardingStudio() {
 
                 <label
                   htmlFor="confirm-mnemonic-backup"
-                  className="flex cursor-pointer items-center gap-2.5 rounded-2xl bg-well p-3 text-xs text-ink sm:p-3.5"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-2xl bg-well p-3 text-xs text-ink @sm/wallet:p-3.5"
                 >
                   <input
                     ref={backupCheckboxRef}
@@ -607,7 +605,7 @@ export function OnboardingStudio() {
                   <div
                     id={backupErrorId}
                     role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}
                   </div>
@@ -629,7 +627,7 @@ export function OnboardingStudio() {
               <form
                 noValidate
                 onSubmit={handleImportPhraseContinue}
-                className="space-y-4 sm:space-y-5"
+                className="space-y-4 @sm/wallet:space-y-5"
               >
                 <CompactTextButton
                   onClick={goBack}
@@ -640,8 +638,10 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink sm:text-xl">Import your wallet</h1>
-                  <p className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-sm">
+                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
+                    Import your wallet
+                  </h1>
+                  <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
                     Enter your 24-word recovery phrase separated by spaces. Your existing Stellar
                     balance and settings will load automatically.
                   </p>
@@ -676,9 +676,9 @@ export function OnboardingStudio() {
                     autoComplete="off"
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? importErrorId : undefined}
-                    className={`mt-1.5 w-full rounded-2xl border bg-well font-mono text-ink placeholder:text-muted ${
-                      isCompact ? "p-3.5 text-xs" : "p-4 text-sm"
-                    } ${errorMsg ? "border-danger" : "border-input-border"}`}
+                    className={`mt-1.5 w-full rounded-2xl border bg-well p-3.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:p-4 @sm/wallet:text-sm ${
+                      errorMsg ? "border-danger" : "border-input-border"
+                    }`}
                   />
                   <StatusBanner
                     tone="status"
@@ -698,7 +698,7 @@ export function OnboardingStudio() {
                   <div
                     id={importErrorId}
                     role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}
                   </div>
@@ -715,43 +715,47 @@ export function OnboardingStudio() {
 
             {/* Step 4: Ready */}
             {effectiveStep === 4 && identity && (
-              <div className="space-y-5 text-center sm:space-y-6">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container sm:h-14 sm:w-14">
+              <div className="space-y-5 text-center @sm/wallet:space-y-6">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-14 @sm/wallet:w-14">
                   {flow === "import" ? (
-                    <KeyRound className="h-6 w-6 sm:h-7 sm:w-7" aria-hidden="true" />
+                    <KeyRound
+                      className="h-6 w-6 @sm/wallet:h-7 @sm/wallet:w-7"
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <CheckCircle2 className="h-6 w-6 sm:h-7 sm:w-7" aria-hidden="true" />
+                    <CheckCircle2
+                      className="h-6 w-6 @sm/wallet:h-7 @sm/wallet:w-7"
+                      aria-hidden="true"
+                    />
                   )}
                 </div>
 
                 <div>
-                  <h1 className="text-xl font-semibold text-ink sm:text-2xl">
+                  <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl">
                     {flow === "import" ? "Wallet restored" : "Your wallet is ready"}
                   </h1>
-                  <p className="mt-1 text-xs text-muted sm:mt-1.5 sm:text-sm">
+                  <p className="mt-1 text-xs text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
                     {flow === "import"
                       ? "Your account and balances have been restored to this device."
                       : "You can now receive tokens, try free Testnet XLM, and explore apps."}
                   </p>
                 </div>
 
-                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-left sm:p-4">
+                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-left @sm/wallet:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted">Your wallet address</span>
                     <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
                   </div>
                   <p
                     data-testid="ready-c-address"
-                    className={`mt-2 break-all font-mono leading-relaxed text-ink sm:mt-2.5 ${
-                      isCompact ? "text-[11px]" : "text-xs"
-                    }`}
+                    className="mt-2 break-all font-mono text-[11px] leading-relaxed text-ink @sm/wallet:mt-2.5 @sm/wallet:text-xs"
                     translate="no"
                   >
                     {identity.c_address}
                   </p>
                 </div>
 
-                <div className="space-y-2 sm:space-y-2.5">
+                <div className="space-y-2 @sm/wallet:space-y-2.5">
                   <button
                     type="button"
                     data-testid="open-wallet-btn"
@@ -764,7 +768,7 @@ export function OnboardingStudio() {
                     <button
                       type="button"
                       onClick={() => finishOnboarding({ startTour: false })}
-                      className="w-full rounded-full py-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink sm:py-2"
+                      className="w-full rounded-full py-1.5 text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink @sm/wallet:py-2"
                     >
                       Skip welcome tour
                     </button>

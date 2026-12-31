@@ -19,7 +19,7 @@ const AMOUNT_PRESETS = [
 export function SendSignView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
-  const { isCompact, identity } = useWalletAuth();
+  const { identity } = useWalletAuth();
   const { accountInfo, approvals, activity } = useWalletData();
   const { requestTxApproval } = useWalletActions();
 
@@ -205,10 +205,10 @@ export function SendSignView() {
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-4 sm:space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-4 @sm/wallet:space-y-6">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold text-ink sm:text-[28px]">Send</h1>
-        <p className="mt-0.5 text-xs text-muted sm:mt-1">
+        <h1 className="text-xl font-semibold text-ink @md/wallet:text-[28px]">Send</h1>
+        <p className="mt-0.5 text-xs text-muted @sm/wallet:mt-1">
           {isStepForm ? "Signed locally with ML-DSA-65." : "Choose a token to send."}
         </p>
       </div>
@@ -216,9 +216,7 @@ export function SendSignView() {
       {!isStepForm ? (
         <section
           data-testid="send-step-select"
-          className={`surface-sheet min-w-0 overflow-hidden ${
-            isCompact ? "space-y-3.5 p-4" : "space-y-4 p-5 sm:p-6"
-          }`}
+          className="surface-sheet min-w-0 space-y-3.5 overflow-hidden p-4 @sm/wallet:space-y-4 @sm/wallet:p-5 @md/wallet:p-6"
         >
           <search aria-label="Filter tokens" className="relative flex min-w-0 items-center">
             <Search
@@ -239,7 +237,7 @@ export function SendSignView() {
               autoCapitalize="none"
               spellCheck={false}
               enterKeyHint="search"
-              className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted sm:text-sm"
+              className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted @sm/wallet:text-sm"
             />
             {tokenSearch && (
               <CompactIconButton
@@ -262,7 +260,7 @@ export function SendSignView() {
                     type="button"
                     data-testid={`select-token-${entry.sac_address}`}
                     onClick={() => handleSelectKnownToken(entry.sac_address)}
-                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well sm:px-2"
+                    className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container">
@@ -273,7 +271,7 @@ export function SendSignView() {
                         <p className="truncate text-xs text-muted">{meta.symbol}</p>
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
                       <span className="text-sm font-semibold tabular-nums text-ink">
                         {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
                       </span>
@@ -305,7 +303,7 @@ export function SendSignView() {
             messageKey={
               filteredTokens.length === 0 && !searchMatchesCustomCAddress ? trimmedSearch : null
             }
-            className="rounded-2xl bg-well p-4 text-center text-xs text-muted sm:p-5"
+            className="rounded-2xl bg-well p-4 text-center text-xs text-muted @sm/wallet:p-5"
           >
             {filteredTokens.length === 0 && !searchMatchesCustomCAddress ? (
               <>
@@ -315,12 +313,12 @@ export function SendSignView() {
             ) : null}
           </StatusMessage>
 
-          <div className="border-t border-hairline pt-2.5 sm:pt-3">
+          <div className="border-t border-hairline pt-2.5 @sm/wallet:pt-3">
             <button
               type="button"
               data-testid="select-token-custom"
               onClick={() => handleSelectCustomToken()}
-              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-2.5 text-left transition-colors duration-150 hover:bg-well sm:px-2"
+              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-1.5 py-2.5 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-well text-primary">
@@ -338,9 +336,9 @@ export function SendSignView() {
       ) : (
         <section
           data-testid="send-step-form"
-          className={`surface-sheet min-w-0 overflow-hidden ${isCompact ? "p-4" : "p-6 sm:p-8"}`}
+          className="surface-sheet min-w-0 overflow-hidden p-4 @sm/wallet:p-6 @md/wallet:p-8"
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 @sm/wallet:mb-5">
             <button
               type="button"
               data-testid="send-back-to-tokens"
@@ -352,18 +350,18 @@ export function SendSignView() {
             </button>
           </div>
 
-          <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 sm:mb-5 sm:gap-3 sm:p-3.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[10px] font-semibold text-on-secondary-container sm:h-9 sm:w-9 sm:text-[11px]">
+          <div className="mb-4 flex min-w-0 items-center justify-between gap-2.5 rounded-2xl bg-well p-3 @sm/wallet:mb-5 @sm/wallet:gap-3 @sm/wallet:p-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 @sm/wallet:gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[10px] font-semibold text-on-secondary-container @sm/wallet:h-9 @sm/wallet:w-9 @sm/wallet:text-[11px]">
                 {activeChoice === "custom" ? "TOK" : selectedMeta.symbol.slice(0, 4)}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-ink sm:text-sm">
+                <p className="truncate text-xs font-semibold text-ink @sm/wallet:text-sm">
                   {activeChoice === "custom" && !selectedSac
                     ? "Custom Stellar token"
                     : `${selectedMeta.name} (${selectedMeta.symbol})`}
                 </p>
-                <p className="text-[11px] tabular-nums text-muted sm:text-xs">
+                <p className="text-[11px] tabular-nums text-muted @sm/wallet:text-xs">
                   Balance: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
                   {selectedMeta.symbol}
                 </p>
@@ -372,7 +370,7 @@ export function SendSignView() {
             <button
               type="button"
               onClick={handleBackToTokens}
-              className="shrink-0 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:text-xs"
+              className="shrink-0 rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:text-xs"
             >
               Change
             </button>
@@ -381,7 +379,7 @@ export function SendSignView() {
           <form
             onSubmit={(e) => void handleTransferSubmit(e)}
             noValidate
-            className="min-w-0 space-y-4 sm:space-y-5"
+            className="min-w-0 space-y-4 @sm/wallet:space-y-5"
           >
             {activeChoice === "custom" && (
               <FormField
@@ -404,7 +402,7 @@ export function SendSignView() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="next"
-                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
+                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
                       errors.customSac ? "border-danger" : "border-input-border"
                     }`}
                   />
@@ -429,7 +427,7 @@ export function SendSignView() {
                   spellCheck={false}
                   enterKeyHint="next"
                   required
-                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
+                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
                     errors.recipient ? "border-danger" : "border-input-border"
                   }`}
                 />
@@ -441,7 +439,7 @@ export function SendSignView() {
               label={`Amount (${selectedMeta.symbol})`}
               labelClassName="text-xs font-medium text-ink"
               labelTrailing={
-                <span className="text-[11px] font-medium tabular-nums text-muted sm:text-xs">
+                <span className="text-[11px] font-medium tabular-nums text-muted @sm/wallet:text-xs">
                   Available: {services.stroops.formatFriendlyAmount(selectedBalance)}{" "}
                   {selectedMeta.symbol}
                 </span>
@@ -465,12 +463,12 @@ export function SendSignView() {
                     }}
                     placeholder="0.00"
                     required
-                    className={`w-full min-w-0 rounded-2xl border bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted sm:px-4 sm:py-3.5 sm:text-xl ${
+                    className={`w-full min-w-0 rounded-2xl border bg-well px-3.5 py-3 text-lg font-semibold tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3.5 @sm/wallet:text-xl ${
                       errors.amount ? "border-danger" : "border-input-border"
                     }`}
                   />
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 sm:gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 @sm/wallet:gap-2">
                     {AMOUNT_PRESETS.map((preset) => (
                       <button
                         key={preset.pct}
@@ -500,7 +498,7 @@ export function SendSignView() {
                 value={memoNote}
                 onChange={(e) => setMemoNote(e.target.value)}
                 placeholder="What is this payment for?"
-                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm"
+                className="mt-1.5 w-full min-w-0 rounded-2xl border border-input-border bg-well px-3.5 py-2.5 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm"
               />
             </div>
 

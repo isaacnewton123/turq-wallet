@@ -142,7 +142,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         className={`surface-sheet pointer-events-auto fixed border-primary/40 ${
           isCompact
             ? "inset-x-3 bottom-20 p-4"
-            : "bottom-20 right-4 w-[min(22rem,calc(100vw-2rem))] p-5 md:bottom-6 md:right-6"
+            : "bottom-20 right-4 w-[min(22rem,calc(100dvw-2rem))] p-5 md:bottom-6 md:right-6"
         }`}
       >
         <div className="flex items-start justify-between gap-3">

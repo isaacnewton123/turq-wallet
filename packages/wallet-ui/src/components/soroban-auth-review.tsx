@@ -8,32 +8,21 @@ import type {
   InspectedSorobanTxAuth,
 } from "@turq/wallet-core/stellar-xdr";
 import { truncateStrKey } from "@turq/wallet-core/stroops-format";
-import { useOptionalPlatformServices } from "../context/platform-adapter";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
-function useIsCompact(compact?: boolean): boolean {
-  const services = useOptionalPlatformServices();
-  return compact ?? services?.surface.isCompact ?? false;
-}
-
 export function SorobanAuthRiskBanners({
   inspected,
-  compact,
 }: {
   inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
   compact?: boolean;
 }) {
-  const isCompact = useIsCompact(compact);
   if (inspected.risks.warnings.length === 0) {
     return null;
   }
 
   return (
-    <div
-      className={isCompact ? "space-y-2" : "space-y-2.5"}
-      data-testid="soroban-auth-risk-banners"
-    >
+    <div className="space-y-2 @sm/wallet:space-y-2.5" data-testid="soroban-auth-risk-banners">
       {inspected.risks.warnings.map((warning) =>
         warning.severity === "danger" ? (
           <ReviewErrorBox
@@ -61,23 +50,17 @@ function SubInvocationTree({
   invocations,
   walletCAddress,
   depth = 0,
-  compact = false,
 }: {
   invocations: DecodedSorobanInvocation[];
   walletCAddress?: string | null;
   depth?: number;
-  compact?: boolean;
 }) {
   return (
     <ul
       className={
         depth > 0
-          ? compact
-            ? "mt-1.5 space-y-1.5 border-l border-hairline pl-2.5"
-            : "mt-2 space-y-2 border-l border-hairline pl-3"
-          : compact
-            ? "space-y-1.5"
-            : "space-y-2"
+          ? "mt-1.5 space-y-1.5 border-l border-hairline pl-2.5 @sm/wallet:mt-2 @sm/wallet:space-y-2 @sm/wallet:pl-3"
+          : "space-y-1.5 @sm/wallet:space-y-2"
       }
     >
       {invocations.map((inv, idx) => {
@@ -85,7 +68,7 @@ function SubInvocationTree({
         return (
           <li
             key={`${depth}-${idx}-${inv.functionName}-${inv.contractId ?? inv.kind}`}
-            className={`rounded-xl border border-hairline bg-card ${compact ? "p-2" : "p-2.5"} text-[11px]`}
+            className="rounded-xl border border-hairline bg-card p-2 text-[11px] @sm/wallet:p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span
@@ -108,9 +91,7 @@ function SubInvocationTree({
               )}
             </div>
             {inv.args.length > 0 && (
-              <ol
-                className={`${compact ? "mt-1" : "mt-1.5"} space-y-0.5 font-mono text-[10px] text-muted`}
-              >
+              <ol className="mt-1 space-y-0.5 font-mono text-[10px] text-muted @sm/wallet:mt-1.5">
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="wrap-anywhere">
                     <span className="text-muted">#{argIdx + 1}:</span>{" "}
@@ -124,7 +105,6 @@ function SubInvocationTree({
                 invocations={inv.subInvocations}
                 walletCAddress={walletCAddress}
                 depth={depth + 1}
-                compact={compact}
               />
             )}
             {inv.subInvocationsTruncated && (
@@ -142,13 +122,11 @@ function SubInvocationTree({
 export function SorobanAuthReviewRows({
   inspected,
   walletCAddress,
-  compact,
 }: {
   inspected: InspectedSorobanAuthPreimage;
   walletCAddress?: string | null;
   compact?: boolean;
 }) {
-  const isCompact = useIsCompact(compact);
   const { rootInvocation } = inspected;
   const isRootSelfCall = Boolean(walletCAddress && rootInvocation.contractId === walletCAddress);
 
@@ -211,7 +189,7 @@ export function SorobanAuthReviewRows({
       )}
 
       {rootInvocation.args.length > 0 ? (
-        <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`} data-testid="soroban-auth-args">
+        <div className="min-w-0 py-2.5 @sm/wallet:py-3" data-testid="soroban-auth-args">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
             {rootInvocation.argsTruncated && (
@@ -220,7 +198,7 @@ export function SorobanAuthReviewRows({
           </div>
           <ScrollableRegion
             label="Contract arguments"
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
+            className="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2 @sm/wallet:max-h-36 @sm/wallet:p-2.5"
           >
             <ol className="space-y-1 font-mono text-[11px] text-ink">
               {rootInvocation.args.map((arg, idx) => (
@@ -236,17 +214,13 @@ export function SorobanAuthReviewRows({
       )}
 
       {rootInvocation.subInvocations.length > 0 && (
-        <div
-          className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}
-          data-testid="soroban-auth-sub-invocations"
-        >
+        <div className="min-w-0 py-2.5 @sm/wallet:py-3" data-testid="soroban-auth-sub-invocations">
           <p className="mb-1.5 text-muted">
             Sub-invocations ({rootInvocation.subInvocations.length})
           </p>
           <SubInvocationTree
             invocations={rootInvocation.subInvocations}
             walletCAddress={walletCAddress}
-            compact={isCompact}
           />
           {rootInvocation.subInvocationsTruncated && (
             <p className="mt-1.5 text-[10px] text-caution">
@@ -267,7 +241,7 @@ export function SorobanAuthReviewRows({
 
       {inspected.hasTruncatedValues && (
         <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+          className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
           data-testid="soroban-auth-truncated-note"
         >
           Some deep or large values were truncated for safe display. Inspect the raw XDR in View
@@ -281,13 +255,11 @@ export function SorobanAuthReviewRows({
 export function SorobanTransactionReviewRows({
   inspected,
   walletCAddress,
-  compact,
 }: {
   inspected: InspectedSorobanTransaction;
   walletCAddress?: string | null;
   compact?: boolean;
 }) {
-  const isCompact = useIsCompact(compact);
   const { outerInvocation, authEntries } = inspected;
   const isOuterSelfCall = Boolean(walletCAddress && outerInvocation.contractId === walletCAddress);
 
@@ -354,7 +326,7 @@ export function SorobanTransactionReviewRows({
       )}
 
       {outerInvocation.args.length > 0 ? (
-        <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`} data-testid="soroban-tx-args">
+        <div className="min-w-0 py-2.5 @sm/wallet:py-3" data-testid="soroban-tx-args">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({outerInvocation.args.length})</span>
             {outerInvocation.argsTruncated && (
@@ -363,7 +335,7 @@ export function SorobanTransactionReviewRows({
           </div>
           <ScrollableRegion
             label="Transaction arguments"
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
+            className="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2 @sm/wallet:max-h-36 @sm/wallet:p-2.5"
           >
             <ol className="space-y-1 font-mono text-[11px] text-ink">
               {outerInvocation.args.map((arg, idx) => (
@@ -379,10 +351,7 @@ export function SorobanTransactionReviewRows({
       )}
 
       {authEntries.length > 0 ? (
-        <div
-          className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}
-          data-testid="soroban-tx-auth-entries"
-        >
+        <div className="min-w-0 py-2.5 @sm/wallet:py-3" data-testid="soroban-tx-auth-entries">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-muted">Authorizations ({inspected.totalAuthEntryCount})</span>
             {inspected.matchingWalletAuthEntryCount > 0 && (
@@ -391,11 +360,11 @@ export function SorobanTransactionReviewRows({
               </span>
             )}
           </div>
-          <div className={isCompact ? "space-y-2" : "space-y-2.5"}>
+          <div className="space-y-2 @sm/wallet:space-y-2.5">
             {authEntries.map((entry, idx) => (
               <div
                 key={`${idx}-${entry.credentialAddress ?? entry.credentialsType}`}
-                className={`space-y-1.5 rounded-xl border border-hairline bg-well/60 ${isCompact ? "p-2" : "p-2.5"}`}
+                className="space-y-1.5 rounded-xl border border-hairline bg-well/60 p-2 @sm/wallet:p-2.5"
                 data-testid={`soroban-tx-auth-entry-${idx}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
@@ -418,7 +387,6 @@ export function SorobanTransactionReviewRows({
                 <SubInvocationTree
                   invocations={[entry.rootInvocation]}
                   walletCAddress={walletCAddress}
-                  compact={isCompact}
                 />
               </div>
             ))}
@@ -435,7 +403,7 @@ export function SorobanTransactionReviewRows({
 
       {inspected.hasTruncatedValues && (
         <p
-          className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+          className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
           data-testid="soroban-tx-truncated-note"
         >
           Some deep or large values were truncated for safe display. Inspect the raw XDR in View
@@ -446,28 +414,16 @@ export function SorobanTransactionReviewRows({
   );
 }
 
-export function UnverifiedAppSummaryNote({
-  summary,
-  compact,
-}: {
-  summary: string;
-  compact?: boolean;
-}) {
-  const isCompact = useIsCompact(compact);
+export function UnverifiedAppSummaryNote({ summary }: { summary: string; compact?: boolean }) {
   const trimmed = summary.trim();
   if (!trimmed) return null;
 
   return (
-    <div
-      className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}
-      data-testid="unverified-app-summary"
-    >
+    <div className="min-w-0 py-2.5 @sm/wallet:py-3" data-testid="unverified-app-summary">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
         App-provided note (unverified)
       </span>
-      <p
-        className={`${isCompact ? "mt-1 p-2" : "mt-1.5 p-2.5"} rounded-xl border border-dashed border-hairline bg-card/60 text-xs text-muted wrap-anywhere`}
-      >
+      <p className="mt-1 rounded-xl border border-dashed border-hairline bg-card/60 p-2 text-xs text-muted wrap-anywhere @sm/wallet:mt-1.5 @sm/wallet:p-2.5">
         {trimmed}
       </p>
     </div>
@@ -563,7 +519,7 @@ function TxAuthEntryCard({
   return (
     <ReviewSummaryWell className="space-y-0">
       <div
-        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[11px] sm:py-3"
+        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[11px] @sm/wallet:py-3"
         data-testid={`approval-auth-entry-${entry.index}`}
       >
         <span className="font-semibold text-ink">
@@ -603,7 +559,7 @@ function TxAuthEntryCard({
       />
 
       {rootInvocation.args.length > 0 ? (
-        <div className="min-w-0 py-2.5 sm:py-3">
+        <div className="min-w-0 py-2.5 @sm/wallet:py-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted">Arguments ({rootInvocation.args.length})</span>
             {rootInvocation.argsTruncated && (
@@ -633,7 +589,7 @@ function TxAuthEntryCard({
 
       {rootInvocation.subInvocations.length > 0 ? (
         <div
-          className="min-w-0 py-2.5 sm:py-3"
+          className="min-w-0 py-2.5 @sm/wallet:py-3"
           data-testid={`approval-auth-sub-invocations-${entry.index}`}
         >
           <p className="mb-1.5 font-medium text-caution">

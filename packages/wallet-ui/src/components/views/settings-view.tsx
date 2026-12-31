@@ -54,15 +54,8 @@ export function SettingsView() {
   const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
-  const {
-    surface,
-    isCompact,
-    identity,
-    autoLockMinutes,
-    wasmVersion,
-    factoryContractId,
-    relayerGAddress,
-  } = useWalletAuth();
+  const { surface, identity, autoLockMinutes, wasmVersion, factoryContractId, relayerGAddress } =
+    useWalletAuth();
   const { accountInfo } = useWalletData();
   const {
     setAutoLockMinutes,
@@ -317,12 +310,12 @@ export function SettingsView() {
   };
 
   return (
-    <div
-      className={`mx-auto w-full min-w-0 max-w-[580px] ${isCompact ? "space-y-4" : "space-y-5"}`}
-    >
+    <div className="mx-auto w-full min-w-0 max-w-[580px] space-y-4 @sm/wallet:space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-ink sm:text-[28px]">Settings &amp; Security</h1>
-        <p className="mt-1 text-xs text-muted sm:text-sm">
+        <h1 className="text-xl font-semibold text-ink @sm/wallet:text-[28px]">
+          Settings &amp; Security
+        </h1>
+        <p className="mt-1 text-xs text-muted @sm/wallet:text-sm">
           {connectedSitesApi
             ? "Preferences, connected sites, spending limits, and recovery backup."
             : "Preferences, spending limits, recovery backup, and device controls."}
@@ -330,7 +323,7 @@ export function SettingsView() {
       </div>
 
       {/* Preferences & Session */}
-      <section className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6"}`}>
+      <section className="surface-sheet space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Appearance</h2>
@@ -351,7 +344,7 @@ export function SettingsView() {
                   <label
                     key={opt.value}
                     data-testid={`theme-option-${opt.value}`}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3 ${
                       active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
                     }`}
                   >
@@ -374,7 +367,7 @@ export function SettingsView() {
           </fieldset>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-ink">Welcome tour</h2>
             <p className="text-xs text-muted">Replay the guided walkthrough.</p>
@@ -389,7 +382,7 @@ export function SettingsView() {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
           <div>
             <h2 className="text-sm font-semibold text-ink">Auto-lock</h2>
             <p className="text-xs text-muted">Lock automatically when inactive.</p>
@@ -403,7 +396,7 @@ export function SettingsView() {
                   return (
                     <label
                       key={opt.minutes}
-                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3 ${
                         active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -432,7 +425,7 @@ export function SettingsView() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
           <div className="flex items-center gap-2.5">
             <AlertOctagon className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <div>
@@ -460,14 +453,13 @@ export function SettingsView() {
 
       {/* Connected Websites (Extension only) */}
       {connectedSitesApi && (
-        <section
-          id="connected-sites"
-          className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "p-6"}`}
-        >
+        <section id="connected-sites" className="surface-sheet space-y-3.5 p-4 @sm/wallet:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink sm:text-base">Connected websites</h2>
+              <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+                Connected websites
+              </h2>
             </div>
             {sites.length > 0 && (
               <button
@@ -511,19 +503,17 @@ export function SettingsView() {
       )}
 
       {/* On-Chain Spending Limit */}
-      <section
-        className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}
-      >
+      <section className="surface-sheet space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-ink sm:text-base">
+            <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
               Per-transaction spending limit
             </h2>
             <p className="mt-0.5 text-xs text-muted">
               Cap the maximum XLM allowed in a single transaction directly on Stellar.
             </p>
           </div>
-          <span className="rounded-full bg-secondary-container px-3 py-0.5 text-[11px] font-semibold tabular-nums text-on-secondary-container sm:px-3.5 sm:py-1 sm:text-xs">
+          <span className="rounded-full bg-secondary-container px-3 py-0.5 text-[11px] font-semibold tabular-nums text-on-secondary-container @sm/wallet:px-3.5 @sm/wallet:py-1 @sm/wallet:text-xs">
             {accountInfo?.max_per_tx_stroops
               ? `${services.stroops.formatFriendlyAmount(accountInfo.max_per_tx_stroops)} XLM limit`
               : "No limit set"}
@@ -536,14 +526,14 @@ export function SettingsView() {
             e.preventDefault();
             void handleSetMaxPerTx(false);
           }}
-          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-2.5"
+          className="flex flex-col gap-2 @sm/wallet:flex-row @sm/wallet:flex-wrap @sm/wallet:items-start @sm/wallet:gap-2.5"
         >
           <FormField
             id="max-pertx-input"
             label="Spending limit in XLM"
             srOnlyLabel
             error={errors.maxPerTx}
-            className="min-w-0 w-full sm:flex-1"
+            className="min-w-0 w-full @sm/wallet:flex-1"
           >
             {(props) => (
               <input
@@ -558,7 +548,7 @@ export function SettingsView() {
                   setMaxPerTxInput(e.target.value);
                   clearError("maxPerTx");
                 }}
-                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink sm:px-4 sm:py-2.5 ${
+                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                   errors.maxPerTx ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -566,7 +556,7 @@ export function SettingsView() {
           </FormField>
           <button
             type="submit"
-            className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:px-5"
+            className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5"
           >
             Set limit
           </button>
@@ -581,16 +571,16 @@ export function SettingsView() {
       </section>
 
       {/* Recovery Phrase Backup */}
-      <section
-        className={`surface-sheet space-y-3.5 ${isCompact ? "p-4" : "space-y-4 p-6 sm:p-7"}`}
-      >
+      <section className="surface-sheet space-y-3.5 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-ink sm:text-base">View recovery phrase</h2>
+          <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+            View recovery phrase
+          </h2>
         </div>
 
         {revealedMnemonic ? (
-          <div className="min-w-0 space-y-3 rounded-2xl border border-caution/40 bg-well p-3.5 sm:p-4">
+          <div className="min-w-0 space-y-3 rounded-2xl border border-caution/40 bg-well p-3.5 @sm/wallet:p-4">
             <p className="break-words font-mono text-xs leading-relaxed text-ink" translate="no">
               {revealedMnemonic}
             </p>
@@ -612,7 +602,7 @@ export function SettingsView() {
               className="min-w-0 w-full"
             >
               {(props) => (
-                <div className="mt-1.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+                <div className="mt-1.5 flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:gap-3">
                   <PasswordInput
                     {...props}
                     ref={revealPassphraseRef}
@@ -626,14 +616,14 @@ export function SettingsView() {
                     }}
                     placeholder="Enter password to view your 24 words"
                     required
-                    wrapperClassName="min-w-0 w-full sm:flex-1"
-                    className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted sm:px-4 sm:py-2.5 ${
+                    wrapperClassName="min-w-0 w-full @sm/wallet:flex-1"
+                    className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                       revealForm.errors.revealPassphrase ? "border-danger" : "border-input-border"
                     }`}
                   />
                   <button
                     type="submit"
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:py-2.5"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:py-2.5"
                   >
                     <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                     Show recovery phrase
@@ -651,7 +641,7 @@ export function SettingsView() {
           endpointsApi ? "Advanced network & key settings" : "Advanced cryptography & key settings"
         }
       >
-        <div className="min-w-0 space-y-4 sm:space-y-5">
+        <div className="min-w-0 space-y-4 @sm/wallet:space-y-5">
           {endpointsApi && (
             <div className="space-y-3 rounded-2xl bg-card p-3.5">
               <div className="flex items-center gap-2">
@@ -760,8 +750,8 @@ export function SettingsView() {
             <span className="font-mono">WASM v{wasmVersion}</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
+          <div className="grid grid-cols-1 gap-3 @md/wallet:grid-cols-2">
+            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
               <p className="font-semibold text-primary">Stage 1: Your Account Signature</p>
               <p className="wrap-anywhere">
                 Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and
@@ -769,7 +759,7 @@ export function SettingsView() {
                 <code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
               </p>
             </div>
-            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 sm:p-4">
+            <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
               <p className="font-semibold text-ink">Stage 2: Sponsored Fee Relayer</p>
               <p className="wrap-anywhere">
                 Outer Testnet fee sponsorship is paid by relayer{" "}
@@ -781,7 +771,7 @@ export function SettingsView() {
             </div>
           </div>
 
-          <div className="min-w-0 space-y-2 rounded-2xl bg-card p-3.5 sm:p-4">
+          <div className="min-w-0 space-y-2 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted">Smart Account (C…)</span>
               <AddressPill address={identity.c_address} />
@@ -820,7 +810,7 @@ export function SettingsView() {
           <form
             noValidate
             onSubmit={(e) => void handleRotateSigner(e)}
-            className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4"
+            className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4"
           >
             <p className="font-semibold text-ink">Rotate ML-DSA-65 signing key</p>
             <FormField
@@ -844,7 +834,7 @@ export function SettingsView() {
                   autoCapitalize="none"
                   spellCheck={false}
                   enterKeyHint="done"
-                  className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted sm:px-3.5 ${
+                  className={`w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-3.5 ${
                     errors.rotatePkHex ? "border-danger" : "border-input-border"
                   }`}
                 />
@@ -882,9 +872,11 @@ export function SettingsView() {
       </TechDetails>
 
       {/* Help & Support */}
-      <section className={`surface-sheet space-y-3 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+      <section className="surface-sheet space-y-3 p-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div>
-          <h2 className="text-sm font-semibold text-ink sm:text-base">Help &amp; support</h2>
+          <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+            Help &amp; support
+          </h2>
           {surface === "web" && (
             <p className="mt-0.5 text-xs text-muted">
               Get the browser extension, read documentation, or reach the Turq support team.
@@ -896,7 +888,7 @@ export function SettingsView() {
             href="https://turqwallet.xyz"
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-4"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
           >
             turqwallet.xyz
           </a>
@@ -914,13 +906,13 @@ export function SettingsView() {
             href="https://docs.turqwallet.xyz"
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-4"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
           >
             Documentation
           </a>
           <a
             href="mailto:support@turqwallet.xyz"
-            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors duration-150 hover:bg-container-high sm:px-4"
+            className="rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors duration-150 hover:bg-container-high @sm/wallet:px-4"
           >
             support@turqwallet.xyz
           </a>
@@ -928,7 +920,7 @@ export function SettingsView() {
       </section>
 
       {/* Remove Wallet from This Browser */}
-      <section className={`surface-sheet border-danger/30 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+      <section className="surface-sheet border-danger/30 p-4 @sm/wallet:p-6 @md/wallet:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-danger">Remove wallet from this browser</h2>

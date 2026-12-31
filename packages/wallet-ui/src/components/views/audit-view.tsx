@@ -56,7 +56,7 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
 export function AuditView() {
   const navigation = usePlatformNavigation();
   const { services } = usePlatformServices();
-  const { isCompact, identity, relayerGAddress } = useWalletAuth();
+  const { identity, relayerGAddress } = useWalletAuth();
   const { refreshWalletState, announceNotice } = useWalletActions();
 
   const stroopsToEditableUnits = useCallback(
@@ -195,26 +195,18 @@ export function AuditView() {
   };
 
   return (
-    <div
-      className={`mx-auto w-full min-w-0 max-w-[640px] ${isCompact ? "space-y-4" : "space-y-5"}`}
-    >
+    <div className="mx-auto w-full min-w-0 max-w-[640px] space-y-4 @sm/wallet:space-y-5">
       <div>
-        <h1
-          className={
-            isCompact
-              ? "text-xl font-semibold text-ink"
-              : "text-2xl font-semibold text-ink sm:text-[28px]"
-          }
-        >
+        <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl @md/wallet:text-[28px]">
           Safety Check &amp; Upgrade
         </h1>
-        <p className="mt-1 text-xs text-muted sm:text-sm">
+        <p className="mt-1 text-xs text-muted @sm/wallet:text-sm">
           Check any classic <code className="font-mono text-primary">G…</code> address and prepare a
           safe transfer into your Turq wallet.
         </p>
       </div>
 
-      <section className={`surface-sheet min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}>
+      <section className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -230,11 +222,7 @@ export function AuditView() {
             className="space-y-3"
           >
             {(fieldProps) => (
-              <div
-                className={`flex gap-2.5 ${
-                  isCompact ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap"
-                }`}
-              >
+              <div className="flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:flex-wrap">
                 <input
                   {...fieldProps}
                   ref={gAddressRef}
@@ -246,14 +234,14 @@ export function AuditView() {
                   }}
                   placeholder="Paste G… address to check"
                   spellCheck={false}
-                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:flex-1 sm:px-4 sm:py-3 sm:text-sm ${
+                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:flex-1 @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
                     errors.gAddress ? "border-danger" : "border-input-border"
                   }`}
                 />
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:h-11 sm:px-6 sm:text-sm"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:h-11 @sm/wallet:px-6 @sm/wallet:text-sm"
                 >
                   <Search className="h-4 w-4" aria-hidden="true" />
                   {loading ? "Checking…" : "Check account"}
@@ -290,14 +278,12 @@ export function AuditView() {
       </section>
 
       {report && (
-        <div className={isCompact ? "space-y-4" : "space-y-5"} data-testid="audit-report-panel">
-          <div className={`min-w-0 ${isCompact ? "space-y-4" : "space-y-5"}`}>
-            <section
-              className={`surface-sheet min-w-0 ${isCompact ? "space-y-4 p-4" : "space-y-5 p-6 sm:p-7"}`}
-            >
+        <div className="space-y-4 @sm/wallet:space-y-5" data-testid="audit-report-panel">
+          <div className="min-w-0 space-y-4 @sm/wallet:space-y-5">
+            <section className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-5 @sm/wallet:p-6 @md/wallet:p-7">
               <div
                 data-testid="audit-exposure-tier"
-                className={`rounded-2xl border p-3.5 text-xs font-semibold sm:p-4 sm:text-sm ${tierSummary(report.exposure_tier).style}`}
+                className={`rounded-2xl border p-3.5 text-xs font-semibold @sm/wallet:p-4 @sm/wallet:text-sm ${tierSummary(report.exposure_tier).style}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex min-w-0 items-center gap-2 wrap-anywhere">
@@ -318,30 +304,28 @@ export function AuditView() {
                 </div>
               </div>
 
-              <p className="text-xs leading-relaxed text-ink wrap-anywhere sm:text-sm">
+              <p className="text-xs leading-relaxed text-ink wrap-anywhere @sm/wallet:text-sm">
                 {report.recommended_action}
               </p>
 
-              <div
-                className={`grid grid-cols-1 gap-2.5 ${isCompact ? "" : "sm:grid-cols-3 sm:gap-3"}`}
-              >
-                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+              <div className="grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-3 @sm/wallet:gap-3">
+                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
                   <span className="text-muted">Total XLM on account</span>
-                  <p className="mt-1 text-base font-semibold tabular-nums text-ink sm:text-lg">
+                  <p className="mt-1 text-base font-semibold tabular-nums text-ink @sm/wallet:text-lg">
                     {services.stroops.formatFriendlyAmount(report.xlm_balance_stroops)} XLM
                   </p>
                 </div>
-                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+                <div className="min-w-0 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
                   <span className="text-muted">Required Stellar reserve</span>
-                  <p className="mt-1 text-base font-semibold tabular-nums text-muted sm:text-lg">
+                  <p className="mt-1 text-base font-semibold tabular-nums text-muted @sm/wallet:text-lg">
                     {services.stroops.formatFriendlyAmount(report.xlm_reserve_stroops)} XLM
                   </p>
                 </div>
-                <div className="min-w-0 rounded-2xl bg-secondary-container p-3.5 text-xs sm:p-4">
+                <div className="min-w-0 rounded-2xl bg-secondary-container p-3.5 text-xs @sm/wallet:p-4">
                   <span className="font-medium text-on-secondary-container">Ready to move</span>
                   <p
                     data-testid="audit-migratable-xlm"
-                    className="mt-1 text-base font-semibold tabular-nums text-primary sm:text-lg"
+                    className="mt-1 text-base font-semibold tabular-nums text-primary @sm/wallet:text-lg"
                   >
                     {services.stroops.formatFriendlyAmount(report.xlm_migratable_stroops)} XLM
                   </p>
@@ -349,11 +333,7 @@ export function AuditView() {
               </div>
 
               <TechDetails label="Account security details" testId="audit-tech-details">
-                <div
-                  className={`grid grid-cols-1 gap-2.5 ${
-                    isCompact ? "" : "sm:grid-cols-2 sm:gap-3"
-                  }`}
-                >
+                <div className="grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-2 @sm/wallet:gap-3">
                   <div className="min-w-0">
                     <span className="text-muted">Classification</span>
                     <p className="mt-0.5 break-all font-mono text-ink">{report.exposure_tier}</p>
@@ -381,10 +361,8 @@ export function AuditView() {
             </section>
 
             {/* Other Tokens & Restrictions */}
-            <section
-              className={`surface-sheet ${isCompact ? "space-y-3 p-4" : "space-y-4 p-6 sm:p-7"}`}
-            >
-              <h2 className="text-sm font-semibold text-ink sm:text-base">
+            <section className="surface-sheet space-y-3 p-4 @sm/wallet:space-y-4 @sm/wallet:p-6 @md/wallet:p-7">
+              <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
                 Tokens &amp; issuer rules
               </h2>
 
@@ -396,7 +374,7 @@ export function AuditView() {
                     <div
                       key={`${asset.code}-${asset.issuer}`}
                       data-testid={`audit-asset-${asset.code}`}
-                      className="space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 sm:space-y-2.5 sm:py-4"
+                      className="space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 @sm/wallet:space-y-2.5 @sm/wallet:py-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -452,12 +430,12 @@ export function AuditView() {
           {/* Non-Custodial Guided Migration Steps */}
           <section
             data-testid="migration-wizard"
-            className={`surface-sheet h-fit min-w-0 space-y-4 ${isCompact ? "p-4" : "p-6 sm:p-7"}`}
+            className="surface-sheet h-fit min-w-0 space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-ink sm:text-base">
+                <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
                   Move funds to your Turq wallet
                 </h2>
               </div>
@@ -478,7 +456,7 @@ export function AuditView() {
                 </legend>
                 <div className="flex flex-wrap gap-2">
                   <label
-                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
+                    className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
                       selectedAssetSac === services.stroops.NATIVE_XLM_SAC_TESTNET
                         ? "border-primary bg-secondary-container text-on-secondary-container"
                         : "border-hairline bg-well text-ink hover:bg-container-high"
@@ -506,7 +484,7 @@ export function AuditView() {
                     return (
                       <label
                         key={a.sac_address}
-                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
+                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3.5 ${
                           active
                             ? "border-primary bg-secondary-container text-on-secondary-container"
                             : "border-hairline bg-well text-ink hover:bg-container-high"
@@ -552,13 +530,13 @@ export function AuditView() {
                   inputMode="decimal"
                   value={migrationUnitsInput}
                   onChange={(e) => setMigrationUnitsInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink sm:px-4"
+                  className="mt-1.5 w-full rounded-2xl border border-input-border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4"
                 />
               </div>
             </div>
 
             {migrationPlan ? (
-              <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
+              <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"

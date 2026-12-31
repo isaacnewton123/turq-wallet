@@ -119,7 +119,7 @@ export function FullReviewScaffold({
       <main
         id="main-workspace"
         tabIndex={-1}
-        className={`mx-auto flex w-full max-w-[500px] flex-1 flex-col px-4 ${
+        className={`@container/wallet mx-auto flex w-full max-w-[500px] flex-1 flex-col px-4 ${
           isPopup
             ? "turq-scroll gap-3.5 overflow-y-auto pb-5 pt-4"
             : isCompact
@@ -129,22 +129,18 @@ export function FullReviewScaffold({
       >
         <div className="flex flex-col items-center text-center">
           <BrandLogo size={isCompact ? 28 : 32} showWordmark={false} />
-          {statusBadge && <div className="mt-2 sm:mt-2.5">{statusBadge}</div>}
-          <h1
-            className={`font-semibold tracking-tight text-ink wrap-anywhere ${
-              isCompact ? "mt-2.5 text-lg sm:text-xl" : "mt-3 text-xl sm:text-2xl"
-            }`}
-          >
+          {statusBadge && <div className="mt-2 @sm/wallet:mt-2.5">{statusBadge}</div>}
+          <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:mt-3 @sm/wallet:text-xl @md/wallet:text-2xl">
             {title}
           </h1>
           {subtitle && (
-            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
+            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted wrap-anywhere @sm/wallet:mt-1.5">
               {subtitle}
             </p>
           )}
         </div>
 
-        <div className="min-w-0 space-y-3.5 sm:space-y-4">{children}</div>
+        <div className="min-w-0 space-y-3.5 @sm/wallet:space-y-4">{children}</div>
       </main>
 
       {footer && (
@@ -210,7 +206,6 @@ function FullTxApprovalInner({
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
   const { services } = usePlatformServices();
-  const { isCompact } = useWalletAuth();
   const [simLoading, setSimLoading] = useState(true);
   const [simError, setSimError] = useState<string | null>(null);
   const [simResult, setSimResult] = useState<RecordingSimulationState | null>(null);
@@ -334,15 +329,17 @@ function FullTxApprovalInner({
         />
       }
     >
-      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center sm:p-4">
-        <p className="text-[11px] font-medium text-muted sm:text-xs">Estimated balance impact</p>
-        <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink sm:mt-1 sm:text-xl">
+      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
+        <p className="text-[11px] font-medium text-muted @sm/wallet:text-xs">
+          Estimated balance impact
+        </p>
+        <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink @sm/wallet:mt-1 @sm/wallet:text-xl">
           {target.balanceDeltaLabel}
         </p>
       </div>
 
       <ReviewSummaryWell>
-        <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
+        <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
           {target.summary}
         </p>
         <ReviewRow label="Action" value={target.method} mono />
@@ -372,7 +369,7 @@ function FullTxApprovalInner({
       {simError && <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>}
 
       <TechDetails label="View technical details">
-        <div className={`grid grid-cols-1 gap-2 ${isCompact ? "" : "sm:grid-cols-2"}`}>
+        <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
           <div className="min-w-0">
             <span className="text-muted">Contract</span>
             <p className="mt-0.5 break-all font-mono text-ink" translate="no">
@@ -543,7 +540,7 @@ function FullPauseApprovalInner({
 
       <label
         htmlFor="sync-onchain-freeze"
-        className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink sm:p-4"
+        className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-hairline bg-well p-3.5 text-xs text-ink @sm/wallet:p-4"
       >
         <input
           id="sync-onchain-freeze"
