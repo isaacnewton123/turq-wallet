@@ -227,4 +227,18 @@ describe("TurqPulse accessibility semantics", () => {
     expect(dlInner).toContain('<dt class="text-muted">Approval</dt>');
     expect(dlInner).toContain('<dd class="m-0 font-medium text-ink">Sign in Turq Wallet</dd>');
   });
+
+  it("renders TestnetBadge disclosure without role=status or unexplained sponsored wording", () => {
+    const html = renderToStaticMarkup(React.createElement(App));
+    expect(html).toContain('data-testid="pulse-testnet-badge"');
+    expect(html).toContain('data-testid="pulse-testnet-badge-popover"');
+    expect(html).toContain("Practice mode (Testnet)");
+    expect(html).toContain("free practice tokens with no real-world value and no network fees");
+    expect(html).not.toContain("Sponsored on Testnet");
+
+    const badgeButtonMatch = html.match(/<button\b[^>]*data-testid="pulse-testnet-badge"[^>]*>/);
+    expect(badgeButtonMatch).not.toBeNull();
+    expect(badgeButtonMatch?.[0]).not.toContain('role="status"');
+    expect(badgeButtonMatch?.[0]).toMatch(/popovertarget=/i);
+  });
 });

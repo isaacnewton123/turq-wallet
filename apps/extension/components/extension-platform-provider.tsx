@@ -1,3 +1,4 @@
+import { BrandLogoPicture, resolveBrandLogoPictureSources } from "@turq/wallet-ui/brand-logo";
 import {
   PlatformAdapterProvider,
   createDefaultPlatformServices,
@@ -43,8 +44,6 @@ function ExtensionLink(props: PlatformLinkProps) {
   return <ExtLink {...props} />;
 }
 
-const BRAND_LOGO_PNG_RE = /^(.*\/brand\/(?:dark|light)-mode-logo)\.png$/;
-
 export function ExtensionImage({
   src,
   alt,
@@ -54,36 +53,32 @@ export function ExtensionImage({
   className,
   "data-testid": testId,
 }: PlatformImageProps) {
-  const brandLogoBase = BRAND_LOGO_PNG_RE.exec(src)?.[1];
-  const img = (
-    <img
-      src={src}
-      srcSet={brandLogoBase ? `${brandLogoBase}-64.png 1x, ${src} 2x` : undefined}
-      alt={alt}
-      width={width}
-      height={height}
-      fetchPriority={preload ? "high" : undefined}
-      className={className}
-      data-testid={testId}
-    />
-  );
+  const fetchPriority = preload ? "high" : undefined;
 
-  if (!brandLogoBase) {
-    return img;
+  if (resolveBrandLogoPictureSources(src)) {
+    return (
+      <BrandLogoPicture
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        fetchPriority={fetchPriority}
+        className={className}
+        data-testid={testId}
+      />
+    );
   }
 
   return (
-    <picture>
-      <source
-        type="image/avif"
-        srcSet={`${brandLogoBase}-64.avif 1x, ${brandLogoBase}-128.avif 2x`}
-      />
-      <source
-        type="image/webp"
-        srcSet={`${brandLogoBase}-64.webp 1x, ${brandLogoBase}-128.webp 2x`}
-      />
-      {img}
-    </picture>
+    <img
+      src={src}
+      alt={alt}
+      width={width}
+      height={height}
+      fetchPriority={fetchPriority}
+      className={className}
+      data-testid={testId}
+    />
   );
 }
 

@@ -89,7 +89,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       .toEqual({
         metaContent: "light dark",
         colorScheme: "light dark",
-        bodyBg: osPrefersDark ? "rgb(11, 15, 20)" : "rgb(245, 247, 250)",
+        bodyBg: osPrefersDark ? "rgb(0, 0, 0)" : "rgb(245, 247, 250)",
         rootBgImage: "none",
         headerBackdrop: "none",
         sendCursor: "pointer",
@@ -130,7 +130,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
         metaContent: opposite,
         colorScheme: opposite,
         stored: opposite,
-        bodyBg: opposite === "dark" ? "rgb(11, 15, 20)" : "rgb(245, 247, 250)",
+        bodyBg: opposite === "dark" ? "rgb(0, 0, 0)" : "rgb(245, 247, 250)",
       });
 
     // Toggling again reverts to system default and clears localStorage
@@ -167,7 +167,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       .toEqual({
         metaContent: "dark",
         colorScheme: "dark",
-        bodyBg: "rgb(11, 15, 20)",
+        bodyBg: "rgb(0, 0, 0)",
       });
 
     await screen.getByTestId("theme-option-light").tap();

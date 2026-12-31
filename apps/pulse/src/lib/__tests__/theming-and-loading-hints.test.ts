@@ -1,4 +1,7 @@
 import { readFileSync } from "node:fs";
+import { BrandLogoPicture } from "@turq/wallet-ui/primitives";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 function readTextFile(relativePath: string): string {
@@ -20,10 +23,10 @@ const walletUiCheckboxFiles = [
 describe("TurqPulse and wallet-ui theming and loading hints", () => {
   it("declares light and dark theme-color meta tags matching --surface in apps/pulse/index.html", () => {
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f4f7fa"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f5f7fa"\s*\/>/,
     );
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#0a0e14"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#000000"\s*\/>/,
     );
     expect(pulseIndexHtml).toContain('<meta name="color-scheme" content="light dark" />');
   });
@@ -53,13 +56,12 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("imports shared base.css for accent-color, ::selection, heading balance, touch-action, and scrollbar rules while preserving Pulse --surface", () => {
+  it("inherits accent-color, ::selection, heading balance, touch-action, and scrollbar rules from wallet-ui base.css", () => {
     expect(pulseIndexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
-    expect(pulseIndexCss).toContain("--surface: light-dark(#f4f7fa, #0a0e14);");
+    expect(pulseIndexCss).not.toContain("--surface:");
     expect(pulseIndexCss).not.toContain("::selection");
     expect(pulseIndexCss).not.toContain("touch-action:");
     expect(pulseIndexCss).not.toContain("scrollbar-color:");
-
     expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
     expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
@@ -78,7 +80,24 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
 
   it("sets explicit dimensions and high fetchPriority on the TurqPulse header logo", () => {
     expect(pulseAppTsx).toMatch(
-      /<img[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"/s,
+      /<BrandLogoPicture[^>]*alt="TurqPulse"[^>]*width=\{28\}[^>]*height=\{28\}[^>]*fetchPriority="high"[^>]*pictureClassName="shrink-0"[^>]*className="h-7 w-7 shrink-0 object-contain"/s,
+    );
+
+    const html = renderToStaticMarkup(
+      createElement(BrandLogoPicture, {
+        src: "/brand/dark-mode-logo.png",
+        alt: "TurqPulse",
+        width: 28,
+        height: 28,
+        fetchPriority: "high",
+        pictureClassName: "shrink-0",
+        className: "h-7 w-7 shrink-0 object-contain",
+      }),
+    );
+
+    expect(html).toMatch(/^<picture class="shrink-0">.*<\/picture>$/);
+    expect(html).toMatch(
+      /<img[^>]*alt="TurqPulse"[^>]*width="28"[^>]*height="28"[^>]*fetchpriority="high"/i,
     );
   });
 

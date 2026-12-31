@@ -49,40 +49,88 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     expect(themeScriptIndex).toBeGreaterThan(metaIndex);
   });
 
-  it("applies saved light/dark theme preferences to meta[name=color-scheme] via /theme-init.js", () => {
+  it("applies saved light/dark theme preferences to meta[name=color-scheme] and meta[name=theme-color] via /theme-init.js", () => {
     const runThemeInit = (
       getItem: (key: string) => string | null,
       initialContent = "light dark",
     ) => {
       let currentContent = initialContent;
-      const meta = {
+      const colorSchemeMeta = {
         setAttribute: (name: string, value: string) => {
           if (name === "content") {
             currentContent = value;
           }
         },
       };
+      const makeThemeMeta = (media: string, content: string) => {
+        const attrs = new Map<string, string>([
+          ["name", "theme-color"],
+          ["media", media],
+          ["content", content],
+        ]);
+        const el = {
+          attrs,
+          setAttribute: (name: string, value: string) => attrs.set(name, value),
+          removeAttribute: (name: string) => attrs.delete(name),
+          remove: () => {
+            const idx = themeMetas.indexOf(el);
+            if (idx >= 0) themeMetas.splice(idx, 1);
+          },
+        };
+        return el;
+      };
+      const themeMetas = [
+        makeThemeMeta("(prefers-color-scheme: light)", "#f5f7fa"),
+        makeThemeMeta("(prefers-color-scheme: dark)", "#000000"),
+      ];
       const fakeStorage = { getItem };
       const fakeDocument = {
         querySelector: (selector: string) =>
-          selector === 'meta[name="color-scheme"]' ? meta : null,
+          selector === 'meta[name="color-scheme"]' ? colorSchemeMeta : null,
+        querySelectorAll: (selector: string) =>
+          selector === 'meta[name="theme-color"]' ? [...themeMetas] : [],
       };
 
       const executor = new Function("localStorage", "document", themeInitSource);
       executor(fakeStorage, fakeDocument);
-      return currentContent;
+      return {
+        colorScheme: currentContent,
+        themeColors: themeMetas.map((el) => ({
+          media: el.attrs.get("media") ?? null,
+          content: el.attrs.get("content") ?? null,
+        })),
+      };
     };
 
-    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "dark" : null))).toBe("dark");
-    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "light" : null))).toBe("light");
-    expect(runThemeInit(() => null)).toBe("light dark");
-    expect(runThemeInit(() => "system")).toBe("light dark");
-    expect(runThemeInit(() => "invalid")).toBe("light dark");
+    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "dark" : null))).toEqual({
+      colorScheme: "dark",
+      themeColors: [
+        { media: null, content: "#000000" },
+        { media: "not all", content: "#000000" },
+      ],
+    });
+    expect(runThemeInit((key) => (key === "turq_pulse_theme" ? "light" : null))).toEqual({
+      colorScheme: "light",
+      themeColors: [
+        { media: null, content: "#f5f7fa" },
+        { media: "not all", content: "#f5f7fa" },
+      ],
+    });
+    const defaultResult = {
+      colorScheme: "light dark",
+      themeColors: [
+        { media: "(prefers-color-scheme: light)", content: "#f5f7fa" },
+        { media: "(prefers-color-scheme: dark)", content: "#000000" },
+      ],
+    };
+    expect(runThemeInit(() => null)).toEqual(defaultResult);
+    expect(runThemeInit(() => "system")).toEqual(defaultResult);
+    expect(runThemeInit(() => "invalid")).toEqual(defaultResult);
     expect(
       runThemeInit(() => {
         throw new Error("SecurityError: storage blocked");
       }),
-    ).toBe("light dark");
+    ).toEqual(defaultResult);
   });
 
   it("enforces a strict static Content-Security-Policy without unsafe-inline or unsafe-eval", () => {

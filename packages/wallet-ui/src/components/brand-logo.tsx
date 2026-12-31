@@ -3,6 +3,13 @@
 import { usePlatformServices } from "../context/platform-adapter";
 import { useTurqTheme } from "./theme-toggle";
 
+export {
+  BrandLogoPicture,
+  resolveBrandLogoPictureSources,
+  type BrandLogoPictureProps,
+  type BrandLogoPictureSources,
+} from "./brand-logo-picture";
+
 interface BrandLogoProps {
   size?: number;
   showWordmark?: boolean;
