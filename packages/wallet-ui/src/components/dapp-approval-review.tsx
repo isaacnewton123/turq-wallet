@@ -409,7 +409,39 @@ export function DappApprovalReview({
             )
           ) : null}
 
-          <ReviewSummaryWell>
+          <ReviewSummaryWell
+            footer={
+              <>
+                {inspectedAuth?.hasTruncatedValues && (
+                  <p
+                    className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
+                    data-testid="soroban-auth-truncated-note"
+                  >
+                    Some deep or large values were truncated for safe display. Inspect the raw XDR
+                    in View Details.
+                  </p>
+                )}
+                {inspectedTx?.hasTruncatedValues && (
+                  <p
+                    className="py-2 text-[11px] text-caution @sm/wallet:py-2.5"
+                    data-testid="soroban-tx-truncated-note"
+                  >
+                    Some deep or large values were truncated for safe display. Inspect the raw XDR
+                    in View Details.
+                  </p>
+                )}
+                {request.method === "turq:sign_auth_entry" ||
+                request.method === "turq:sign_transaction"
+                  ? (inspectedAuth || inspectedTx) &&
+                    request.summary && <UnverifiedAppSummaryNote summary={request.summary} />
+                  : request.summary && (
+                      <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3">
+                        {request.summary}
+                      </p>
+                    )}
+              </>
+            }
+          >
             <ReviewRow
               label="Website"
               value={requestingOrigin}
@@ -426,24 +458,18 @@ export function DappApprovalReview({
                 walletCAddress={walletCAddress}
               />
             )}
-            {request.method === "turq:sign_auth_entry" || request.method === "turq:sign_transaction"
-              ? (inspectedAuth || inspectedTx) &&
-                request.summary && <UnverifiedAppSummaryNote summary={request.summary} />
-              : request.summary && (
-                  <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3">
-                    {request.summary}
-                  </p>
-                )}
             {request.message && (
               <div className="min-w-0 py-2.5 @sm/wallet:py-3">
-                <span className="text-muted">Message</span>
-                <ScrollableRegion
-                  as="pre"
-                  label="Message to sign"
-                  className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
-                >
-                  {request.message}
-                </ScrollableRegion>
+                <dt className="text-muted">Message</dt>
+                <dd className="m-0">
+                  <ScrollableRegion
+                    as="pre"
+                    label="Message to sign"
+                    className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
+                  >
+                    {request.message}
+                  </ScrollableRegion>
+                </dd>
               </div>
             )}
           </ReviewSummaryWell>

@@ -1,12 +1,13 @@
 "use client";
 
 import type { QrMatrix } from "@turq/wallet-core/qr";
-import { Check, Copy, ExternalLink, QrCode, X } from "lucide-react";
+import { ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { CopyButton } from "./copy-button";
 
 function buildQrPathData(matrix: QrMatrix): string {
   const { margin, rows } = matrix;
@@ -59,7 +60,6 @@ function ReceiveModalDialog({
 }) {
   const { services } = usePlatformServices();
   const [qrMatrix, setQrMatrix] = useState<QrMatrix | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -73,17 +73,6 @@ function ReceiveModalDialog({
 
   const qrPathData = useMemo(() => (qrMatrix ? buildQrPathData(qrMatrix) : ""), [qrMatrix]);
   const qrViewBoxSize = qrMatrix ? qrMatrix.size + qrMatrix.margin * 2 : 0;
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(cAddress);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      announceNotice("success", "Wallet address copied.", { durationMs: 2400 });
-    } catch {
-      // Clipboard API can fail in restricted browser contexts.
-    }
-  };
 
   return (
     <AccessibleDialog
@@ -149,21 +138,24 @@ function ReceiveModalDialog({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
+        <CopyButton
+          text={cAddress}
+          label="Copy address"
+          copiedLabel="Address copied"
+          errorLabel="Copy failed"
+          iconClassName="h-4 w-4"
+          onCopySuccess={() =>
+            announceNotice("success", "Wallet address copied.", { durationMs: 2400 })
+          }
+          onCopyError={() =>
+            announceNotice("error", "Could not copy wallet address. Select and copy it manually.")
+          }
+          liveStatus={{
+            copiedMessage: "Wallet address copied.",
+            errorMessage: "Could not copy wallet address. Select and copy it manually.",
+          }}
           className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:h-11 sm:text-sm"
-        >
-          {copied ? (
-            <Check className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Copy className="h-4 w-4" aria-hidden="true" />
-          )}
-          {copied ? "Address copied" : "Copy address"}
-        </button>
-        <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {copied ? "Wallet address copied." : ""}
-        </span>
+        />
 
         <a
           href={services.stroops.stellarExpertContractUrl(cAddress)}

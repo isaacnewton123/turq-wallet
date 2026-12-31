@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } from "lucide-react";
+import { ArrowLeft, CheckCircle2, KeyRound, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
@@ -8,6 +8,7 @@ import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
+import { CopyButton } from "./copy-button";
 import { PasswordInput } from "./password-input";
 import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
@@ -30,7 +31,6 @@ export function OnboardingStudio() {
   const [generatedMnemonic, setGeneratedMnemonic] = useState("");
   const [restorePhrase, setRestorePhrase] = useState("");
   const [backedUp, setBackedUp] = useState(false);
-  const [copiedPhrase, setCopiedPhrase] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [confirmPassphrase, setConfirmPassphrase] = useState("");
 
@@ -177,18 +177,6 @@ export function OnboardingStudio() {
     valid24AndFactory && previewState?.key === previewKey ? previewState.identity : null;
   const previewError =
     valid24AndFactory && previewState?.key === previewKey ? previewState.error : null;
-
-  const handleCopyMnemonic = async () => {
-    if (!generatedMnemonic) return;
-    try {
-      await navigator.clipboard.writeText(generatedMnemonic);
-      setCopiedPhrase(true);
-      setTimeout(() => setCopiedPhrase(false), 1800);
-      announceNotice("success", "Recovery phrase copied.", { durationMs: 2400 });
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   const handlePasswordContinue = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -536,18 +524,27 @@ export function OnboardingStudio() {
                 </div>
 
                 <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyMnemonic()}
+                  <CopyButton
+                    text={generatedMnemonic}
+                    label="Copy phrase"
+                    copiedLabel="Copied"
+                    errorLabel="Copy failed"
+                    iconClassName="h-3.5 w-3.5"
+                    idleIconClassName="text-muted"
+                    copiedIconClassName="text-success"
+                    errorIconClassName="text-danger"
+                    errorClassName="text-danger"
+                    onCopySuccess={() =>
+                      announceNotice("success", "Recovery phrase copied.", { durationMs: 2400 })
+                    }
+                    onCopyError={() =>
+                      announceNotice(
+                        "error",
+                        "Could not copy recovery phrase. Write down or select the words manually.",
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
-                  >
-                    {copiedPhrase ? (
-                      <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    )}
-                    {copiedPhrase ? "Copied" : "Copy phrase"}
-                  </button>
+                  />
                   <button
                     type="button"
                     onClick={() => void loadNewMnemonic()}

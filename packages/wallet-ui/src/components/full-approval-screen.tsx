@@ -338,10 +338,13 @@ function FullTxApprovalInner({
         </p>
       </div>
 
-      <ReviewSummaryWell>
-        <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
-          {target.summary}
-        </p>
+      <ReviewSummaryWell
+        header={
+          <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
+            {target.summary}
+          </p>
+        }
+      >
         <ReviewRow label="Action" value={target.method} mono />
         <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
       </ReviewSummaryWell>

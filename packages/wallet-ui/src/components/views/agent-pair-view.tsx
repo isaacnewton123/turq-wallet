@@ -19,6 +19,7 @@ import {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "../review-card";
+import { SegmentedControl } from "../segmented-control";
 import { StatusBanner } from "../status-banner";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
@@ -361,24 +362,24 @@ export function AgentPairView() {
           />
         </summary>
         <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs @sm/wallet:space-y-4 @sm/wallet:px-4 @sm/wallet:py-4">
-          <div className="space-y-1.5 @sm/wallet:space-y-2">
+          <dl className="m-0 space-y-1.5 @sm/wallet:space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Daily Limit</span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
+              <dt className="text-muted">Daily Limit</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
                 {dailyXlm || "0"} XLM
-              </span>
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Per-request Limit</span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
+              <dt className="text-muted">Per-request Limit</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
                 {perTxXlm || "0"} XLM
-              </span>
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Network</span>
-              <span className="font-medium text-ink">Stellar Testnet</span>
+              <dt className="text-muted">Network</dt>
+              <dd className="m-0 font-medium text-ink">Stellar Testnet</dd>
             </div>
-          </div>
+          </dl>
 
           {isPending && (
             <form
@@ -467,36 +468,20 @@ export function AgentPairView() {
                 </FormField>
               </div>
 
-              <fieldset className="min-w-0 border-0 p-0">
-                <legend className="mb-1.5 block text-[11px] font-medium text-ink">
-                  Expires after
-                </legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXPIRATION_OPTIONS.map((opt) => {
-                    const active = ttlSeconds === opt.seconds;
-                    return (
-                      <label
-                        key={opt.seconds}
-                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @sm/wallet:px-3 ${
-                          active
-                            ? "bg-tab-active text-ink"
-                            : "border border-hairline bg-card text-muted hover:text-ink"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={expirationGroupName}
-                          value={opt.seconds}
-                          checked={active}
-                          onChange={() => setTtlSeconds(opt.seconds)}
-                          className="sr-only"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
+              <SegmentedControl
+                variant="radio"
+                name={expirationGroupName}
+                legend="Expires after"
+                legendClassName="mb-1.5 block text-[11px] font-medium text-ink"
+                className="inline-flex flex-wrap gap-1 rounded-2xl p-1"
+                itemClassName="px-2.5 py-1 text-[11px] font-semibold @sm/wallet:px-3"
+                items={EXPIRATION_OPTIONS.map((opt) => ({
+                  value: opt.seconds,
+                  label: opt.label,
+                  checked: ttlSeconds === opt.seconds,
+                  onChange: () => setTtlSeconds(opt.seconds),
+                }))}
+              />
 
               <FieldsetGroup
                 legend="Granted scopes"

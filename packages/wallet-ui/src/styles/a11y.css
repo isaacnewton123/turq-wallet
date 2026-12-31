@@ -128,7 +128,9 @@
 
   [role="tab"][aria-selected="true"],
   [aria-current="page"],
-  [aria-pressed="true"] {
+  [aria-pressed="true"],
+  label:has(> input[type="radio"]:checked),
+  .turq-segment-active {
     background-color: Canvas;
     color: CanvasText;
     border: 2px solid Highlight;
