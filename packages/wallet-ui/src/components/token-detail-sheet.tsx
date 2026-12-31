@@ -9,6 +9,7 @@ import { AccessibleDialog } from "./accessible-dialog";
 import { CompactActionLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { TestnetBadge } from "./testnet-badge";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -69,7 +70,10 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
             >
               {meta.name}
             </h2>
-            <p className="text-xs text-muted">{meta.symbol} on Stellar Testnet</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <p className="text-xs text-muted">{meta.symbol} on Stellar</p>
+              <TestnetBadge data-testid="token-detail-testnet-badge" />
+            </div>
           </div>
         </div>
         <button

@@ -16,6 +16,7 @@ import {
   SegmentedControl,
   SkipLink,
   StatusMessage,
+  TestnetBadge,
   bindPopoverFallbackPositioning,
   fluidButtonClassName,
   getToggleButtonProps,
@@ -616,9 +617,12 @@ export default function App() {
           <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-display-md">
             Save XLM and USDC with post-quantum security.
           </h1>
-          <p className="text-sm text-muted">
-            Stellar Testnet savings vault protected by your Turq Smart Account.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <TestnetBadge tone="accent" data-testid="pulse-testnet-badge" />
+            <p className="text-sm text-muted">
+              Stellar Testnet savings vault protected by your Turq Smart Account.
+            </p>
+          </div>
         </div>
 
         <StatusMessage
@@ -818,7 +822,7 @@ export default function App() {
             <dl className="m-0 divide-y divide-hairline rounded-2xl border border-hairline bg-well px-4 text-xs">
               <div className="flex items-center justify-between py-2.5">
                 <dt className="text-muted">Network fee</dt>
-                <dd className="m-0 font-semibold text-success">Free (Sponsored on Testnet)</dd>
+                <dd className="m-0 font-semibold text-success">Free (no Testnet network fees)</dd>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <dt className="text-muted">Authorization</dt>

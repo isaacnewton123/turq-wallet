@@ -6,6 +6,7 @@
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
 @source "../../../packages/wallet-ui/src/components/status-message.tsx";
+@source "../../../packages/wallet-ui/src/components/testnet-badge.tsx";
 @import "@turq/wallet-ui/styles/a11y.css";
 @import "@turq/wallet-ui/styles/fonts.css";
 

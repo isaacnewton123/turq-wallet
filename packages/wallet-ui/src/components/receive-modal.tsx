@@ -1,7 +1,7 @@
 "use client";
 
 import type { QrMatrix } from "@turq/wallet-core/qr";
-import { ExternalLink, QrCode, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, QrCode, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
@@ -105,6 +105,16 @@ function ReceiveModalDialog({
       </div>
 
       <div className="mt-5 flex flex-col items-center space-y-4 sm:mt-6 sm:space-y-5">
+        <div
+          data-testid="receive-testnet-warning"
+          className="flex w-full min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3 text-left text-xs text-ink sm:p-3.5"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
+          <p className="min-w-0 flex-1 leading-relaxed">
+            Test tokens only. Do not send real XLM or USDC to this address.
+          </p>
+        </div>
+
         <div className="flex h-44 w-44 items-center justify-center rounded-3xl border border-hairline bg-white p-3 sm:h-52 sm:w-52 sm:p-3.5">
           {qrMatrix ? (
             <div

@@ -27,6 +27,7 @@
     "./skip-link": "./src/components/skip-link.tsx",
     "./status-message": "./src/components/status-message.tsx",
     "./tech-details": "./src/components/tech-details.tsx",
+    "./testnet-badge": "./src/components/testnet-badge.tsx",
     "./theme-toggle": "./src/components/theme-toggle.tsx",
     "./wallet-shell": "./src/components/wallet-shell.tsx",
     "./wallet-tour": "./src/components/wallet-tour.tsx",
