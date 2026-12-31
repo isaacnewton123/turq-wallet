@@ -4,41 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlatformAdapterProvider, SettingsView } from "../../index";
 import { setupFakeDom } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
-
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-function makeWalletContext(): WalletTestSlices {
-  return {
-    surface: "sidepanel",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-    },
-    autoLockMinutes: 15,
-    wasmVersion: "0.1.0",
-    factoryContractId: WALLET_C,
-    relayerGAddress: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
-    accountInfo: {
-      c_address: WALLET_C,
-      is_deployed: true,
-      is_frozen: false,
-      balances: [],
-    },
-    setAutoLockMinutes: vi.fn(),
-    lock: vi.fn(),
-    wipeVault: vi.fn(),
-    openFreezeModal: vi.fn(),
-    requestTxApproval: vi.fn(),
-    refreshEndpoints: vi.fn(),
-    refreshHealth: vi.fn(),
-    startTour: vi.fn(),
-    announceNotice: vi.fn(),
-  } as unknown as WalletTestSlices;
-}
+import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 
 describe("SettingsView connected-sites scroll guard and timer cleanup", () => {
   let cleanupDom: (() => void) | null = null;
@@ -73,7 +39,7 @@ describe("SettingsView connected-sites scroll guard and timer cleanup", () => {
         },
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices({ surface: "sidepanel" });
 
     await act(async () => {
       root.render(

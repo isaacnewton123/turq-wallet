@@ -511,6 +511,21 @@ export function findElement(
   return findElements(root, predicate)[0] ?? null;
 }
 
+export function setInputValue(input: FakeElement | null, nextValue: string): void {
+  if (!input) {
+    throw new Error("setInputValue: input element is null");
+  }
+  input.value = nextValue;
+  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+  if (!reactPropsKey) {
+    throw new Error("setInputValue: missing __reactProps$ handler on input element");
+  }
+  const onChange = (
+    input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
+  )[reactPropsKey]?.onChange;
+  onChange?.({ target: { value: nextValue } });
+}
+
 export function serializeFakeNode(node: FakeNode): string {
   if (node instanceof FakeText) {
     return node.textContent;

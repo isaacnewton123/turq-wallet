@@ -6,28 +6,16 @@ import * as stroops from "@turq/wallet-core/stroops-format";
 import { PlatformAdapterProvider, SendSignView, TokenDetailSheet } from "../../index";
 import { formatRelativeActivityTime } from "../token-detail-sheet";
 import {
-  FakeElement,
   FakeEvent,
   findElement,
   findElements,
+  setInputValue,
   setupFakeDom,
   type FakeDomEnv,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
+import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 import type { BalanceEntry, WalletActivityItem } from "../../types";
-
-function setInputValue(input: FakeElement | null, nextValue: string) {
-  expect(input).not.toBeNull();
-  if (!input) return;
-  input.value = nextValue;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  expect(reactPropsKey).toBeTruthy();
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-  )[reactPropsKey!]?.onChange;
-  onChange?.({ target: { value: nextValue } });
-}
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RECIPIENT_G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -48,52 +36,24 @@ function makeAdapter(searchParams?: URLSearchParams) {
   });
 }
 
-function makeWallet(overrides?: {
-  balances?: BalanceEntry[];
-  activity?: WalletActivityItem[];
-  fundFromFaucet?: () => Promise<void>;
-  requestTxApproval?: WalletTestSlices["requestTxApproval"];
-}): WalletTestSlices {
-  const balances: BalanceEntry[] = overrides?.balances ?? [
-    {
-      asset: "XLM",
-      sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-      amount_stroops: "1000000000",
-      display: "100.0000000",
-    },
-    {
-      asset: "USDC",
-      sac_address: stroops.USDC_SAC_TESTNET,
-      amount_stroops: "0",
-      display: "0.0000000",
-    },
-  ];
+const DEFAULT_BALANCES: BalanceEntry[] = [
+  {
+    asset: "XLM",
+    sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+    amount_stroops: "1000000000",
+    display: "100.0000000",
+  },
+  {
+    asset: "USDC",
+    sac_address: stroops.USDC_SAC_TESTNET,
+    amount_stroops: "0",
+    display: "0.0000000",
+  },
+];
 
-  return {
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    accountInfo: {
-      c_address: WALLET_C,
-      deployed: true,
-      is_frozen: false,
-      network: "testnet",
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-      balances,
-    },
-    approvals: [],
-    pendingCount: 0,
-    activity: overrides?.activity ?? [],
-    fundFromFaucet: overrides?.fundFromFaucet ?? vi.fn(async () => {}),
-    requestTxApproval: overrides?.requestTxApproval ?? vi.fn(async () => null),
-    announceNotice: vi.fn(),
-  };
-}
+const DEFAULT_WALLET = createWalletTestSlices({
+  accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+});
 
 describe("SendSignView streamlined UX and guards", () => {
   let dom: FakeDomEnv;
@@ -126,7 +86,7 @@ describe("SendSignView streamlined UX and guards", () => {
   it("removes ML-DSA-65, Soroban, and C…/G… jargon from primary headings, subtitles, labels, and placeholders", () => {
     const step1Html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={makeAdapter()}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -141,7 +101,7 @@ describe("SendSignView streamlined UX and guards", () => {
       <PlatformAdapterProvider
         adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
       >
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -173,7 +133,7 @@ describe("SendSignView streamlined UX and guards", () => {
 
     const step2CustomHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={makeAdapter(new URLSearchParams(`asset=${CUSTOM_SAC}`))}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -192,7 +152,7 @@ describe("SendSignView streamlined UX and guards", () => {
       <PlatformAdapterProvider
         adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
       >
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -211,15 +171,18 @@ describe("SendSignView streamlined UX and guards", () => {
   it("shows an inline zero-balance guard with a working Get free test XLM shortcut and blocks zero-balance submission", async () => {
     const fundFromFaucet = vi.fn(async () => {});
     const requestTxApproval = vi.fn(async () => null);
-    const wallet = makeWallet({
-      balances: [
-        {
-          asset: "XLM",
-          sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-          amount_stroops: "0",
-          display: "0.0000000",
-        },
-      ],
+    const wallet = createWalletTestSlices({
+      accountInfo: makeAccountInfo({
+        c_address: WALLET_C,
+        balances: [
+          {
+            asset: "XLM",
+            sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+            amount_stroops: "0",
+            display: "0.0000000",
+          },
+        ],
+      }),
       fundFromFaucet,
       requestTxApproval,
     });
@@ -275,15 +238,18 @@ describe("SendSignView streamlined UX and guards", () => {
 
   it("blocks over-balance known-token transfers while allowing off-list custom contract transfers", async () => {
     const requestTxApproval = vi.fn(async () => null);
-    const wallet = makeWallet({
-      balances: [
-        {
-          asset: "XLM",
-          sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-          amount_stroops: "50000000", // 5 XLM
-          display: "5.0000000",
-        },
-      ],
+    const wallet = createWalletTestSlices({
+      accountInfo: makeAccountInfo({
+        c_address: WALLET_C,
+        balances: [
+          {
+            asset: "XLM",
+            sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+            amount_stroops: "50000000", // 5 XLM
+            display: "5.0000000",
+          },
+        ],
+      }),
       requestTxApproval,
     });
 
@@ -372,15 +338,18 @@ describe("SendSignView streamlined UX and guards", () => {
     const renderWithBalance = (amountStroops: string) => (
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider
-          value={makeWallet({
-            balances: [
-              {
-                asset: "XLM",
-                sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-                amount_stroops: amountStroops,
-                display: amountStroops === "0" ? "0.0000000" : "100.0000000",
-              },
-            ],
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({
+              c_address: WALLET_C,
+              balances: [
+                {
+                  asset: "XLM",
+                  sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+                  amount_stroops: amountStroops,
+                  display: amountStroops === "0" ? "0.0000000" : "100.0000000",
+                },
+              ],
+            }),
             fundFromFaucet,
           })}
         >
@@ -490,7 +459,7 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={makeAdapter()}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={DEFAULT_WALLET}>
           <TokenDetailSheet token={token} onClose={vi.fn()} />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -566,7 +535,12 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={makeAdapter()}>
-        <WalletTestProvider value={makeWallet({ activity })}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),
+            activity,
+          })}
+        >
           <TokenDetailSheet token={token} onClose={vi.fn()} />
         </WalletTestProvider>
       </PlatformAdapterProvider>,

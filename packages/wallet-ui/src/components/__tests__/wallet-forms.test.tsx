@@ -38,12 +38,13 @@ import {
   FakeEvent,
   findElement,
   findElements,
+  setInputValue,
   setupFakeDom,
   type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
@@ -78,78 +79,6 @@ function makeAdapter(overrides?: {
       },
     },
   });
-}
-
-function makeWalletContext(overrides?: WalletTestSlices): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    autoLockMinutes: 15,
-    wasmVersion: "1.0.0",
-    health: null,
-    endpoints: null,
-    factoryContractId: "CFACTORY",
-    pulseContractId: "CPULSE",
-    relayerGAddress: "GRELAYER",
-    onboardingCompletePending: false,
-    accountInfo: {
-      c_address: WALLET_C,
-      deployed: true,
-      is_frozen: false,
-      balances: [],
-      network: "testnet",
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-    },
-    approvals: [],
-    pendingCount: 0,
-    activity: [],
-    modalTarget: null,
-    freezeModalOpen: false,
-    receiveModalOpen: false,
-    tourOpen: false,
-    announceNotice: vi.fn(),
-    refreshHealth: vi.fn(async () => null),
-    refreshWalletState: vi.fn(async () => {}),
-    refreshEndpoints: vi.fn(async () => null),
-    unlock: vi.fn(async () => {}),
-    lock: vi.fn(async () => {}),
-    wipeVault: vi.fn(async () => {}),
-    setAutoLockMinutes: vi.fn(async () => {}),
-    createOrRestoreAndDeploy: vi.fn(async () => ({
-      c_address: WALLET_C,
-      factory_contract_id: "CFACTORY",
-      deployed: true,
-      tx_hash: null,
-      already_deployed: false,
-    })),
-    finishOnboarding: vi.fn(),
-    startTour: vi.fn(),
-    closeTour: vi.fn(),
-    openReceiveModal: vi.fn(),
-    closeReceiveModal: vi.fn(),
-    fundFromFaucet: vi.fn(async () => {}),
-    deployCurrentAccount: vi.fn(async () => ({
-      c_address: WALLET_C,
-      factory_contract_id: "CFACTORY",
-      deployed: true,
-      tx_hash: null,
-      already_deployed: false,
-    })),
-    requestTxApproval: vi.fn(async () => null),
-    closeApprovalModal: vi.fn(),
-    completeUserApproval: vi.fn(async () => {}),
-    openFreezeModal: vi.fn(),
-    closeFreezeModal: vi.fn(),
-    ...(overrides ?? {}),
-  };
 }
 
 describe("Wallet form hardening", () => {
@@ -270,7 +199,7 @@ describe("Wallet form hardening", () => {
 
   it("UnlockScreen uses PasswordInput, keeps empty submit enabled, and shows inline error with focus routing", () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "locked" });
+    const wallet = createWalletTestSlices({ status: "locked" });
 
     mount(
       React.createElement(
@@ -315,7 +244,7 @@ describe("Wallet form hardening", () => {
 
   it("ReviewInlineGateCard renders PasswordInput and ReviewTwoButtonFooter supports confirmForm", () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "locked" });
+    const wallet = createWalletTestSlices({ status: "locked" });
 
     const gateHtml = renderToStaticMarkup(
       React.createElement(
@@ -391,7 +320,7 @@ describe("Wallet form hardening", () => {
   it("FullReviewScaffold with nested ReviewInlineGateCard renders one h1 and one h2 in locked and no_vault states", () => {
     const adapter = makeAdapter();
 
-    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedWallet = createWalletTestSlices({ status: "locked", identity: null });
     const lockedHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={lockedWallet}>
@@ -407,7 +336,7 @@ describe("Wallet form hardening", () => {
     expect(lockedHtml).toMatch(/<h1\b[^>]*>Unlock to review<\/h1>/);
     expect(lockedHtml).toMatch(/<h2\b[^>]*>Unlock your wallet<\/h2>/);
 
-    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultWallet = createWalletTestSlices({ status: "no_vault", identity: null });
     const noVaultHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={noVaultWallet}>
@@ -427,7 +356,7 @@ describe("Wallet form hardening", () => {
   it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
     const adapter = makeAdapter();
 
-    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultWallet = createWalletTestSlices({ status: "no_vault", identity: null });
     const noVaultHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={noVaultWallet}>
@@ -447,7 +376,7 @@ describe("Wallet form hardening", () => {
     expect(noVaultHtml).toContain("Create a wallet before continuing.");
     expect(noVaultHtml).not.toContain("Unlock to review this request.");
 
-    const loadingWallet = makeWalletContext({ status: "loading", identity: null });
+    const loadingWallet = createWalletTestSlices({ status: "loading", identity: null });
     const loadingHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={loadingWallet}>
@@ -467,7 +396,7 @@ describe("Wallet form hardening", () => {
     expect(loadingHtml).not.toContain("Unlock to review this request.");
     expect(loadingHtml).toContain("Loading pairing request…");
 
-    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedWallet = createWalletTestSlices({ status: "locked", identity: null });
     const lockedHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={lockedWallet}>
@@ -490,7 +419,10 @@ describe("Wallet form hardening", () => {
     expect(lockedHtml).toContain('data-compact="true"');
     expect(lockedHtml).toContain('id="review-unlock-passphrase"');
 
-    const unlockedWithoutIdentityWallet = makeWalletContext({ status: "unlocked", identity: null });
+    const unlockedWithoutIdentityWallet = createWalletTestSlices({
+      status: "unlocked",
+      identity: null,
+    });
     const unlockedFallbackHtml = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider value={unlockedWithoutIdentityWallet}>
@@ -510,7 +442,7 @@ describe("Wallet form hardening", () => {
 
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+    const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
       React.createElement(
@@ -577,7 +509,7 @@ describe("Wallet form hardening", () => {
         },
       },
     });
-    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+    const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
       React.createElement(
@@ -648,7 +580,7 @@ describe("Wallet form hardening", () => {
         },
       },
     });
-    const wallet = makeWalletContext({ requestTxApproval });
+    const wallet = createWalletTestSlices({ requestTxApproval });
 
     mount(
       React.createElement(
@@ -740,16 +672,6 @@ describe("Wallet form hardening", () => {
     expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
   });
 
-  const setInputValue = (input: FakeElement, nextValue: string) => {
-    input.value = nextValue;
-    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onChange = (
-      input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-    )[reactPropsKey!]?.onChange;
-    onChange?.({ target: { value: nextValue } });
-  };
-
   const blurInput = (input: FakeElement) => {
     const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
     expect(reactPropsKey).toBeTruthy();
@@ -758,7 +680,6 @@ describe("Wallet form hardening", () => {
     )[reactPropsKey!]?.onBlur;
     onBlur?.({ target: { value: input.value } });
   };
-
   const findParentForm = (el: FakeNode | null): FakeElement | null => {
     let cur = el;
     while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
@@ -773,7 +694,7 @@ describe("Wallet form hardening", () => {
     });
     const announceNotice = vi.fn();
     const adapter = makeAdapter({ cryptoWorker: { exportMnemonic } });
-    const wallet = makeWalletContext({ announceNotice });
+    const wallet = createWalletTestSlices({ announceNotice });
 
     mount(
       React.createElement(
@@ -872,7 +793,7 @@ describe("Wallet form hardening", () => {
         },
       },
     });
-    const wallet = makeWalletContext({ refreshHealth });
+    const wallet = createWalletTestSlices({ refreshHealth });
 
     mount(
       React.createElement(
@@ -1021,7 +942,7 @@ describe("Wallet form hardening", () => {
         approvePairing,
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1121,7 +1042,7 @@ describe("Wallet form hardening", () => {
           ]),
         },
       });
-      const wallet = makeWalletContext();
+      const wallet = createWalletTestSlices();
 
       mount(
         React.createElement(
@@ -1138,16 +1059,6 @@ describe("Wallet form hardening", () => {
       await act(async () => {
         await Promise.resolve();
       });
-
-      const setControlledInput = (el: FakeElement, nextValue: string) => {
-        el.value = nextValue;
-        const reactPropsKey = Object.keys(el).find((key) => key.startsWith("__reactProps$"));
-        expect(reactPropsKey).toBeTruthy();
-        const onChange = (
-          el as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-        )[reactPropsKey!]?.onChange;
-        onChange?.({ target: { value: nextValue } });
-      };
 
       const searchLandmark = findElement(container, (el) => el.tagName === "SEARCH");
       const searchForm = searchLandmark
@@ -1171,7 +1082,7 @@ describe("Wallet form hardening", () => {
 
       // Typing a plain word and pressing Enter (submitting search form) never calls window.open()
       act(() => {
-        setControlledInput(searchInput!, "TurqPulse");
+        setInputValue(searchInput, "TurqPulse");
       });
       act(() => {
         searchForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1243,7 +1154,7 @@ describe("Wallet form hardening", () => {
 
       // Typing clears the error
       act(() => {
-        setControlledInput(customUrlInput!, "https://savings");
+        setInputValue(customUrlInput, "https://savings");
       });
       expect(getCustomUrlInlineError()).toBeNull();
       expect(customUrlInput?.getAttribute("aria-invalid")).toBe("false");
@@ -1260,7 +1171,7 @@ describe("Wallet form hardening", () => {
 
       // Non-HTTP(S) protocol is rejected
       act(() => {
-        setControlledInput(customUrlInput!, "javascript:alert(1)");
+        setInputValue(customUrlInput, "javascript:alert(1)");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1272,7 +1183,7 @@ describe("Wallet form hardening", () => {
 
       // Valid HTTPS URL opens in a new tab with noopener,noreferrer
       act(() => {
-        setControlledInput(customUrlInput!, "https://pulse.turqwallet.xyz");
+        setInputValue(customUrlInput, "https://pulse.turqwallet.xyz");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1286,7 +1197,7 @@ describe("Wallet form hardening", () => {
 
       // Valid localhost URL is also accepted
       act(() => {
-        setControlledInput(customUrlInput!, "http://localhost:3000");
+        setInputValue(customUrlInput, "http://localhost:3000");
       });
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
@@ -1303,7 +1214,7 @@ describe("Wallet form hardening", () => {
 
   it("SendSignView sets name, autoCapitalize, spellCheck, and enterKeyHint on search and address inputs", () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     const selectHtml = renderToStaticMarkup(
       React.createElement(
@@ -1375,7 +1286,7 @@ describe("Wallet form hardening", () => {
         },
       },
     });
-    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+    const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
       React.createElement(
@@ -1405,7 +1316,7 @@ describe("Wallet form hardening", () => {
 
   it("AuditView applies non-prose defaults, name, enterKeyHint=search, and required while preserving FormField errors", async () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1445,7 +1356,7 @@ describe("Wallet form hardening", () => {
       searchParams: new URLSearchParams("tab=new"),
       extension: {},
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1568,7 +1479,7 @@ describe("Wallet form hardening", () => {
       }),
     })) as unknown as PlatformAdapter["services"]["loadStellarXdr"];
 
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1662,7 +1573,7 @@ describe("Wallet form hardening", () => {
 
   it("SendSignView mounts non-prose attributes on token search, custom contract, and recipient while keeping memo prose", () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1767,7 +1678,7 @@ describe("Wallet form hardening", () => {
         getPairingSession: vi.fn(async () => pairingSession),
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1950,7 +1861,7 @@ describe("Wallet form hardening", () => {
         approvePairing,
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -1995,7 +1906,7 @@ describe("Wallet form hardening", () => {
     function StatefulOnboarding() {
       const [ready, setReady] = React.useState(false);
       setReadyState = () => setReady(true);
-      const wallet = makeWalletContext({
+      const wallet = createWalletTestSlices({
         status: ready ? "unlocked" : "no_vault",
         identity: ready
           ? {
@@ -2150,7 +2061,7 @@ describe("Wallet form hardening", () => {
 
   it("OnboardingStudio moves focus across import flow steps and skips focus during initial draft hydration", async () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+    const wallet = createWalletTestSlices({ status: "no_vault", identity: null });
 
     mount(
       React.createElement(
@@ -2280,7 +2191,7 @@ describe("Wallet form hardening", () => {
     const adapter = makeAdapter();
     const xlmSac = adapter.services.stroops.NATIVE_XLM_SAC_TESTNET;
     const getActive = (): FakeElement | null => dom.doc.activeElement;
-    const wallet = makeWalletContext({
+    const wallet = createWalletTestSlices({
       accountInfo: {
         c_address: WALLET_C,
         deployed: true,
@@ -2461,7 +2372,7 @@ describe("Wallet form hardening", () => {
         })),
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices();
 
     mount(
       React.createElement(
@@ -2515,7 +2426,7 @@ describe("Wallet form hardening", () => {
     const adapter = createMockPlatformAdapter({
       services: { formatActionableError },
     });
-    const wallet = makeWalletContext({ status: "locked", unlock });
+    const wallet = createWalletTestSlices({ status: "locked", unlock });
 
     mount(
       React.createElement(

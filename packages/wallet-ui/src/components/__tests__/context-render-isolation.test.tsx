@@ -15,7 +15,7 @@ import {
   useWalletUi,
   type WalletActionsContextValue,
 } from "../../index";
-import { setupFakeDom as installFakeDom } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   createRenderIsolationHarness,
   makeAccountInfo,
@@ -23,35 +23,18 @@ import {
   makeSseEvent,
 } from "../../testing/platform-adapter";
 
-interface TestDomEnv {
-  root: Root;
-  cleanup: () => Promise<void>;
-}
-
-function setupFakeDom(): TestDomEnv {
-  const dom = installFakeDom({
-    windowOverrides: {
-      location: { origin: "http://localhost:3000" },
-    },
-  });
-  const root = createRoot(dom.container as unknown as Element);
-
-  return {
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-      dom.cleanup();
-    },
-  };
-}
-
 describe("Wallet context render isolation", () => {
-  let env: TestDomEnv;
+  let env: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    env = setupFakeDom();
+    env = createFakeDomMount(
+      { createRoot, act },
+      {
+        windowOverrides: {
+          location: { origin: "http://localhost:3000" },
+        },
+      },
+    );
   });
 
   afterEach(async () => {

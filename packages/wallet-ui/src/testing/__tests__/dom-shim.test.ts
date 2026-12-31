@@ -5,6 +5,7 @@ import {
   FakeShadowRoot,
   findElement,
   findElements,
+  setInputValue,
   setupFakeDom,
 } from "../dom-shim";
 
@@ -87,6 +88,26 @@ describe("shared Node DOM test shim", () => {
 
       button.dispatchEvent(new FakeEvent("click", { bubbles: false }));
       expect(seen).toEqual(["click:true"]);
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("updates input value and dispatches __reactProps$ onChange in setInputValue, throwing when missing", () => {
+    const dom = setupFakeDom();
+    try {
+      const input = dom.doc.createElement("input");
+      expect(() => setInputValue(null, "abc")).toThrow(/input element is null/);
+      expect(() => setInputValue(input, "abc")).toThrow(/missing __reactProps\$/);
+
+      const seen: string[] = [];
+      (input as unknown as Record<string, unknown>).__reactProps$test = {
+        onChange: (ev: { target: { value: string } }) => seen.push(ev.target.value),
+      };
+
+      setInputValue(input, "hello");
+      expect(input.value).toBe("hello");
+      expect(seen).toEqual(["hello"]);
     } finally {
       dom.cleanup();
     }

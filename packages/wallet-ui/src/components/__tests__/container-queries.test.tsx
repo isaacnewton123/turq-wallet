@@ -24,8 +24,16 @@ import {
   type PlatformAdapter,
   type WalletSurface,
 } from "../../index";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import {
+  createMockPlatformAdapter,
+  makeAccountInfo,
+  makeIdentity,
+} from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
@@ -48,29 +56,19 @@ function makeAdapter(surface: WalletSurface, isCompact: boolean): PlatformAdapte
   });
 }
 
-function makeWalletContext(
-  surface: WalletSurface,
-  isCompact: boolean,
-  overrides: WalletTestSlices = {},
-): WalletTestSlices {
-  return {
+function renderInSurface(
+  node: ReactNode,
+  surface: WalletSurface = "web",
+  isCompact = false,
+  walletOverrides: WalletTestSlices = {},
+): string {
+  const adapter = makeAdapter(surface, isCompact);
+  const wallet = createWalletTestSlices({
     surface,
     isCompact,
-    status: "unlocked",
-    identity: {
+    identity: makeIdentity(TEST_C_ADDRESS),
+    accountInfo: makeAccountInfo({
       c_address: TEST_C_ADDRESS,
-      public_key_hex: "00".repeat(1952),
-      public_key_sha256_hex: "ab".repeat(32),
-      deploy_salt_hex: "cd".repeat(32),
-    },
-    onboardingCompletePending: false,
-    accountInfo: {
-      c_address: TEST_C_ADDRESS,
-      deployed: true,
-      is_frozen: false,
-      max_per_tx_stroops: null,
-      ml_dsa_public_key_hex: "00".repeat(1952),
-      network: "testnet",
       balances: [
         {
           asset: "XLM",
@@ -79,27 +77,9 @@ function makeWalletContext(
           display: "100",
         },
       ],
-    },
-    approvals: [],
-    activity: [],
-    openReceiveModal: vi.fn(),
-    openFreezeModal: vi.fn(),
-    refreshWalletState: vi.fn().mockResolvedValue(undefined),
-    startTour: vi.fn(),
-    lock: vi.fn().mockResolvedValue(undefined),
-    announceNotice: vi.fn(),
-    ...overrides,
-  };
-}
-
-function renderInSurface(
-  node: ReactNode,
-  surface: WalletSurface = "web",
-  isCompact = false,
-  walletOverrides: WalletTestSlices = {},
-): string {
-  const adapter = makeAdapter(surface, isCompact);
-  const wallet = makeWalletContext(surface, isCompact, walletOverrides);
+    }),
+    ...walletOverrides,
+  });
   return renderToStaticMarkup(
     createElement(
       PlatformAdapterProvider,
