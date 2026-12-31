@@ -18,7 +18,10 @@
  *    changes and depend on `rust-build-artifacts`.
  * 5. Ensures every path in `API_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-api-docs-parity.mjs`) triggers `api-docs-parity` in both
- *    `.github/workflows/ci.yml` and `lefthook.yml`, and ensures the
+ *    `.github/workflows/ci.yml` and `lefthook.yml`, every path in
+ *    `SECURITY_DOCS_PARITY_PATHS` (exported by
+ *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
+ *    in both `.github/workflows/ci.yml` and `lefthook.yml`, and the
  *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
  *    files, workspace manifests, local composite actions (`.github/actions/**`),
  *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`).
@@ -32,6 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { API_DOCS_PARITY_PATHS } from "./verify-api-docs-parity.mjs";
+import { SECURITY_DOCS_PARITY_PATHS } from "./verify-security-docs-parity.mjs";
 
 const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -47,6 +51,7 @@ const WORKSPACE_TO_CI_JOB = {
 const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 const PARITY_SCRIPT_REL = "scripts/verify-ci-path-filters.mjs";
 const API_DOCS_PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
+const SECURITY_DOCS_PARITY_SCRIPT_REL = "scripts/verify-security-docs-parity.mjs";
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
@@ -1219,6 +1224,51 @@ function verify() {
     }
   }
 
+  // 8b. Verify every path in SECURITY_DOCS_PARITY_PATHS triggers `security-docs-parity`
+  //     in both `.github/workflows/ci.yml` and `lefthook.yml`.
+  const securityDocsParityJob = workflow.jobs.get("security-docs-parity");
+  if (!securityDocsParityJob) {
+    errors.push(
+      "[security-docs-parity] Job 'security-docs-parity' does not exist in .github/workflows/ci.yml.",
+    );
+  } else {
+    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      const flags = classifyPath(probePath, workflow.changes.caseRules);
+      if (flags.length === 0) {
+        errors.push(
+          `[changes] Security docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
+        );
+      } else if (!flags.some((flag) => securityDocsParityJob.changeFlags.has(flag))) {
+        errors.push(
+          `[security-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'security-docs-parity'.`,
+        );
+      }
+    }
+  }
+
+  const lefthookSecurityDocsGlobs = parseLefthookCommandGlobs(
+    lefthookContent,
+    "security-docs-parity",
+  );
+  if (!lefthookSecurityDocsGlobs || lefthookSecurityDocsGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'security-docs-parity' is missing or has an empty 'glob' list.",
+    );
+  } else {
+    const lefthookRegexes = lefthookSecurityDocsGlobs.map(lefthookGlobToRegExp);
+    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      if (!lefthookRegexes.some((re) => re.test(probePath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'security-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
+        );
+      }
+    }
+  }
+
+  // 8c. Verify pre-commit hook `ci-path-filters` in `lefthook.yml` covers core
+  //     workflow/parity files, workspace manifests, composite actions, and app scripts/tests.
   const lefthookCiPathFilterGlobs = parseLefthookCommandGlobs(lefthookContent, "ci-path-filters");
   if (!lefthookCiPathFilterGlobs || lefthookCiPathFilterGlobs.length === 0) {
     errors.push(
@@ -1235,6 +1285,7 @@ function verify() {
       LEFTHOOK_REL,
       PARITY_SCRIPT_REL,
       API_DOCS_PARITY_SCRIPT_REL,
+      SECURITY_DOCS_PARITY_SCRIPT_REL,
       ...[...workspaces.keys()].map((wsDir) => `${wsDir}/package.json`),
       ...requiredActionPaths,
     ];
@@ -1295,7 +1346,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
