@@ -4,7 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentPairView,
+  AgentsView,
+  AuditView,
   ExploreView,
+  NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
   PasswordInput,
   PlatformAdapterProvider,
@@ -23,6 +26,7 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "../../index";
+import { NON_PROSE_INPUT_PROPS as PRIMITIVES_NON_PROSE_INPUT_PROPS } from "../../primitives";
 import {
   FakeElement,
   FakeEvent,
@@ -45,6 +49,7 @@ function makeAdapter(overrides?: {
   const services = createDefaultPlatformServices({
     api: {
       listDapps: vi.fn(async () => []),
+      listTokens: vi.fn(async () => []),
       getPairingSession: vi.fn(),
       approvePairing: vi.fn(),
       rejectPairing: vi.fn(),
@@ -233,6 +238,9 @@ describe("Wallet form hardening", () => {
     expect(input?.getAttribute("autocomplete")).toBe("current-password");
     expect(input?.getAttribute("minlength")).toBe("8");
     expect(input?.getAttribute("enterkeyhint")).toBe("go");
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+    expect(input?.getAttribute("autocapitalize")).toBe("none");
+    expect(input?.getAttribute("autocorrect")).toBe("off");
     expect(toggle?.getAttribute("type")).toBe("button");
     expect(toggle?.getAttribute("aria-pressed")).toBe("false");
     expect(toggle?.getAttribute("aria-label")).toBe("Show password");
@@ -242,6 +250,9 @@ describe("Wallet form hardening", () => {
     });
 
     expect(input?.getAttribute("type")).toBe("text");
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+    expect(input?.getAttribute("autocapitalize")).toBe("none");
+    expect(input?.getAttribute("autocorrect")).toBe("off");
     expect(toggle?.getAttribute("aria-pressed")).toBe("true");
     expect(toggle?.getAttribute("aria-label")).toBe("Show password");
 
@@ -250,6 +261,9 @@ describe("Wallet form hardening", () => {
     });
 
     expect(input?.getAttribute("type")).toBe("password");
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+    expect(input?.getAttribute("autocapitalize")).toBe("none");
+    expect(input?.getAttribute("autocorrect")).toBe("off");
     expect(toggle?.getAttribute("aria-pressed")).toBe("false");
     expect(toggle?.getAttribute("aria-label")).toBe("Show password");
   });
@@ -955,6 +969,7 @@ describe("Wallet form hardening", () => {
     expect(selectHtml).toContain('id="send-token-search"');
     expect(selectHtml).toContain('name="tokenSearch"');
     expect(selectHtml).toContain('autoCapitalize="none"');
+    expect(selectHtml).toContain('autoCorrect="off"');
     expect(selectHtml).toContain('enterKeyHint="search"');
 
     const adapterWithAsset = makeAdapter({
@@ -977,9 +992,236 @@ describe("Wallet form hardening", () => {
     expect(formHtml).toContain('id="transfer-recipient"');
     expect(formHtml).toContain('name="recipient"');
     expect(formHtml).toContain('autoCapitalize="none"');
+    expect(formHtml).toContain('autoCorrect="off"');
     expect(formHtml).toContain('enterKeyHint="next"');
     expect(formHtml).toContain('id="transfer-memo"');
     expect(formHtml).toContain('enterKeyHint="done"');
+  });
+
+  it("exports NON_PROSE_INPUT_PROPS from index and primitives with non-prose defaults", () => {
+    expect(NON_PROSE_INPUT_PROPS).toEqual({
+      spellCheck: false,
+      autoCapitalize: "none",
+      autoCorrect: "off",
+    });
+    expect(PRIMITIVES_NON_PROSE_INPUT_PROPS).toBe(NON_PROSE_INPUT_PROPS);
+  });
+
+  it("OnboardingStudio restore textarea applies non-prose defaults, autoComplete=off, and name", async () => {
+    const adapter = makeAdapter({
+      extension: {
+        onboardingDraft: {
+          read: vi.fn(async () => ({
+            step: 2 as const,
+            flow: "import" as const,
+            generatedMnemonic:
+              "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+            restorePhrase: "",
+            backedUp: false,
+          })),
+          save: vi.fn(async () => {}),
+          clear: vi.fn(async () => {}),
+        },
+      },
+    });
+    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const textarea = findElement(container, (el) => el.id === "restore-mnemonic-input");
+    expect(textarea).not.toBeNull();
+    expect(textarea?.getAttribute("name")).toBe("recoveryPhrase");
+    expect(textarea?.getAttribute("autocomplete")).toBe("off");
+    expect(textarea?.getAttribute("spellcheck")).toBe("false");
+    expect(textarea?.getAttribute("autocapitalize")).toBe("none");
+    expect(textarea?.getAttribute("autocorrect")).toBe("off");
+  });
+
+  it("AuditView applies non-prose defaults, name, enterKeyHint=search, and required while preserving FormField errors", async () => {
+    const adapter = makeAdapter();
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    const input = findElement(container, (el) => el.id === "audit-g-input");
+    const form = findParentForm(input);
+
+    expect(input).not.toBeNull();
+    expect(form?.hasAttribute("novalidate")).toBe(true);
+    expect(input?.getAttribute("name")).toBe("gAddress");
+    expect(input?.getAttribute("enterkeyhint")).toBe("search");
+    expect(input?.hasAttribute("required")).toBe(true);
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+    expect(input?.getAttribute("autocapitalize")).toBe("none");
+    expect(input?.getAttribute("autocorrect")).toBe("off");
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(input?.getAttribute("aria-describedby")).toBe("audit-g-input-error");
+    expect(findElement(container, (el) => el.id === "audit-g-input-error")?.textContent).toContain(
+      "Enter a classic Stellar address starting with G.",
+    );
+    expect(input?.focused).toBe(true);
+  });
+
+  it("AgentsView applies non-prose defaults, name, and enterKeyHint to pairing, budget, and restriction inputs while keeping assistant name prose", async () => {
+    const adapter = makeAdapter({
+      searchParams: new URLSearchParams("tab=new"),
+      extension: {},
+    });
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(AgentsView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const pairingInput = findElement(container, (el) => el.id === "pairing-link-input");
+    const labelInput = findElement(container, (el) => el.id === "agent-label");
+    const perTxInput = findElement(container, (el) => el.id === "agent-pertx");
+    const dailyInput = findElement(container, (el) => el.id === "agent-daily");
+    const recipientsInput = findElement(container, (el) => el.id === "agent-recipients");
+    const contractsInput = findElement(container, (el) => el.id === "agent-contracts");
+
+    expect(pairingInput?.getAttribute("name")).toBe("pairingInput");
+    expect(pairingInput?.getAttribute("enterkeyhint")).toBe("go");
+    expect(pairingInput?.getAttribute("spellcheck")).toBe("false");
+    expect(pairingInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(pairingInput?.getAttribute("autocorrect")).toBe("off");
+
+    expect(perTxInput?.getAttribute("name")).toBe("perTxXlm");
+    expect(perTxInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(perTxInput?.getAttribute("spellcheck")).toBe("false");
+    expect(perTxInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(perTxInput?.getAttribute("autocorrect")).toBe("off");
+
+    expect(dailyInput?.getAttribute("name")).toBe("dailyXlm");
+    expect(dailyInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(dailyInput?.getAttribute("spellcheck")).toBe("false");
+    expect(dailyInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(dailyInput?.getAttribute("autocorrect")).toBe("off");
+
+    expect(recipientsInput?.getAttribute("name")).toBe("allowedRecipients");
+    expect(recipientsInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(recipientsInput?.getAttribute("spellcheck")).toBe("false");
+    expect(recipientsInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(recipientsInput?.getAttribute("autocorrect")).toBe("off");
+
+    expect(contractsInput?.getAttribute("name")).toBe("allowedContracts");
+    expect(contractsInput?.getAttribute("enterkeyhint")).toBe("done");
+    expect(contractsInput?.getAttribute("spellcheck")).toBe("false");
+    expect(contractsInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(contractsInput?.getAttribute("autocorrect")).toBe("off");
+
+    // Assistant display name remains a prose field
+    expect(labelInput).not.toBeNull();
+    expect(labelInput?.getAttribute("spellcheck")).toBeNull();
+    expect(labelInput?.getAttribute("autocorrect")).toBeNull();
+  });
+
+  it("SendSignView mounts non-prose attributes on token search, custom contract, and recipient while keeping memo prose", () => {
+    const adapter = makeAdapter();
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+
+    const searchInput = findElement(container, (el) => el.id === "send-token-search");
+    expect(searchInput?.getAttribute("name")).toBe("tokenSearch");
+    expect(searchInput?.getAttribute("enterkeyhint")).toBe("search");
+    expect(searchInput?.getAttribute("spellcheck")).toBe("false");
+    expect(searchInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(searchInput?.getAttribute("autocorrect")).toBe("off");
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    const adapterWithAsset = makeAdapter({
+      searchParams: new URLSearchParams(`asset=${WALLET_C}`),
+    });
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: adapterWithAsset },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+
+    const customSacInput = findElement(container, (el) => el.id === "custom-sac-input");
+    const recipientInput = findElement(container, (el) => el.id === "transfer-recipient");
+    const memoInput = findElement(container, (el) => el.id === "transfer-memo");
+
+    expect(customSacInput?.getAttribute("name")).toBe("customAssetSac");
+    expect(customSacInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(customSacInput?.getAttribute("spellcheck")).toBe("false");
+    expect(customSacInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(customSacInput?.getAttribute("autocorrect")).toBe("off");
+
+    expect(recipientInput?.getAttribute("name")).toBe("recipient");
+    expect(recipientInput?.getAttribute("enterkeyhint")).toBe("next");
+    expect(recipientInput?.getAttribute("spellcheck")).toBe("false");
+    expect(recipientInput?.getAttribute("autocapitalize")).toBe("none");
+    expect(recipientInput?.getAttribute("autocorrect")).toBe("off");
+
+    // Transfer memo note remains a prose field
+    expect(memoInput).not.toBeNull();
+    expect(memoInput?.getAttribute("spellcheck")).toBeNull();
+    expect(memoInput?.getAttribute("autocorrect")).toBeNull();
   });
 
   it("base.css defines :user-invalid danger borders and coarse-pointer 1rem input font floor without raw :invalid", async () => {

@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -236,8 +237,7 @@ export function SendSignView() {
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
               placeholder="Search by name, symbol, or C… address"
-              autoCapitalize="none"
-              spellCheck={false}
+              {...NON_PROSE_INPUT_PROPS}
               enterKeyHint="search"
               className="w-full min-w-0 rounded-2xl border border-input-border bg-well py-2.5 pl-10 pr-9 text-xs text-ink placeholder:text-muted sm:text-sm"
             />
@@ -392,6 +392,7 @@ export function SendSignView() {
                 {(fieldProps) => (
                   <input
                     {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
                     ref={customSacRef}
                     name="customAssetSac"
                     type="text"
@@ -401,8 +402,6 @@ export function SendSignView() {
                       clearError("customSac");
                     }}
                     placeholder="C…"
-                    autoCapitalize="none"
-                    spellCheck={false}
                     enterKeyHint="next"
                     className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
                       errors.customSac ? "border-danger" : "border-input-border"
@@ -416,6 +415,7 @@ export function SendSignView() {
               {(fieldProps) => (
                 <input
                   {...fieldProps}
+                  {...NON_PROSE_INPUT_PROPS}
                   ref={recipientRef}
                   name="recipient"
                   type="text"
@@ -425,8 +425,6 @@ export function SendSignView() {
                     clearError("recipient");
                   }}
                   placeholder="Paste G… or C… Stellar address"
-                  autoCapitalize="none"
-                  spellCheck={false}
                   enterKeyHint="next"
                   required
                   className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted sm:px-4 sm:py-3 sm:text-sm ${
