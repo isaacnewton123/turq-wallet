@@ -1,0 +1,39 @@
+name: Setup Rust Toolchain
+description: Read and validate toolchain.channel from rust-toolchain.toml and install dtolnay/rust-toolchain
+
+inputs:
+  targets:
+    description: Optional comma-separated Rust targets to install
+    required: false
+    default: ""
+  components:
+    description: Optional comma-separated rustup components to install
+    required: false
+    default: ""
+
+outputs:
+  channel:
+    description: Pinned Rust toolchain channel read from rust-toolchain.toml
+    value: ${{ steps.read-toolchain.outputs.channel }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read Rust toolchain version
+      id: read-toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+        if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
+          exit 1
+        fi
+        printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      with:
+        toolchain: ${{ steps.read-toolchain.outputs.channel }}
+        targets: ${{ inputs.targets }}
+        components: ${{ inputs.components }}
