@@ -1,5 +1,5 @@
-import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ApprovalTerminalState } from "@turq/wallet-ui/approval-review-shell";
 import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import {
   DappApprovalReview,
@@ -27,7 +27,7 @@ export function ConfirmDappView({
   const [loading, setLoading] = useState(!initialRequest);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [doneText, setDoneText] = useState<string | null>(null);
+  const [terminalState, setTerminalState] = useState<ApprovalTerminalState | null>(null);
 
   const reqId =
     typeof window !== "undefined"
@@ -84,8 +84,14 @@ export function ConfirmDappView({
         approved: false,
         error: { code: 4001, message: "Request declined in Turq Wallet." },
       });
-      setDoneText("Request declined.");
-      window.close();
+      setTerminalState({
+        outcome: "rejected",
+        title: "Request declined",
+        subtitle: "You can return to the website tab.",
+        message: "Declined. Nothing was signed.",
+        onCloseWindow: () => window.close(),
+        autoCloseMs: 2500,
+      });
     } finally {
       setBusy(false);
     }
@@ -110,8 +116,14 @@ export function ConfirmDappView({
         approved: true,
         result,
       });
-      setDoneText("Approved and signed.");
-      window.close();
+      setTerminalState({
+        outcome: "approved",
+        title: "Approved and signed",
+        subtitle: "You can return to the website tab.",
+        message: "Approved and signed.",
+        onCloseWindow: () => window.close(),
+        autoCloseMs: 2500,
+      });
     } catch (err) {
       announceNotice("error", formatActionableError(err));
     } finally {
@@ -173,21 +185,6 @@ export function ConfirmDappView({
         compact
       />
     );
-  } else if (doneText) {
-    view = (
-      <FullReviewScaffold
-        headerLabel="Wallet Review"
-        title={doneText}
-        subtitle="You can return to the website tab."
-        accountAddress={identity.c_address}
-        compact
-      >
-        <div className="flex items-center justify-center gap-2 rounded-2xl bg-secondary-container p-4 text-xs font-semibold text-on-secondary-container">
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          <span>{doneText}</span>
-        </div>
-      </FullReviewScaffold>
-    );
   } else {
     view = (
       <DappApprovalReview
@@ -199,6 +196,7 @@ export function ConfirmDappView({
         onReject={() => void handleReject()}
         approveTestId="dapp-confirm-approve-btn"
         originTestId="dapp-confirm-origin"
+        terminalState={terminalState}
         compact
       />
     );
