@@ -6,9 +6,9 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
-import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
+import { FullReviewGateScaffold, FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { fluidButtonClassName } from "@turq/wallet-ui/primitives";
-import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
+import { ReviewErrorBox } from "@turq/wallet-ui/review-card";
 import { ScrollableRegion } from "@turq/wallet-ui/scrollable-region";
 import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { TechDetails } from "@turq/wallet-ui/tech-details";
@@ -197,26 +197,14 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   };
 
   if (status !== "unlocked" || !identity) {
-    const lockedTitle =
-      status === "no_vault"
-        ? "Set up your wallet first"
-        : status === "loading"
-          ? "Loading request…"
-          : "Unlock your wallet";
-    const lockedSubtitle =
-      status === "no_vault"
-        ? "Create or import a Turq wallet before connecting to external apps."
-        : status === "loading"
-          ? undefined
-          : "Unlock your wallet to review and approve this app request.";
     return (
-      <FullReviewScaffold
+      <FullReviewGateScaffold
+        status={status}
         headerLabel={defaultMode === "connect" ? "App Connection" : "Signature Request"}
-        title={lockedTitle}
-        subtitle={lockedSubtitle}
-      >
-        <ReviewInlineGateCard status={status} embedded loadingText="Loading Turq Wallet Review…" />
-      </FullReviewScaffold>
+        noVaultSubtitle="Create or import a Turq wallet before connecting to external apps."
+        lockedSubtitle="Unlock your wallet to review and approve this app request."
+        loadingText="Loading Turq Wallet Review…"
+      />
     );
   }
 

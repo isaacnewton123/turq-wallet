@@ -8,10 +8,9 @@ import { usePlatformNavigation, usePlatformServices } from "../../context/platfo
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
-import { FullReviewScaffold } from "../full-approval-screen";
+import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
 import {
   ReviewErrorBox,
-  ReviewInlineGateCard,
   ReviewRow,
   ReviewSummaryWell,
   ReviewTwoButtonFooter,
@@ -146,26 +145,14 @@ export function ApproveDetailView() {
   let view: ReactNode;
 
   if (!isUnlocked || !identity) {
-    const lockedTitle =
-      status === "no_vault"
-        ? "Set up your wallet first"
-        : status === "loading"
-          ? "Loading request…"
-          : "Unlock your wallet";
-    const lockedSubtitle =
-      status === "no_vault"
-        ? "Create or import a Turq wallet before reviewing AI requests."
-        : status === "loading"
-          ? undefined
-          : "Unlock your wallet to review and approve this AI assistant request.";
     view = (
-      <FullReviewScaffold
+      <FullReviewGateScaffold
+        status={status}
         headerLabel="Approve AI Request"
-        title={lockedTitle}
-        subtitle={lockedSubtitle}
-      >
-        <ReviewInlineGateCard status={status} embedded loadingText="Loading AI request…" />
-      </FullReviewScaffold>
+        noVaultSubtitle="Create or import a Turq wallet before reviewing AI requests."
+        lockedSubtitle="Unlock your wallet to review and approve this AI assistant request."
+        loadingText="Loading AI request…"
+      />
     );
   } else if (effectiveLoading) {
     view = (

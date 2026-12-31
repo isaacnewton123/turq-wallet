@@ -10,6 +10,7 @@ import {
   AuditView,
   EXPIRATION_OPTIONS,
   ExploreView,
+  FullReviewGateScaffold,
   FullReviewScaffold,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
@@ -416,6 +417,90 @@ describe("Wallet form hardening", () => {
     expect(noVaultHtml.match(/<h2\b/g) ?? []).toHaveLength(1);
     expect(noVaultHtml).toMatch(/<h1\b[^>]*>Unlock to review<\/h1>/);
     expect(noVaultHtml).toMatch(/<h2\b[^>]*>Set up your wallet first<\/h2>/);
+  });
+
+  it("FullReviewGateScaffold maps status to heading/subtitle, omits subtitle while loading, and forwards custom lockedTitle and compact", () => {
+    const adapter = makeAdapter();
+
+    const noVaultWallet = makeWalletContext({ status: "no_vault", identity: null });
+    const noVaultHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={noVaultWallet}>
+          <FullReviewGateScaffold
+            status="no_vault"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(noVaultHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(noVaultHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(noVaultHtml).toMatch(/<h1\b[^>]*>Set up your wallet first<\/h1>/);
+    expect(noVaultHtml).toContain("Create a wallet before continuing.");
+    expect(noVaultHtml).not.toContain("Unlock to review this request.");
+
+    const loadingWallet = makeWalletContext({ status: "loading", identity: null });
+    const loadingHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={loadingWallet}>
+          <FullReviewGateScaffold
+            status="loading"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            loadingText="Loading pairing request…"
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(loadingHtml).toMatch(/<h1\b[^>]*>Loading request…<\/h1>/);
+    expect(loadingHtml).not.toContain("Create a wallet before continuing.");
+    expect(loadingHtml).not.toContain("Unlock to review this request.");
+    expect(loadingHtml).toContain("Loading pairing request…");
+
+    const lockedWallet = makeWalletContext({ status: "locked", identity: null });
+    const lockedHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={lockedWallet}>
+          <FullReviewGateScaffold
+            status="locked"
+            headerLabel="Sign in with Turq"
+            lockedTitle="Unlock to connect AI Assistant"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+            compact
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(lockedHtml.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(lockedHtml.match(/<h2\b/g) ?? []).toHaveLength(0);
+    expect(lockedHtml).toMatch(/<h1\b[^>]*>Unlock to connect AI Assistant<\/h1>/);
+    expect(lockedHtml).toContain("Unlock to review this request.");
+    expect(lockedHtml).toContain('data-compact="true"');
+    expect(lockedHtml).toContain('id="review-unlock-passphrase"');
+
+    const unlockedWithoutIdentityWallet = makeWalletContext({ status: "unlocked", identity: null });
+    const unlockedFallbackHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider value={unlockedWithoutIdentityWallet}>
+          <FullReviewGateScaffold
+            status="unlocked"
+            headerLabel="Wallet Review"
+            noVaultSubtitle="Create a wallet before continuing."
+            lockedSubtitle="Unlock to review this request."
+          />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    expect(unlockedFallbackHtml).toMatch(/<h1\b[^>]*>Unlock your wallet<\/h1>/);
+    expect(unlockedFallbackHtml).toContain("Unlock to review this request.");
   });
 
   it("OnboardingStudio renders persistent 8-char password helper text and wraps Step 3 in a semantic form", async () => {

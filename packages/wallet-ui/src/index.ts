@@ -112,8 +112,10 @@ export {
 } from "./components/fluid-button";
 export {
   FullPauseApprovalView,
+  FullReviewGateScaffold,
   FullReviewScaffold,
   FullTxApprovalView,
+  type FullReviewGateScaffoldProps,
 } from "./components/full-approval-screen";
 export { OnboardingStudio } from "./components/onboarding-studio";
 export { PasswordInput, type PasswordInputProps } from "./components/password-input";
