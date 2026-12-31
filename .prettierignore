@@ -10,6 +10,4 @@ build/
 target/
 node_modules/
 mintlify/
-SUBMISSION.md
-VIDEO_SCRIPT.md
 .stitch/

@@ -1,5 +1,6 @@
 "use client";
 
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
@@ -23,20 +24,21 @@ export function ExploreView() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     void services.api
-      .listDapps()
+      .listDapps(undefined, controller.signal)
       .then((entries) => {
-        if (active) setDapps(entries);
+        if (!controller.signal.aborted) setDapps(entries);
       })
       .catch((err) => {
-        if (active) announceNotice("error", services.formatActionableError(err));
+        if (controller.signal.aborted || isAbortError(err)) return;
+        announceNotice("error", services.formatActionableError(err));
       })
       .finally(() => {
-        if (active) setDappsLoading(false);
+        if (!controller.signal.aborted) setDappsLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [announceNotice, services]);
 

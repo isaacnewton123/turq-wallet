@@ -16,9 +16,6 @@ import {
   TokenDetailSheet,
   type ApprovalRecord,
   type BalanceEntry,
-  type PlatformAdapter,
-  type PlatformImageProps,
-  type PlatformLinkProps,
   type WalletActivityItem,
 } from "../../index";
 import {
@@ -28,40 +25,25 @@ import {
   setupFakeDom,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
-const mockAdapter = {
+const mockAdapter = createMockPlatformAdapter({
   navigation: {
-    pathname: "/",
-    searchParams: new URLSearchParams(),
-    fullPath: "/",
-    params: {},
     push: vi.fn(),
     replace: vi.fn(),
-    Link: ({ href, children, ...rest }: PlatformLinkProps) =>
-      createElement("a", { href, ...rest }, children),
-    approvalHref: (id: string) => `/approve/${id}`,
-    pairingHref: (id: string) => `/pair/${id}`,
-  },
-  surface: { surface: "web", isCompact: false },
-  assets: {
-    resolveAssetUrl: (assetPath: string) => assetPath,
-    Image: ({ alt, ...rest }: PlatformImageProps) => createElement("img", { alt, ...rest }),
   },
   services: {
-    stroops,
     agentPrompt: {
       buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
     },
     runtime: {
       getWebAppUrl: () => "http://127.0.0.1:3000",
-      getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
     },
   },
-} as unknown as PlatformAdapter;
+});
 
 const mockWallet = {
   surface: "web",

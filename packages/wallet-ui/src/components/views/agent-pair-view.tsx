@@ -1,5 +1,6 @@
 "use client";
 
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
@@ -54,11 +55,11 @@ export function AgentPairView() {
     if (!pairingId) {
       return;
     }
-    let active = true;
+    const controller = new AbortController();
     void services.api
-      .getPairingSession(pairingId)
+      .getPairingSession(pairingId, controller.signal)
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setSession(res);
         setLabel(res.client_name);
         setScopes(res.requested_scopes);
@@ -68,13 +69,14 @@ export function AgentPairView() {
         setLoadError(null);
       })
       .catch((err) => {
-        if (active) setLoadError(services.formatActionableError(err));
+        if (controller.signal.aborted || isAbortError(err)) return;
+        setLoadError(services.formatActionableError(err));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [pairingId, services]);
 

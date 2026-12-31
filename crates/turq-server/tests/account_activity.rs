@@ -116,7 +116,6 @@ fn make_meta_v4_with_event(contract_id: &str, topics: Vec<ScVal>, data: ScVal) -
 #[tokio::test]
 async fn merges_indexer_rpc_events_activity_log_and_ai_approvals_without_duplicates() {
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
     let sender_g = AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([0x44; 32])));
     let sender_g_str = stellar_strkey::ed25519::PublicKey([0x44; 32])
         .to_string()
@@ -208,16 +207,7 @@ async fn merges_indexer_rpc_events_activity_log_and_ai_approvals_without_duplica
     .await;
 
     // Deploy wallet and fetch live contract IDs.
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let deploy = harness.deploy_account(&kp).await;
     let c_addr = deploy["c_address"].as_str().unwrap().to_owned();
     let pulse_id = harness
         .state
@@ -457,21 +447,11 @@ async fn merges_indexer_rpc_events_activity_log_and_ai_approvals_without_duplica
 #[tokio::test]
 async fn rpc_get_events_collapses_turq_pulse_deposit_into_single_semantic_item() {
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
     let pulse_hash = "99".repeat(32);
 
     // First deploy via normal mock harness so we have a valid deployed c_addr and pulse_id.
     let harness = spawn_test_server(|_| {}).await;
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let deploy = harness.deploy_account(&kp).await;
     let c_addr = deploy["c_address"].as_str().unwrap().to_owned();
     let pulse_id = harness
         .state
@@ -660,7 +640,6 @@ async fn spawn_counting_stellar_expert_mock() -> (
 #[tokio::test]
 async fn reuses_stellar_expert_http_connection_across_activity_requests() {
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
     let (se_addr, accepted_connections, handled_requests, se_task) =
         spawn_counting_stellar_expert_mock().await;
 
@@ -670,16 +649,7 @@ async fn reuses_stellar_expert_http_connection_across_activity_requests() {
     })
     .await;
 
-    let deploy: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let deploy = harness.deploy_account(&kp).await;
     let c_addr = deploy["c_address"].as_str().unwrap().to_owned();
 
     for _ in 0..5 {

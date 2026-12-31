@@ -148,7 +148,11 @@ export {
   type StatusBannerProps,
   type StatusBannerTone,
 } from "./components/status-banner";
-export { StatusMessage, type StatusMessageProps } from "./components/status-message";
+export {
+  StatusMessage,
+  type StatusMessagePoliteness,
+  type StatusMessageProps,
+} from "./components/status-message";
 export { TechDetails } from "./components/tech-details";
 export {
   ThemeToggle,
@@ -164,6 +168,10 @@ export {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
+  formatToastAnnouncement,
+  type AriaNotifyFn,
+  type AriaNotifyOptions,
+  type AriaNotifyPriority,
   type LiveRegionNode,
   type ToastLiveRegionTargets,
 } from "./components/toast-viewport";
@@ -214,6 +222,14 @@ export {
 } from "./lib/agent-policy";
 
 export { findFirstFocusableElement, moveFocusToDialog, restoreFocus } from "./lib/dialog-focus";
+
+export {
+  useFocusTransition,
+  type FocusTransitionKey,
+  type FocusTransitionTarget,
+  type UseFocusTransitionOptions,
+  type UseFocusTransitionResult,
+} from "./lib/use-focus-transition";
 
 export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
 

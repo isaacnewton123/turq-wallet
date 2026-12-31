@@ -1,33 +1,12 @@
 @import "tailwindcss";
 @source "../../../packages/wallet-ui/src/components/compact-target.tsx";
+@source "../../../packages/wallet-ui/src/components/copy-button.tsx";
 @source "../../../packages/wallet-ui/src/components/segmented-control.tsx";
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
+@source "../../../packages/wallet-ui/src/components/status-message.tsx";
 @import "@turq/wallet-ui/styles/a11y.css";
-
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/plus-jakarta-sans-400-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 500 700;
-  font-display: swap;
-  src: url("/fonts/plus-jakarta-sans-600-normal.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400 600;
-  font-display: swap;
-  src: url("/fonts/jetbrains-mono-400-normal.woff2") format("woff2");
-}
+@import "@turq/wallet-ui/styles/fonts.css";
 
 :root {
   color-scheme: light dark;
@@ -144,48 +123,50 @@
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
-}
 
-.font-mono {
-  font-size-adjust: from-font;
-}
+  input:user-invalid,
+  textarea:user-invalid,
+  select:user-invalid {
+    border-color: var(--danger);
+  }
 
-.pulse-sheet {
-  border-radius: 1.5rem;
-  border: 1px solid var(--hairline);
-  background-color: var(--card);
-}
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: max(1rem, 1em);
+    }
+  }
 
-.turq-segment-active {
-  background-color: var(--tab-active);
-  border-color: var(--border-tab-active);
-  color: var(--ink);
-}
-
-input:user-invalid,
-textarea:user-invalid,
-select:user-invalid {
-  border-color: var(--danger);
-}
-
-@media (pointer: coarse) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-  textarea,
-  select {
-    font-size: max(1rem, 1em);
+  @media (prefers-contrast: more) {
+    html {
+      --scrollbar-thumb: var(--ink);
+      --scrollbar-track: var(--surface);
+    }
   }
 }
 
-@media (prefers-contrast: more) {
-  html {
-    --scrollbar-thumb: var(--ink);
-    --scrollbar-track: var(--surface);
+@layer components {
+  .font-mono {
+    font-size-adjust: from-font;
   }
-}
 
-@media (forced-colors: active) {
   .pulse-sheet {
-    background-color: Canvas;
-    border: 1px solid ButtonBorder;
+    border-radius: 1.5rem;
+    border: 1px solid var(--hairline);
+    background-color: var(--card);
+  }
+
+  .turq-segment-active {
+    background-color: var(--tab-active);
+    border-color: var(--border-tab-active);
+    color: var(--ink);
+  }
+
+  @media (forced-colors: active) {
+    .pulse-sheet {
+      background-color: Canvas;
+      border: 1px solid ButtonBorder;
+    }
   }
 }
