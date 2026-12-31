@@ -33,7 +33,7 @@ Running `pnpm install` automatically configures the Lefthook `pre-commit` hook d
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `scripts/`: Repository verification and automation scripts (`verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `stitch-loop-sync.mjs`).
+- `scripts/`: Repository verification and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `stitch-loop-sync.mjs`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
@@ -54,12 +54,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
 wasm-pack test --headless --chrome crates/turq-crypto
+pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
 ```
 
 For shared packages, web, extension, and pulse changes:
 
 ```bash
-pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck && pnpm --filter @turq/wallet-core test
 pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck && pnpm --filter @turq/wallet-ui test
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
@@ -77,10 +78,11 @@ For GitHub Actions workflow and tooling (`.github/workflows/`, `lefthook.yml`) c
 actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
 ```
 
-For Mintlify documentation (`mintlify/`) changes:
+For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) changes:
 
 ```bash
 cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
+pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
 ```
 
 ## Security Rules
