@@ -7,3 +7,14 @@ allowBuilds:
   lefthook: false
   sharp: false
   unrs-resolver: false
+
+overrides:
+  # Remediate GHSA-6746-99mh-37fc (high) in transitive @stellar/stellar-sdk -> axios
+  axios: ">=1.21.0"
+
+audit:
+  ignore:
+    # Dev-only apps/extension -> web-ext@10.10.0 -> addons-linter -> cheerio@1.2.0 -> parse5/domutils (no upstream cheerio fix yet; review by 2027-03-31)
+    - GHSA-wp8c-jm64-5g84
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr

@@ -122,6 +122,11 @@ jobs:
     with:
       rust-cache-shared-key: rust-build-artifacts
 
+  dependency-audit:
+    name: Dependency Security Audit
+    needs: validate-tag
+    uses: ./.github/workflows/reusable-dependency-audit.yml
+
   verify-rust:
     name: Rust Lint, Unit & Browser WASM Tests
     needs: validate-tag
@@ -142,6 +147,7 @@ jobs:
     needs:
       - validate-tag
       - build-wasm
+      - dependency-audit
       - verify-rust
       - verify-shared-packages
       - verify-extension
@@ -229,6 +235,7 @@ jobs:
     name: Attest & Publish GitHub Release
     needs:
       - validate-tag
+      - dependency-audit
       - verify-rust
       - verify-shared-packages
       - verify-extension

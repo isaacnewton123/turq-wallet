@@ -11,6 +11,7 @@ Required tools:
 - `wasm-pack` `0.13+`
 - Node.js `22+` and `pnpm`
 - `actionlint` and `shellcheck` (for validating GitHub Actions workflows and inline `run:` shell scripts in `workflow-lint`)
+- `cargo-deny` (for auditing Rust advisories, licenses, crate bans, and sources against `deny.toml`)
 
 ```bash
 rustup show active-toolchain # installs the pinned toolchain, targets, and components from rust-toolchain.toml
@@ -54,7 +55,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
 wasm-pack test --headless --chrome crates/turq-crypto
+cargo deny check advisories licenses bans sources
 pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
+```
+
+For dependency lockfile or policy (`Cargo.lock`, `pnpm-lock.yaml`, `deny.toml`) changes:
+
+```bash
+cargo deny check advisories licenses bans sources
+pnpm audit:js # runs pnpm audit --audit-level=high
 ```
 
 For shared packages, web, extension, and pulse changes:

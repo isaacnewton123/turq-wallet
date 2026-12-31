@@ -1,0 +1,41 @@
+# cargo-deny configuration for Turq Wallet (workspace license: MIT OR Apache-2.0)
+# Run locally with: cargo deny check advisories licenses bans sources
+
+[graph]
+all-features = false
+
+[advisories]
+# Security vulnerabilities and unmaintained/unsound advisories fail by default in cargo-deny v2.
+yanked = "warn"
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is pulled transitively by soroban-env-host 30.0.1 (k256/p256 -> elliptic-curve 0.13.8) for Soroban host testing only, not production turq-crypto ML-DSA-65 or on-chain contracts; no soroban-sdk 30.x fix yet (review by 2027-03-31)" },
+  { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.30.1 is pinned by sqlx-sqlite 0.8.6 (^0.30.1) with no sqlx 0.8.x upgrade yet; CVE-2026-119375 requires opening an untrusted DB + -wal file pair, whereas turq-server only opens its own local SQLite database (review by 2027-03-31)" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.46 is marked unmaintained; migrating turq-server timestamps to jiff/time is tracked separately from adding the CI audit gate (review by 2027-03-31)" },
+]
+
+[licenses]
+# Explicit permissive license allowlist aligned with Cargo.toml (MIT OR Apache-2.0).
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "Unlicense",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

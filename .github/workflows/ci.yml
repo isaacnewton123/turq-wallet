@@ -64,6 +64,7 @@ jobs:
       pulse: ${{ steps.filter.outputs.pulse }}
       docs: ${{ steps.filter.outputs.docs }}
       api_docs_parity: ${{ steps.filter.outputs.api_docs_parity }}
+      dependency_audit: ${{ steps.filter.outputs.dependency_audit }}
       workflow_files: ${{ steps.filter.outputs.workflow_files }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
       rust_artifacts_cache_key: ${{ steps.rust-cache-key.outputs.key }}
@@ -97,6 +98,7 @@ jobs:
           pulse=false
           docs=false
           api_docs_parity=false
+          dependency_audit=false
           workflow_files=false
           ci_config=false
           fallback=false
@@ -154,6 +156,7 @@ jobs:
             pulse=true
             docs=true
             api_docs_parity=true
+            dependency_audit=true
             workflow_files=true
             ci_config=true
           else
@@ -198,6 +201,9 @@ jobs:
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
                   docs=true
                   ;;
+                deny.toml)
+                  dependency_audit=true
+                  ;;
                 .github/workflows/ci.yml|.github/workflows/reusable-*.yml|.github/actions/*|scripts/verify-ci-path-filters.mjs)
                   ci_config=true
                   workflow_files=true
@@ -220,6 +226,7 @@ jobs:
             echo "pulse=${pulse}"
             echo "docs=${docs}"
             echo "api_docs_parity=${api_docs_parity}"
+            echo "dependency_audit=${dependency_audit}"
             echo "workflow_files=${workflow_files}"
             echo "ci_config=${ci_config}"
           } | tee -a "${GITHUB_OUTPUT}"
@@ -605,6 +612,16 @@ jobs:
       - name: Verify API docs and OpenAPI parity
         run: node scripts/verify-api-docs-parity.mjs
 
+  dependency-audit:
+    name: Dependency Security Audit
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.workspace_js == 'true' ||
+      needs.changes.outputs.dependency_audit == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    uses: ./.github/workflows/reusable-dependency-audit.yml
+
   ci-status:
     name: CI Status
     runs-on: ubuntu-latest
@@ -613,6 +630,7 @@ jobs:
       - frontend-format
       - changes
       - workflow-lint
+      - dependency-audit
       - rust-build-artifacts
       - rust-lint-and-test
       - shared-packages
@@ -628,6 +646,7 @@ jobs:
           RESULT_FRONTEND_FORMAT: ${{ needs.frontend-format.result }}
           RESULT_CHANGES: ${{ needs.changes.result }}
           RESULT_WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
+          RESULT_DEPENDENCY_AUDIT: ${{ needs.dependency-audit.result }}
           RESULT_RUST_BUILD: ${{ needs.rust-build-artifacts.result }}
           RESULT_RUST_LINT_TEST: ${{ needs.rust-lint-and-test.result }}
           RESULT_SHARED_PACKAGES: ${{ needs.shared-packages.result }}
@@ -657,6 +676,7 @@ jobs:
           check_result "frontend-format" "${RESULT_FRONTEND_FORMAT}"
           check_result "changes" "${RESULT_CHANGES}"
           check_result "workflow-lint" "${RESULT_WORKFLOW_LINT}"
+          check_result "dependency-audit" "${RESULT_DEPENDENCY_AUDIT}"
           check_result "rust-build-artifacts" "${RESULT_RUST_BUILD}"
           check_result "rust-lint-and-test" "${RESULT_RUST_LINT_TEST}"
           check_result "shared-packages" "${RESULT_SHARED_PACKAGES}"
