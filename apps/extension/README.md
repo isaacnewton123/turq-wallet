@@ -95,7 +95,7 @@ Official releases are built and published automatically by `.github/workflows/re
 
 ## Connecting a dApp (`window.turq`)
 
-Turq injects `window.turq` on `http://` and `https://` pages and dispatches the `turq#initialized` event:
+Turq operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames (skipping injection on disallowed or opaque `"null"` origins) and dispatches the `turq#initialized` event:
 
 ```ts
 const account = await window.turq.connect();
@@ -107,9 +107,12 @@ console.log(proof.signatureHex); // 3,309-byte ML-DSA-65 signature (6,618 hex ch
 
 Supported methods: `connect`, `disconnect`, `isConnected`, `getAccount`, `getNetwork`, `signMessage`, `signAuthEntry`, `signTransaction`, `request`, `on`, and `off`.
 
+Requests from subframes (`frameId !== 0`), opaque `"null"` origins, or mismatched sender/tab origins reject with error `4100` (`"Turq Wallet only connects to http:// or https:// sites."`). Provider events (`accountsChanged`, `disconnect`) are delivered only to top-level frames (`frameId === 0`).
+
 ## Security Notes
 
 - Your 24-word mnemonic and ML-DSA-65 signing key stay inside local browser storage encrypted with Argon2id + AES-256-GCM.
 - Unlocked sessions restrict `browser.storage.session` to `TRUSTED_CONTEXTS` (`entrypoints/background.ts`) and seal both the unlock passphrase and the 32-byte ML-DSA-65 seed (`ξ`) in a v2 AAD-bound AES-256-GCM envelope (`lib/session-seal.ts`) in ephemeral session RAM (never persisted to disk), allowing `WasmUnlockedSigner::from_seed()` to hydrate the unlocked signer without re-running Argon2id.
+- The dApp provider bridge enforces strict `window.postMessage` `event.origin` and `targetOrigin` checks with no `"*"` wildcard fallback (`entrypoints/content.ts`, `entrypoints/inpage.ts`), validates every `TURQ_DAPP_RPC` sender in the background via `resolveValidatedDappSenderOrigin` (`lib/dapp-origin.ts`, `entrypoints/background.ts`, requiring `frameId === 0` and exact `sender.origin === tabOrigin` parity, or returning error `4100`), and scopes `TURQ_DAPP_EVENT` broadcasts exclusively to `{ frameId: 0 }`.
 - Every dApp request and AI assistant proposal requires explicit user confirmation.
 - Default production endpoints target `https://api.turqwallet.xyz` and `https://soroban-testnet.stellar.org`, and can be switched anytime in **Settings → Advanced network & key settings**.
