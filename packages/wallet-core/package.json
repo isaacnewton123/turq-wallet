@@ -12,6 +12,7 @@
     "./fetch-with-timeout": "./src/fetch-with-timeout.ts",
     "./api-client": "./src/api-client.ts",
     "./qr": "./src/qr.ts",
+    "./security-headers": "./src/security-headers.ts",
     "./toast-queue": "./src/toast-queue.ts",
     "./turq-connect": "./src/turq-connect.ts",
     "./wallet-refresh": "./src/wallet-refresh.ts",

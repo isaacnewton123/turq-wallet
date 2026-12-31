@@ -13,9 +13,10 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
@@ -55,6 +56,7 @@ function isValidHttpUrl(raw: string): boolean {
 
 export function SettingsView() {
   const navigation = usePlatformNavigation();
+  const Link = navigation.Link;
   const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
@@ -81,7 +83,29 @@ export function SettingsView() {
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
 
   // Per-transaction cap
-  const [maxPerTxInput, setMaxPerTxInput] = useState("250");
+  const formatEditableLimit = useCallback(
+    (stroops: string | null | undefined): string => {
+      if (!stroops) return "";
+      try {
+        if (BigInt(stroops.trim() || "0") <= 0n) return "";
+        return services.stroops.formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+      } catch {
+        return "";
+      }
+    },
+    [services.stroops],
+  );
+  const liveMaxPerTxStroops = accountInfo?.max_per_tx_stroops ?? null;
+  const formattedLiveLimit = formatEditableLimit(liveMaxPerTxStroops);
+  const hasActiveSpendingLimit = Boolean(formattedLiveLimit);
+  const [maxPerTxDraft, setMaxPerTxDraft] = useState<{
+    source: string;
+    value: string;
+  } | null>(null);
+  const maxPerTxInput =
+    maxPerTxDraft && maxPerTxDraft.source === formattedLiveLimit
+      ? maxPerTxDraft.value
+      : formattedLiveLimit;
 
   // Key rotation (advanced)
   const [rotatePkHex, setRotatePkHex] = useState("");
@@ -103,6 +127,13 @@ export function SettingsView() {
   const hideMnemonicBtnRef = useRef<HTMLButtonElement>(null);
   const removeWalletBtnRef = useRef<HTMLButtonElement>(null);
   const cancelWipeBtnRef = useRef<HTMLButtonElement>(null);
+  const connectedSitesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const disconnectSiteBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingSiteDisconnectFocusRef = useRef<
+    | { mode: "single"; origin: string; index: number; triggerEl: HTMLButtonElement | null }
+    | { mode: "all"; triggerEl: HTMLButtonElement | null }
+    | null
+  >(null);
   const apiUrlRef = useRef<HTMLInputElement>(null);
   const rpcUrlRef = useRef<HTMLInputElement>(null);
 
@@ -156,6 +187,38 @@ export function SettingsView() {
     resolveTarget: (confirming) =>
       confirming ? cancelWipeBtnRef.current : removeWalletBtnRef.current,
   });
+
+  useEffect(() => {
+    const pending = pendingSiteDisconnectFocusRef.current;
+    if (!pending || typeof document === "undefined") {
+      return;
+    }
+    if (pending.mode === "single" && sites.some((s) => s.origin === pending.origin)) {
+      return;
+    }
+    if (pending.mode === "all" && sites.length > 0) {
+      return;
+    }
+    pendingSiteDisconnectFocusRef.current = null;
+    const active = document.activeElement;
+    const focusWasLostOrInTrigger =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !active.isConnected ||
+      (pending.triggerEl !== null && pending.triggerEl.contains(active));
+    if (!focusWasLostOrInTrigger) {
+      return;
+    }
+    let target: HTMLElement | null = connectedSitesHeadingRef.current;
+    if (pending.mode === "single") {
+      const nextSite = sites[pending.index] ?? sites[pending.index - 1];
+      target =
+        (nextSite ? (disconnectSiteBtnRefs.current.get(nextSite.origin) ?? null) : null) ??
+        connectedSitesHeadingRef.current;
+    }
+    restoreFocus(target, document);
+  }, [sites]);
 
   if (!identity) return null;
 
@@ -268,18 +331,39 @@ export function SettingsView() {
     }
   };
 
-  const handleDisconnectSite = async (origin: string) => {
+  const handleDisconnectSite = async (origin: string, triggerEl: HTMLButtonElement | null) => {
     if (!connectedSitesApi) return;
-    const next = await connectedSitesApi.disconnect(origin);
-    setSites(next);
-    announceNotice("info", `Disconnected ${origin}.`);
+    const index = sites.findIndex((s) => s.origin === origin);
+    pendingSiteDisconnectFocusRef.current = {
+      mode: "single",
+      origin,
+      index: index >= 0 ? index : 0,
+      triggerEl,
+    };
+    try {
+      const next = await connectedSitesApi.disconnect(origin);
+      setSites(next);
+      announceNotice("info", `Disconnected ${origin}.`);
+    } catch (err) {
+      pendingSiteDisconnectFocusRef.current = null;
+      throw err;
+    }
   };
 
-  const handleDisconnectAllSites = async () => {
+  const handleDisconnectAllSites = async (triggerEl: HTMLButtonElement | null) => {
     if (!connectedSitesApi) return;
-    await connectedSitesApi.disconnectAll();
-    setSites([]);
-    announceNotice("info", "Disconnected all websites.");
+    pendingSiteDisconnectFocusRef.current = {
+      mode: "all",
+      triggerEl,
+    };
+    try {
+      await connectedSitesApi.disconnectAll();
+      setSites([]);
+      announceNotice("info", "Disconnected all websites.");
+    } catch (err) {
+      pendingSiteDisconnectFocusRef.current = null;
+      throw err;
+    }
   };
 
   const handleSaveEndpoints = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -297,9 +381,9 @@ export function SettingsView() {
     }
 
     if (!trimmedRpcUrl) {
-      nextErrors.rpcUrl = "Enter a Soroban RPC URL.";
+      nextErrors.rpcUrl = "Enter a Stellar network URL.";
     } else if (!isValidHttpUrl(trimmedRpcUrl)) {
-      nextErrors.rpcUrl = "Soroban RPC URL must start with http:// or https://.";
+      nextErrors.rpcUrl = "Stellar network URL must start with http:// or https://.";
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -453,6 +537,24 @@ export function SettingsView() {
             {isFrozen ? "Unpause wallet" : "Pause wallet"}
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 @sm/wallet:pt-4">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-ink">Safety Check &amp; Upgrade</h2>
+              <p className="text-xs text-muted">
+                Check an older Stellar account and move funds into your Turq wallet.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/audit"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
+          >
+            Check account
+          </Link>
+        </div>
       </section>
 
       {/* Connected Websites (Extension only) */}
@@ -461,14 +563,18 @@ export function SettingsView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+              <h2
+                ref={connectedSitesHeadingRef}
+                tabIndex={-1}
+                className="text-sm font-semibold text-ink @sm/wallet:text-base"
+              >
                 Connected websites
               </h2>
             </div>
             {sites.length > 0 && (
               <button
                 type="button"
-                onClick={() => void handleDisconnectAllSites()}
+                onClick={(e) => void handleDisconnectAllSites(e.currentTarget)}
                 className="rounded-full bg-danger-container px-3 py-1 text-caption font-semibold text-on-danger-container hover:opacity-90"
               >
                 Disconnect all
@@ -478,8 +584,8 @@ export function SettingsView() {
 
           {sites.length === 0 ? (
             <p className="rounded-2xl bg-well p-3.5 text-xs text-muted">
-              No websites connected yet. When an app connects via{" "}
-              <code className="font-mono text-ink">window.turq</code>, it will appear here.
+              No websites connected yet. When you connect Turq to a website or app, it will appear
+              here.
             </p>
           ) : (
             <div className="divide-y divide-hairline rounded-2xl bg-well px-3.5">
@@ -493,8 +599,15 @@ export function SettingsView() {
                     <p className="truncate font-mono text-caption text-muted">{site.origin}</p>
                   </div>
                   <button
+                    ref={(el) => {
+                      if (el) {
+                        disconnectSiteBtnRefs.current.set(site.origin, el);
+                      } else {
+                        disconnectSiteBtnRefs.current.delete(site.origin);
+                      }
+                    }}
                     type="button"
-                    onClick={() => void handleDisconnectSite(site.origin)}
+                    onClick={(e) => void handleDisconnectSite(site.origin, e.currentTarget)}
                     className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                   >
                     Disconnect
@@ -552,12 +665,13 @@ export function SettingsView() {
                 type="text"
                 inputMode="decimal"
                 enterKeyHint="done"
+                placeholder="e.g. 250 XLM"
                 value={maxPerTxInput}
                 onChange={(e) => {
-                  setMaxPerTxInput(e.target.value);
+                  setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
                   clearError("maxPerTx");
                 }}
-                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink @sm/wallet:px-4 @sm/wallet:py-2.5 ${
+                className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                   errors.maxPerTx ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -569,13 +683,15 @@ export function SettingsView() {
           >
             Set limit
           </button>
-          <button
-            type="button"
-            onClick={() => void handleSetMaxPerTx(true)}
-            className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-          >
-            Remove limit
-          </button>
+          {hasActiveSpendingLimit && (
+            <button
+              type="button"
+              onClick={() => void handleSetMaxPerTx(true)}
+              className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+            >
+              Remove limit
+            </button>
+          )}
         </form>
       </section>
 
@@ -822,6 +938,7 @@ export function SettingsView() {
               </summary>
               <ScrollableRegion
                 as="pre"
+                code
                 id="full-public-key-hex"
                 label="Full ML-DSA-65 public key hex"
                 className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-2xs text-muted"
@@ -839,6 +956,12 @@ export function SettingsView() {
           >
             <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
               Rotate ML-DSA-65 signing key
+            </p>
+            <p className="text-xs leading-relaxed text-muted">
+              Replacing your signing key changes which key can approve transactions for this
+              account. Once rotated, your old signing key immediately stops working. Pasting a raw
+              3,904-character hex public key is intended for advanced recovery workflows where you
+              have already generated and backed up a replacement key.
             </p>
             <FormField
               id="rotate-pk-hex"

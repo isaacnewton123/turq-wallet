@@ -12,6 +12,7 @@ import {
   useWalletData,
   useWalletUi,
 } from "../context/wallet-context";
+import { hasOpenTopLayerDismissibleOverlay, moveFocusToDialog } from "../lib/dialog-focus";
 import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { BrandLogo } from "./brand-logo";
@@ -38,6 +39,7 @@ interface FullReviewScaffoldProps {
   showThemeToggle?: boolean;
   footer?: ReactNode;
   testId?: string;
+  autoFocusOnMount?: boolean;
   children: ReactNode;
 }
 
@@ -53,12 +55,48 @@ export function FullReviewScaffold({
   showThemeToggle = true,
   footer,
   testId = "full-approval-screen",
+  autoFocusOnMount = false,
   children,
 }: FullReviewScaffoldProps) {
   const { services } = usePlatformServices();
   const { surface, isCompact } = useWalletAuth();
   const isPopup = surface === "popup";
+  const mainRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+  const onBackRef = useRef(onBack);
+  const hasOnBack = Boolean(onBack);
+
+  useEffect(() => {
+    onBackRef.current = onBack;
+  }, [onBack]);
+
+  useEffect(() => {
+    if (!autoFocusOnMount) return;
+    const mainEl = mainRef.current;
+    if (!mainEl) return;
+    moveFocusToDialog(mainEl, headingRef.current);
+  }, [autoFocusOnMount]);
+
+  useEffect(() => {
+    if (!hasOnBack || backDisabled) return;
+    const doc =
+      mainRef.current?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    if (!doc) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      if (hasOpenTopLayerDismissibleOverlay(doc)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onBackRef.current?.();
+    };
+
+    doc.addEventListener("keydown", onKeyDown);
+    return () => {
+      doc.removeEventListener("keydown", onKeyDown);
+    };
+  }, [hasOnBack, backDisabled]);
 
   useStickyFooterScrollPadding({
     footerRef,
@@ -117,6 +155,7 @@ export function FullReviewScaffold({
       </header>
 
       <main
+        ref={mainRef}
         id="main-workspace"
         tabIndex={-1}
         className={`@container/wallet mx-auto flex w-full max-w-[500px] flex-1 flex-col px-4 ${
@@ -130,7 +169,11 @@ export function FullReviewScaffold({
         <div className="flex flex-col items-center text-center">
           <BrandLogo size={isCompact ? 28 : 32} showWordmark={false} />
           {statusBadge && <div className="mt-2 @sm/wallet:mt-2.5">{statusBadge}</div>}
-          <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:mt-3 @sm/wallet:text-xl @md/wallet:text-2xl">
+          <h1
+            ref={headingRef}
+            tabIndex={autoFocusOnMount ? -1 : undefined}
+            className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:mt-3 @sm/wallet:text-xl @md/wallet:text-2xl"
+          >
             {title}
           </h1>
           {subtitle && (
@@ -317,6 +360,7 @@ function FullTxApprovalInner({
       backLabel="Cancel transaction review"
       backDisabled={submitting}
       testId="full-approval-screen"
+      autoFocusOnMount
       footer={
         <ReviewTwoButtonFooter
           cancelLabel="Cancel"
@@ -369,7 +413,7 @@ function FullTxApprovalInner({
         {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
       </StatusMessage>
 
-      {simError && <ReviewErrorBox title="Transaction check failed">{simError}</ReviewErrorBox>}
+      <ReviewErrorBox title="Transaction check failed">{simError || null}</ReviewErrorBox>
 
       <TechDetails label="View technical details">
         <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
@@ -514,6 +558,7 @@ function FullPauseApprovalInner({
       backLabel="Cancel wallet pause"
       backDisabled={busy}
       testId="full-pause-screen"
+      autoFocusOnMount
       footer={
         <ReviewTwoButtonFooter
           cancelLabel="Cancel"

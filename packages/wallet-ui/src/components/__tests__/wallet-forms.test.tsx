@@ -588,7 +588,9 @@ describe("Wallet form hardening", () => {
       (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove limit"),
     );
     expect(setLimitBtn?.getAttribute("type")).toBe("submit");
-    expect(removeLimitBtn?.getAttribute("type")).toBe("button");
+    expect(removeLimitBtn).toBeNull();
+    expect(maxPerTxInput?.value).toBe("");
+    expect(maxPerTxInput?.getAttribute("placeholder")).toBeTruthy();
 
     // Reveal recovery phrase password input
     const revealInput = findElement(container, (el) => el.id === "reveal-passphrase");
@@ -793,7 +795,7 @@ describe("Wallet form hardening", () => {
     expect(rpcInput?.getAttribute("aria-describedby")).toBe("settings-rpc-url-error");
     expect(
       findElement(container, (el) => el.id === "settings-rpc-url-error")?.textContent,
-    ).toContain("Soroban RPC URL");
+    ).toContain("Stellar network URL");
     expect(apiInput?.focused).toBe(true);
     expect(rpcInput?.focused).toBe(false);
 

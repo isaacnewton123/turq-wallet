@@ -30,7 +30,7 @@ function sourceLabel(source: ActivitySource): string {
     case "ai_assistant":
       return "AI Assistant";
     case "faucet":
-      return "Faucet";
+      return "Test funds";
     default:
       return "On-chain";
   }
@@ -123,21 +123,28 @@ export function PortfolioView() {
     factoryContractId &&
     identity.factory_contract_id !== factoryContractId,
   );
-  const needsDeploy = Boolean(
-    factoryMismatch ||
-    (accountInfo && (!accountInfo.deployed || !accountInfo.ml_dsa_public_key_hex)),
+  const needsFirstActivation = Boolean(
+    !factoryMismatch &&
+    accountInfo &&
+    (!accountInfo.deployed || !accountInfo.ml_dsa_public_key_hex),
   );
+  const showSetupBanner = factoryMismatch || needsFirstActivation;
 
   const handleDeploy = async () => {
-    if (deployBusy) return;
+    if (deployBusy || faucetBusy) return;
+    const isUpdate = factoryMismatch;
     setDeployBusy(true);
     try {
       const deployed = await deployCurrentAccount();
       announceNotice(
         "success",
-        deployed.already_deployed
-          ? "Smart Account verified and synced with Testnet."
-          : "Smart Account deployed on Stellar Testnet.",
+        isUpdate
+          ? deployed.already_deployed
+            ? "Your wallet is already up to date on Stellar Testnet."
+            : "Your wallet has been updated on Stellar Testnet."
+          : deployed.already_deployed
+            ? "Your wallet is already active on Stellar Testnet."
+            : "Your wallet is now active on Stellar Testnet.",
       );
     } catch (err) {
       announceNotice("error", services.formatActionableError(err));
@@ -147,7 +154,7 @@ export function PortfolioView() {
   };
 
   const handleFund = async () => {
-    if (faucetBusy) return;
+    if (faucetBusy || deployBusy) return;
     setFaucetBusy(true);
     try {
       await fundFromFaucet();
@@ -170,15 +177,19 @@ export function PortfolioView() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-[520px] space-y-3.5 @sm/wallet:space-y-5">
-      {needsDeploy && (
+      {showSetupBanner && (
         <div
           data-testid="portfolio-deploy-banner"
           className="flex min-w-0 flex-col gap-3 rounded-3xl border border-caution/35 bg-card p-4 @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:p-5"
         >
           <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
-            <p className="text-sm font-semibold text-ink">Activation required</p>
+            <p className="text-sm font-semibold text-ink">
+              {factoryMismatch ? "Update wallet" : "Activate wallet"}
+            </p>
             <p className="text-xs leading-relaxed text-muted">
-              Your Smart Account needs one free activation on Stellar Testnet.
+              {factoryMismatch
+                ? "A newer wallet version is available on Stellar Testnet. Your recovery phrase and funds stay safe."
+                : "Activate your wallet once for free on Stellar Testnet so you can send tokens and use apps."}
             </p>
           </div>
           <button
@@ -192,7 +203,15 @@ export function PortfolioView() {
             )}
           >
             <ShieldCheck className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
-            <span>{deployBusy ? "Deploying…" : "Deploy Smart Account"}</span>
+            <span>
+              {factoryMismatch
+                ? deployBusy
+                  ? "Updating…"
+                  : "Update wallet"
+                : deployBusy
+                  ? "Activating…"
+                  : "Activate wallet"}
+            </span>
           </button>
         </div>
       )}
@@ -238,7 +257,7 @@ export function PortfolioView() {
           </h1>
 
           {primaryXlmStroops === "0" && (
-            <p className="text-xs text-muted">Tap Get Testnet XLM to add free test funds.</p>
+            <p className="text-xs text-muted">Tap Get free test XLM to add free test funds.</p>
           )}
         </div>
 
@@ -257,6 +276,7 @@ export function PortfolioView() {
 
           <button
             type="button"
+            data-tour="action-receive"
             onClick={openReceiveModal}
             className={fluidButtonClassName(
               "lg-to-xl-wallet",
@@ -272,14 +292,14 @@ export function PortfolioView() {
             data-tour="action-faucet"
             data-testid="faucet-btn"
             onClick={() => void handleFund()}
-            disabled={faucetBusy}
+            disabled={faucetBusy || deployBusy}
             className={fluidButtonClassName(
               "lg-to-xl-wallet",
               "gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50",
             )}
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{faucetBusy ? "Adding…" : "Get Testnet XLM"}</span>
+            <span className="truncate">{faucetBusy ? "Adding…" : "Get free test XLM"}</span>
           </button>
 
           <a
@@ -293,6 +313,8 @@ export function PortfolioView() {
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>Savings</span>
+            <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>
         </div>
       </section>
@@ -347,7 +369,6 @@ export function PortfolioView() {
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="text-caption text-muted @sm/wallet:text-xs">{meta.symbol}</p>
                       </div>
                     </div>
 
@@ -378,7 +399,7 @@ export function PortfolioView() {
               <div className="space-y-1 rounded-2xl bg-well p-5 text-center @sm/wallet:space-y-1.5 @sm/wallet:p-6">
                 <p className="text-xs font-semibold text-ink">No activity yet</p>
                 <p className="text-xs text-muted">
-                  Your transfers, faucet drips, and AI approvals appear here.
+                  Your transfers, test funds, and AI approvals appear here.
                 </p>
               </div>
             ) : (

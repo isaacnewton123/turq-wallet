@@ -2,11 +2,9 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Account, Address, hash, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
-  STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
   USDC_SAC_TESTNET,
 } from "@turq/wallet-core/stroops-format";
@@ -28,133 +26,56 @@ import {
   type FakeNode,
 } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import {
+  TEST_WALLET_C,
+  makeSorobanAuthEntry,
+  makeSorobanAuthPreimageB64,
+  makeSorobanAuthorizedInvocation,
+  makeSorobanTxXdr,
+} from "../../testing/soroban-fixtures";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-
-function makePreimageB64(
-  contractId: string,
-  functionName: string,
-  subInvocations: xdr.SorobanAuthorizedInvocation[] = [],
-): string {
-  const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
-    new xdr.HashIdPreimageSorobanAuthorization({
-      networkId: hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE)),
-      nonce: 42n,
-      signatureExpirationLedger: 7_000_000,
-      invocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(contractId).toScAddress(),
-            functionName,
-            args: [],
-          }),
-        ),
-        subInvocations,
-      }),
+function makePaddedAuthPreimageB64(): string {
+  const benignSubs = Array.from({ length: 255 }, () =>
+    makeSorobanAuthorizedInvocation({
+      contractId: USDC_SAC_TESTNET,
+      functionName: "transfer",
     }),
   );
-  return preimage.toXDR("base64");
-}
-
-function makePaddedAuthPreimageB64(): string {
-  const benignSubs = Array.from({ length: 255 }, () => {
-    return new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-        new xdr.InvokeContractArgs({
-          contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
-          functionName: "transfer",
-          args: [],
-        }),
-      ),
-      subInvocations: [],
-    });
+  const hiddenRotate = makeSorobanAuthorizedInvocation({
+    contractId: TEST_WALLET_C,
+    functionName: "rotate_signer",
   });
-  const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
-    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-      new xdr.InvokeContractArgs({
-        contractAddress: Address.fromString(WALLET_C).toScAddress(),
-        functionName: "rotate_signer",
-        args: [],
-      }),
-    ),
-    subInvocations: [],
+  return makeSorobanAuthPreimageB64({
+    contractId: NATIVE_XLM_SAC_TESTNET,
+    functionName: "transfer",
+    subInvocations: [...benignSubs, hiddenRotate],
   });
-  return makePreimageB64(NATIVE_XLM_SAC_TESTNET, "transfer", [...benignSubs, hiddenRotate]);
 }
 
 function makePaddedMultiEntryTxB64(): string {
-  const authEntries = Array.from({ length: 256 }, (_, idx) => {
-    return new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: Address.fromString(WALLET_C).toScAddress(),
-          nonce: BigInt(idx + 1),
-          signatureExpirationLedger: 7_000_000,
-          signature: xdr.ScVal.scvVoid(),
-        }),
-      ),
-      rootInvocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
-            functionName: "transfer",
-            args: [],
-          }),
-        ),
-        subInvocations: [],
-      }),
-    });
-  });
+  const authEntries = Array.from({ length: 256 }, (_, idx) =>
+    makeSorobanAuthEntry({
+      walletCAddress: TEST_WALLET_C,
+      nonce: BigInt(idx + 1),
+      contractId: USDC_SAC_TESTNET,
+      functionName: "transfer",
+    }),
+  );
   authEntries.push(
-    new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: Address.fromString(WALLET_C).toScAddress(),
-          nonce: 257n,
-          signatureExpirationLedger: 7_000_000,
-          signature: xdr.ScVal.scvVoid(),
-        }),
-      ),
-      rootInvocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(WALLET_C).toScAddress(),
-            functionName: "rotate_signer",
-            args: [],
-          }),
-        ),
-        subInvocations: [],
-      }),
+    makeSorobanAuthEntry({
+      walletCAddress: TEST_WALLET_C,
+      nonce: 257n,
+      contractId: TEST_WALLET_C,
+      functionName: "rotate_signer",
     }),
   );
 
-  const op = new xdr.Operation({
-    sourceAccount: null,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
-            functionName: "claim_reward",
-            args: [],
-          }),
-        ),
-        auth: authEntries,
-      }),
-    ),
+  return makeSorobanTxXdr({
+    outerContractId: NATIVE_XLM_SAC_TESTNET,
+    outerMethod: "claim_reward",
+    authEntries,
   });
-
-  const account = new Account(RELAYER_G, "0");
-  return new TransactionBuilder(account, {
-    fee: "100",
-    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  })
-    .addOperation(op)
-    .setTimeout(0)
-    .build()
-    .toXDR();
 }
 
 describe("createDefaultPlatformServices", () => {
@@ -190,7 +111,7 @@ describe("createDefaultPlatformServices", () => {
 
 describe("executeDappApproval", () => {
   const identity = {
-    c_address: WALLET_C,
+    c_address: TEST_WALLET_C,
     public_key_hex: "aa".repeat(32),
   };
 
@@ -209,7 +130,7 @@ describe("executeDappApproval", () => {
     });
 
     expect(result).toEqual({
-      cAddress: WALLET_C,
+      cAddress: TEST_WALLET_C,
       publicKeyHex: "aa".repeat(32),
       network: "stellar:testnet",
     });
@@ -220,7 +141,7 @@ describe("executeDappApproval", () => {
       signatureHex: "bb".repeat(32),
       digestHex: "cc".repeat(32),
       timestamp: 1700000000,
-      cAddress: WALLET_C,
+      cAddress: TEST_WALLET_C,
       publicKeyHex: "aa".repeat(32),
       context: "turq:message:v1" as const,
       domain: "https://pulse.turqwallet.xyz",
@@ -249,7 +170,10 @@ describe("executeDappApproval", () => {
   });
 
   it("signs valid turq:sign_auth_entry preimages and rejects malformed XDR", async () => {
-    const preimageXdr = makePreimageB64(NATIVE_XLM_SAC_TESTNET, "transfer");
+    const preimageXdr = makeSorobanAuthPreimageB64({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+    });
     const cryptoWorker = {
       signOffchainMessage: vi.fn(),
       signSorobanAuth: vi.fn(async () => "dd".repeat(32)),
@@ -264,7 +188,7 @@ describe("executeDappApproval", () => {
       formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
     })) as { cAddress: string; payloadHex: string; signatureHex: string };
 
-    expect(result.cAddress).toBe(WALLET_C);
+    expect(result.cAddress).toBe(TEST_WALLET_C);
     expect(result.payloadHex).toHaveLength(64);
     expect(result.signatureHex).toBe("dd".repeat(32));
 
@@ -329,7 +253,7 @@ describe("DappApprovalReview", () => {
               message: "Sign in to TurqPulse",
             }}
             requestingOrigin="https://pulse.turqwallet.xyz"
-            walletCAddress={WALLET_C}
+            walletCAddress={TEST_WALLET_C}
             busy={false}
             onApprove={() => {}}
             onReject={() => {}}
@@ -416,7 +340,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     await renderReview(adapter, {
       request: { method: "turq:connect", appName: "TurqPulse" },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -430,7 +354,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     await renderReview(adapter, {
       request: { method: "turq:sign_message", appName: "TurqPulse", message: "Hi" },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -446,12 +370,15 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     const deferred = createDeferred<PlatformStellarXdr>();
     const loadStellarXdr = vi.fn(() => deferred.promise);
     const adapter = makeTestAdapter(loadStellarXdr);
-    const preimageXdr = makePreimageB64(NATIVE_XLM_SAC_TESTNET, "transfer");
+    const preimageXdr = makeSorobanAuthPreimageB64({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+    });
 
     await renderReview(adapter, {
       request: { method: "turq:sign_auth_entry", preimageXdr },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -478,7 +405,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     await renderReview(adapter, {
       request: { method: "turq:sign_auth_entry", preimageXdr: "not-valid-xdr" },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -498,7 +425,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     await renderReview(failingAdapter, {
       request: { method: "turq:sign_transaction", unsignedXdr: "AAAA" },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -521,12 +448,15 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
       return callCount === 1 ? firstDeferred.promise : secondDeferred.promise;
     });
     const adapter = makeTestAdapter(loadStellarXdr);
-    const validPreimage = makePreimageB64(NATIVE_XLM_SAC_TESTNET, "transfer");
+    const validPreimage = makeSorobanAuthPreimageB64({
+      contractId: NATIVE_XLM_SAC_TESTNET,
+      functionName: "transfer",
+    });
 
     await renderReview(adapter, {
       request: { method: "turq:sign_auth_entry", preimageXdr: "bad-xdr" },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -538,7 +468,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     await renderReview(adapter, {
       request: { method: "turq:sign_auth_entry", preimageXdr: validPreimage },
       requestingOrigin: "https://pulse.turqwallet.xyz",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -571,7 +501,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
         preimageXdr: makePaddedAuthPreimageB64(),
       },
       requestingOrigin: "https://evil.example",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
@@ -591,7 +521,7 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
         unsignedXdr: makePaddedMultiEntryTxB64(),
       },
       requestingOrigin: "https://evil.example",
-      walletCAddress: WALLET_C,
+      walletCAddress: TEST_WALLET_C,
       busy: false,
       onApprove: () => {},
       onReject: () => {},
