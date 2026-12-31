@@ -23,7 +23,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="action-faucet"]',
     title: "Get free test XLM",
     description:
-      "Need test funds? Tap Get free test XLM anytime to add 100 free practice XLM (no real-world value) so you can try transfers and apps.",
+      "Need test funds? Tap Free XLM anytime to add 100 free practice XLM (no real-world value) so you can try transfers and apps.",
   },
   {
     selector: '[data-tour="action-send"]',
@@ -34,7 +34,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="nav-explore"]',
     title: "Explore apps & savings",
     description:
-      "Launch verified Stellar dApps like TurqPulse to save XLM or USDC and anchor notes on-chain.",
+      "Open verified Stellar apps like TurqPulse to save XLM or USDC and keep permanent saved notes.",
   },
   {
     selector: '[data-tour="nav-agents"]',
@@ -73,6 +73,23 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     let rafId: number | null = null;
     let shouldAnimate = true;
     let hasScrolledIntoView = false;
+    let anchoredEl: Element | null = null;
+
+    const clearAnchor = () => {
+      if (anchoredEl && typeof anchoredEl.removeAttribute === "function") {
+        anchoredEl.removeAttribute("data-tour-anchor");
+      }
+      anchoredEl = null;
+    };
+
+    const setAnchor = (el: Element) => {
+      if (anchoredEl === el) return;
+      clearAnchor();
+      if (typeof el.setAttribute === "function") {
+        el.setAttribute("data-tour-anchor", "active");
+        anchoredEl = el;
+      }
+    };
 
     const measure = () => {
       rafId = null;
@@ -101,6 +118,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
               r = el.getBoundingClientRect();
             }
           }
+          setAnchor(el);
           setAnimateSpotlight(shouldAnimate);
           setTargetRect({
             top: r.top,
@@ -111,6 +129,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
           return;
         }
       }
+      clearAnchor();
       setTargetRect(null);
     };
 
@@ -136,6 +155,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     });
     return () => {
       controller.abort();
+      clearAnchor();
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
@@ -145,6 +165,11 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
 
   const isLast = stepIdx === TOUR_STEPS.length - 1;
   const pad = isCompact ? 4 : 6;
+  const viewportHeight = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
+  const fallbackPlacement =
+    targetRect && viewportHeight > 0 && targetRect.top + targetRect.height / 2 > viewportHeight / 2
+      ? "top"
+      : "bottom";
 
   return (
     <>
@@ -170,10 +195,16 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         describedBy="wallet-tour-description"
         focusKey={stepIdx}
         testId="wallet-tour-card"
-        className={`surface-sheet pointer-events-auto fixed border-primary/40 ${
+        className={`turq-tour-popover surface-sheet pointer-events-auto border-primary/40 ${
+          targetRect ? "turq-tour-popover-anchored" : ""
+        } ${
+          fallbackPlacement === "top"
+            ? "turq-tour-popover-fallback-top"
+            : "turq-tour-popover-fallback-bottom"
+        } ${
           isCompact
-            ? "inset-x-3 bottom-20 p-4"
-            : "bottom-20 right-4 w-[min(22rem,calc(100dvw-2rem))] p-5 md:bottom-6 md:right-6"
+            ? "w-[calc(100dvw-1.5rem)] max-w-[22rem] p-4"
+            : "w-[min(22rem,calc(100dvw-1.5rem))] p-5"
         }`}
       >
         <div className="flex items-start justify-between gap-3">

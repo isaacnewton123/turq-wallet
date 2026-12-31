@@ -23,5 +23,11 @@ describe("Native disclosure popover (pulse)", () => {
     const popoverIndex = html.indexOf('data-testid="pulse-connect-dropdown"');
     expect(triggerIndex).toBeGreaterThan(-1);
     expect(popoverIndex).toBeGreaterThan(triggerIndex);
+
+    // Header uses CSS container query and keeps brand title non-truncating.
+    expect(html).toContain("@container/pulse-header");
+    expect(html).toContain(
+      '<span class="whitespace-nowrap text-sm font-semibold text-ink">TurqPulse</span>',
+    );
   });
 });

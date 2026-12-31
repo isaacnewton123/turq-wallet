@@ -257,11 +257,11 @@ export function PortfolioView() {
           </h1>
 
           {primaryXlmStroops === "0" && (
-            <p className="text-xs text-muted">Tap Get free test XLM to add free test funds.</p>
+            <p className="text-xs text-muted">Tap Free XLM to add free test funds.</p>
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 @md/wallet:grid-cols-4 @md/wallet:gap-2.5">
+        <div className="grid grid-cols-2 gap-2 @xl/wallet:grid-cols-4 @xl/wallet:gap-2.5">
           <Link
             href="/send"
             data-tour="action-send"
@@ -299,7 +299,7 @@ export function PortfolioView() {
             )}
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{faucetBusy ? "Adding…" : "Get free test XLM"}</span>
+            <span className="whitespace-nowrap">{faucetBusy ? "Adding…" : "Free XLM"}</span>
           </button>
 
           <a
@@ -308,7 +308,7 @@ export function PortfolioView() {
             rel="noopener noreferrer"
             className={fluidButtonClassName(
               "lg-to-xl-wallet",
-              "gap-1.5 rounded-2xl bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+              "gap-1.5 rounded-2xl bg-well px-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
             )}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />

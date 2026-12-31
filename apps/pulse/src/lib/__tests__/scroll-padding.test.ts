@@ -25,7 +25,9 @@ describe("apps/pulse CSS scroll-padding (WCAG 2.2 SC 2.4.11 / C43)", () => {
   });
 
   it("keeps document-level scrolling with the h-16 sticky header in App.tsx", () => {
-    expect(appTsx).toContain('className="sticky top-0 z-30 border-b border-hairline bg-surface"');
+    expect(appTsx).toContain(
+      'className="@container/pulse-header sticky top-0 z-30 border-b border-hairline bg-surface"',
+    );
     expect(appTsx).toContain("h-16");
     expect(appTsx).toContain("min-h-dvh");
     expect(appTsx).not.toContain("min-h-screen");

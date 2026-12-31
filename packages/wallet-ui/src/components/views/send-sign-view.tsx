@@ -11,6 +11,7 @@ import { CompactIconButton } from "../compact-target";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
 import { StatusMessage } from "../status-message";
+import { TechDetails } from "../tech-details";
 
 const AMOUNT_PRESETS = [
   { label: "25%", pct: 25 },
@@ -487,33 +488,48 @@ export function SendSignView() {
               </FormField>
             )}
 
-            <FormField
-              id="transfer-recipient"
-              label="Recipient address"
-              hint="Supports standard Stellar accounts (G…) and Smart Accounts (C…)."
-              error={errors.recipient}
-            >
-              {(fieldProps) => (
-                <input
-                  {...fieldProps}
-                  {...NON_PROSE_INPUT_PROPS}
-                  ref={recipientRef}
-                  name="recipient"
-                  type="text"
-                  value={recipient}
-                  onChange={(e) => {
-                    setRecipient(e.target.value);
-                    clearError("recipient");
-                  }}
-                  placeholder="Paste Stellar wallet address"
-                  enterKeyHint="next"
-                  required
-                  className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
-                    errors.recipient ? "border-danger" : "border-input-border"
-                  }`}
-                />
-              )}
-            </FormField>
+            <div className="min-w-0 space-y-1.5">
+              <FormField
+                id="transfer-recipient"
+                label="Recipient address"
+                hint="Paste any Stellar wallet address."
+                error={errors.recipient}
+              >
+                {(fieldProps) => (
+                  <input
+                    {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
+                    ref={recipientRef}
+                    name="recipient"
+                    type="text"
+                    value={recipient}
+                    onChange={(e) => {
+                      setRecipient(e.target.value);
+                      clearError("recipient");
+                    }}
+                    placeholder="Paste Stellar wallet address"
+                    enterKeyHint="next"
+                    required
+                    className={`mt-1.5 w-full min-w-0 rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
+                      errors.recipient ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                )}
+              </FormField>
+              <TechDetails label="Address format details" testId="recipient-format-details">
+                <p className="leading-relaxed">
+                  Supports standard Stellar accounts (
+                  <code className="font-mono text-ink" translate="no">
+                    G…
+                  </code>
+                  ) and Stellar Smart Accounts (
+                  <code className="font-mono text-ink" translate="no">
+                    C…
+                  </code>
+                  ).
+                </p>
+              </TechDetails>
+            </div>
 
             <FormField
               id="transfer-amount"

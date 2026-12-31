@@ -20,7 +20,7 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
       /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[^}]*\.surface-sheet\s*\{[^}]*background-color:\s*Canvas;[^}]*border:\s*1px solid ButtonBorder;/s,
     );
     expect(appTsx).not.toContain("pulse-sheet");
-    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(4);
+    expect(appTsx.match(/\bsurface-sheet\b/g) ?? []).toHaveLength(5);
   });
 
   it("gates all animate-spin icons in App.tsx with motion-safe:animate-spin", () => {

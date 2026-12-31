@@ -265,7 +265,7 @@ fn build_policy_activity(contract_id: &str, action: PolicyAction) -> ParsedTxAct
         PolicyAction::SetFrozen(true) => ("set_frozen", "Paused wallet on-chain"),
         PolicyAction::SetFrozen(false) => ("set_frozen", "Unpaused wallet on-chain"),
         PolicyAction::SetMaxPerTx => ("set_max_per_tx", "Updated on-chain transfer limit"),
-        PolicyAction::RotateSigner => ("rotate_signer", "Rotated ML-DSA-65 signer"),
+        PolicyAction::RotateSigner => ("rotate_signer", "Updated wallet signing key"),
     };
     ParsedTxActivity {
         kind: WalletActivityKind::Policy,
@@ -298,10 +298,7 @@ fn classify_transfer(
             kind: WalletActivityKind::Faucet,
             direction: ActivityDirection::In,
             source: ActivitySource::Faucet,
-            summary: format!(
-                "Received {} XLM from Testnet faucet",
-                format_display_amount(amount)
-            ),
+            summary: format!("Added {} free test XLM", format_display_amount(amount)),
             amount_stroops: StroopAmount(amount),
             asset_sac: Some(contract_id.to_owned()),
             symbol: Some("XLM".to_owned()),
@@ -975,7 +972,7 @@ fn activity_log_to_item(row: ActivityLogRow) -> Option<WalletActivityItem> {
             ActivityDirection::In,
             ActivitySource::Faucet,
             format!(
-                "Received {} XLM from Testnet faucet",
+                "Added {} free test XLM",
                 format_display_amount(amount.as_i128())
             ),
         ),
@@ -1450,7 +1447,7 @@ mod tests {
         )
         .expect("signer_rotated event");
         assert_parsed_eq(&invoke_rot, &ev_rot);
-        assert_eq!(invoke_rot.summary, "Rotated ML-DSA-65 signer");
+        assert_eq!(invoke_rot.summary, "Updated wallet signing key");
     }
 
     #[test]
@@ -1493,7 +1490,7 @@ mod tests {
         assert_parsed_eq(&invoke_faucet, &ev_faucet);
         assert_eq!(invoke_faucet.kind, WalletActivityKind::Faucet);
         assert_eq!(invoke_faucet.source, ActivitySource::Faucet);
-        assert_eq!(invoke_faucet.summary, "Received 10 XLM from Testnet faucet");
+        assert_eq!(invoke_faucet.summary, "Added 10 free test XLM");
 
         // 8b. Incoming transfer
         let invoke_in = summarize_invoke_contract(

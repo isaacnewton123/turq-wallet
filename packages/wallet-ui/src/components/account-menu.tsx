@@ -18,6 +18,7 @@ import { useWalletActions, useWalletAuth, useWalletData } from "../context/walle
 import { bindPopoverFallbackPositioning, hideNativePopover } from "../lib/popover-position";
 import { CopyButton } from "./copy-button";
 import { SegmentedControl } from "./segmented-control";
+import { TestnetBadge } from "./testnet-badge";
 import { THEME_OPTIONS, useTurqTheme } from "./theme-toggle";
 
 export function AccountMenu() {
@@ -129,19 +130,18 @@ export function AccountMenu() {
         <div className="mb-1 rounded-2xl bg-well p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ink">Main Wallet</span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold ${
-                isFrozen
-                  ? "bg-danger-container text-on-danger-container"
-                  : "bg-secondary-container text-on-secondary-container"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${isFrozen ? "bg-danger" : "bg-success"}`}
+            {isFrozen ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-danger-container px-2 py-0.5 text-2xs font-semibold text-on-danger-container">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
+                Paused
+              </span>
+            ) : (
+              <TestnetBadge
+                tone="accent"
+                data-testid="account-menu-testnet-badge"
+                className="px-2 py-0.5 text-2xs"
               />
-              {isFrozen ? "Paused" : "Testnet"}
-            </span>
+            )}
           </div>
 
           <div className="mt-2 flex items-center justify-between gap-2">
@@ -262,7 +262,7 @@ export function AccountMenu() {
           className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors duration-150 hover:bg-well"
         >
           <ShieldCheck className="h-4 w-4 text-muted" aria-hidden="true" />
-          <span>Upgrade</span>
+          <span>Safety Check &amp; Upgrade</span>
         </Link>
 
         <button

@@ -134,7 +134,7 @@ function ReceiveModalDialog({
               </svg>
             </div>
           ) : (
-            <span className="text-xs text-muted">Generating QR…</span>
+            <span className="text-xs font-medium text-[#070B0E]">Generating QR…</span>
           )}
         </div>
 

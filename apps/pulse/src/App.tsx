@@ -4,6 +4,7 @@ import {
   ExternalLink,
   LogOut,
   Moon,
+  MoreHorizontal,
   RefreshCw,
   Sun,
   Wallet,
@@ -102,6 +103,12 @@ export default function App() {
   const connectInvokerRef = useRef<HTMLElement | null>(null);
   const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const accountMenuBaseId = useId();
+  const accountTriggerId = `${accountMenuBaseId}-trigger`;
+  const accountPopoverId = `${accountMenuBaseId}-popover`;
+  const accountTriggerRef = useRef<HTMLButtonElement>(null);
+  const accountPopoverRef = useRef<HTMLDivElement>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const isDisconnected = !account;
   const { arm: armDisconnectFocus } = useFocusTransition({
     transitionKey: isDisconnected,
@@ -137,6 +144,26 @@ export default function App() {
       getRestoreFocusTarget: () => connectInvokerRef.current,
     });
   }, [isDisconnected]);
+
+  useEffect(() => {
+    if (isDisconnected) return;
+    const popover = accountPopoverRef.current;
+    const trigger = accountTriggerRef.current;
+    if (!popover || !trigger) return;
+    return bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      onOpenChange: setAccountMenuOpen,
+      getRestoreFocusTarget: () => accountTriggerRef.current,
+    });
+  }, [isDisconnected]);
+
+  const closeAccountMenu = useCallback((options?: { restoreFocus?: boolean }) => {
+    hideNativePopover(
+      accountPopoverRef.current,
+      options?.restoreFocus ? accountTriggerRef.current : null,
+    );
+  }, []);
 
   const openConnectMenu = useCallback((invoker?: HTMLElement | null) => {
     const resolvedInvoker =
@@ -461,9 +488,9 @@ export default function App() {
   return (
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
-      <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
-        <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <header className="@container/pulse-header sticky top-0 z-30 border-b border-hairline bg-surface">
+        <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-2 px-4 @sm/pulse-header:gap-3 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2 @sm/pulse-header:gap-2.5">
             <BrandLogoPicture
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
               alt="TurqPulse"
@@ -473,15 +500,15 @@ export default function App() {
               pictureClassName="shrink-0"
               className="h-7 w-7 shrink-0 object-contain"
             />
-            <span className="truncate text-sm font-semibold text-ink">TurqPulse</span>
+            <span className="whitespace-nowrap text-sm font-semibold text-ink">TurqPulse</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 @sm/pulse-header:gap-2">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -491,7 +518,7 @@ export default function App() {
             </button>
 
             {account ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <CopyButton
                   text={account.cAddress}
                   resetMs={1600}
@@ -516,28 +543,81 @@ export default function App() {
                   }}
                   className={fluidButtonClassName(
                     "md",
-                    "gap-1.5 rounded-full border border-hairline bg-well px-3 font-mono text-xs text-ink transition-colors hover:bg-container-high",
+                    "shrink-0 whitespace-nowrap gap-1.5 rounded-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors hover:bg-container-high @sm/pulse-header:px-3",
                   )}
                 />
-                <a
-                  href={stellarExpertContractUrl(account.cAddress)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="View account on StellarExpert"
-                  title="View account on StellarExpert"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void handleDisconnect()}
-                  aria-label="Disconnect wallet"
-                  title="Disconnect wallet"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:bg-danger-container hover:text-on-danger-container"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                </button>
+                <div className="hidden items-center gap-1.5 @md/pulse-header:flex">
+                  <a
+                    href={stellarExpertContractUrl(account.cAddress)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="View account on StellarExpert"
+                    title="View account on StellarExpert"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleDisconnect()}
+                    aria-label="Disconnect wallet"
+                    title="Disconnect wallet"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:bg-danger-container hover:text-on-danger-container"
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex items-center @md/pulse-header:hidden">
+                  <button
+                    ref={accountTriggerRef}
+                    id={accountTriggerId}
+                    type="button"
+                    popoverTarget={accountPopoverId}
+                    aria-controls={accountPopoverId}
+                    aria-expanded={accountMenuOpen}
+                    aria-label="Wallet session actions"
+                    data-testid="pulse-account-menu-trigger"
+                    className="turq-pulse-account-trigger inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:bg-container-high hover:text-ink"
+                  >
+                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <div
+                    ref={accountPopoverRef}
+                    id={accountPopoverId}
+                    popover="auto"
+                    role="region"
+                    aria-labelledby={accountTriggerId}
+                    data-testid="pulse-account-menu-dropdown"
+                    className="turq-disclosure-popover turq-pulse-account-popover surface-sheet w-56 max-w-[calc(100dvw-1.5rem)] space-y-1 p-2 text-ink"
+                  >
+                    <a
+                      href={stellarExpertContractUrl(account.cAddress)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => closeAccountMenu({ restoreFocus: true })}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-well"
+                    >
+                      <ExternalLink
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>View on StellarExpert</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeAccountMenu();
+                        void handleDisconnect();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-danger transition-colors hover:bg-danger-container hover:text-on-danger-container"
+                    >
+                      <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Disconnect wallet</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : (
               <div>

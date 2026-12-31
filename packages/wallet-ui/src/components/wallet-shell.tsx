@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, Bot, Compass, Home, QrCode, Send } from "lucide-react";
+import { AlertOctagon, Bot, Compass, Home, Send } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { usePlatformNavigation } from "../context/platform-adapter";
 import {
@@ -151,31 +151,6 @@ function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
     <span className="absolute right-2.5 top-0.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-3xs font-bold text-on-primary sm:right-3 sm:top-1">
       {pendingCount}
     </span>
-  );
-}
-
-function ShellReceiveButton() {
-  const { isCompact } = useWalletAuth();
-  const { openReceiveModal } = useWalletActions();
-
-  return (
-    <button
-      type="button"
-      data-testid="shell-receive-btn"
-      onClick={openReceiveModal}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-secondary-container font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90 ${
-        isCompact
-          ? "min-h-8 gap-1 px-2.5 py-1 text-caption"
-          : "min-h-10 gap-1.5 px-3.5 py-1.5 text-xs"
-      }`}
-    >
-      <QrCode
-        className={isCompact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"}
-        aria-hidden="true"
-      />
-      <span>Receive</span>
-      <span className="sr-only"> QR code</span>
-    </button>
   );
 }
 
@@ -341,7 +316,6 @@ export function WalletShell({
             )}
 
             <div className="flex min-w-0 items-center gap-1.5">
-              <ShellReceiveButton />
               {headerActions}
               <AccountMenu />
             </div>

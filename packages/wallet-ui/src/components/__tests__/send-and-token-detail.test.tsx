@@ -151,8 +151,21 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(step2KnownHtml).not.toContain("Soroban");
     expect(step2KnownHtml).toContain("Approved and signed privately on your device.");
     expect(step2KnownHtml).toContain('placeholder="Paste Stellar wallet address"');
-    // Technical format details live in FormField hint text
-    expect(step2KnownHtml).toContain("Supports standard Stellar accounts (G…) and Smart Accounts");
+    // Primary hint is plain language; G… and C… prefixes live inside TechDetails
+    expect(step2KnownHtml).toContain("Paste any Stellar wallet address.");
+    expect(step2KnownHtml).toContain('data-testid="recipient-format-details"');
+    const techDetailsMatch = step2KnownHtml.match(
+      /<details[^>]*data-testid="recipient-format-details"[^>]*>([\s\S]*?)<\/details>/,
+    );
+    expect(techDetailsMatch).not.toBeNull();
+    expect(techDetailsMatch?.[1]).toContain("G…");
+    expect(techDetailsMatch?.[1]).toContain("C…");
+    const withoutTechDetails = step2KnownHtml.replace(
+      /<details[^>]*data-testid="recipient-format-details"[^>]*>[\s\S]*?<\/details>/,
+      "",
+    );
+    expect(withoutTechDetails).not.toContain("G…");
+    expect(withoutTechDetails).not.toContain("C…");
     // Optional note helper text clarifies local-only storage
     expect(step2KnownHtml).toContain(
       "Saved only in your local wallet activity. Not sent on-chain.",

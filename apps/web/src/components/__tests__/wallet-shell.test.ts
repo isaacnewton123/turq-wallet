@@ -198,7 +198,7 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     expect(reviewHtml).toContain('hidden=""');
   });
 
-  it("renders four everyday navigation tabs at md breakpoint, grid-cols-4 bottom nav, and prominent Receive action", () => {
+  it("renders four everyday navigation tabs at md breakpoint, grid-cols-4 bottom nav, and avoids duplicate header Receive button", () => {
     mockPathname = "/explore";
     mockWalletState = baseWalletState({ status: "unlocked" });
 
@@ -210,13 +210,15 @@ describe("WalletShell route gating and lazy modal rendering", () => {
     expect(html).toContain("Assistants");
     expect(html).toContain('data-tour="nav-explore"');
     expect(html).toContain('data-tour="nav-agents"');
-    expect(html).toContain('data-testid="shell-receive-btn"');
-    expect(html).toContain("Receive");
+    expect(html).not.toContain('data-testid="shell-receive-btn"');
+    expect(html).toContain("Receive QR code");
     expect(html).toContain("grid-cols-4");
     expect(html).not.toContain("grid-cols-5");
     expect(html).toContain("md:flex");
     expect(html).toContain("md:hidden");
     expect(html).toContain("md:pb-14");
     expect(html).toContain('data-testid="menu-upgrade-link"');
+    expect(html).toContain("Safety Check &amp; Upgrade");
+    expect(html).toContain('data-testid="account-menu-testnet-badge"');
   });
 });
