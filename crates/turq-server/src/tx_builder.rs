@@ -16,7 +16,7 @@ use turq_types::{ContractCallArg, StroopAmount};
 
 use crate::{
     error::AppError,
-    xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes},
+    xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes, RPC_XDR_LIMITS},
 };
 
 const MAX_ARG_DEPTH: usize = 8;
@@ -643,7 +643,7 @@ fn address_credentials_mut(
 
 /// Decodes a base64 `ScVal` string.
 pub fn decode_scval_b64(raw: &str) -> Result<ScVal, AppError> {
-    ScVal::from_xdr_base64(raw.trim(), Limits::none())
+    ScVal::from_xdr_base64(raw.trim(), RPC_XDR_LIMITS)
         .map_err(|e| AppError::UpstreamRpc(format!("invalid ScVal XDR from RPC: {e}")))
 }
 
