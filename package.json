@@ -28,6 +28,7 @@
     "pulse:test": "pnpm --filter turq-pulse test",
     "pulse:build": "pnpm --filter turq-pulse build",
     "verify:api-docs": "node scripts/verify-api-docs-parity.mjs",
+    "verify:security-docs": "node scripts/verify-security-docs-parity.mjs",
     "verify:bundles": "node scripts/verify-bundle-guardrails.mjs",
     "verify:ci-filters": "node scripts/verify-ci-path-filters.mjs",
     "release:governance:check": "node scripts/sync-release-governance.mjs --check",
