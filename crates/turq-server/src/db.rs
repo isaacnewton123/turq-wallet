@@ -1352,6 +1352,41 @@ impl TurqDb {
             .map(|(_, policy)| policy)
     }
 
+    /// Returns `true` if `recipient` has previously received a settled approval from `c_address`.
+    pub async fn is_known_recipient(
+        &self,
+        c_address: &str,
+        recipient: &str,
+    ) -> Result<bool, McpErrorCode> {
+        let known_exists: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM approval_requests
+                 WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'
+             )",
+        )
+        .bind(c_address)
+        .bind(recipient)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| McpErrorCode::InvalidInput)?;
+        Ok(known_exists != 0)
+    }
+
+    /// Returns `true` if any recipient in `recipients` has never received a settled approval
+    /// from `c_address`.
+    pub async fn has_unknown_recipient(
+        &self,
+        c_address: &str,
+        recipients: &[String],
+    ) -> Result<bool, McpErrorCode> {
+        for recipient in recipients {
+            if !self.is_known_recipient(c_address, recipient).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
     pub async fn evaluate_transfer_under_lock(
         &self,
@@ -1365,22 +1400,12 @@ impl TurqDb {
             .load_policy_guardrails_with_wallet(token_id, now)
             .await?;
 
-        let known_exists: i64 = sqlx::query_scalar(
-            "SELECT EXISTS(
-                 SELECT 1 FROM approval_requests
-                 WHERE c_address = ? AND recipient = ? AND status = 'APPROVED_SETTLED'
-             )",
-        )
-        .bind(&c_address)
-        .bind(recipient)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|_| McpErrorCode::InvalidInput)?;
+        let is_known_recipient = self.is_known_recipient(&c_address, recipient).await?;
 
         let input = TransferEvaluationInput {
             recipient: recipient.to_owned(),
             amount_stroops,
-            is_known_recipient: known_exists != 0,
+            is_known_recipient,
             is_regulated_asset,
         };
         validate_transfer_policy(&policy, &input)
@@ -1392,30 +1417,45 @@ impl TurqDb {
         contract_id: &str,
         estimated_value_stroops: StroopAmount,
         is_verified_dapp: bool,
+        recipients: &[String],
+        has_unknown_recipient: bool,
+        is_regulated_asset: bool,
     ) -> Result<Vec<RiskFlag>, McpErrorCode> {
         let input = ContractCallEvaluationInput {
             contract_id: contract_id.to_owned(),
             estimated_value_stroops,
             is_verified_dapp,
+            recipients: recipients.to_vec(),
+            has_unknown_recipient,
+            is_regulated_asset,
         };
         validate_contract_call_policy(policy, &input)
     }
 
     /// Evaluates contract-call guardrails (must be invoked while holding `wallet_lock(c_address)`).
+    #[allow(clippy::too_many_arguments)]
     pub async fn evaluate_contract_call_under_lock(
         &self,
         token_id: &str,
         contract_id: &str,
         estimated_value_stroops: StroopAmount,
         is_verified_dapp: bool,
+        recipients: &[String],
+        is_regulated_asset: bool,
         now: DateTime<Utc>,
     ) -> Result<Vec<RiskFlag>, McpErrorCode> {
-        let policy = self.load_policy_guardrails(token_id, now).await?;
+        let (c_address, policy) = self
+            .load_policy_guardrails_with_wallet(token_id, now)
+            .await?;
+        let has_unknown_recipient = self.has_unknown_recipient(&c_address, recipients).await?;
         Self::evaluate_contract_call_with_policy(
             &policy,
             contract_id,
             estimated_value_stroops,
             is_verified_dapp,
+            recipients,
+            has_unknown_recipient,
+            is_regulated_asset,
         )
     }
 
@@ -3050,6 +3090,8 @@ mod tests {
                 allowed_contract,
                 StroopAmount(10_000_000),
                 true,
+                &[],
+                false,
                 now,
             )
             .await;
@@ -3058,6 +3100,9 @@ mod tests {
             allowed_contract,
             StroopAmount(10_000_000),
             true,
+            &[],
+            false,
+            false,
         );
         assert_eq!(actual_allowed, expected_allowed);
         assert_eq!(actual_allowed, Ok(vec![]));
@@ -3069,6 +3114,8 @@ mod tests {
                 allowed_contract,
                 StroopAmount(10_000_000),
                 false,
+                &[],
+                false,
                 now,
             )
             .await;
@@ -3076,6 +3123,9 @@ mod tests {
             &policy,
             allowed_contract,
             StroopAmount(10_000_000),
+            false,
+            &[],
+            false,
             false,
         );
         assert_eq!(actual_unverified, expected_unverified);
@@ -3088,6 +3138,8 @@ mod tests {
                 denied_contract,
                 StroopAmount(10_000_000),
                 true,
+                &[],
+                false,
                 now,
             )
             .await;
@@ -3096,6 +3148,9 @@ mod tests {
             denied_contract,
             StroopAmount(10_000_000),
             true,
+            &[],
+            false,
+            false,
         );
         assert_eq!(actual_denied, expected_denied);
         assert_eq!(actual_denied, Err(McpErrorCode::ContractNotAllowlisted));
@@ -3107,6 +3162,8 @@ mod tests {
                 allowed_contract,
                 StroopAmount(150_000_000),
                 true,
+                &[],
+                false,
                 now,
             )
             .await;
@@ -3115,6 +3172,9 @@ mod tests {
             allowed_contract,
             StroopAmount(150_000_000),
             true,
+            &[],
+            false,
+            false,
         );
         assert_eq!(actual_over_limit, expected_over_limit);
         assert_eq!(actual_over_limit, Err(McpErrorCode::PolicyLimitExceeded));
@@ -3133,6 +3193,8 @@ mod tests {
                 allowed_contract,
                 StroopAmount(10_000_000),
                 true,
+                &[],
+                false,
                 now,
             )
             .await;
@@ -3141,6 +3203,9 @@ mod tests {
             allowed_contract,
             StroopAmount(10_000_000),
             true,
+            &[],
+            false,
+            false,
         );
         assert_eq!(actual_frozen, expected_frozen);
         assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
