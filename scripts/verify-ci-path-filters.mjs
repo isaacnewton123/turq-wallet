@@ -16,16 +16,20 @@
  *    `apps/* /scripts/**` and `apps/* /tests/**`.
  * 4. Ensures workspaces exporting generated Rust WASM bindings trigger on `rust`
  *    changes and depend on `rust-build-artifacts`.
- * 5. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
+ * 5. Ensures every path in `API_DOCS_PARITY_PATHS` (exported by
+ *    `scripts/verify-api-docs-parity.mjs`) triggers `api-docs-parity` in both
+ *    `.github/workflows/ci.yml` and `lefthook.yml`.
+ * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
  *
  * Usage:
- *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>]
+ *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { API_DOCS_PARITY_PATHS } from "./verify-api-docs-parity.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -42,6 +46,7 @@ const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
 const PARITY_SCRIPT_REL = "scripts/verify-ci-path-filters.mjs";
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
+const LEFTHOOK_REL = "lefthook.yml";
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join("/");
@@ -50,6 +55,7 @@ function toPosix(filePath) {
 function parseArgs(argv) {
   let ciFile = path.join(REPO_ROOT, CI_WORKFLOW_REL);
   let releaseFile = path.join(REPO_ROOT, RELEASE_WORKFLOW_REL);
+  let lefthookFile = path.join(REPO_ROOT, LEFTHOOK_REL);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--ci-file") {
@@ -64,16 +70,22 @@ function parseArgs(argv) {
       }
       releaseFile = path.resolve(process.cwd(), argv[i + 1]);
       i += 1;
+    } else if (arg === "--lefthook-file") {
+      if (i + 1 >= argv.length) {
+        throw new Error("Missing value for --lefthook-file");
+      }
+      lefthookFile = path.resolve(process.cwd(), argv[i + 1]);
+      i += 1;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>]",
+        "Usage: node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]",
       );
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  return { ciFile, releaseFile };
+  return { ciFile, releaseFile, lefthookFile };
 }
 
 function globToRegExp(pattern) {
@@ -92,6 +104,131 @@ function globToRegExp(pattern) {
   }
   regex += "$";
   return new RegExp(regex);
+}
+
+function lefthookGlobToRegExp(pattern) {
+  let regex = "^";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "*" && pattern[i + 1] === "*") {
+      if (pattern[i + 2] === "/") {
+        regex += "(?:.*/)?";
+        i += 2;
+      } else {
+        regex += ".*";
+        i += 1;
+      }
+    } else if (ch === "*") {
+      regex += "[^/]*";
+    } else if (ch === "?") {
+      regex += "[^/]";
+    } else if (ch === "{") {
+      const closeIdx = pattern.indexOf("}", i + 1);
+      if (closeIdx !== -1) {
+        const alternatives = pattern
+          .slice(i + 1, closeIdx)
+          .split(",")
+          .map((alt) => alt.replace(/[\\^$+?.()|[\]{}*]/g, "\\$&"));
+        regex += `(?:${alternatives.join("|")})`;
+        i = closeIdx;
+      } else {
+        regex += "\\{";
+      }
+    } else if ("\\^$+?.()|[]{}".includes(ch)) {
+      regex += `\\${ch}`;
+    } else {
+      regex += ch;
+    }
+  }
+  regex += "$";
+  return new RegExp(regex);
+}
+
+function toSamplePath(pathOrGlob) {
+  return pathOrGlob
+    .replaceAll("**", "__sample__/__sample__")
+    .replaceAll("*", "__sample__")
+    .replaceAll("?", "x");
+}
+
+function stripYamlScalarQuotes(raw) {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed.replace(/\s+#.*$/, "").trim();
+}
+
+function parseLefthookCommandGlobs(lefthookContent, commandName) {
+  const lines = lefthookContent.split(/\r?\n/);
+  const preCommitIdx = lines.findIndex((line) => /^pre-commit:\s*$/.test(line));
+  if (preCommitIdx === -1) {
+    throw new Error("Could not find 'pre-commit:' section in lefthook.yml");
+  }
+
+  let commandsIdx = -1;
+  for (let i = preCommitIdx + 1; i < lines.length; i += 1) {
+    if (/^\S/.test(lines[i]) && !lines[i].startsWith("#")) break;
+    if (/^ {2}commands:\s*$/.test(lines[i])) {
+      commandsIdx = i;
+      break;
+    }
+  }
+  if (commandsIdx === -1) {
+    throw new Error("Could not find 'pre-commit.commands:' section in lefthook.yml");
+  }
+
+  const escapedCmd = commandName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const cmdRe = new RegExp(`^ {4}${escapedCmd}:\\s*$`);
+  let cmdIdx = -1;
+  for (let i = commandsIdx + 1; i < lines.length; i += 1) {
+    if (/^ {0,2}\S/.test(lines[i]) && !lines[i].trimStart().startsWith("#")) break;
+    if (cmdRe.test(lines[i])) {
+      cmdIdx = i;
+      break;
+    }
+  }
+  if (cmdIdx === -1) {
+    return null;
+  }
+
+  const globs = [];
+  for (let i = cmdIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    const indent = line.match(/^ */)[0].length;
+    if (indent <= 4) break;
+
+    const globMatch = line.match(/^ {6}glob:\s*(.*)$/);
+    if (!globMatch) continue;
+
+    const rest = globMatch[1].trim();
+    if (rest.startsWith("[") && rest.endsWith("]")) {
+      for (const item of rest.slice(1, -1).split(",")) {
+        const cleaned = stripYamlScalarQuotes(item);
+        if (cleaned) globs.push(cleaned);
+      }
+    } else if (rest) {
+      const cleaned = stripYamlScalarQuotes(rest);
+      if (cleaned) globs.push(cleaned);
+    } else {
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const itemLine = lines[j];
+        if (itemLine.trim() === "" || itemLine.trimStart().startsWith("#")) continue;
+        const itemMatch = itemLine.match(/^ {8}-\s+(.+)$/);
+        if (!itemMatch) break;
+        const cleaned = stripYamlScalarQuotes(itemMatch[1]);
+        if (cleaned) globs.push(cleaned);
+        i = j;
+      }
+    }
+    break;
+  }
+
+  return globs;
 }
 
 function hasWasmExports(exportsField) {
@@ -848,9 +985,10 @@ function classifyPath(relPath, caseRules) {
 }
 
 function verify() {
-  const { ciFile, releaseFile } = parseArgs(process.argv.slice(2));
+  const { ciFile, releaseFile, lefthookFile } = parseArgs(process.argv.slice(2));
   const ciContent = fs.readFileSync(ciFile, "utf8");
   const releaseContent = fs.readFileSync(releaseFile, "utf8");
+  const lefthookContent = fs.readFileSync(lefthookFile, "utf8");
   const workflow = parseCiWorkflow(ciContent);
   const releaseJobBlocks = extractJobBlocks(releaseContent, "release workflow");
   const workspaces = discoverWorkspaces();
@@ -1037,7 +1175,47 @@ function verify() {
     }
   }
 
-  // 8. Verify Swatinem/rust-cache shared-key parity between CI and release workflows.
+  // 8. Verify every path in API_DOCS_PARITY_PATHS triggers `api-docs-parity`
+  //    in both `.github/workflows/ci.yml` and `lefthook.yml`.
+  const apiDocsParityJob = workflow.jobs.get("api-docs-parity");
+  if (!apiDocsParityJob) {
+    errors.push(
+      "[api-docs-parity] Job 'api-docs-parity' does not exist in .github/workflows/ci.yml.",
+    );
+  } else {
+    for (const parityPath of API_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      const flags = classifyPath(probePath, workflow.changes.caseRules);
+      if (flags.length === 0) {
+        errors.push(
+          `[changes] API docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
+        );
+      } else if (!flags.some((flag) => apiDocsParityJob.changeFlags.has(flag))) {
+        errors.push(
+          `[api-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'api-docs-parity'.`,
+        );
+      }
+    }
+  }
+
+  const lefthookApiDocsGlobs = parseLefthookCommandGlobs(lefthookContent, "api-docs-parity");
+  if (!lefthookApiDocsGlobs || lefthookApiDocsGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'api-docs-parity' is missing or has an empty 'glob' list.",
+    );
+  } else {
+    const lefthookRegexes = lefthookApiDocsGlobs.map(lefthookGlobToRegExp);
+    for (const parityPath of API_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      if (!lefthookRegexes.some((re) => re.test(probePath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'api-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
+        );
+      }
+    }
+  }
+
+  // 9. Verify Swatinem/rust-cache shared-key parity between CI and release workflows.
   const ciRustBuildJob = workflow.jobs.get("rust-build-artifacts");
   const releaseBuildWasmLines = releaseJobBlocks.get("build-wasm");
   const ciRustCacheKey = ciRustBuildJob ? extractRustCacheSharedKey(ciRustBuildJob.lines) : null;
@@ -1076,7 +1254,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 
