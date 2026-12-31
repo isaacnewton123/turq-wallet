@@ -161,7 +161,7 @@ describe("wallet-ui accessibility semantics", () => {
         children: React.createElement("div", null, "Body"),
       }),
     );
-    expect(defaultHtml).toContain('class="hidden sm:inline-flex"');
+    expect(defaultHtml).toContain('class="hidden @sm/wallet:inline-flex"');
     expect(defaultHtml).toContain('data-testid="approval-testnet-badge"');
     expect(defaultHtml).toContain('data-testid="approval-testnet-badge-popover"');
     expect(defaultHtml).toContain('popover="auto"');
