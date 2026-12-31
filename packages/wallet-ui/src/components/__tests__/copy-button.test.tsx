@@ -12,7 +12,7 @@ import {
 } from "../../index";
 import { findElement, findElements, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const CLASSIC_G = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
@@ -43,77 +43,6 @@ function makeAdapter(overrides?: {
         : undefined,
     },
   });
-}
-
-function makeWallet(announceNotice = vi.fn()): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    autoLockMinutes: 15,
-    wasmVersion: "1.0.0",
-    health: null,
-    endpoints: null,
-    factoryContractId: WALLET_C,
-    pulseContractId: WALLET_C,
-    relayerGAddress: CLASSIC_G,
-    onboardingCompletePending: false,
-    accountInfo: {
-      c_address: WALLET_C,
-      network: "testnet",
-      deployed: true,
-      is_frozen: false,
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-      balances: [],
-    },
-    approvals: [],
-    pendingCount: 0,
-    activity: [],
-    modalTarget: null,
-    freezeModalOpen: false,
-    receiveModalOpen: false,
-    tourOpen: false,
-    announceNotice,
-    refreshHealth: vi.fn(async () => null),
-    refreshWalletState: vi.fn(async () => {}),
-    refreshEndpoints: vi.fn(async () => null),
-    unlock: vi.fn(async () => {}),
-    lock: vi.fn(),
-    wipeVault: vi.fn(async () => {}),
-    setAutoLockMinutes: vi.fn(async () => {}),
-    createOrRestoreAndDeploy: vi.fn(async () => ({
-      c_address: WALLET_C,
-      deployed: true,
-      already_deployed: false,
-      tx_hash: null,
-      factory_contract_id: WALLET_C,
-    })),
-    finishOnboarding: vi.fn(),
-    startTour: vi.fn(),
-    closeTour: vi.fn(),
-    openReceiveModal: vi.fn(),
-    closeReceiveModal: vi.fn(),
-    fundFromFaucet: vi.fn(async () => {}),
-    deployCurrentAccount: vi.fn(async () => ({
-      c_address: WALLET_C,
-      deployed: true,
-      already_deployed: false,
-      tx_hash: null,
-      factory_contract_id: WALLET_C,
-    })),
-    requestTxApproval: vi.fn(async () => null),
-    closeApprovalModal: vi.fn(),
-    completeUserApproval: vi.fn(async () => {}),
-    openFreezeModal: vi.fn(),
-    closeFreezeModal: vi.fn(),
-  };
 }
 
 describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
@@ -225,7 +154,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
           { adapter: makeAdapter() },
           React.createElement(
             WalletTestProvider,
-            { value: makeWallet(announceNotice) },
+            { value: createWalletTestSlices({ announceNotice }) },
             React.createElement(AddressPill, {
               address: WALLET_C,
               labelPrefix: "Wallet address",
@@ -317,7 +246,7 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
           { adapter },
           React.createElement(
             WalletTestProvider,
-            { value: makeWallet(announceNotice) },
+            { value: createWalletTestSlices({ announceNotice }) },
             React.createElement(AuditView),
           ),
         ),

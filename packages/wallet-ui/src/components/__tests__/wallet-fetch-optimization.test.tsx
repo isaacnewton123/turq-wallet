@@ -23,12 +23,8 @@ import {
   type WalletActionsContextValue,
   type WalletSurface,
 } from "../../index";
-import {
-  FakeEvent,
-  setupFakeDom as installFakeDom,
-  type FakeDocument,
-  type FakeElement,
-} from "../../testing/dom-shim";
+import { FakeEvent } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import {
   MOCK_C_ADDRESS,
   MOCK_FACTORY_ID,
@@ -56,29 +52,6 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-interface TestDomEnv {
-  doc: FakeDocument;
-  container: FakeElement;
-  root: Root;
-  cleanup: () => Promise<void>;
-}
-
-function setupFakeDom(): TestDomEnv {
-  const dom = installFakeDom();
-  const root = createRoot(dom.container as unknown as Element);
-
-  return {
-    doc: dom.doc,
-    container: dom.container,
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-      dom.cleanup();
-    },
-  };
-}
 function makeIdentity(cAddress: string, factoryId = TEST_FACTORY): PublicWalletIdentity {
   return makeBaseIdentity(cAddress, { factory_contract_id: factoryId });
 }
@@ -425,10 +398,10 @@ function createHarnessAdapter(options?: {
   };
 }
 
-let env: TestDomEnv | null = null;
+let env: FakeDomMountEnv<Root> | null = null;
 
 beforeEach(() => {
-  env = setupFakeDom();
+  env = createFakeDomMount({ createRoot, act });
 });
 
 afterEach(async () => {

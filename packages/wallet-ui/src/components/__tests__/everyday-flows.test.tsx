@@ -19,8 +19,16 @@ import {
   setupFakeDom,
   type FakeNode,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import {
+  createMockPlatformAdapter,
+  makeAccountInfo,
+  makeIdentity,
+} from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const CLASSIC_G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -72,38 +80,11 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
     });
   };
 
-  const makeWallet = (overrides: WalletTestSlices = {}): WalletTestSlices => ({
-    surface: "web",
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(1952),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    accountInfo: {
-      c_address: WALLET_C,
-      network: "testnet",
-      deployed: true,
-      is_frozen: false,
-      ml_dsa_public_key_hex: "aa".repeat(1952),
-      max_per_tx_stroops: null,
-      balances: [],
-    },
-    approvals: [],
+  const defaultWallet: WalletTestSlices = {
+    identity: makeIdentity(WALLET_C),
+    accountInfo: makeAccountInfo({ c_address: WALLET_C }),
     relayerGAddress: CLASSIC_G,
-    autoLockMinutes: 15,
-    wasmVersion: "0.1.0",
-    announceNotice: vi.fn(),
-    refreshWalletState: vi.fn(async () => {}),
-    openFreezeModal: vi.fn(),
-    startTour: vi.fn(),
-    lock: vi.fn(async () => {}),
-    wipeVault: vi.fn(async () => {}),
-    requestTxApproval: vi.fn(async () => null),
-    setAutoLockMinutes: vi.fn(async () => {}),
-    ...overrides,
-  });
+  };
 
   it("SettingsView hides Remove limit and leaves input empty with placeholder when no limit is set, and pre-fills with Remove limit when active", async () => {
     const adapter = createMockPlatformAdapter({
@@ -122,7 +103,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
         { adapter },
         React.createElement(
           WalletTestProvider,
-          { value: makeWallet() },
+          { value: createWalletTestSlices(defaultWallet) },
           React.createElement(SettingsView),
         ),
       ),
@@ -162,7 +143,8 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
           React.createElement(
             WalletTestProvider,
             {
-              value: makeWallet({
+              value: createWalletTestSlices({
+                ...defaultWallet,
                 accountInfo: {
                   c_address: WALLET_C,
                   network: "testnet",
@@ -224,7 +206,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
         { adapter },
         React.createElement(
           WalletTestProvider,
-          { value: makeWallet() },
+          { value: createWalletTestSlices(defaultWallet) },
           React.createElement(AgentPairView),
         ),
       ),
@@ -274,7 +256,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
         { adapter },
         React.createElement(
           WalletTestProvider,
-          { value: makeWallet() },
+          { value: createWalletTestSlices(defaultWallet) },
           React.createElement(AgentSetupCard, {
             promptText: "Set up my AI Assistant with Turq",
             promptTestId: "agent-setup-overview-prompt",
@@ -315,7 +297,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
           { adapter },
           React.createElement(
             WalletTestProvider,
-            { value: makeWallet() },
+            { value: createWalletTestSlices(defaultWallet) },
             React.createElement(AgentsView),
           ),
         ),
@@ -369,7 +351,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
         { adapter },
         React.createElement(
           WalletTestProvider,
-          { value: makeWallet() },
+          { value: createWalletTestSlices(defaultWallet) },
           React.createElement(AuditView),
         ),
       ),

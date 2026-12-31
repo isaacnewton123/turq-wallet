@@ -18,8 +18,16 @@ import {
   setupFakeDom,
   type FakeDomEnv,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import {
+  createMockPlatformAdapter,
+  makeAccountInfo,
+  makeIdentity,
+} from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
@@ -54,55 +62,21 @@ function makeAdapter(overrides?: {
   });
 }
 
-function makeWallet(overrides?: WalletTestSlices): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: TEST_C_ADDRESS,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-      factory_contract_id: "CFACTORY_CURRENT",
-    },
-    factoryContractId: "CFACTORY_CURRENT",
-    onboardingCompletePending: false,
-    accountInfo: {
-      c_address: TEST_C_ADDRESS,
-      deployed: true,
-      is_frozen: false,
-      balances: [
-        {
-          asset: "XLM",
-          sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
-          amount_stroops: "1000000000",
-          display: "100.00 XLM",
-        },
-      ],
-      network: "testnet",
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-    },
-    activity: [],
-    announceNotice: vi.fn(),
-    refreshHealth: vi.fn(async () => null),
-    refreshWalletState: vi.fn(async () => {}),
-    fundFromFaucet: vi.fn(async () => {}),
-    deployCurrentAccount: vi.fn(async () => ({
-      c_address: TEST_C_ADDRESS,
-      factory_contract_id: "CFACTORY_CURRENT",
-      deployed: true,
-      tx_hash: null,
-      already_deployed: false,
-    })),
-    openReceiveModal: vi.fn(),
-    finishOnboarding: vi.fn(),
-    unlock: vi.fn(async () => {}),
-    wipeVault: vi.fn(async () => {}),
-    ...(overrides ?? {}),
-  };
-}
+const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
+  identity: makeIdentity(TEST_C_ADDRESS, { factory_contract_id: "CFACTORY_CURRENT" }),
+  factoryContractId: "CFACTORY_CURRENT",
+  accountInfo: makeAccountInfo({
+    c_address: TEST_C_ADDRESS,
+    balances: [
+      {
+        asset: "XLM",
+        sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "1000000000",
+        display: "100.00 XLM",
+      },
+    ],
+  }),
+};
 
 function renderHtml(
   node: React.ReactNode,
@@ -113,7 +87,11 @@ function renderHtml(
     React.createElement(
       PlatformAdapterProvider,
       { adapter: makeAdapter(adapterOverrides) },
-      React.createElement(WalletTestProvider, { value: makeWallet(walletOverrides) }, node),
+      React.createElement(
+        WalletTestProvider,
+        { value: createWalletTestSlices({ ...DEFAULT_WALLET_OVERRIDES, ...walletOverrides }) },
+        node,
+      ),
     ),
   );
 }
@@ -195,7 +173,8 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
           React.createElement(
             WalletTestProvider,
             {
-              value: makeWallet({
+              value: createWalletTestSlices({
+                ...DEFAULT_WALLET_OVERRIDES,
                 accountInfo: {
                   c_address: TEST_C_ADDRESS,
                   deployed: false,
@@ -412,7 +391,7 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
             { adapter },
             React.createElement(
               WalletTestProvider,
-              { value: makeWallet({ identity: null }) },
+              { value: createWalletTestSlices({ ...DEFAULT_WALLET_OVERRIDES, identity: null }) },
               React.createElement(OnboardingStudio),
             ),
           ),

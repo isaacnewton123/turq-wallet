@@ -7,42 +7,31 @@ import {
   usePlatformServices,
   type PlatformServicesContextValue,
 } from "@turq/wallet-ui";
-import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import { ExtensionPlatformProvider } from "@/components/extension-platform-provider";
 import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-context";
 
-function setupFakeDom() {
-  const location = { hash: "#/" };
-  const dom = installFakeDom({
-    windowOverrides: {
-      location,
-      history: {
-        pushState: (_s: unknown, _t: string, url: string) => {
-          location.hash = url;
-        },
-        replaceState: (_s: unknown, _t: string, url: string) => {
-          location.hash = url;
-        },
-      },
-    },
-  });
-  const root: Root = createRoot(dom.container as unknown as Element);
-  return {
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-      dom.cleanup();
-    },
-  };
-}
-
 describe("ExtensionPlatformProvider render isolation", () => {
-  let env: ReturnType<typeof setupFakeDom>;
+  let env: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    env = setupFakeDom();
+    const location = { hash: "#/" };
+    env = createFakeDomMount(
+      { createRoot, act },
+      {
+        windowOverrides: {
+          location,
+          history: {
+            pushState: (_s: unknown, _t: string, url: string) => {
+              location.hash = url;
+            },
+            replaceState: (_s: unknown, _t: string, url: string) => {
+              location.hash = url;
+            },
+          },
+        },
+      },
+    );
   });
 
   afterEach(async () => {

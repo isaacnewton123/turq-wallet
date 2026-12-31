@@ -21,12 +21,17 @@ import {
   FakeEvent,
   findElement,
   findElements,
+  setInputValue,
   setupFakeDom,
   type FakeDomEnv,
   type FakeElement,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const baseCss = readFileSync(resolve(currentDir, "../../styles/base.css"), "utf8");
@@ -58,51 +63,19 @@ function makeAdapter(overrides?: {
   });
 }
 
-function makeWalletContext(overrides?: WalletTestSlices): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    accountInfo: {
-      c_address: WALLET_C,
-      deployed: true,
-      is_frozen: false,
-      balances: [
-        {
-          asset: "XLM",
-          sac_address: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-          amount_stroops: "1000000000",
-          display: "100.00",
-        },
-      ],
-      network: "testnet",
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-    },
-    approvals: [],
-    pendingCount: 0,
-    activity: [],
-    announceNotice: vi.fn(),
-    refreshHealth: vi.fn(async () => null),
-    refreshWalletState: vi.fn(async () => {}),
-    ...overrides,
-  };
-}
-
-function setInputValue(input: FakeElement, value: string): void {
-  input.value = value;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-  )[reactPropsKey!]?.onChange;
-  onChange?.({ target: { value } });
-}
+const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
+  accountInfo: makeAccountInfo({
+    c_address: WALLET_C,
+    balances: [
+      {
+        asset: "XLM",
+        sac_address: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        amount_stroops: "1000000000",
+        display: "100.00",
+      },
+    ],
+  }),
+};
 
 describe("Semantic HTML and control regression checks", () => {
   let dom: FakeDomEnv;
@@ -177,7 +150,7 @@ describe("Semantic HTML and control regression checks", () => {
         listTokens: vi.fn(async () => [token]),
       },
     });
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     mount(
       React.createElement(
@@ -204,7 +177,7 @@ describe("Semantic HTML and control regression checks", () => {
 
   it("wraps the classic Stellar account lookup form in a named <search> landmark in AuditView", () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
@@ -226,7 +199,11 @@ describe("Semantic HTML and control regression checks", () => {
         generateMnemonic: vi.fn(async () => words.join(" ")),
       },
     });
-    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      status: "no_vault",
+      identity: null,
+    });
 
     mount(
       React.createElement(
@@ -283,7 +260,7 @@ describe("Semantic HTML and control regression checks", () => {
 
   it("applies NON_PROSE_INPUT_PROPS to #transfer-amount in SendSignView", async () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     mount(
       React.createElement(
@@ -316,7 +293,7 @@ describe("Semantic HTML and control regression checks", () => {
 
   it('omits role="status" from the static Testnet pill in PortfolioView', () => {
     const adapter = makeAdapter();
-    const wallet = makeWalletContext();
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>

@@ -9,10 +9,81 @@ import {
   type WalletDataContextValue,
   type WalletUiContextValue,
 } from "../context/wallet-context";
+import {
+  MOCK_C_ADDRESS,
+  MOCK_FACTORY_ID,
+  MOCK_RELAYER_ADDRESS,
+  makeAccountInfo,
+  makeIdentity,
+} from "./platform-adapter";
 
 export type WalletTestSlices = Partial<
   WalletAuthContextValue & WalletDataContextValue & WalletUiContextValue & WalletActionsContextValue
 >;
+
+/**
+ * Returns standard unlocked wallet context slice defaults merged with caller
+ * overrides. All action callbacks are plain functions (no `vitest` import);
+ * pass `vi.fn(...)` overrides where call assertions are needed.
+ */
+export function createWalletTestSlices(overrides?: WalletTestSlices): WalletTestSlices {
+  return {
+    surface: "web",
+    isCompact: false,
+    status: "unlocked",
+    identity: makeIdentity(),
+    autoLockMinutes: 15,
+    wasmVersion: "0.1.0",
+    health: null,
+    endpoints: null,
+    factoryContractId: MOCK_FACTORY_ID,
+    pulseContractId: null,
+    relayerGAddress: MOCK_RELAYER_ADDRESS,
+    onboardingCompletePending: false,
+    accountInfo: makeAccountInfo(),
+    approvals: [],
+    pendingCount: 0,
+    activity: [],
+    modalTarget: null,
+    freezeModalOpen: false,
+    receiveModalOpen: false,
+    tourOpen: false,
+    announceNotice: () => {},
+    refreshHealth: async () => null,
+    refreshWalletState: async () => {},
+    refreshEndpoints: async () => null,
+    unlock: async () => {},
+    lock: async () => {},
+    wipeVault: async () => {},
+    setAutoLockMinutes: async () => {},
+    createOrRestoreAndDeploy: async () => ({
+      c_address: MOCK_C_ADDRESS,
+      factory_contract_id: MOCK_FACTORY_ID,
+      deployed: true,
+      tx_hash: null,
+      already_deployed: false,
+    }),
+    finishOnboarding: () => {},
+    startTour: () => {},
+    closeTour: () => {},
+    openReceiveModal: () => {},
+    closeReceiveModal: () => {},
+    fundFromFaucet: async () => {},
+    deployCurrentAccount: async () => ({
+      c_address: MOCK_C_ADDRESS,
+      factory_contract_id: MOCK_FACTORY_ID,
+      deployed: true,
+      tx_hash: null,
+      already_deployed: false,
+    }),
+    requestTxApproval: async () => null,
+    closeApprovalModal: () => {},
+    completeUserApproval: async () => {},
+    openFreezeModal: () => {},
+    closeFreezeModal: () => {},
+    ...overrides,
+  };
+}
 
 export interface WalletTestProviderProps {
   value?: WalletTestSlices;

@@ -12,7 +12,7 @@ import {
   type PlatformServicesContextValue,
   type WalletActionsContextValue,
 } from "@turq/wallet-ui";
-import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import {
   createRenderIsolationHarness,
   makeAccountInfo,
@@ -87,38 +87,21 @@ vi.mock("@/lib/api-client", () => ({
 
 import { WebPlatformProvider } from "@/components/web-platform-provider";
 
-interface TestDomEnv {
-  root: Root;
-  cleanup: () => Promise<void>;
-}
-
-function setupFakeDom(): TestDomEnv {
-  const dom = installFakeDom({
-    windowOverrides: {
-      location: { origin: "http://localhost:3000" },
-    },
-  });
-  const root = createRoot(dom.container as unknown as Element);
-
-  return {
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-      dom.cleanup();
-    },
-  };
-}
-
 describe("WebPlatformProvider and TurqConnectView render isolation", () => {
-  let env: TestDomEnv;
+  let env: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
     mockPathname = "/";
     mockSearchParams = new URLSearchParams();
     mockParams = {};
-    env = setupFakeDom();
+    env = createFakeDomMount(
+      { createRoot, act },
+      {
+        windowOverrides: {
+          location: { origin: "http://localhost:3000" },
+        },
+      },
+    );
   });
 
   afterEach(async () => {

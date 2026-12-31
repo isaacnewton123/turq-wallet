@@ -13,7 +13,7 @@ import {
   type ApprovalItemResponse,
   type PlatformAdapter,
 } from "@turq/wallet-ui";
-import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "@turq/wallet-ui/testing/mount-harness";
 import { createMockPlatformAdapter as createBaseMockPlatformAdapter } from "@turq/wallet-ui/testing/platform-adapter";
 import {
   WalletTestProvider,
@@ -28,25 +28,6 @@ vi.mock("@/lib/extension-bridge", () => ({
   getPendingDappRequest: (reqId: string) => mockGetPendingDappRequest(reqId),
   resolvePendingDappRequest: vi.fn(),
 }));
-
-function setupFakeDom(options?: { search?: string }) {
-  const dom = installFakeDom({
-    windowOverrides: {
-      location: { search: options?.search ?? "" },
-    },
-  });
-  const root: Root = createRoot(dom.container as unknown as Element);
-  return {
-    container: dom.container,
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-      dom.cleanup();
-    },
-  };
-}
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -138,10 +119,13 @@ function createMockWallet(overrides?: WalletTestSlices): WalletTestSlices {
 }
 
 describe("StatusMessage", () => {
-  let env: ReturnType<typeof setupFakeDom>;
+  let env: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    env = setupFakeDom();
+    env = createFakeDomMount(
+      { createRoot, act },
+      { windowOverrides: { location: { search: "" } } },
+    );
   });
 
   afterEach(async () => {
@@ -631,7 +615,10 @@ describe("StatusMessage", () => {
 
   it("keeps the StatusMessage live region persistently mounted across effectiveLoading transitions in ConfirmDappView", async () => {
     await env.cleanup();
-    env = setupFakeDom({ search: "?reqId=req-1" });
+    env = createFakeDomMount(
+      { createRoot, act },
+      { windowOverrides: { location: { search: "?reqId=req-1" } } },
+    );
 
     let resolvePendingRequest!: (value: PendingDappApproval | null) => void;
     mockGetPendingDappRequest.mockReset();
