@@ -25,7 +25,6 @@ import {
 } from "./review-card";
 import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
-import { ThemeToggle } from "./theme-toggle";
 
 interface FullReviewScaffoldProps {
   headerLabel: string;
@@ -36,7 +35,6 @@ interface FullReviewScaffoldProps {
   onBack?: () => void;
   backLabel?: string;
   backDisabled?: boolean;
-  showThemeToggle?: boolean;
   compact?: boolean;
   footer?: ReactNode;
   testId?: string;
@@ -53,7 +51,6 @@ export function FullReviewScaffold({
   onBack,
   backLabel = "Back",
   backDisabled = false,
-  showThemeToggle = false,
   compact,
   footer,
   testId = "full-approval-screen",
@@ -151,7 +148,6 @@ export function FullReviewScaffold({
                 {services.stroops.truncateStrKey(accountAddress, 4, 4)}
               </span>
             )}
-            {showThemeToggle && <ThemeToggle />}
           </div>
         </div>
       </header>

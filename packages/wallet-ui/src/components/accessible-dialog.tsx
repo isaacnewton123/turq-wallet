@@ -15,7 +15,6 @@ export interface AccessibleDialogProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusKey?: string | number;
   className?: string;
-  backdropClassName?: string;
   testId?: string;
 }
 
