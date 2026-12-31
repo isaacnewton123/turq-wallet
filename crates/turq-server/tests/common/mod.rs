@@ -74,8 +74,12 @@ pub struct MockLedgerState {
     pub next_nonce: i64,
     pub finality_delay: Duration,
     pub send_tx_timestamps: Vec<tokio::time::Instant>,
+    pub send_tx_rpc_calls: usize,
     pub get_ledger_entries_calls: usize,
     pub inject_bad_seq_once: Option<i64>,
+    pub try_again_later_first_tx_remaining: usize,
+    pub try_again_later_target_op_xdr: Option<String>,
+    pub try_again_later_started: Option<Arc<Notify>>,
     pub classic_accounts: HashMap<String, MockClassicAccount>,
     pub uploaded_wasms: HashSet<[u8; 32]>,
     pub deployed_contracts: HashSet<String>,
@@ -122,8 +126,12 @@ impl Default for MockLedgerState {
             next_nonce: 100,
             finality_delay: Duration::ZERO,
             send_tx_timestamps: Vec::new(),
+            send_tx_rpc_calls: 0,
             get_ledger_entries_calls: 0,
             inject_bad_seq_once: None,
+            try_again_later_first_tx_remaining: 0,
+            try_again_later_target_op_xdr: None,
+            try_again_later_started: None,
             classic_accounts: HashMap::new(),
             uploaded_wasms: HashSet::new(),
             deployed_contracts: deployed,
@@ -205,6 +213,21 @@ impl MockStellarControl {
 
     pub async fn inject_bad_seq_with_drift(&self, seq_drift: i64) {
         self.ledger.lock().await.inject_bad_seq_once = Some(seq_drift);
+    }
+
+    pub async fn inject_try_again_later_for_first_tx(
+        &self,
+        count: usize,
+        started: Option<Arc<Notify>>,
+    ) {
+        let mut guard = self.ledger.lock().await;
+        guard.try_again_later_first_tx_remaining = count;
+        guard.try_again_later_target_op_xdr = None;
+        guard.try_again_later_started = started;
+    }
+
+    pub async fn send_tx_rpc_calls(&self) -> usize {
+        self.ledger.lock().await.send_tx_rpc_calls
     }
 
     pub async fn clear_send_tx_timestamps(&self) {
@@ -913,6 +936,7 @@ async fn handle_send_tx(
         .map_err(|e| (-32602, format!("invalid TransactionEnvelope: {e}")))?;
 
     let mut state = ledger.lock().await;
+    state.send_tx_rpc_calls += 1;
     let tx_hash_bytes = env
         .hash(state.network_id)
         .map_err(|e| (-32603, e.to_string()))?;
@@ -926,6 +950,34 @@ async fn handle_send_tx(
     let Some(acct) = state.classic_accounts.get(&source_g).cloned() else {
         return Ok(json!({ "status": "ERROR", "errorResultXdr": "tx_no_account" }));
     };
+
+    if state.try_again_later_first_tx_remaining > 0 {
+        let op_key = v1
+            .tx
+            .operations
+            .to_xdr_base64(Limits::none())
+            .map_err(|e| (-32603, e.to_string()))?;
+        let is_target = match state.try_again_later_target_op_xdr.as_deref() {
+            Some(target) => target == op_key,
+            None => {
+                state.try_again_later_target_op_xdr = Some(op_key);
+                true
+            }
+        };
+        if is_target {
+            state.try_again_later_first_tx_remaining -= 1;
+            let started = state.try_again_later_started.clone();
+            let latest_ledger = state.ledger_seq;
+            drop(state);
+            if let Some(notify) = started {
+                notify.notify_waiters();
+            }
+            return Ok(json!({
+                "status": "TRY_AGAIN_LATER",
+                "latestLedger": latest_ledger
+            }));
+        }
+    }
 
     if let Some(drift) = state.inject_bad_seq_once.take() {
         if let Some(a) = state.classic_accounts.get_mut(&source_g) {

@@ -520,32 +520,23 @@ impl StellarRpcClient {
         .await
     }
 
-    /// Submits a signed `TransactionEnvelope` XDR with bounded retries on `TRY_AGAIN_LATER`.
+    /// Submits a signed `TransactionEnvelope` XDR with a single `sendTransaction` JSON-RPC attempt.
+    ///
+    /// Callers are responsible for handling `TRY_AGAIN_LATER` backoff and retries outside any
+    /// shared submission lock.
     pub async fn send_transaction(&self, tx_xdr: &str) -> Result<SendTransactionResult, AppError> {
         #[derive(Serialize)]
         struct Params<'a> {
             transaction: &'a str,
         }
 
-        for attempt in 0..4u8 {
-            let res: SendTransactionResult = self
-                .call_rpc(
-                    "sendTransaction",
-                    Params {
-                        transaction: tx_xdr,
-                    },
-                )
-                .await?;
-            if res.status == "TRY_AGAIN_LATER" && attempt < 3 {
-                tokio::time::sleep(Duration::from_millis(400 * u64::from(attempt + 1))).await;
-                continue;
-            }
-            return Ok(res);
-        }
-
-        Err(AppError::UpstreamRpc(
-            "Soroban RPC sendTransaction remained TRY_AGAIN_LATER".to_owned(),
-        ))
+        self.call_rpc(
+            "sendTransaction",
+            Params {
+                transaction: tx_xdr,
+            },
+        )
+        .await
     }
 
     /// Queries a single transaction status (`getTransaction`) without polling.
