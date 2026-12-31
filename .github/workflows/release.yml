@@ -37,12 +37,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate semver version, tag parity, and main ancestry
+      - name: Validate semver version, tag parity, main ancestry, and release immutability
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
           TAG_NAME: ${{ github.ref_name }}
           DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           PKG_VERSION="$(jq -r '.version' apps/extension/package.json)"
@@ -61,7 +63,7 @@ jobs:
               echo "ERROR: workflow_dispatch only supports dry_run=true; push a semver tag (vX.Y.Z) to publish a release" >&2
               exit 1
             fi
-            echo "Dry-run mode: using apps/extension/package.json version $PKG_VERSION (skipping origin/main ancestry check)"
+            echo "Dry-run mode: using apps/extension/package.json version $PKG_VERSION (skipping origin/main ancestry and existing-release checks)"
           else
             if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "ERROR: Tag '$TAG_NAME' does not match required semver pattern vX.Y.Z" >&2
@@ -84,6 +86,13 @@ jobs:
             fi
 
             echo "Verified tagged commit $HEAD_SHA is an ancestor of origin/main"
+
+            if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+              echo "ERROR: GitHub Release $TAG_NAME already exists; published releases are immutable. Cut a new patch tag (vX.Y.Z) instead of reusing $TAG_NAME." >&2
+              exit 1
+            fi
+
+            echo "Verified no GitHub Release exists yet for $TAG_NAME"
           fi
 
           printf 'version=%s\n' "$PKG_VERSION" >> "$GITHUB_OUTPUT"
@@ -332,6 +341,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: release
     permissions:
       contents: write
       id-token: write
@@ -349,6 +359,19 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS.txt
 
+      - name: Ensure GitHub Release does not already exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "ERROR: GitHub Release $TAG_NAME already exists; published releases are immutable. Cut a new patch tag (vX.Y.Z) instead of re-publishing $TAG_NAME." >&2
+            exit 1
+          fi
+          echo "Verified no GitHub Release exists yet for $TAG_NAME"
+
       - name: Generate SLSA build provenance attestations
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -363,17 +386,9 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            echo "Release $TAG_NAME already exists; uploading assets with --clobber"
-            gh release upload "$TAG_NAME" \
-              release-assets/*.zip \
-              release-assets/SHA256SUMS.txt \
-              --clobber
-          else
-            gh release create "$TAG_NAME" \
-              release-assets/*.zip \
-              release-assets/SHA256SUMS.txt \
-              --title "Turq Wallet ${TAG_NAME}" \
-              --generate-notes \
-              --verify-tag
-          fi
+          gh release create "$TAG_NAME" \
+            release-assets/*.zip \
+            release-assets/SHA256SUMS.txt \
+            --title "Turq Wallet ${TAG_NAME}" \
+            --generate-notes \
+            --verify-tag
