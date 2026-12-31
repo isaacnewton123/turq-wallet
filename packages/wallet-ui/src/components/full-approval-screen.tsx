@@ -25,6 +25,7 @@ import {
   summarizeSorobanTransaction,
 } from "./soroban-auth-review";
 import { TechDetailsList, TechDetailsRow } from "./tech-details";
+import { TestnetBadge } from "./testnet-badge";
 
 interface FullReviewScaffoldProps {
   headerLabel: string;
@@ -134,9 +135,8 @@ export function FullReviewScaffold({
 
           <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
             {!effectiveCompact && (
-              <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-caption font-medium text-muted @sm/wallet:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                Testnet
+              <span className="hidden @sm/wallet:inline-flex">
+                <TestnetBadge data-testid="approval-testnet-badge" className="py-1" />
               </span>
             )}
             {accountAddress && (

@@ -16,7 +16,7 @@ export const SEGMENTED_ITEM_ACTIVE_CLASS =
   "turq-segment-active border-tab-active-border bg-tab-active text-ink";
 export const SEGMENTED_ITEM_INACTIVE_CLASS = "border-transparent text-muted hover:text-ink";
 export const SEGMENTED_RADIO_ITEM_CLASS =
-  "cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary";
+  "cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
 
 function joinClasses(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");

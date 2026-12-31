@@ -321,6 +321,38 @@ export async function simulateRawRpc(
   return decoded.result;
 }
 
+export async function simulateContractRead(params: {
+  rpcUrl: string;
+  sourceGAddress: string;
+  contractId: string;
+  method: string;
+  args: xdr.ScVal[];
+  networkPassphrase?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<unknown> {
+  const txXdr = buildUnsignedInvokeXdr({
+    sourceGAddress: params.sourceGAddress,
+    contractId: params.contractId,
+    method: params.method,
+    args: params.args,
+    networkPassphrase: params.networkPassphrase,
+  });
+  const sim = await simulateRawRpc(params.rpcUrl, txXdr, undefined, {
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+  });
+  const retvalXdr = sim.results?.[0]?.xdr;
+  if (!retvalXdr) {
+    return null;
+  }
+  const val = xdr.ScVal.fromXDR(retvalXdr, "base64");
+  if (val.type === "scvVoid") {
+    return null;
+  }
+  return scValToNative(val);
+}
+
 export function applySimulationToEnvelope(
   txXdrB64: string,
   sim: NonNullable<RawJsonRpcSimResponse["result"]>,

@@ -10,13 +10,13 @@ const EXPECTED_ROUTE_TITLES: Record<string, string> = {
   "/send": "Send | Turq Wallet",
   "/explore": "Explore | Turq Wallet",
   "/agents": "AI Assistants | Turq Wallet",
-  "/audit": "Upgrade Audit | Turq Wallet",
+  "/audit": "Safety Check & Upgrade | Turq Wallet",
   "/settings": "Settings | Turq Wallet",
   "/connect": "Connect App | Turq Wallet",
   "/sign": "Sign Request | Turq Wallet",
   "/approve/[approvalId]": "Approve Request | Turq Wallet",
   "/pair/[pairingId]": "Pair Assistant | Turq Wallet",
-  "/agent-setup": "Agent Setup | Turq Wallet",
+  "/agent-setup": "Assistant Setup | Turq Wallet",
 };
 
 function findPageFiles(dir: string): string[] {
