@@ -92,6 +92,11 @@ export interface AssetFlags {
   auth_immutable: boolean;
 }
 
+export interface BlockingReasonDetail {
+  code: string;
+  message: string;
+}
+
 export interface AssetAuditEntry {
   code: string;
   issuer: string;
@@ -102,6 +107,7 @@ export interface AssetAuditEntry {
   flags: AssetFlags;
   trustline_authorized: boolean;
   blocking_reasons: string[];
+  blocking_reason_details?: BlockingReasonDetail[];
 }
 
 export interface ClassicAuditReport {
@@ -118,6 +124,7 @@ export interface ClassicAuditReport {
   xlm_migratable_stroops: string;
   assets: AssetAuditEntry[];
   recommended_action: string;
+  recommended_action_plain?: string;
 }
 
 export interface DappArgSpec {
