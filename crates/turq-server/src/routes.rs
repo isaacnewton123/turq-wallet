@@ -33,7 +33,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     auth::{
-        decode_user_ml_dsa_pk_hex, resolve_active_wallet_pk, sync_deployed_wallet_pk,
+        decode_user_ml_dsa_pk_hex, resolve_active_wallet_pk, sync_deployed_wallet_pk_from_onchain,
         verify_admin_request, verify_admin_request_with_pk, HEADER_ADDRESS, HEADER_NONCE,
         HEADER_SIGNATURE, HEADER_TIMESTAMP,
     },
@@ -336,19 +336,22 @@ async fn deploy_account_handler(
     Json(req): Json<DeployAccountRequest>,
 ) -> Result<Json<DeployAccountResponse>, AppError> {
     let pk_arr = decode_user_ml_dsa_pk_hex(&req.ml_dsa_public_key_hex)?;
-    let (c_address, factory_id, already_deployed) = state
-        .relayer
-        .check_account_deployed_or_resolve(&pk_arr)
-        .await?;
+    let preflight = state.relayer.preflight_deploy_account(&pk_arr).await?;
 
-    if already_deployed {
-        sync_deployed_wallet_pk(&state.db, &state.rpc, &c_address).await?;
+    if let Some(prefetched) = preflight.already_deployed {
+        sync_deployed_wallet_pk_from_onchain(
+            &state.db,
+            &preflight.c_address,
+            &prefetched.owner_pk,
+            prefetched.pk_sync_generation,
+        )
+        .await?;
         return Ok(Json(DeployAccountResponse {
-            c_address,
+            c_address: preflight.c_address,
             deployed: true,
             already_deployed: true,
             tx_hash: None,
-            factory_contract_id: factory_id,
+            factory_contract_id: preflight.factory_contract_id,
         }));
     }
 
@@ -356,7 +359,7 @@ async fn deploy_account_handler(
     state.rate_limiter.check_deploy(ip)?;
     let outcome = state
         .relayer
-        .deploy_resolved_account(&pk_arr, c_address, factory_id)
+        .deploy_resolved_account(&pk_arr, preflight.c_address, preflight.factory_contract_id)
         .await?;
     if let Some(ref tx_hash) = outcome.tx_hash {
         let meta = serde_json::json!({

@@ -12,10 +12,10 @@ use std::{
 use ed25519_dalek::{Signer, SigningKey};
 use stellar_xdr::{
     ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
-    HashIdPreimageContractId, Limits, Memo, OperationBody, Preconditions, ReadXdr, ScBytes, ScVal,
-    SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
-    TransactionEnvelope, TransactionExt, TransactionResult, TransactionResultResult,
-    TransactionV1Envelope, Uint256, WriteXdr,
+    HashIdPreimageContractId, LedgerEntryData, Limits, Memo, OperationBody, Preconditions, ReadXdr,
+    ScBytes, ScVal, SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry,
+    SorobanTransactionData, TransactionEnvelope, TransactionExt, TransactionResult,
+    TransactionResultResult, TransactionV1Envelope, Uint256, WriteXdr,
 };
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use turq_crypto::{derive_smart_account_address, ML_DSA_65_PK_LEN};
@@ -26,7 +26,7 @@ use crate::{
     config::ServerConfig,
     db::TurqDb,
     error::AppError,
-    stellar_rpc::StellarRpcClient,
+    stellar_rpc::{extract_owner_pk_from_ledger_entry, StellarRpcClient},
     tx_builder::{
         build_create_contract_envelope_b64, build_create_contract_v2_envelope_b64,
         build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, contract_strkey,
@@ -44,6 +44,28 @@ pub struct SponsoredTxReceipt {
     pub ledger: u32,
     /// Total fee stamped on the submitted transaction in stroops.
     pub fee_stroops: u32,
+}
+
+/// Pre-fetched authoritative on-chain `OwnerPk` and pre-RPC generation snapshot for an
+/// already-deployed `TurqAccount`.
+#[derive(Debug, Clone)]
+pub struct PrefetchedAccountOwnerPk {
+    /// Live on-chain 1,952-byte ML-DSA-65 `DataKey::OwnerPk`.
+    pub owner_pk: [u8; ML_DSA_65_PK_LEN],
+    /// `TurqDb::pk_sync_generation` captured before issuing the Soroban RPC query.
+    pub pk_sync_generation: u64,
+}
+
+/// Result of batched deploy preflight checks for a deterministic `TurqAccount`.
+#[derive(Debug, Clone)]
+pub struct DeployAccountPreflight {
+    /// Deterministic `C...` Smart Account StrKey.
+    pub c_address: String,
+    /// Resolved `TurqFactory` contract ID used to derive/deploy `c_address`.
+    pub factory_contract_id: String,
+    /// Populated when `c_address` already exists on-chain, containing its validated on-chain
+    /// `OwnerPk` and pre-RPC `pk_sync_generation` guard.
+    pub already_deployed: Option<PrefetchedAccountOwnerPk>,
 }
 
 /// Deployment result for a deterministic `TurqAccount`.
@@ -456,17 +478,142 @@ impl Relayer {
             .await
     }
 
+    /// Performs batched deploy preflight checks (verifying `TurqFactory`, any required unpinned
+    /// `TurqPulse`, and `c_address` in a single `getLedgerEntries` RPC call in steady state),
+    /// falling back to locked `ensure_contracts_bootstrapped` only when bootstrap metadata is
+    /// missing or stale on-chain.
+    ///
+    /// When `c_address` is already deployed, its authoritative 1,952-byte `DataKey::OwnerPk` is
+    /// decoded directly from the same batched response (failing closed on missing, malformed, or
+    /// all-zero keys) alongside the pre-RPC `pk_sync_generation` guard.
+    pub async fn preflight_deploy_account(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    ) -> Result<DeployAccountPreflight, AppError> {
+        enum PulsePreflight {
+            Pinned,
+            Unpinned(String),
+            NotRequired,
+            NeedsBootstrap,
+        }
+
+        let pulse_wasm_exists = self
+            .config
+            .wasm_artifacts_dir
+            .join("turq_pulse.wasm")
+            .exists();
+
+        let factory_candidate = if let Some(pinned_factory) = &self.config.factory_contract_id {
+            Some((pinned_factory.clone(), true))
+        } else {
+            self.db
+                .get_meta("factory_contract_id")
+                .await?
+                .map(|fid| (fid, false))
+        };
+
+        let pulse_preflight = if self.config.pulse_contract_id.is_some() {
+            PulsePreflight::Pinned
+        } else {
+            match self.db.get_meta("pulse_contract_id").await? {
+                Some(pid) => PulsePreflight::Unpinned(pid),
+                None if !pulse_wasm_exists => PulsePreflight::NotRequired,
+                None => PulsePreflight::NeedsBootstrap,
+            }
+        };
+
+        if let (Some((factory_id, factory_is_pinned)), false) = (
+            factory_candidate,
+            matches!(pulse_preflight, PulsePreflight::NeedsBootstrap),
+        ) {
+            let c_address =
+                derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                    .map_err(|e| {
+                        AppError::invalid_input(format!("failed to derive c_address: {e}"))
+                    })?;
+            let pk_sync_generation = self.db.pk_sync_generation(&c_address);
+
+            let mut keys = Vec::with_capacity(3);
+            keys.push(factory_id.as_str());
+            if let PulsePreflight::Unpinned(ref pid) = pulse_preflight {
+                keys.push(pid.as_str());
+            }
+            keys.push(c_address.as_str());
+
+            let entries = self.rpc.get_contract_instance_entries(&keys).await?;
+
+            if !entries.contains_key(&factory_id) {
+                if factory_is_pinned {
+                    return Err(AppError::UpstreamRpc(format!(
+                        "configured TURQ_FACTORY_CONTRACT_ID ({factory_id}) is not deployed on the target Stellar RPC"
+                    )));
+                }
+            } else {
+                let pulse_ok = match &pulse_preflight {
+                    PulsePreflight::Unpinned(pid) => entries.contains_key(pid),
+                    PulsePreflight::Pinned | PulsePreflight::NotRequired => true,
+                    PulsePreflight::NeedsBootstrap => false,
+                };
+
+                if pulse_ok {
+                    let already_deployed = match entries.get(&c_address) {
+                        Some(item) => {
+                            let data = LedgerEntryData::from_xdr_base64(&item.xdr, Limits::none())
+                                .map_err(|e| {
+                                    AppError::UpstreamRpc(format!(
+                                        "invalid ContractDataEntry XDR: {e}"
+                                    ))
+                                })?;
+                            let owner_pk = extract_owner_pk_from_ledger_entry(&data)?;
+                            Some(PrefetchedAccountOwnerPk {
+                                owner_pk,
+                                pk_sync_generation,
+                            })
+                        }
+                        None => None,
+                    };
+
+                    return Ok(DeployAccountPreflight {
+                        c_address,
+                        factory_contract_id: factory_id,
+                        already_deployed,
+                    });
+                }
+            }
+        }
+
+        let (factory_id, _) = self.ensure_contracts_bootstrapped().await?;
+        let c_address =
+            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
+        let pk_sync_generation = self.db.pk_sync_generation(&c_address);
+        let already_deployed = self
+            .rpc
+            .get_account_owner_pk(&c_address)
+            .await?
+            .map(|owner_pk| PrefetchedAccountOwnerPk {
+                owner_pk,
+                pk_sync_generation,
+            });
+
+        Ok(DeployAccountPreflight {
+            c_address,
+            factory_contract_id: factory_id,
+            already_deployed,
+        })
+    }
+
     /// Checks whether a deterministic `TurqAccount` already exists on-chain without touching rate limits.
     pub async fn check_account_deployed_or_resolve(
         &self,
         ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
     ) -> Result<(String, String, bool), AppError> {
-        let (factory_id, _) = self.ensure_contracts_bootstrapped().await?;
-        let c_address =
-            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
-                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
-        let deployed = self.rpc.is_contract_deployed(&c_address).await?;
-        Ok((c_address, factory_id, deployed))
+        let preflight = self.preflight_deploy_account(ml_dsa_pk).await?;
+        Ok((
+            preflight.c_address,
+            preflight.factory_contract_id,
+            preflight.already_deployed.is_some(),
+        ))
     }
 
     /// Deploys a deterministic `TurqAccount` via `TurqFactory::deploy_account` and registers it in SQLite.
@@ -480,22 +627,31 @@ impl Relayer {
             ));
         }
 
-        let (c_address, factory_id, already_deployed) =
-            self.check_account_deployed_or_resolve(ml_dsa_pk).await?;
+        let preflight = self.preflight_deploy_account(ml_dsa_pk).await?;
 
-        if already_deployed {
-            crate::auth::sync_deployed_wallet_pk(&self.db, &self.rpc, &c_address).await?;
+        if let Some(prefetched) = preflight.already_deployed {
+            crate::auth::sync_deployed_wallet_pk_from_onchain(
+                &self.db,
+                &preflight.c_address,
+                &prefetched.owner_pk,
+                prefetched.pk_sync_generation,
+            )
+            .await?;
             return Ok(DeployAccountOutcome {
-                c_address,
+                c_address: preflight.c_address,
                 deployed: true,
                 already_deployed: true,
                 tx_hash: None,
-                factory_contract_id: factory_id,
+                factory_contract_id: preflight.factory_contract_id,
             });
         }
 
-        self.deploy_resolved_account(ml_dsa_pk, c_address, factory_id)
-            .await
+        self.deploy_resolved_account(
+            ml_dsa_pk,
+            preflight.c_address,
+            preflight.factory_contract_id,
+        )
+        .await
     }
 
     /// Deploys an already-resolved absent `TurqAccount` without repeating the RPC existence check.
