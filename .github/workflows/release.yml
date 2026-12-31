@@ -120,7 +120,7 @@ jobs:
     needs: validate-tag
     uses: ./.github/workflows/reusable-rust-build.yml
     with:
-      rust-cache-shared-key: rust-workspace
+      rust-cache-shared-key: rust-build-artifacts
 
   dependency-audit:
     name: Dependency Security Audit
