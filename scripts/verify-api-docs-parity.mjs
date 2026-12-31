@@ -28,6 +28,11 @@
  *     (`crates/turq-server/src/mcp.rs`) parity across `.env.example`, `docs/mcp-protocol.md`,
  *     `mintlify/api-reference.mdx`, `mintlify/mcp-tools-reference.mdx`, and
  *     `mintlify/agent-mcp-setup.mdx`.
+ * 15. `TURQ_PUBLIC_RPC_*` and `TURQ_HEALTH_CACHE_TTL_SECS` env defaults
+ *     (`crates/turq-server/src/config.rs`), `"429"` (`#/components/responses/TooManyRequests`) on
+ *     all six public RPC-proxying OpenAPI operations, and preflight/cache/test parity across
+ *     `.env.example`, `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`,
+ *     `docs/architecture.md`, `docs/security-and-testing.md`, and `README.md`.
  *
  * Usage:
  *   node scripts/verify-api-docs-parity.mjs [--openapi <path>] [--api-reference <path>]
@@ -41,6 +46,9 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const DEFAULT_OPENAPI_REL = "mintlify/openapi.yaml";
 const DEFAULT_API_REF_REL = "mintlify/api-reference.mdx";
+const ARCHITECTURE_DOC_REL = "docs/architecture.md";
+const SECURITY_TESTING_DOC_REL = "docs/security-and-testing.md";
+const README_DOC_REL = "README.md";
 const ENV_EXAMPLE_REL = ".env.example";
 const EXTENSION_PACKAGE_JSON_REL = "apps/extension/package.json";
 const SKILL_MD_REL = "mintlify/skill.md";
@@ -56,10 +64,25 @@ const MCP_HARDENING_DOC_PATHS = [
   "mintlify/mcp-tools-reference.mdx",
   "mintlify/agent-mcp-setup.mdx",
 ];
+const PUBLIC_RPC_OPERATIONS = [
+  { path: "/api/v1/health", method: "get", operationId: "getHealth" },
+  { path: "/api/v1/accounts/deploy", method: "post", operationId: "deployAccount" },
+  { path: "/api/v1/accounts/{c_address}/fund", method: "post", operationId: "fundAccount" },
+  { path: "/api/v1/accounts/{c_address}", method: "get", operationId: "getAccount" },
+  {
+    path: "/api/v1/accounts/{c_address}/activity",
+    method: "get",
+    operationId: "getAccountActivity",
+  },
+  { path: "/api/v1/audit/{g_address}", method: "get", operationId: "auditAccount" },
+];
 export const API_DOCS_PARITY_PATHS = Object.freeze([
   ENV_EXAMPLE_REL,
   DEFAULT_OPENAPI_REL,
   DEFAULT_API_REF_REL,
+  ARCHITECTURE_DOC_REL,
+  SECURITY_TESTING_DOC_REL,
+  README_DOC_REL,
   ...MCP_SEP41_DOC_PATHS,
   EXTENSION_PACKAGE_JSON_REL,
   SKILL_MD_REL,
@@ -1195,6 +1218,225 @@ function verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors) {
   };
 }
 
+function extractPublicRpcConfigDefaults(configRs, errors) {
+  const defaultImplMatch = configRs.match(
+    /impl\s+Default\s+for\s+ServerConfig\s*\{[\s\S]*?Self\s*\{([\s\S]*?)\n\s{8}\}/m,
+  );
+  if (!defaultImplMatch) {
+    errors.push(
+      "[config.rs] Could not locate impl Default for ServerConfig in crates/turq-server/src/config.rs.",
+    );
+    return null;
+  }
+  const defaultBody = defaultImplMatch[1];
+
+  const envBindings = [];
+  const envParseRe =
+    /(\w+)\s*:\s*env_parse\(\s*"(TURQ_PUBLIC_RPC_[A-Z0-9_]+|TURQ_HEALTH_CACHE_TTL_SECS)"\s*,\s*defaults\.(\w+)\s*,?\s*\)/g;
+  for (const match of configRs.matchAll(envParseRe)) {
+    const [, fieldName, envName, defaultField] = match;
+    const defaultValMatch = defaultBody.match(
+      new RegExp(`\\b${defaultField}\\s*:\\s*([0-9_]+)\\s*,`),
+    );
+    if (!defaultValMatch) {
+      errors.push(
+        `[config.rs] Could not extract default value for ${defaultField} (${envName}) in ServerConfig::default().`,
+      );
+      continue;
+    }
+    const defaultValue = parseRustIntExpr(defaultValMatch[1]);
+    if (defaultValue === null || Number.isNaN(defaultValue)) {
+      errors.push(
+        `[config.rs] Could not parse integer default "${defaultValMatch[1]}" for ${envName}.`,
+      );
+      continue;
+    }
+    envBindings.push({ fieldName, envName, defaultValue });
+  }
+
+  const expectedFields = [
+    "public_rpc_ip_hourly_limit",
+    "public_rpc_global_hourly_limit",
+    "health_cache_ttl_secs",
+  ];
+  const byField = new Map(envBindings.map((item) => [item.fieldName, item]));
+  for (const field of expectedFields) {
+    if (!byField.has(field)) {
+      errors.push(
+        `[config.rs] Missing TURQ_PUBLIC_RPC_* / TURQ_HEALTH_CACHE_TTL_SECS env_parse binding for ${field} in crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+  if (byField.size < expectedFields.length) {
+    return null;
+  }
+
+  return {
+    envBindings,
+    byField,
+  };
+}
+
+function hasRatePerHourToken(text, value) {
+  const plain = String(value);
+  const formatted = value.toLocaleString("en-US");
+  const pattern = plain === formatted ? `\\b${plain}/h\\b` : `\\b(?:${plain}|${formatted})/h\\b`;
+  return new RegExp(pattern).test(text);
+}
+
+function verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors) {
+  const configDefaults = extractPublicRpcConfigDefaults(configRs, errors);
+  if (!configDefaults) {
+    return { envVarsChecked: 0, operationsChecked: 0 };
+  }
+
+  const envMap = parseEnvFile(readRepoFile(ENV_EXAMPLE_REL));
+  for (const { envName, defaultValue } of configDefaults.envBindings) {
+    const actual = envMap.get(envName);
+    const expected = String(defaultValue);
+    if (actual === undefined) {
+      errors.push(`[${ENV_EXAMPLE_REL}] Missing ${envName}=${expected} from config.rs.`);
+    } else if (actual !== expected) {
+      errors.push(
+        `[${ENV_EXAMPLE_REL}] ${envName} is "${actual}", expected "${expected}" to match crates/turq-server/src/config.rs.`,
+      );
+    }
+  }
+
+  const ipHourly = configDefaults.byField.get("public_rpc_ip_hourly_limit").defaultValue;
+  const globalHourly = configDefaults.byField.get("public_rpc_global_hourly_limit").defaultValue;
+  const healthCacheTtlSecs = configDefaults.byField.get("health_cache_ttl_secs").defaultValue;
+  const cacheTtlRe = new RegExp(`\\b${healthCacheTtlSecs}s\\b`);
+
+  let operationsChecked = 0;
+  for (const op of PUBLIC_RPC_OPERATIONS) {
+    const pathBlock = extractYamlBlock(openapiYaml, 2, op.path);
+    if (!pathBlock) {
+      errors.push(`[openapi.yaml] Missing public RPC path ${op.path}.`);
+      continue;
+    }
+    const methodBlock = extractYamlBlock(pathBlock, 4, op.method);
+    if (!methodBlock) {
+      errors.push(`[openapi.yaml] Missing ${op.method.toUpperCase()} operation on ${op.path}.`);
+      continue;
+    }
+    const responsesBlock = extractYamlBlock(methodBlock, 6, "responses");
+    if (!responsesBlock) {
+      errors.push(
+        `[openapi.yaml] Missing responses block on ${op.method.toUpperCase()} ${op.path}.`,
+      );
+      continue;
+    }
+    const tooManyBlock = extractYamlBlock(responsesBlock, 8, '"429"');
+    if (!tooManyBlock || !tooManyBlock.includes('$ref: "#/components/responses/TooManyRequests"')) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must declare "429": $ref: "#/components/responses/TooManyRequests".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, ipHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document per-IP public RPC rate limit "${ipHourly}/h".`,
+      );
+    }
+    if (!hasRatePerHourToken(methodBlock, globalHourly)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (${op.method.toUpperCase()} ${op.path}) must document global public RPC rate limit "${globalHourly}/h".`,
+      );
+    }
+    if (op.path === "/api/v1/health" && !cacheTtlRe.test(methodBlock)) {
+      errors.push(
+        `[openapi.yaml] ${op.operationId} (GET /api/v1/health) must document "${healthCacheTtlSecs}s" upstream health cache TTL.`,
+      );
+    }
+    if (op.path === "/api/v1/accounts/deploy") {
+      for (const token of ["check_public_rpc", "peek_deploy"]) {
+        if (!methodBlock.includes(token)) {
+          errors.push(
+            `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/deploy) must document pre-RPC guard "${token}".`,
+          );
+        }
+      }
+    }
+    if (op.path === "/api/v1/accounts/{c_address}/fund") {
+      for (const token of ["check_public_rpc", "peek_fund"]) {
+        if (!methodBlock.includes(token)) {
+          errors.push(
+            `[openapi.yaml] ${op.operationId} (POST /api/v1/accounts/{c_address}/fund) must document pre-RPC guard "${token}".`,
+          );
+        }
+      }
+    }
+    operationsChecked += 1;
+  }
+
+  const architectureMd = readRepoFile(ARCHITECTURE_DOC_REL);
+  const securityTestingMd = readRepoFile(SECURITY_TESTING_DOC_REL);
+  const readmeMd = readRepoFile(README_DOC_REL);
+
+  for (const { relPath, content } of [
+    { relPath: DEFAULT_API_REF_REL, content: apiRefMdx },
+    { relPath: ARCHITECTURE_DOC_REL, content: architectureMd },
+  ]) {
+    if (!hasRatePerHourToken(content, ipHourly)) {
+      errors.push(
+        `[${relPath}] Missing per-IP public RPC hourly rate limit "${ipHourly}/h" (TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT).`,
+      );
+    }
+    if (!hasRatePerHourToken(content, globalHourly)) {
+      errors.push(
+        `[${relPath}] Missing global public RPC hourly rate limit "${globalHourly}/h" (TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT).`,
+      );
+    }
+    if (!cacheTtlRe.test(content)) {
+      errors.push(
+        `[${relPath}] Missing GET /api/v1/health cache TTL "${healthCacheTtlSecs}s" (TURQ_HEALTH_CACHE_TTL_SECS).`,
+      );
+    }
+    for (const token of ["check_public_rpc", "peek_deploy", "peek_fund"]) {
+      if (!content.includes(token)) {
+        errors.push(`[${relPath}] Missing pre-RPC guard token "${token}".`);
+      }
+    }
+  }
+
+  if (!architectureMd.includes("is_account_locally_registered")) {
+    errors.push(
+      `[${ARCHITECTURE_DOC_REL}] Missing local SQLite short-circuit reference "is_account_locally_registered".`,
+    );
+  }
+
+  const envAssignmentTokens = [
+    `TURQ_PUBLIC_RPC_IP_HOURLY_LIMIT=${ipHourly}`,
+    `TURQ_PUBLIC_RPC_GLOBAL_HOURLY_LIMIT=${globalHourly}`,
+    `TURQ_HEALTH_CACHE_TTL_SECS=${healthCacheTtlSecs}`,
+  ];
+
+  for (const token of [
+    ...envAssignmentTokens,
+    "check_public_rpc",
+    "peek_deploy",
+    "peek_fund",
+    "crates/turq-server/tests/public_rpc_rate_limiting.rs",
+  ]) {
+    if (!securityTestingMd.includes(token)) {
+      errors.push(
+        `[${SECURITY_TESTING_DOC_REL}] Missing public RPC security/test token "${token}".`,
+      );
+    }
+  }
+
+  for (const token of envAssignmentTokens) {
+    if (!readmeMd.includes(token)) {
+      errors.push(`[${README_DOC_REL}] Missing public RPC / health cache env default "${token}".`);
+    }
+  }
+
+  return {
+    envVarsChecked: configDefaults.envBindings.length,
+    operationsChecked,
+  };
+}
+
 function verify() {
   const { openapiFile, apiRefFile } = parseArgs(process.argv.slice(2));
   const openapiYaml = fs.readFileSync(openapiFile, "utf8");
@@ -1226,6 +1468,8 @@ function verify() {
   const skillVersion = verifySkillVersionParity(errors);
   const { envVarsChecked: mcpEnvVarsChecked, bodyLimitKiB: mcpBodyLimitKiB } =
     verifyMcpHardeningParity(configRs, mcpRs, apiRefMdx, errors);
+  const { envVarsChecked: publicRpcEnvVarsChecked, operationsChecked: publicRpcOperationsChecked } =
+    verifyPublicRpcLimitsParity(configRs, openapiYaml, apiRefMdx, errors);
 
   if (errors.length > 0) {
     console.error("API docs / OpenAPI parity check FAILED:");
@@ -1236,7 +1480,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, and skill version ${skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], ${mcpEnvVarsChecked} TURQ_MCP_* env defaults, ${mcpBodyLimitKiB} KiB /mcp body limit, ${publicRpcEnvVarsChecked} public RPC/health env defaults across ${publicRpcOperationsChecked} public OpenAPI operations, and skill version ${skillVersion} verified).`,
   );
 }
 
