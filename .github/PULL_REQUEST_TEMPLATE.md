@@ -21,10 +21,10 @@ Briefly describe what this pull request changes and why.
 See [CONTRIBUTING.md](https://github.com/isaacnewton123/turq-wallet/blob/main/CONTRIBUTING.md#verification-before-opening-a-pr) for the full canonical commands. Check every gate that applies to your changes and list results below:
 
 - [ ] Always-on checks: formatting (`pnpm format:check`), root script lint (`pnpm scripts:lint`), and CI filter parity (`pnpm verify:ci-filters`)
-- [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, and `wasm-pack test`
+- [ ] Rust & WASM (if applicable): `cargo fmt`, native & `wasm32-unknown-unknown` Clippy (`-D warnings`), `cargo test`, `wasm-pack test`, and API docs parity (`pnpm verify:api-docs`)
 - [ ] Frontend & shared packages (if applicable): `lint`, `typecheck`/`compile`, unit tests, builds, startup bundle guardrails (`scripts/verify-bundle-guardrails.mjs` / `pnpm verify:bundles`), and E2E suites
-- [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck` and `pnpm verify:ci-filters`
-- [ ] Mintlify docs (if applicable): `mint validate` and `mint broken-links`
+- [ ] Workflows & CI tooling (if applicable): `actionlint -shellcheck`, `pnpm verify:ci-filters`, and `pnpm verify:api-docs`
+- [ ] Mintlify docs (if applicable): `mint validate`, `mint broken-links`, and `pnpm verify:api-docs`
 
 ## Security Checklist
 

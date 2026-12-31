@@ -181,8 +181,8 @@ node scripts/verify-bundle-guardrails.mjs --target extension
 node scripts/verify-bundle-guardrails.mjs --target pulse
 pnpm verify:bundles # defaults to --target all; requires fresh builds for web, extension, and pulse
 
-# 6. Mintlify documentation validation & API docs parity (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
-pnpm verify:api-docs
+# 6. Mintlify documentation validation & API docs / OpenAPI parity (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
+pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
 cd mintlify && mint validate && mint broken-links
 
 # 7. GitHub Actions workflow, inline shell linting & CI path-filter parity (requires actionlint and shellcheck in PATH)
@@ -211,7 +211,7 @@ pnpm verify:ci-filters
 
 The `changes` job also runs `node scripts/verify-ci-path-filters.mjs` (`pnpm verify:ci-filters`) on every pull request and `main` push to verify that `.github/workflows/ci.yml` covers every `workspace:*` dependency, cross-app script import, and generated Rust WASM binding export.
 
-`ci-status` passes only when every upstream job (`frontend-format`, `changes`, `workflow-lint`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`, `api-docs-parity`) finishes with `success` or `skipped`, and fails on any `failure` or `cancelled` result.
+`ci-status` passes only when all 11 upstream jobs (`frontend-format`, `changes`, `workflow-lint`, `rust-build-artifacts`, `rust-lint-and-test`, `shared-packages`, `web-wallet`, `extension-e2e`, `pulse`, `docs`, `api-docs-parity`) finish with `success` or `skipped`, and fails on any `failure` or `cancelled` result.
 
 ### Extension Release Flow & Artifact Verification
 
