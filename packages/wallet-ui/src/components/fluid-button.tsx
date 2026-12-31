@@ -1,7 +1,5 @@
 "use client";
 
-import type { ComponentProps } from "react";
-
 export type FluidButtonSize = "sm" | "md" | "lg" | "xl";
 
 export type FluidButtonResponsiveSize =
@@ -41,21 +39,4 @@ export function fluidButtonSizeClassName(size: FluidButtonResponsiveSize): strin
 export function fluidButtonClassName(size: FluidButtonResponsiveSize, className?: string): string {
   const base = `${FLUID_BUTTON_BASE_CLASS} ${FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES[size]}`;
   return className ? `${base} ${className}` : base;
-}
-
-export interface FluidButtonProps extends ComponentProps<"button"> {
-  size?: FluidButtonResponsiveSize;
-}
-
-/**
- * Lightweight native `<button>` wrapper applying fluid `min-h-*` sizing,
- * balanced vertical padding, and centered flex alignment.
- */
-export function FluidButton({
-  size = "lg",
-  className,
-  type = "button",
-  ...props
-}: FluidButtonProps) {
-  return <button type={type} className={fluidButtonClassName(size, className)} {...props} />;
 }

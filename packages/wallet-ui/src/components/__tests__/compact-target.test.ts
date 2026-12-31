@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   COMPACT_TEXT_LINK_CLASS,
-  CompactActionLink,
   CompactCheckbox,
   CompactIconButton,
   CompactTextButton,
@@ -40,27 +39,6 @@ describe("24px hit-target utility and compact primitives", () => {
     expect(html).toContain("items-center");
     expect(html).toContain("justify-center");
     expect(html).toContain("p-1 text-muted");
-  });
-
-  it("renders CompactActionLink with touch-target-24 and anchor attributes", () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        CompactActionLink,
-        {
-          href: "https://stellar.expert/explorer/testnet/tx/abc",
-          target: "_blank",
-          rel: "noopener noreferrer",
-          "aria-label": "Open transaction receipt",
-          className: "-my-1 -mr-1.5 text-primary",
-        },
-        "receipt",
-      ),
-    );
-    expect(html).toContain("<a ");
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('aria-label="Open transaction receipt"');
-    expect(html).toContain("touch-target-24");
-    expect(html).toContain("-my-1 -mr-1.5 text-primary");
   });
 
   it("renders CompactTextButton with touch-target-24, centered alignment, and disclosure ARIA props", () => {

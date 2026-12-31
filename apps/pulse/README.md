@@ -24,7 +24,7 @@ TurqPulse consumes its brand marks, PNG icons, and variable WOFF2 fonts directly
 
 - **Vite Asset Plugin (`turqWalletUiAssetsPlugin` in `apps/pulse/vite.config.ts`):** Serves during `pnpm dev` (`configureServer`) and emits into `dist/` during `pnpm build` (`generateBundle`) the 12 canonical AVIF/WebP/PNG brand logos (`brand/{dark,light}-mode-logo.png`, `-64.png`, `-64.avif`, `-128.avif`, `-64.webp`, `-128.webp`), the 2 PNG icons (`icon.png` and `apple-icon.png`), and the 2 variable WOFF2 fonts (`fonts/plus-jakarta-sans-400-normal.woff2` and `fonts/jetbrains-mono-400-normal.woff2`).
 - **Document Head Preloads & Icons (`apps/pulse/index.html`):** Preloads `/fonts/plus-jakarta-sans-400-normal.woff2` and `/fonts/jetbrains-mono-400-normal.woff2` (`rel="preload" as="font" type="font/woff2" crossorigin`), and links `<link rel="icon" href="/icon.png" type="image/png" sizes="96x96" />` and `<link rel="apple-touch-icon" href="/apple-icon.png" />`.
-- **Shared Stylesheets (`apps/pulse/src/index.css`):** Imports `@turq/wallet-ui/styles/fonts.css` (declaring `@font-face` rules for `Plus Jakarta Sans` `400 700` and `JetBrains Mono` `400 600` served from `/fonts/`) alongside `@turq/wallet-ui/styles/a11y.css`.
+- **Shared Stylesheets (`apps/pulse/src/index.css`):** Imports `@turq/wallet-ui/styles/fonts.css` (declaring `@font-face` rules for `Plus Jakarta Sans` `400 700` and `JetBrains Mono` `400 600` served from `/fonts/`) alongside `@turq/wallet-ui/styles/base.css`.
 
 ## Scripts
 
