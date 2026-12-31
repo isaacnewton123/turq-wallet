@@ -21,6 +21,7 @@ export {
   type StatusBannerProps,
   type StatusBannerTone,
 } from "./components/status-banner";
+export { StatusMessage, type StatusMessageProps } from "./components/status-message";
 
 export {
   buildTabId,

@@ -15,6 +15,7 @@ import {
   CompactTextLink,
   SkipLink,
   StatusBanner,
+  StatusMessage,
   bindPopoverFallbackPositioning,
   getToggleButtonProps,
   getToggleGroupProps,
@@ -614,15 +615,17 @@ export default function App() {
           </StatusBanner>
         )}
 
-        {txStep && (
-          <div
-            role="status"
-            className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
-          >
-            <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-            <span>{txStep}</span>
-          </div>
-        )}
+        <StatusMessage
+          data-testid="pulse-tx-step-status"
+          className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
+        >
+          {txStep ? (
+            <>
+              <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+              <span>{txStep}</span>
+            </>
+          ) : null}
+        </StatusMessage>
 
         {actionError && (
           <div

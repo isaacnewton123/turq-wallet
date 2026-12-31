@@ -29,6 +29,7 @@ import {
   SorobanTransactionReviewRows,
   UnverifiedAppSummaryNote,
 } from "./soroban-auth-review";
+import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
 
 export interface DappApprovalRequest {
@@ -357,6 +358,14 @@ export function DappApprovalReview({
   const copy = getDappReviewCopy(request, requestingOrigin);
   const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
     useDappRequestInspection(request, walletCAddress);
+  const isSorobanInspectionMethod =
+    request?.method === "turq:sign_transaction" || request?.method === "turq:sign_auth_entry";
+  const inspectionLoadingText =
+    request?.method === "turq:sign_transaction"
+      ? "Inspecting transaction details…"
+      : request?.method === "turq:sign_auth_entry"
+        ? "Inspecting authorization details…"
+        : null;
 
   return (
     <FullReviewScaffold
@@ -369,7 +378,7 @@ export function DappApprovalReview({
           <ReviewTwoButtonFooter
             cancelLabel="Reject"
             onCancel={onReject}
-            confirmLabel={busy ? "Signing…" : copy.confirmLabel}
+            confirmLabel={busy ? "Signing…" : inspectionLoading ? "Inspecting…" : copy.confirmLabel}
             onConfirm={onApprove}
             cancelDisabled={busy}
             confirmDisabled={
@@ -411,6 +420,15 @@ export function DappApprovalReview({
               <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
             )
           ) : null}
+
+          {isSorobanInspectionMethod && (
+            <StatusMessage
+              data-testid="dapp-inspection-loading"
+              className={`rounded-2xl border border-hairline bg-well ${isCompact ? "p-3" : "p-3.5"} text-center text-xs text-muted`}
+            >
+              {inspectionLoading ? inspectionLoadingText : null}
+            </StatusMessage>
+          )}
 
           <ReviewSummaryWell>
             <ReviewRow

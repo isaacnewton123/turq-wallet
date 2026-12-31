@@ -6,6 +6,7 @@ import { usePlatformNavigation, usePlatformServices } from "../context/platform-
 import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
 import { PasswordInput } from "./password-input";
+import { StatusMessage } from "./status-message";
 
 interface ReviewCardProps {
   title: string;
@@ -270,16 +271,10 @@ export function ReviewInlineGateCard({
     }
   };
 
-  if (status === "loading") {
-    return (
-      <div className="mx-auto w-full max-w-[440px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
-        {loadingText}
-      </div>
-    );
-  }
+  let gateCard: ReactNode = null;
 
   if (status === "no_vault") {
-    return (
+    gateCard = (
       <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle}>
         {extension?.openFullTab ? (
           <button
@@ -299,10 +294,8 @@ export function ReviewInlineGateCard({
         )}
       </ReviewCard>
     );
-  }
-
-  if (status === "locked") {
-    return (
+  } else if (status === "locked") {
+    gateCard = (
       <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle}>
         <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
@@ -350,5 +343,12 @@ export function ReviewInlineGateCard({
     );
   }
 
-  return null;
+  return (
+    <>
+      <StatusMessage className="mx-auto w-full max-w-[440px] rounded-3xl border border-hairline bg-card p-6 text-center text-sm text-muted">
+        {status === "loading" ? loadingText : null}
+      </StatusMessage>
+      {gateCard}
+    </>
+  );
 }
