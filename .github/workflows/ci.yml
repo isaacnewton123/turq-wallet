@@ -37,6 +37,9 @@ jobs:
       - name: Lint root scripts
         run: pnpm scripts:lint
 
+      - name: Run root script tests
+        run: pnpm scripts:test
+
   changes:
     name: Detect Changed Areas
     runs-on: ubuntu-latest
