@@ -219,6 +219,12 @@ pub struct ContractCallEvaluationInput {
     pub estimated_value_stroops: StroopAmount,
     /// Whether `contract_id` appears in Turq's curated verified dApp directory.
     pub is_verified_dapp: bool,
+    /// Destination or spender addresses extracted from top-level or nested SEP-41 calls.
+    pub recipients: Vec<String>,
+    /// Whether any extracted SEP-41 recipient has not previously received a settled transfer.
+    pub has_unknown_recipient: bool,
+    /// Whether any invoked SEP-41 SAC wraps a classic asset with compliance flags.
+    pub is_regulated_asset: bool,
 }
 
 fn check_common_gates(
@@ -329,10 +335,23 @@ pub fn validate_contract_call_policy(
         return Err(McpErrorCode::ContractNotAllowlisted);
     }
 
+    for recipient in &input.recipients {
+        validate_recipient_address(recipient).map_err(|_| McpErrorCode::InvalidInput)?;
+        if !policy.allowed_recipients.is_empty() && !policy.allowed_recipients.contains(recipient) {
+            return Err(McpErrorCode::RecipientNotAllowlisted);
+        }
+    }
+
     let mut flags = Vec::new();
+    if !input.recipients.is_empty() && input.has_unknown_recipient {
+        flags.push(RiskFlag::NewRecipient);
+    }
     if !input.is_verified_dapp {
         flags.push(RiskFlag::UnverifiedContract);
     }
     check_budget_and_risk_flags(policy, input.estimated_value_stroops, &mut flags)?;
+    if input.is_regulated_asset {
+        flags.push(RiskFlag::RegulatedAssetFlag);
+    }
     Ok(flags)
 }

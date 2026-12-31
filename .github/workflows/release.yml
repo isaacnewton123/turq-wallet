@@ -23,6 +23,7 @@ env:
   CARGO_TERM_COLOR: always
   STELLAR_CLI_VERSION: "30.1.0"
   STELLAR_CLI_SHA256: "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
+  WASM_PACK_VERSION: "0.15.2"
 
 jobs:
   validate-tag:
@@ -136,7 +137,7 @@ jobs:
       - name: Install wasm-pack
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
-          tool: wasm-pack
+          tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
 
       - name: Cache stellar-cli
         id: stellar-cli-cache
@@ -211,7 +212,7 @@ jobs:
     uses: ./.github/workflows/reusable-extension-verify.yml
 
   package-extension:
-    name: Package Extension (${{ matrix.browser }})
+    name: Package Extension & Verify Archives
     needs:
       - validate-tag
       - build-wasm
@@ -220,20 +221,6 @@ jobs:
       - verify-extension
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - browser: chrome
-            zip_script: zip
-          - browser: brave
-            zip_script: zip:brave
-          - browser: edge
-            zip_script: zip:edge
-          - browser: opera
-            zip_script: zip:opera
-          - browser: firefox
-            zip_script: zip:firefox
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -259,39 +246,21 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Package extension ZIP
+      - name: Package extension ZIPs
         working-directory: apps/extension
-        env:
-          ZIP_SCRIPT: ${{ matrix.zip_script }}
-        run: pnpm "$ZIP_SCRIPT"
-
-      - name: Upload browser extension ZIP artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extension-zip-${{ matrix.browser }}
-          path: apps/extension/.output/*.zip
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-
-  verify-archives:
-    name: Verify Archives & Generate Checksums
-    needs: [validate-tag, package-extension]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Download extension ZIP artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: extension-zip-*
-          path: release-assets
-          merge-multiple: true
+        run: |
+          set -euo pipefail
+          rm -rf .output
+          pnpm zip:all
 
       - name: Verify release archives and generate SHA256SUMS.txt
         env:
           EXT_VERSION: ${{ needs.validate-tag.outputs.version }}
         run: |
           set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp apps/extension/.output/*.zip release-assets/
           cd release-assets
           expected=(
             "turq-wallet-${EXT_VERSION}-brave.zip"
@@ -337,7 +306,7 @@ jobs:
       - verify-rust
       - verify-shared-packages
       - verify-extension
-      - verify-archives
+      - package-extension
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15

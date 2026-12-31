@@ -2,9 +2,7 @@
 
 import {
   AlertOctagon,
-  Check,
   ChevronDown,
-  Copy,
   ExternalLink,
   Globe,
   HelpCircle,
@@ -19,6 +17,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../context/wallet-context";
 import { bindPopoverFallbackPositioning, hideNativePopover } from "../lib/popover-position";
+import { CopyButton } from "./copy-button";
 import { useTurqTheme } from "./theme-toggle";
 
 export function AccountMenu() {
@@ -37,7 +36,6 @@ export function AccountMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const hasIdentity = Boolean(identity);
 
   useEffect(() => {
@@ -61,17 +59,6 @@ export function AccountMenu() {
   const isFrozen = accountInfo?.is_frozen ?? false;
   const isDark = theme === "dark";
   const avatarInitials = identity.c_address.slice(-2);
-
-  const handleCopyAddress = async () => {
-    try {
-      await navigator.clipboard.writeText(identity.c_address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      announceNotice("success", "Wallet address copied.", { durationMs: 2400 });
-    } catch {
-      // Clipboard API can fail in restricted browser contexts.
-    }
-  };
 
   const handleOpenTour = () => {
     close({ restoreFocus: true });
@@ -171,20 +158,29 @@ export function AccountMenu() {
                 <span>Explorer</span>
                 <span className="sr-only">{" for smart account on StellarExpert"}</span>
               </a>
-              <button
-                type="button"
+              <CopyButton
+                text={identity.c_address}
                 data-testid="account-menu-copy"
-                onClick={() => void handleCopyAddress()}
+                label="Copy"
+                copiedLabel="Copied"
+                errorLabel="Copy failed"
+                srOnlyLabel={` wallet address ${identity.c_address}`}
+                iconClassName="h-3 w-3"
+                idleIconClassName="text-muted"
+                copiedIconClassName="text-success"
+                errorIconClassName="text-danger"
+                errorClassName="text-danger"
+                onCopySuccess={() =>
+                  announceNotice("success", "Wallet address copied.", { durationMs: 2400 })
+                }
+                onCopyError={() =>
+                  announceNotice(
+                    "error",
+                    "Could not copy wallet address. Select and copy it manually.",
+                  )
+                }
                 className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-              >
-                {copied ? (
-                  <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
-                )}
-                <span>{copied ? "Copied" : "Copy"}</span>
-                <span className="sr-only">{` wallet address ${identity.c_address}`}</span>
-              </button>
+              />
             </div>
           </div>
         </div>

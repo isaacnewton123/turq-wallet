@@ -3,8 +3,6 @@
 import {
   AlertTriangle,
   Bot,
-  Check,
-  Copy,
   ExternalLink,
   KeyRound,
   Link2,
@@ -13,15 +11,21 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
-import {
-  getToggleButtonProps,
-  getToggleGroupProps,
-  useRovingTablist,
-} from "../../lib/a11y-controls";
+import { useRovingTablist } from "../../lib/a11y-controls";
+import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import { CopyButton } from "../copy-button";
 import {
   FieldsetGroup,
   FormField,
@@ -30,7 +34,10 @@ import {
   type FieldErrors,
 } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
+import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
+
+const EAGER_LIST_ROW_COUNT = 8;
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
   { scope: "read:balances", label: "View balances" },
@@ -111,8 +118,30 @@ export function AgentsView() {
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const [createBusy, setCreateBusy] = useState(false);
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
+  const copyState = useCopyToClipboard<"one_line_prompt" | "raw_token" | "snippet">({
+    onSuccess: (tag) => {
+      announceNotice(
+        "success",
+        tag === "raw_token"
+          ? "Connection key copied."
+          : tag === "one_line_prompt"
+            ? "One-line AI setup prompt copied."
+            : "Configuration snippet copied.",
+        { durationMs: 2400 },
+      );
+    },
+    onError: (_error, tag) => {
+      announceNotice(
+        "error",
+        tag === "raw_token"
+          ? "Could not copy connection key. Select and copy it manually."
+          : tag === "one_line_prompt"
+            ? "Could not copy setup prompt. Select and copy it manually."
+            : "Could not copy configuration snippet. Select and copy it manually.",
+      );
+    },
+  });
 
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "pairingInput" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
@@ -187,25 +216,6 @@ export function AgentsView() {
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
-  };
-
-  const handleCopy = async (text: string, tag: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(tag);
-      setTimeout(() => setCopiedKey(null), 1800);
-      announceNotice(
-        "success",
-        tag === "raw_token"
-          ? "Connection key copied."
-          : tag === "one_line_prompt"
-            ? "One-line AI setup prompt copied."
-            : "Configuration snippet copied.",
-        { durationMs: 2400 },
-      );
-    } catch {
-      // Ignore clipboard failure
-    }
   };
 
   const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -396,55 +406,54 @@ export function AgentsView() {
       </div>
 
       {/* Tabbed Sections */}
-      <div
-        role="tablist"
-        aria-label="AI Assistant sections"
-        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-hairline bg-well p-1"
-      >
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("requests")}
-          data-testid="agents-tab-requests"
-          onClick={() => switchTab("requests")}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "requests" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          <span>Requests</span>
-          {pendingApprovals.length > 0 && (
-            <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
-              {pendingApprovals.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("connected")}
-          data-testid="agents-tab-connected"
-          onClick={() => switchTab("connected")}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "connected" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          <span>Connected</span>
-          <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
-            {activeTokensCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          {...sectionTabs.getTabProps("new")}
-          data-testid="agents-tab-connect"
-          onClick={() => switchTab("new")}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 sm:px-4 ${
-            activeTab === "new" ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-          }`}
-        >
-          Connect new
-        </button>
-      </div>
+      <SegmentedControl
+        variant="tabs"
+        ariaLabel="AI Assistant sections"
+        className="inline-flex max-w-full flex-wrap gap-1 rounded-full p-1"
+        itemClassName="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold sm:px-4"
+        items={[
+          {
+            value: "requests",
+            dataTestId: "agents-tab-requests",
+            active: activeTab === "requests",
+            tabProps: sectionTabs.getTabProps("requests"),
+            onSelect: () => switchTab("requests"),
+            label: (
+              <>
+                <span>Requests</span>
+                {pendingApprovals.length > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold tabular-nums text-on-primary">
+                    {pendingApprovals.length}
+                  </span>
+                )}
+              </>
+            ),
+          },
+          {
+            value: "connected",
+            dataTestId: "agents-tab-connected",
+            active: activeTab === "connected",
+            tabProps: sectionTabs.getTabProps("connected"),
+            onSelect: () => switchTab("connected"),
+            label: (
+              <>
+                <span>Connected</span>
+                <span className="rounded-full bg-well px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+                  {activeTokensCount}
+                </span>
+              </>
+            ),
+          },
+          {
+            value: "new",
+            dataTestId: "agents-tab-connect",
+            active: activeTab === "new",
+            tabProps: sectionTabs.getTabProps("new"),
+            onSelect: () => switchTab("new"),
+            label: "Connect new",
+          },
+        ]}
+      />
 
       <div className="min-w-0">
         {/* Tab 1: Requests (Pending + Past) */}
@@ -548,11 +557,13 @@ export function AgentsView() {
                 >
                   <h2 className="text-base font-semibold text-ink sm:text-lg">Past requests</h2>
                   <ul className="list-none m-0 p-0 divide-y divide-hairline text-xs">
-                    {historyApprovals.map((item) => (
+                    {historyApprovals.map((item, idx) => (
                       <li
                         key={item.approval_id}
                         data-testid={`history-approval-${item.approval_id}`}
-                        className="flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                        className={`flex min-w-0 flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between${
+                          idx >= EAGER_LIST_ROW_COUNT ? " turq-deferred-row" : ""
+                        }`}
                       >
                         <span className="min-w-0 flex-1 font-medium text-ink wrap-anywhere">
                           {item.summary}
@@ -619,18 +630,26 @@ export function AgentsView() {
                 </div>
               ) : (
                 <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
-                  {tokens.map((tok) => {
+                  {tokens.map((tok, idx) => {
                     const dailyMax = BigInt(tok.daily_limit_stroops || "0");
                     const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
                     const pct =
                       dailyMax > 0n
                         ? Math.min(100, Number((dailyUsed * 100n + dailyMax / 2n) / dailyMax))
                         : 0;
+                    const isDeferred = idx >= EAGER_LIST_ROW_COUNT;
                     return (
                       <div
                         key={tok.token_id}
                         data-testid={`token-row-${tok.token_id}`}
-                        className="space-y-2.5 py-4 text-xs first:pt-1 last:pb-1"
+                        className={`space-y-2.5 py-4 text-xs first:pt-1 last:pb-1${
+                          isDeferred ? " turq-deferred-row" : ""
+                        }`}
+                        style={
+                          isDeferred
+                            ? ({ "--turq-row-intrinsic-height": "104px" } as CSSProperties)
+                            : undefined
+                        }
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
@@ -742,19 +761,16 @@ export function AgentsView() {
                     >
                       {oneLinePrompt}
                     </code>
-                    <button
-                      type="button"
+                    <CopyButton
                       data-testid="copy-agent-setup-prompt-btn"
-                      onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
+                      status={copyState.getStatus("one_line_prompt")}
+                      onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
+                      label="Copy prompt"
+                      copiedLabel="Copied prompt"
+                      errorLabel="Copy failed"
+                      iconClassName="h-3.5 w-3.5"
                       className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                    >
-                      {copiedKey === "one_line_prompt" ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
-                    </button>
+                    />
                   </div>
 
                   {extension && (
@@ -893,34 +909,20 @@ export function AgentsView() {
                     </FieldsetGroup>
 
                     {/* Dropdown-free Pill Selector for Access Expiration */}
-                    <fieldset className="min-w-0 border-0 p-0">
-                      <legend className="mb-2 block text-xs font-medium text-ink">
-                        Access expires after
-                      </legend>
-                      <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-card p-1.5">
-                        {EXPIRATION_OPTIONS.map((opt) => {
-                          const active = ttlSeconds === opt.seconds;
-                          return (
-                            <label
-                              key={opt.seconds}
-                              className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3.5 ${
-                                active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name={expirationGroupName}
-                                value={opt.seconds}
-                                checked={active}
-                                onChange={() => setTtlSeconds(opt.seconds)}
-                                className="sr-only"
-                              />
-                              <span>{opt.label}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
+                    <SegmentedControl
+                      variant="radio"
+                      name={expirationGroupName}
+                      legend="Access expires after"
+                      legendClassName="mb-2 block text-xs font-medium text-ink"
+                      className="inline-flex flex-wrap gap-1.5 rounded-2xl p-1.5"
+                      itemClassName="px-3 py-1.5 text-xs font-semibold sm:px-3.5"
+                      items={EXPIRATION_OPTIONS.map((opt) => ({
+                        value: opt.seconds,
+                        label: opt.label,
+                        checked: ttlSeconds === opt.seconds,
+                        onChange: () => setTtlSeconds(opt.seconds),
+                      }))}
+                    />
 
                     <TechDetails
                       label="Optional recipient &amp; app restrictions"
@@ -1000,18 +1002,15 @@ export function AgentsView() {
                             disconnect it anytime under Connected.
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                        <CopyButton
+                          status={copyState.getStatus("raw_token")}
+                          onCopy={() => copyState.copy(issuedToken.raw_token, "raw_token")}
+                          label="Copy key"
+                          copiedLabel="Copied key"
+                          errorLabel="Copy failed"
+                          iconClassName="h-3.5 w-3.5"
                           className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
-                        >
-                          {copiedKey === "raw_token" ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
-                        </button>
+                        />
                       </div>
 
                       <code
@@ -1024,36 +1023,28 @@ export function AgentsView() {
 
                       <div className="min-w-0 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div
-                            {...getToggleGroupProps("Configuration snippet format")}
-                            className="inline-flex max-w-full flex-wrap rounded-2xl border border-hairline bg-well p-1 text-[11px] sm:rounded-full"
-                          >
-                            {(
+                          <SegmentedControl
+                            variant="toggle"
+                            ariaLabel="Configuration snippet format"
+                            className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl p-1 text-[11px] sm:rounded-full"
+                            itemClassName="px-3 py-1 font-semibold"
+                            items={(
                               [
                                 ["http", "Claude / Cursor JSON"],
                                 ["stdio", "Local Stdio Config"],
                                 ["cli", "Claude Code CLI"],
                               ] as const
-                            ).map(([id, text]) => (
-                              <button
-                                key={id}
-                                type="button"
-                                {...getToggleButtonProps(snippetTab === id)}
-                                onClick={() => setSnippetTab(id)}
-                                className={`rounded-full px-3 py-1 font-semibold ${
-                                  snippetTab === id
-                                    ? "bg-tab-active text-ink"
-                                    : "text-muted hover:text-ink"
-                                }`}
-                              >
-                                {text}
-                              </button>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopy(
+                            ).map(([id, text]) => ({
+                              value: id,
+                              label: text,
+                              active: snippetTab === id,
+                              onSelect: () => setSnippetTab(id),
+                            }))}
+                          />
+                          <CopyButton
+                            status={copyState.getStatus("snippet")}
+                            onCopy={() =>
+                              copyState.copy(
                                 snippetTab === "http"
                                   ? httpConfigJson
                                   : snippetTab === "stdio"
@@ -1062,15 +1053,15 @@ export function AgentsView() {
                                 "snippet",
                               )
                             }
+                            label="Copy snippet"
+                            copiedLabel="Copied snippet"
+                            errorLabel="Copy failed"
+                            iconClassName="h-3 w-3"
+                            copiedIconClassName="text-success"
+                            errorIconClassName="text-danger"
+                            errorClassName="text-danger"
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
-                          >
-                            {copiedKey === "snippet" ? (
-                              <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            Copy snippet
-                          </button>
+                          />
                         </div>
                         <ScrollableRegion
                           as="pre"
