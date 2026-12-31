@@ -61,9 +61,11 @@ pub struct DeployAccountOutcome {
     pub factory_contract_id: String,
 }
 
-/// Maximum submission attempts when recovering from `tx_bad_seq`, `tx_no_account`, or
-/// exhausted `TRY_AGAIN_LATER` responses.
+/// Maximum submission attempts when recovering from `tx_bad_seq` or `tx_no_account`.
 const MAX_SUBMIT_ATTEMPTS: u32 = 4;
+
+/// Maximum submission attempts when Soroban RPC returns `TRY_AGAIN_LATER`.
+const MAX_TRY_AGAIN_LATER_ATTEMPTS: u32 = 4;
 
 /// Sequence state protected by `Relayer::submit_mutex`.
 #[derive(Debug, Default)]
@@ -72,9 +74,14 @@ struct SubmitState {
     last_accepted_seq: Option<i64>,
 }
 
+enum RetryReason {
+    SequenceOrAccount,
+    TryAgainLater,
+}
+
 enum SubmitOutcome {
     Accepted(String),
-    Retry,
+    Retry(RetryReason),
     Fail(AppError),
 }
 
@@ -775,21 +782,30 @@ impl Relayer {
             .map_err(|_| AppError::forbidden("RELAYER_FEE_CEILING_EXCEEDED", "fee exceeds u32"))?;
         env.tx.fee = total_fee;
 
-        // Phase 2 (locked): assign next sequence number, sign with Ed25519, and call
-        // `send_transaction`. The lock is released immediately upon acceptance or before backoff.
-        let mut accepted_hash: Option<String> = None;
+        // Phase 2 (locked): assign next sequence number, sign with Ed25519, record approval
+        // submission hash (if any), and issue a single `send_transaction` attempt. All retry
+        // backoff sleeps and steady-state sequence refreshes run outside `submit_mutex` so
+        // concurrent writes do not stall behind one retried submission.
+        let mut seq_retries: u32 = 0;
+        let mut try_again_later_retries: u32 = 0;
+        let mut pending_retry: Option<RetryReason> = None;
 
-        for attempt in 0..MAX_SUBMIT_ATTEMPTS {
-            if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt))).await;
+        let tx_hash_hex = loop {
+            if let Some(reason) = pending_retry.take() {
+                let backoff = match reason {
+                    RetryReason::SequenceOrAccount => {
+                        Duration::from_millis(100 * u64::from(seq_retries))
+                    }
+                    RetryReason::TryAgainLater => {
+                        Duration::from_millis(400 * u64::from(try_again_later_retries))
+                    }
+                };
+                tokio::time::sleep(backoff).await;
+                onchain_seq = self.resolve_funded_sequence_unlocked().await?;
             }
 
             let outcome = {
                 let mut submit_state = self.submit_mutex.lock().await;
-                if attempt > 0 {
-                    let (refreshed_seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
-                    onchain_seq = refreshed_seq;
-                }
 
                 let next_seq = match submit_state.last_accepted_seq {
                     Some(last) => (onchain_seq + 1).max(last + 1),
@@ -830,13 +846,14 @@ impl Relayer {
                             if is_no_account {
                                 self.funded.store(false, Ordering::Release);
                             }
-                            if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                            if seq_retries + 1 < MAX_SUBMIT_ATTEMPTS {
+                                seq_retries += 1;
                                 tracing::warn!(
-                                    attempt = attempt + 1,
+                                    attempt = seq_retries,
                                     error = %err_xdr,
                                     "sendTransaction sequence/account error; refreshing on-chain sequence and retrying"
                                 );
-                                SubmitOutcome::Retry
+                                SubmitOutcome::Retry(RetryReason::SequenceOrAccount)
                             } else {
                                 SubmitOutcome::Fail(AppError::Unprocessable {
                                     code: "TX_REJECTED_BY_RPC",
@@ -851,13 +868,17 @@ impl Relayer {
                         }
                     }
                     "TRY_AGAIN_LATER" => {
-                        submit_state.last_accepted_seq = None;
-                        if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                        // Do not clear `last_accepted_seq`: `next_seq` was never recorded as
+                        // accepted, and clearing would clobber higher sequences accepted by
+                        // concurrent submissions.
+                        if try_again_later_retries + 1 < MAX_TRY_AGAIN_LATER_ATTEMPTS {
+                            try_again_later_retries += 1;
                             tracing::warn!(
-                                attempt = attempt + 1,
-                                "sendTransaction exhausted TRY_AGAIN_LATER; refreshing sequence and retrying"
+                                attempt = try_again_later_retries,
+                                max_attempts = MAX_TRY_AGAIN_LATER_ATTEMPTS,
+                                "sendTransaction returned TRY_AGAIN_LATER; releasing lock, backing off, and retrying"
                             );
-                            SubmitOutcome::Retry
+                            SubmitOutcome::Retry(RetryReason::TryAgainLater)
                         } else {
                             SubmitOutcome::Fail(AppError::UpstreamRpc(
                                 "Soroban RPC sendTransaction remained TRY_AGAIN_LATER".to_owned(),
@@ -871,18 +892,13 @@ impl Relayer {
             };
 
             match outcome {
-                SubmitOutcome::Accepted(hash) => {
-                    accepted_hash = Some(hash);
-                    break;
+                SubmitOutcome::Accepted(hash) => break hash,
+                SubmitOutcome::Retry(reason) => {
+                    pending_retry = Some(reason);
                 }
-                SubmitOutcome::Retry => {}
                 SubmitOutcome::Fail(err) => return Err(err),
             }
-        }
-
-        let tx_hash_hex = accepted_hash.ok_or_else(|| {
-            AppError::UpstreamRpc("Soroban RPC sendTransaction exhausted retry budget".to_owned())
-        })?;
+        };
 
         // Phase 3 (unlocked): poll finality concurrently outside `submit_mutex`.
         let polled = self
