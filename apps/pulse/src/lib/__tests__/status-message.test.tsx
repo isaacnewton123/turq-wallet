@@ -502,4 +502,184 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     const fundingLink = zeroHelper?.findAll((el) => el.tagName === "A")[0];
     expect(fundingLink?.getAttribute("href")).toBe(getWebWalletUrl());
   });
+
+  it("recovers focus for pulse-health-error, pulse-tx-step-status, and pulse-balance-error without stealing unrelated focus", async () => {
+    await act(async () => {
+      root?.unmount();
+    });
+    dom.cleanup();
+
+    let domRef: ReturnType<typeof setupFakeDom> | null = null;
+    dom = setupFakeDom({
+      querySelectorAll: (selector: string) => {
+        if (!domRef) return [];
+        const body = domRef.doc.body;
+        if (selector === "main h1") {
+          const mains = body.findAll((el) => el.tagName === "MAIN" && !el.hidden);
+          for (const main of mains) {
+            const heading = main.findAll((el) => el.tagName === "H1")[0];
+            if (heading) return [heading];
+          }
+          return [];
+        }
+        return [];
+      },
+    });
+    domRef = dom;
+    root = createRoot(dom.container as unknown as Element);
+
+    // 1. Disconnected health error: Try again falls back to main h1 because amount input is disabled.
+    mockFetchPulseHealth.mockRejectedValueOnce(new Error("Relayer unreachable"));
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const mainHeading = dom.container.findAll((el) => el.tagName === "H1")[0]!;
+    const healthBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-health-error",
+    )[0]!;
+    const healthRetryBtn = healthBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(healthRetryBtn).toBeTruthy();
+    healthRetryBtn.focus();
+    expect(dom.doc.activeElement).toBe(healthRetryBtn);
+
+    mockFetchPulseHealth.mockResolvedValueOnce({
+      pulseContractId: PULSE_CONTRACT,
+      relayerAddress: RELAYER_G,
+    });
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(healthRetryBtn).onClick();
+    });
+    expect(dom.doc.activeElement).toBe(mainHeading);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+    expect(mainHeading.getAttribute("tabindex")).toBe("-1");
+
+    // 2. pulse-balance-error is persistently mounted as an assertive StatusMessage even when empty.
+    const balanceErrorBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-balance-error",
+    )[0]!;
+    expect(balanceErrorBanner).toBeTruthy();
+    expect(balanceErrorBanner.getAttribute("role")).toBe("alert");
+    expect(balanceErrorBanner.getAttribute("aria-live")).toBe("assertive");
+    expect(balanceErrorBanner.getAttribute("aria-atomic")).toBe("true");
+    expect(balanceErrorBanner.className).toBe("sr-only");
+
+    // Connect wallet so amount input is enabled.
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
+    const refreshBtn = dom.container.findAll(
+      (el) => el.getAttribute("aria-label") === "Refresh vault balances",
+    )[0]!;
+
+    // 3. Connected tx completion banner: Dismiss moves focus to #pulse-vault-amount.
+    mockBuildSimulatedCallXdr.mockResolvedValueOnce("UNSIGNED_XDR");
+    mockSignPulseTransaction.mockResolvedValueOnce({ signedXdr: "SIGNED_XDR" });
+    mockSubmitSponsoredTx.mockResolvedValueOnce({ txHash: "c".repeat(64) });
+    await act(async () => {
+      getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
+        { target: { value: "1" } },
+      );
+    });
+    const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+
+    const txStatusBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-tx-step-status",
+    )[0]!;
+    const txDismissBtn = txStatusBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(txDismissBtn).toBeTruthy();
+    txDismissBtn.focus();
+    expect(dom.doc.activeElement).toBe(txDismissBtn);
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(txDismissBtn).onClick();
+    });
+    expect(dom.doc.activeElement).toBe(amountInput);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 4. pulse-balance-error Try again: moves focus to the active vault asset button (never disabled Refresh or body).
+    const usdcAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-usdc",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(usdcAssetBtn).onClick();
+    });
+
+    mockFetchAllBalances.mockRejectedValueOnce(new Error("RPC balance error"));
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    expect(balanceErrorBanner.className).not.toBe("sr-only");
+
+    // Dismiss the top action-error first so pulse-balance-error's own restoreFocusTo resolver runs.
+    const actionErrorBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    )[0]!;
+    const actionDismissBtn = actionErrorBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(actionDismissBtn).onClick();
+    });
+
+    const balanceRetryBtn = balanceErrorBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(balanceRetryBtn).toBeTruthy();
+    balanceRetryBtn.focus();
+    expect(dom.doc.activeElement).toBe(balanceRetryBtn);
+
+    const retryDeferred = createDeferred<{
+      walletXlmStroops: bigint;
+      walletUsdcStroops: bigint;
+      vaultXlmStroops: bigint;
+      vaultUsdcStroops: bigint;
+    }>();
+    mockFetchAllBalances.mockImplementationOnce(() => retryDeferred.promise);
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(balanceRetryBtn).onClick();
+    });
+    expect(refreshBtn.disabled).toBe(true);
+    expect(dom.doc.activeElement).toBe(usdcAssetBtn);
+    expect(dom.doc.activeElement).not.toBe(refreshBtn);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 5. Background balance error clearing while focus is on an unrelated control leaves focus untouched.
+    await act(async () => {
+      retryDeferred.reject(new Error("Still offline"));
+      try {
+        await retryDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+    expect(balanceErrorBanner.className).not.toBe("sr-only");
+
+    const xlmAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-xlm",
+    )[0]!;
+    xlmAssetBtn.focus();
+    expect(dom.doc.activeElement).toBe(xlmAssetBtn);
+
+    mockFetchAllBalances.mockResolvedValueOnce({
+      walletXlmStroops: 50_000_000n,
+      walletUsdcStroops: 0n,
+      vaultXlmStroops: 0n,
+      vaultUsdcStroops: 0n,
+    });
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    expect(balanceErrorBanner.className).toBe("sr-only");
+    expect(dom.doc.activeElement).toBe(xlmAssetBtn);
+  });
 });

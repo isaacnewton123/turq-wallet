@@ -170,13 +170,8 @@ export default function App() {
   const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
   const actionErrorId = useId();
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const hasActionError = Boolean(actionError);
-  const { arm: armActionErrorDismissFocus } = useFocusTransition({
-    transitionKey: hasActionError,
-    requireArmed: true,
-    enabled: !hasActionError,
-    resolveTarget: () => amountInputRef.current,
-  });
+  const xlmAssetButtonRef = useRef<HTMLButtonElement>(null);
+  const usdcAssetButtonRef = useRef<HTMLButtonElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
@@ -628,6 +623,7 @@ export default function App() {
         <StatusMessage
           politeness="assertive"
           data-testid="pulse-health-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {healthError ? (
@@ -658,6 +654,7 @@ export default function App() {
 
         <StatusMessage
           data-testid="pulse-tx-step-status"
+          restoreFocusTo={amountInputRef}
           className={
             txStep
               ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
@@ -691,6 +688,7 @@ export default function App() {
           id={actionErrorId}
           politeness="assertive"
           data-testid="pulse-action-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {actionError ? (
@@ -710,10 +708,7 @@ export default function App() {
                 </div>
               </div>
               <CompactTextButton
-                onClick={() => {
-                  armActionErrorDismissFocus();
-                  setActionError(null);
-                }}
+                onClick={() => setActionError(null)}
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Dismiss
@@ -743,33 +738,42 @@ export default function App() {
             </button>
           </div>
 
-          {balanceError ? (
-            <div
-              data-testid="pulse-balance-error"
-              className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-            >
-              <div className="flex min-w-0 items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 space-y-1">
-                  <span className="block break-words">{balanceError.message}</span>
-                  {balanceError.technicalDetails ? (
-                    <details className="text-caption">
-                      <summary className="cursor-pointer font-medium underline">
-                        Technical details
-                      </summary>
-                      <p className="mt-1 break-words font-mono">{balanceError.technicalDetails}</p>
-                    </details>
-                  ) : null}
+          <StatusMessage
+            politeness="assertive"
+            data-testid="pulse-balance-error"
+            restoreFocusTo={() =>
+              (vaultAsset === "xlm" ? xlmAssetButtonRef.current : usdcAssetButtonRef.current) ??
+              amountInputRef.current
+            }
+            className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+          >
+            {balanceError ? (
+              <>
+                <div className="flex min-w-0 items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 space-y-1">
+                    <span className="block break-words">{balanceError.message}</span>
+                    {balanceError.technicalDetails ? (
+                      <details className="text-caption">
+                        <summary className="cursor-pointer font-medium underline">
+                          Technical details
+                        </summary>
+                        <p className="mt-1 break-words font-mono">
+                          {balanceError.technicalDetails}
+                        </p>
+                      </details>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-              <CompactTextButton
-                onClick={() => void refreshBalances()}
-                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-              >
-                Try again
-              </CompactTextButton>
-            </div>
-          ) : null}
+                <CompactTextButton
+                  onClick={() => void refreshBalances()}
+                  className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+                >
+                  Try again
+                </CompactTextButton>
+              </>
+            ) : null}
+          </StatusMessage>
 
           <div
             {...getToggleGroupProps("Select vault asset")}
@@ -784,6 +788,7 @@ export default function App() {
               return (
                 <button
                   key={key}
+                  ref={key === "xlm" ? xlmAssetButtonRef : usdcAssetButtonRef}
                   type="button"
                   {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
