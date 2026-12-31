@@ -348,6 +348,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await openAccountMenu(screen);
     await screen.getByTestId("menu-settings-link").tap();
     await screen.getByRole("button", "Remove wallet").tap();
+    await screen.getByLabel("I have my 24-word recovery phrase", { exact: false }).check();
     await screen.getByTestId("confirm-wipe-vault-btn").tap();
 
     await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();

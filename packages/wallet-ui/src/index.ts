@@ -153,6 +153,7 @@ export {
   RecoveryPhraseModal,
   type RecoveryPhraseModalProps,
 } from "./components/recovery-phrase-modal";
+export { ResetWalletModal, type ResetWalletModalProps } from "./components/reset-wallet-modal";
 export {
   ReviewCard,
   ReviewErrorBox,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   attachDialogClosedByFallback,
   hasOpenTopLayerDismissibleOverlay,
@@ -13,6 +13,7 @@ import {
 export interface UseDialogFocusOptions {
   dialogRef: RefObject<HTMLDialogElement | null>;
   modal?: boolean;
+  dismissible?: boolean;
   onClose: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusKey?: string | number;
@@ -29,23 +30,36 @@ function isPopoverOpen(el: HTMLElement): boolean {
 export function useDialogFocus({
   dialogRef,
   modal = true,
+  dismissible = true,
   onClose,
   initialFocusRef,
   focusKey,
 }: UseDialogFocusOptions): void {
   const onCloseRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
   const prevFocusKeyRef = useRef<string | number | undefined>(focusKey);
+  const [capturedPreviousFocus] = useState<Element | null>(() =>
+    typeof document !== "undefined" ? document.activeElement : null,
+  );
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
+    dismissibleRef.current = dismissible;
+  }, [dismissible]);
+
+  useEffect(() => {
     const dialogEl = dialogRef.current;
     if (!dialogEl) return;
 
     const doc = dialogEl.ownerDocument;
-    const previousFocus = doc.activeElement;
+    const activeBeforeEffect = doc.activeElement;
+    const previousFocus =
+      activeBeforeEffect && !dialogEl.contains(activeBeforeEffect)
+        ? activeBeforeEffect
+        : capturedPreviousFocus;
 
     if (modal) {
       if (!dialogEl.open && typeof dialogEl.showModal === "function") {
@@ -56,18 +70,32 @@ export function useDialogFocus({
         moveFocusToDialog(dialogEl, initialFocusRef.current);
       }
 
+      const handleCancel = (event: Event) => {
+        if (!dismissibleRef.current) {
+          event.preventDefault();
+        }
+      };
+
       const handleNativeClose = () => {
         if (dialogEl.open) return;
+        if (!dismissibleRef.current) {
+          if (typeof dialogEl.showModal === "function") {
+            dialogEl.showModal();
+          }
+          return;
+        }
         onCloseRef.current();
       };
 
+      dialogEl.addEventListener("cancel", handleCancel);
       dialogEl.addEventListener("close", handleNativeClose);
       const detachClosedByFallback = supportsNativeDialogClosedBy()
         ? () => {}
-        : attachDialogClosedByFallback(dialogEl);
+        : attachDialogClosedByFallback(dialogEl, () => dismissibleRef.current);
 
       return () => {
         detachClosedByFallback();
+        dialogEl.removeEventListener("cancel", handleCancel);
         dialogEl.removeEventListener("close", handleNativeClose);
         if (dialogEl.open && typeof dialogEl.close === "function") {
           dialogEl.close();
@@ -93,6 +121,7 @@ export function useDialogFocus({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== "Escape") return;
+      if (!dismissibleRef.current) return;
       if (hasOpenTopLayerDismissibleOverlay(doc)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -111,7 +140,7 @@ export function useDialogFocus({
         restoreFocus(previousFocus, doc);
       }
     };
-  }, [dialogRef, initialFocusRef, modal]);
+  }, [capturedPreviousFocus, dialogRef, initialFocusRef, modal]);
 
   useEffect(() => {
     if (focusKey === prevFocusKeyRef.current) return;

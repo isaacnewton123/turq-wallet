@@ -192,10 +192,17 @@ export function supportsNativeDialogClosedBy(): boolean {
   return typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
 }
 
-export function attachDialogClosedByFallback(dialogEl: ClosedByFallbackDialogLike): () => void {
+export function attachDialogClosedByFallback(
+  dialogEl: ClosedByFallbackDialogLike,
+  canClose: () => boolean = () => true,
+): () => void {
   let pressedOutside = false;
 
   const onPointerDown: EventListener = (rawEvent) => {
+    if (!canClose()) {
+      pressedOutside = false;
+      return;
+    }
     const event = rawEvent as PointerEvent;
     if (event.pointerType === "mouse" && event.button !== 0) {
       pressedOutside = false;
@@ -207,7 +214,7 @@ export function attachDialogClosedByFallback(dialogEl: ClosedByFallbackDialogLik
   const onPointerUp: EventListener = (rawEvent) => {
     const event = rawEvent as PointerEvent;
     const shouldClose =
-      pressedOutside && isPointerOutsideRect(event, dialogEl.getBoundingClientRect());
+      canClose() && pressedOutside && isPointerOutsideRect(event, dialogEl.getBoundingClientRect());
     pressedOutside = false;
     if (shouldClose) {
       dialogEl.close();
