@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletUi } from "../context/wallet-context";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactIconButton, CompactTextButton } from "./compact-target";
@@ -34,7 +35,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="nav-explore"]',
     title: "Explore apps & savings",
     description:
-      "Open verified Stellar apps like TurqPulse to save XLM or USDC and keep permanent saved notes.",
+      "Open verified Stellar apps like TurqPulse to deposit and withdraw test XLM or USDC anytime.",
   },
   {
     selector: '[data-tour="nav-agents"]',
@@ -62,6 +63,7 @@ export function WalletTour() {
 
 function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   const { isCompact } = useWalletAuth();
+  const pathname = useOptionalPlatformNavigation()?.pathname ?? "";
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
   const [animateSpotlight, setAnimateSpotlight] = useState(true);
@@ -71,9 +73,17 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const controller = new AbortController();
     let rafId: number | null = null;
+    let observer: MutationObserver | null = null;
     let shouldAnimate = true;
     let hasScrolledIntoView = false;
     let anchoredEl: Element | null = null;
+
+    const disconnectObserver = () => {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    };
 
     const clearAnchor = () => {
       if (anchoredEl && typeof anchoredEl.removeAttribute === "function") {
@@ -91,6 +101,21 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       }
     };
 
+    const ensureObserver = () => {
+      if (
+        observer ||
+        controller.signal.aborted ||
+        typeof MutationObserver !== "function" ||
+        !document.body
+      ) {
+        return;
+      }
+      observer = new MutationObserver(() => {
+        scheduleMeasure();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    };
+
     const measure = () => {
       rafId = null;
       if (controller.signal.aborted) return;
@@ -98,6 +123,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       for (const el of candidates) {
         let r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
+          disconnectObserver();
           if (!hasScrolledIntoView) {
             hasScrolledIntoView = true;
             const viewportHeight = window.innerHeight || 0;
@@ -131,6 +157,7 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
       }
       clearAnchor();
       setTargetRect(null);
+      ensureObserver();
     };
 
     const scheduleMeasure = () => {
@@ -155,13 +182,14 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     });
     return () => {
       controller.abort();
+      disconnectObserver();
       clearAnchor();
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
       }
     };
-  }, [step.selector]);
+  }, [step.selector, pathname]);
 
   const isLast = stepIdx === TOUR_STEPS.length - 1;
   const pad = isCompact ? 4 : 6;

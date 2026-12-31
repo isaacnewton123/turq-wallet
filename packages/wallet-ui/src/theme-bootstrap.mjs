@@ -120,34 +120,34 @@ export function buildThemeInitScript(options = {}) {
   const pairsLiteral = JSON.stringify(THEME_COLOR_META_PAIRS);
 
   const colorSchemeUpdate = createMissingColorSchemeMeta
-    ? `var m=document.querySelector('meta[name="color-scheme"]');if(!m&&document.head&&typeof document.createElement==="function"){m=document.createElement("meta");m.setAttribute("name","color-scheme");document.head.appendChild(m);}if(m){m.setAttribute("content",sc);}`
-    : `var m=document.querySelector('meta[name="color-scheme"]');if(m){m.setAttribute("content",sc);}`;
+    ? `let m=document.querySelector('meta[name="color-scheme"]');if(!m&&document.head&&typeof document.createElement==="function"){m=document.createElement("meta");m.setAttribute("name","color-scheme");document.head.appendChild(m);}m?.setAttribute("content",sc);`
+    : `document.querySelector('meta[name="color-scheme"]')?.setAttribute("content",sc);`;
 
   const pinThemeColorBlock =
-    `var c=val==="dark"?${darkColorLiteral}:${lightColorLiteral};` +
+    `const c=val==="dark"?${darkColorLiteral}:${lightColorLiteral};` +
     `if(ts.length>0){` +
     `ts[0].removeAttribute("media");` +
     `ts[0].setAttribute("content",c);` +
-    `for(var i=1;i<ts.length;i+=1){ts[i].setAttribute("media","not all");ts[i].setAttribute("content",c);}` +
+    `for(let i=1;i<ts.length;i+=1){ts[i].setAttribute("media","not all");ts[i].setAttribute("content",c);}` +
     `}else if(document.head&&typeof document.createElement==="function"){` +
-    `var t=document.createElement("meta");t.setAttribute("name","theme-color");t.setAttribute("content",c);document.head.appendChild(t);` +
+    `const t=document.createElement("meta");t.setAttribute("name","theme-color");t.setAttribute("content",c);document.head.appendChild(t);` +
     `}`;
 
   const localStorageRead =
     `try{` +
-    `var ls=typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null;` +
-    `var saved=ls?ls.getItem(key):null;` +
+    `const ls=typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null;` +
+    `const saved=ls?.getItem(key);` +
     `if(saved==="light"||saved==="dark"){apply(saved);}` +
-    `}catch(e){}`;
+    `}catch{}`;
 
   if (!includeExtensionStorage) {
     return (
-      `(function(){` +
-      `var key=${keyLiteral};` +
-      `var apply=function(val){` +
-      `var sc=val;` +
+      `(()=>{` +
+      `const key=${keyLiteral};` +
+      `const apply=(val)=>{` +
+      `const sc=val;` +
       colorSchemeUpdate +
-      `var ts=typeof document.querySelectorAll==="function"?Array.prototype.slice.call(document.querySelectorAll('meta[name="theme-color"]')):[];` +
+      `const ts=typeof document.querySelectorAll==="function"?Array.from(document.querySelectorAll('meta[name="theme-color"]')):[];` +
       pinThemeColorBlock +
       `};` +
       localStorageRead +
@@ -156,44 +156,43 @@ export function buildThemeInitScript(options = {}) {
   }
 
   const restoreSystemThemeColorBlock =
-    `var pairs=${pairsLiteral};` +
-    `for(var j=pairs.length;j<ts.length;j+=1){ts[j].setAttribute("media","not all");}` +
-    `for(var k=0;k<pairs.length;k+=1){` +
-    `var pair=pairs[k];` +
-    `if(ts[k]){ts[k].setAttribute("media",pair[0]);ts[k].setAttribute("content",pair[1]);}` +
+    `const pairs=${pairsLiteral};` +
+    `for(let j=pairs.length;j<ts.length;j+=1){ts[j].setAttribute("media","not all");}` +
+    `for(let k=0;k<pairs.length;k+=1){` +
+    `const [media,color]=pairs[k];` +
+    `if(ts[k]){ts[k].setAttribute("media",media);ts[k].setAttribute("content",color);}` +
     `else if(document.head&&typeof document.createElement==="function"){` +
-    `var mt=document.createElement("meta");mt.setAttribute("name","theme-color");mt.setAttribute("media",pair[0]);mt.setAttribute("content",pair[1]);document.head.appendChild(mt);` +
+    `const mt=document.createElement("meta");mt.setAttribute("name","theme-color");mt.setAttribute("media",media);mt.setAttribute("content",color);document.head.appendChild(mt);` +
     `}` +
     `}`;
 
   const extensionReconciliation =
     `try{` +
-    `var storage=(globalThis.browser&&globalThis.browser.storage&&globalThis.browser.storage.local)||(globalThis.chrome&&globalThis.chrome.storage&&globalThis.chrome.storage.local);` +
-    `if(storage&&typeof storage.get==="function"){` +
-    `var reconcile=function(res){` +
-    `var val=res&&res[key];` +
+    `const storage=globalThis.browser?.storage?.local||globalThis.chrome?.storage?.local;` +
+    `if(typeof storage?.get==="function"){` +
+    `const reconcile=(res)=>{` +
+    `const val=res?.[key];` +
     `if(val==="light"||val==="dark"){` +
     `apply(val);` +
-    `try{var s1=typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null;if(s1){s1.setItem(key,val);}}catch(e){}` +
+    `try{(typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null)?.setItem(key,val);}catch{}` +
     `}else{` +
     `apply(null);` +
-    `try{var s2=typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null;if(s2){s2.removeItem(key);}}catch(e){}` +
+    `try{(typeof localStorage!=="undefined"?localStorage:typeof window!=="undefined"?window.localStorage:null)?.removeItem(key);}catch{}` +
     `}` +
     `if(typeof window!=="undefined"&&typeof window.dispatchEvent==="function"&&typeof Event==="function"){window.dispatchEvent(new Event(${eventLiteral}));}` +
     `};` +
-    `var maybePromise=storage.get(key,function(res){if(!maybePromise||typeof maybePromise.then!=="function"){reconcile(res);}});` +
-    `if(maybePromise&&typeof maybePromise.then==="function"){maybePromise.then(reconcile,function(){});}` +
+    `storage.get(key)?.then(reconcile,()=>{});` +
     `}` +
-    `}catch(e){}`;
+    `}catch{}`;
 
   return (
-    `(function(){` +
-    `var key=${keyLiteral};` +
-    `var apply=function(val){` +
-    `var isPinned=val==="light"||val==="dark";` +
-    `var sc=isPinned?val:${defaultSchemeLiteral};` +
+    `(()=>{` +
+    `const key=${keyLiteral};` +
+    `const apply=(val)=>{` +
+    `const isPinned=val==="light"||val==="dark";` +
+    `const sc=isPinned?val:${defaultSchemeLiteral};` +
     colorSchemeUpdate +
-    `var ts=typeof document.querySelectorAll==="function"?Array.prototype.slice.call(document.querySelectorAll('meta[name="theme-color"]')):[];` +
+    `const ts=typeof document.querySelectorAll==="function"?Array.from(document.querySelectorAll('meta[name="theme-color"]')):[];` +
     `if(isPinned){${pinThemeColorBlock}return;}` +
     restoreSystemThemeColorBlock +
     `};` +

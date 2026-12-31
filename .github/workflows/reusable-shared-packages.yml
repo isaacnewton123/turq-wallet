@@ -3,11 +3,6 @@ name: Reusable Shared Packages Verification
 on:
   workflow_call:
     inputs:
-      artifact-name:
-        description: "Name of the build artifact containing Soroban WASMs, turq-crypto web WASM, and turq-server"
-        type: string
-        required: false
-        default: turq-build-artifacts
       rust-artifacts-cache-key:
         description: "Optional GitHub Actions cache key for prebuilt Rust, Soroban & WASM artifacts; when set, restores from cache instead of downloading an artifact"
         type: string
@@ -29,7 +24,6 @@ jobs:
       - name: Restore and verify Rust, Soroban & WASM build artifacts
         uses: ./.github/actions/restore-rust-artifacts
         with:
-          artifact-name: ${{ inputs.artifact-name }}
           cache-key: ${{ inputs.rust-artifacts-cache-key }}
           verify-all-artifacts: "false"
           ensure-server-executable: "false"

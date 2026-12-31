@@ -3,6 +3,7 @@ export * from "./stroops-format";
 export * from "./stellar-xdr";
 export * from "./fetch-with-timeout";
 export * from "./error-catalog";
+export * from "./agent-setup-prompt";
 export * from "./api-client";
 export * from "./qr";
 export * from "./security-headers";

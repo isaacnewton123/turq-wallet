@@ -170,6 +170,7 @@ export function AgentPolicyFields({
           label={perTxLabel}
           labelClassName={styles.labelClassName}
           error={errors.perTx}
+          required
         >
           {(fieldProps) => (
             <input
@@ -195,6 +196,7 @@ export function AgentPolicyFields({
           label={dailyLabel}
           labelClassName={styles.labelClassName}
           error={errors.daily}
+          required
         >
           {(fieldProps) => (
             <input

@@ -165,6 +165,7 @@ export function AgentSetupCard({
                 label="Pairing link or session ID"
                 srOnlyLabel
                 error={errors.pairingInput}
+                required
               >
                 {(fieldProps) => (
                   <div className="flex flex-col gap-2 @sm/wallet:flex-row">
