@@ -2,10 +2,6 @@ name: Restore Rust Build Artifacts
 description: Restore turq-build-artifacts from cache or download it, verify expected files, and optionally mark turq-server executable
 
 inputs:
-  artifact-name:
-    description: Name of the build artifact to download when cache-key is empty
-    required: false
-    default: turq-build-artifacts
   cache-key:
     description: Optional GitHub Actions cache key; when set, restores from cache instead of downloading an artifact
     required: false
@@ -38,7 +34,7 @@ runs:
       if: inputs.cache-key == ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: ${{ inputs.artifact-name }}
+        name: turq-build-artifacts
         path: ${{ github.workspace }}
 
     - name: Verify Rust build artifacts

@@ -160,7 +160,6 @@ jobs:
       - name: Restore and verify Rust, Soroban & WASM build artifacts
         uses: ./.github/actions/restore-rust-artifacts
         with:
-          artifact-name: turq-build-artifacts
           verify-all-artifacts: "false"
           ensure-server-executable: "false"
 
