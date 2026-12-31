@@ -9,6 +9,7 @@
     "scripts:lint": "eslint --max-warnings=0 scripts eslint.config.mjs",
     "core:lint": "pnpm --filter @turq/wallet-core lint",
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
+    "core:test": "pnpm --filter @turq/wallet-core test",
     "ui:lint": "pnpm --filter @turq/wallet-ui lint",
     "ui:typecheck": "pnpm --filter @turq/wallet-ui typecheck",
     "ui:test": "pnpm --filter @turq/wallet-ui test",

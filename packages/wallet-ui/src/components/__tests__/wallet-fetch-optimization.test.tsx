@@ -1,19 +1,5 @@
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ApproveDetailView,
-  PlatformAdapterProvider,
-  SettingsView,
-  WalletContext,
-  WalletProvider,
-  useWallet,
-  type PlatformAdapter,
-  type PlatformLinkProps,
-  type RuntimeEndpointConfig,
-  type WalletContextValue,
-  type WalletSurface,
-} from "@turq/wallet-ui";
 import type {
   AccountInfoResponse,
   ApprovalItemResponse,
@@ -29,341 +15,34 @@ import {
   createSseRefreshScheduler,
   createWalletDataRefresher,
 } from "@turq/wallet-core/wallet-refresh";
+import {
+  ApproveDetailView,
+  PlatformAdapterProvider,
+  SettingsView,
+  WalletContext,
+  WalletProvider,
+  useWallet,
+  type PlatformAdapter,
+  type PlatformLinkProps,
+  type RuntimeEndpointConfig,
+  type WalletContextValue,
+  type WalletSurface,
+} from "../../index";
+import { FakeEvent, setupFakeDom, type TestDomEnv } from "../../test-utils/react-dom-shim";
 
-const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
-const TEST_C_NEW = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const TEST_C_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ7Q7";
 const TEST_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCTY";
 const TEST_PK_HEX = "aa".repeat(64);
 
 function createDeferred<T>() {
-  let resolve!: (value: T) => void;
+  let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((res, rej) => {
     resolve = res;
     reject = rej;
   });
   return { promise, resolve, reject };
-}
-
-class FakeEvent {
-  type: string;
-  bubbles: boolean;
-  cancelable: boolean;
-  defaultPrevented = false;
-  target: FakeNode | null = null;
-  currentTarget: FakeNode | null = null;
-  constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
-    this.type = type;
-    this.bubbles = Boolean(init?.bubbles);
-    this.cancelable = Boolean(init?.cancelable);
-  }
-  preventDefault() {
-    this.defaultPrevented = true;
-  }
-  stopPropagation() {}
-}
-
-class FakeNode {
-  nodeType: number;
-  nodeName: string;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  ownerDocument: FakeDocument;
-  private listeners = new Map<string, Set<(ev: FakeEvent) => void>>();
-
-  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get lastChild(): FakeNode | null {
-    return this.childNodes[this.childNodes.length - 1] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-  }
-
-  appendChild<T extends FakeNode>(child: T): T {
-    if (child.parentNode) {
-      child.parentNode.removeChild(child);
-    }
-    child.parentNode = this;
-    this.childNodes.push(child);
-    return child;
-  }
-
-  removeChild<T extends FakeNode>(child: T): T {
-    const idx = this.childNodes.indexOf(child);
-    if (idx >= 0) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-    }
-    return child;
-  }
-
-  insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-    if (!refNode) return this.appendChild(newNode);
-    if (newNode.parentNode) {
-      newNode.parentNode.removeChild(newNode);
-    }
-    const idx = this.childNodes.indexOf(refNode);
-    if (idx < 0) return this.appendChild(newNode);
-    newNode.parentNode = this;
-    this.childNodes.splice(idx, 0, newNode);
-    return newNode;
-  }
-
-  addEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(listener);
-  }
-
-  removeEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    this.listeners.get(type)?.delete(listener);
-  }
-
-  dispatchEvent(event: FakeEvent): boolean {
-    if (!event.target) event.target = this;
-    let cur: FakeNode | null = event.target;
-    while (cur) {
-      event.currentTarget = cur;
-      for (const listener of [...(cur.listeners.get(event.type) ?? [])]) {
-        listener(event);
-      }
-      if (!event.bubbles) break;
-      cur = cur.parentNode;
-    }
-    return !event.defaultPrevented;
-  }
-
-  get textContent(): string {
-    return this.childNodes.map((c) => c.textContent).join("");
-  }
-
-  set textContent(val: string) {
-    for (const child of [...this.childNodes]) {
-      child.parentNode = null;
-    }
-    this.childNodes = [];
-    if (val) {
-      this.appendChild(new FakeText(val, this.ownerDocument));
-    }
-  }
-}
-
-class FakeText extends FakeNode {
-  private _text: string;
-  constructor(text: string, ownerDocument: FakeDocument) {
-    super(3, "#text", ownerDocument);
-    this._text = String(text);
-  }
-  get nodeValue(): string {
-    return this._text;
-  }
-  set nodeValue(val: string) {
-    this._text = String(val);
-  }
-  override get textContent(): string {
-    return this._text;
-  }
-  override set textContent(val: string) {
-    this._text = String(val);
-  }
-}
-
-class FakeElement extends FakeNode {
-  tagName: string;
-  attributes = new Map<string, string>();
-  style: Record<string, string> = {};
-  value = "";
-  checked = false;
-  disabled = false;
-  type = "";
-  className = "";
-  id = "";
-  private classes = new Set<string>();
-  classList = {
-    contains: (cls: string) => this.classes.has(cls),
-    add: (...cls: string[]) => {
-      for (const c of cls) this.classes.add(c);
-    },
-    remove: (...cls: string[]) => {
-      for (const c of cls) this.classes.delete(c);
-    },
-    toggle: (cls: string, force?: boolean) => {
-      const next = force ?? !this.classes.has(cls);
-      if (next) this.classes.add(cls);
-      else this.classes.delete(cls);
-      return next;
-    },
-  };
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super(1, tagName.toUpperCase(), ownerDocument);
-    this.tagName = tagName.toUpperCase();
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attributes.set(name, String(value));
-    if (name === "id") this.id = String(value);
-    if (name === "class") this.className = String(value);
-    if (name === "disabled") this.disabled = true;
-    if (name === "type") this.type = String(value);
-    if (name === "value") this.value = String(value);
-  }
-
-  removeAttribute(name: string) {
-    this.attributes.delete(name);
-    if (name === "disabled") this.disabled = false;
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-
-  hasAttribute(name: string): boolean {
-    return this.attributes.has(name);
-  }
-
-  focus() {}
-  blur() {}
-  scrollIntoView() {}
-
-  findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
-    const out: FakeElement[] = [];
-    const visit = (node: FakeNode) => {
-      if (node instanceof FakeElement && predicate(node)) {
-        out.push(node);
-      }
-      for (const child of node.childNodes) {
-        visit(child);
-      }
-    };
-    visit(this);
-    return out;
-  }
-}
-
-class FakeDocument extends FakeNode {
-  documentElement: FakeElement;
-  body: FakeElement;
-  head: FakeElement;
-  defaultView: Record<string, unknown>;
-  activeElement: FakeElement | null = null;
-  visibilityState: DocumentVisibilityState = "visible";
-
-  constructor(win: Record<string, unknown>) {
-    super(9, "#document", null as unknown as FakeDocument);
-    this.ownerDocument = this;
-    this.defaultView = win;
-    this.documentElement = new FakeElement("html", this);
-    this.head = new FakeElement("head", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.appendChild(this.head);
-    this.documentElement.appendChild(this.body);
-    this.appendChild(this.documentElement);
-  }
-
-  createElement(tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createElementNS(_ns: string, tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createTextNode(text: string): FakeText {
-    return new FakeText(text, this);
-  }
-
-  createComment(text: string): FakeText {
-    const node = new FakeText(text, this);
-    node.nodeType = 8;
-    node.nodeName = "#comment";
-    return node;
-  }
-
-  getElementById(id: string): FakeElement | null {
-    return this.body.findAll((el) => el.id === id)[0] ?? null;
-  }
-}
-
-interface TestDomEnv {
-  doc: FakeDocument;
-  container: FakeElement;
-  root: Root;
-  cleanup: () => Promise<void>;
-}
-
-function setupFakeDom(): TestDomEnv {
-  class FakeIFrameElement extends FakeElement {}
-  class FakeShadowRoot extends FakeNode {}
-
-  const win: Record<string, unknown> = {
-    Event: FakeEvent,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: FakeIFrameElement,
-    HTMLInputElement: FakeElement,
-    HTMLTextAreaElement: FakeElement,
-    HTMLSelectElement: FakeElement,
-    HTMLButtonElement: FakeElement,
-    HTMLFormElement: FakeElement,
-    ShadowRoot: FakeShadowRoot,
-    Node: FakeNode,
-    Element: FakeElement,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    setTimeout: globalThis.setTimeout.bind(globalThis),
-    clearTimeout: globalThis.clearTimeout.bind(globalThis),
-    matchMedia: () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }),
-    localStorage: {
-      getItem: () => null,
-      setItem: () => {},
-      removeItem: () => {},
-    },
-  };
-  const doc = new FakeDocument(win);
-  win.document = doc;
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
-
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("window", win);
-  vi.stubGlobal("document", doc);
-  vi.stubGlobal("HTMLElement", FakeElement);
-  vi.stubGlobal("HTMLIFrameElement", FakeIFrameElement);
-  vi.stubGlobal("ShadowRoot", FakeShadowRoot);
-  vi.stubGlobal("Element", FakeElement);
-  vi.stubGlobal("Node", FakeNode);
-
-  const root = createRoot(container as unknown as Element);
-
-  return {
-    doc,
-    container,
-    root,
-    cleanup: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-    },
-  };
 }
 
 function makeIdentity(cAddress: string, factoryId = TEST_FACTORY): PublicWalletIdentity {
@@ -443,14 +122,15 @@ function makeApprovalItem(
   };
 }
 
-function createExtensionHarness(options?: {
+function createHarnessAdapter(options?: {
   surface?: WalletSurface;
   initialStatus?: VaultStatusSnapshot;
+  withEndpoints?: boolean;
   initialApiUrl?: string;
   emitSubscribeOnSave?: "sync" | "after" | "none";
   approvalId?: string;
 }) {
-  const surface = options?.surface ?? "popup";
+  const surface = options?.surface ?? "web";
   const initialApiUrl = options?.initialApiUrl ?? "https://api.turqwallet.xyz";
   const emitSubscribeOnSave = options?.emitSubscribeOnSave ?? "sync";
   const initialSnapshot: VaultStatusSnapshot = options?.initialStatus ?? {
@@ -466,6 +146,7 @@ function createExtensionHarness(options?: {
     webAppUrl: "https://app.turqwallet.xyz",
   };
   const endpointListeners = new Set<(next: RuntimeEndpointConfig) => void>();
+
   const toastsRecorded: Array<{ kind: string; text: string }> = [];
 
   const getHealth = vi.fn(async (baseUrl?: string) => {
@@ -564,40 +245,42 @@ function createExtensionHarness(options?: {
     wasmVersion: "0.1.0",
   }));
 
-  const endpointsAdapter = {
-    load: vi.fn(async () => ({ ...storedEndpoints })),
-    save: vi.fn(async (next: Partial<RuntimeEndpointConfig>) => {
-      storedEndpoints = {
-        apiUrl: (next.apiUrl ?? storedEndpoints.apiUrl).trim().replace(/\/+$/, ""),
-        rpcUrl: (next.rpcUrl ?? storedEndpoints.rpcUrl).trim().replace(/\/+$/, ""),
-        webAppUrl: (next.webAppUrl ?? storedEndpoints.webAppUrl).trim().replace(/\/+$/, ""),
-      };
-      if (emitSubscribeOnSave === "sync") {
-        for (const listener of [...endpointListeners]) {
-          listener({ ...storedEndpoints });
-        }
-      } else if (emitSubscribeOnSave === "after") {
-        setTimeout(() => {
-          for (const listener of [...endpointListeners]) {
-            listener({ ...storedEndpoints });
+  const endpointsAdapter = options?.withEndpoints
+    ? {
+        load: vi.fn(async () => ({ ...storedEndpoints })),
+        save: vi.fn(async (next: Partial<RuntimeEndpointConfig>) => {
+          storedEndpoints = {
+            apiUrl: (next.apiUrl ?? storedEndpoints.apiUrl).trim().replace(/\/+$/, ""),
+            rpcUrl: (next.rpcUrl ?? storedEndpoints.rpcUrl).trim().replace(/\/+$/, ""),
+            webAppUrl: (next.webAppUrl ?? storedEndpoints.webAppUrl).trim().replace(/\/+$/, ""),
+          };
+          if (emitSubscribeOnSave === "sync") {
+            for (const listener of [...endpointListeners]) {
+              listener({ ...storedEndpoints });
+            }
+          } else if (emitSubscribeOnSave === "after") {
+            setTimeout(() => {
+              for (const listener of [...endpointListeners]) {
+                listener({ ...storedEndpoints });
+              }
+            }, 0);
           }
-        }, 0);
+          return { ...storedEndpoints };
+        }),
+        getCached: vi.fn(() => ({ ...storedEndpoints })),
+        subscribeChanged: vi.fn((listener: (next: RuntimeEndpointConfig) => void) => {
+          endpointListeners.add(listener);
+          return () => {
+            endpointListeners.delete(listener);
+          };
+        }),
+        defaults: {
+          prodApiUrl: "https://api.turqwallet.xyz",
+          localApiUrl: "http://127.0.0.1:4000",
+          testnetRpcUrl: "https://soroban-testnet.stellar.org",
+        },
       }
-      return { ...storedEndpoints };
-    }),
-    getCached: vi.fn(() => ({ ...storedEndpoints })),
-    subscribeChanged: vi.fn((listener: (next: RuntimeEndpointConfig) => void) => {
-      endpointListeners.add(listener);
-      return () => {
-        endpointListeners.delete(listener);
-      };
-    }),
-    defaults: {
-      prodApiUrl: "https://api.turqwallet.xyz",
-      localApiUrl: "http://127.0.0.1:4000",
-      testnetRpcUrl: "https://soroban-testnet.stellar.org",
-    },
-  };
+    : undefined;
 
   const adapter: PlatformAdapter = {
     navigation: {
@@ -612,12 +295,12 @@ function createExtensionHarness(options?: {
       approvalHref: (id: string) => `/approve/${id}`,
       pairingHref: (id: string) => `/pair/${id}`,
     },
-    surface: { surface, isCompact: true },
+    surface: { surface, isCompact: surface !== "web" },
     assets: {
       resolveAssetUrl: (p: string) => p,
       Image: ({ alt }: { alt: string }) => React.createElement("img", { alt }),
     },
-    extension: { endpoints: endpointsAdapter },
+    extension: endpointsAdapter ? { endpoints: endpointsAdapter } : undefined,
     services: {
       api: {
         getHealth,
@@ -785,9 +468,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("wallet UI fetch parallelization and deduplication (extension)", () => {
-  it("runs refreshHealth and refreshWalletData concurrently in refreshWalletState", async () => {
-    const harness = createExtensionHarness({ surface: "popup" });
+describe("wallet UI fetch parallelization and deduplication", () => {
+  it("runs refreshHealth and refreshWalletData concurrently in refreshWalletState when unlocked", async () => {
+    const harness = createHarnessAdapter();
     let latestWallet: WalletContextValue | null = null;
     function Capture() {
       latestWallet = useWallet();
@@ -795,7 +478,7 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     }
 
     await act(async () => {
-      env?.root.render(
+      env!.root.render(
         React.createElement(
           PlatformAdapterProvider,
           { adapter: harness.adapter },
@@ -834,12 +517,13 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
       return activityDeferred.promise;
     });
 
-    let refreshPromise: Promise<void> | undefined;
+    let refreshPromise!: Promise<void>;
     await act(async () => {
-      refreshPromise = latestWallet?.refreshWalletState();
+      refreshPromise = latestWallet!.refreshWalletState();
       await Promise.resolve();
     });
 
+    // All 4 independent network calls start before getHealth resolves
     expect(callOrder).toEqual([
       "getHealth:start",
       "getAccount:start",
@@ -863,9 +547,9 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps extension endpoint error toast when identity is absent and health fails", async () => {
-    const harness = createExtensionHarness({
-      surface: "popup",
+  it("keeps sequential refreshHealth and error toast when identity is absent on web", async () => {
+    const harness = createHarnessAdapter({
+      surface: "web",
       initialStatus: {
         status: "locked",
         identity: null,
@@ -880,7 +564,7 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     }
 
     await act(async () => {
-      env?.root.render(
+      env!.root.render(
         React.createElement(
           PlatformAdapterProvider,
           { adapter: harness.adapter },
@@ -894,7 +578,52 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     harness.mocks.getHealth.mockRejectedValueOnce(new Error("Offline"));
 
     await act(async () => {
-      await latestWallet?.refreshWalletState();
+      await latestWallet!.refreshWalletState();
+    });
+
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(0);
+    expect(harness.toastsRecorded).toEqual([
+      {
+        kind: "error",
+        text: "Unable to reach turq-server. Check that the backend is running on port 4000.",
+      },
+    ]);
+  });
+
+  it("keeps extension endpoint error toast when identity is absent and health fails on popup", async () => {
+    const harness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
+      initialStatus: {
+        status: "locked",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+    let latestWallet: WalletContextValue | null = null;
+    function Capture() {
+      latestWallet = useWallet();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    harness.mocks.getHealth.mockClear();
+    harness.toastsRecorded.length = 0;
+    harness.mocks.getHealth.mockRejectedValueOnce(new Error("Offline"));
+
+    await act(async () => {
+      await latestWallet!.refreshWalletState();
     });
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
@@ -907,9 +636,116 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     ]);
   });
 
-  it("runs a single post-deploy refresh wave on popup and explicit refresh on confirm surface", async () => {
-    const harness = createExtensionHarness({
+  it("issues a single post-deploy refreshWalletData wave in createOrRestoreAndDeploy and deployCurrentAccount", async () => {
+    const harness = createHarnessAdapter({
+      surface: "web",
+      initialStatus: {
+        status: "no_vault",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+    harness.mocks.deployAccount.mockResolvedValueOnce({
+      c_address: TEST_C_NEW,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: false,
+      tx_hash: "tx_1",
+    });
+
+    const seenSignals: AbortSignal[] = [];
+    harness.mocks.getAccount.mockImplementation(async (cAddress, signal) => {
+      if (signal) seenSignals.push(signal);
+      return makeAccount(cAddress, true);
+    });
+
+    let latestWallet: WalletContextValue | null = null;
+    function Capture() {
+      latestWallet = useWallet();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    harness.mocks.getAccount.mockClear();
+    harness.mocks.listApprovals.mockClear();
+    harness.mocks.listAccountActivity.mockClear();
+    harness.mocks.signAdminProof.mockClear();
+
+    await act(async () => {
+      await latestWallet!.createOrRestoreAndDeploy({
+        mnemonicPhrase: "test ".repeat(24).trim(),
+        passphrase: "strong-passphrase",
+      });
+    });
+
+    // Only the activeCAddress effect runs refreshWalletData (1 wave, 0 aborts)
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listApprovals).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
+    expect(seenSignals.filter((s) => s.aborted)).toHaveLength(0);
+
+    // Re-deploying the same unlocked c_address still refreshes explicitly so accountInfo.deployed updates
+    harness.mocks.getAccount.mockClear();
+    harness.mocks.listApprovals.mockClear();
+    harness.mocks.listAccountActivity.mockClear();
+    harness.mocks.deployAccount.mockResolvedValueOnce({
+      c_address: TEST_C_NEW,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: true,
+      tx_hash: "tx_2",
+    });
+
+    await act(async () => {
+      await latestWallet!.deployCurrentAccount();
+    });
+
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listApprovals).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
+
+    // Re-deploying to a new c_address lets the activeCAddress effect own the single refresh wave
+    harness.mocks.getAccount.mockClear();
+    harness.mocks.listApprovals.mockClear();
+    harness.mocks.listAccountActivity.mockClear();
+    harness.mocks.deployAccount.mockResolvedValueOnce({
+      c_address: TEST_C_OLD,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: false,
+      tx_hash: "tx_3",
+    });
+    harness.mocks.rebindFactory.mockResolvedValueOnce({
+      status: "unlocked",
+      identity: makeIdentity(TEST_C_OLD),
+      autoLockMinutes: 15,
+      wasmVersion: "0.1.0",
+    });
+
+    await act(async () => {
+      await latestWallet!.deployCurrentAccount();
+    });
+
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getAccount).toHaveBeenCalledWith(TEST_C_OLD, expect.any(AbortSignal));
+    expect(harness.mocks.listApprovals).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a single post-deploy refresh wave on popup surface", async () => {
+    const harness = createHarnessAdapter({
       surface: "popup",
+      withEndpoints: true,
       initialStatus: {
         status: "no_vault",
         identity: null,
@@ -932,7 +768,7 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     }
 
     await act(async () => {
-      env?.root.render(
+      env!.root.render(
         React.createElement(
           PlatformAdapterProvider,
           { adapter: harness.adapter },
@@ -942,7 +778,7 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     });
 
     await act(async () => {
-      await latestWallet?.createOrRestoreAndDeploy({
+      await latestWallet!.createOrRestoreAndDeploy({
         mnemonicPhrase: "test ".repeat(24).trim(),
         passphrase: "strong-passphrase",
       });
@@ -965,7 +801,7 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     });
 
     await act(async () => {
-      await latestWallet?.deployCurrentAccount();
+      await latestWallet!.deployCurrentAccount();
     });
 
     expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
@@ -973,13 +809,59 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
   });
 
-  it("triggers 0 getApprovalItem or signAdminProof calls on unrelated approvals updates", async () => {
-    const harness = createExtensionHarness({ approvalId: "apr_ext_1" });
-    const initialApproval = makeApproval("apr_ext_1", "PENDING_APPROVAL", "2026-01-01T00:00:00Z");
+  it("still refreshes explicitly after createOrRestoreAndDeploy on confirm surface", async () => {
+    const harness = createHarnessAdapter({
+      surface: "confirm",
+      initialStatus: {
+        status: "no_vault",
+        identity: null,
+        autoLockMinutes: 15,
+        wasmVersion: "0.1.0",
+      },
+    });
+    harness.mocks.deployAccount.mockResolvedValueOnce({
+      c_address: TEST_C_NEW,
+      factory_contract_id: TEST_FACTORY,
+      deployed: true,
+      already_deployed: false,
+      tx_hash: "tx_confirm",
+    });
+
+    let latestWallet: WalletContextValue | null = null;
+    function Capture() {
+      latestWallet = useWallet();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(Capture)),
+        ),
+      );
+    });
+
+    await act(async () => {
+      await latestWallet!.createOrRestoreAndDeploy({
+        mnemonicPhrase: "test ".repeat(24).trim(),
+        passphrase: "strong-passphrase",
+      });
+    });
+
+    expect(harness.mocks.getAccount).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listApprovals).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.listAccountActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it("triggers 0 getApprovalItem or signAdminProof calls on unrelated approvals updates and local mutations", async () => {
+    const harness = createHarnessAdapter({ approvalId: "apr_1" });
+    const initialApproval = makeApproval("apr_1", "PENDING_APPROVAL", "2026-01-01T00:00:00Z");
     const refreshWalletState = vi.fn(async () => {});
     const announceNotice = vi.fn();
 
-    let setExternalApprovals: React.Dispatch<React.SetStateAction<ApprovalRecord[]>> | null = null;
+    let setExternalApprovals!: React.Dispatch<React.SetStateAction<ApprovalRecord[]>>;
     function HarnessWrapper() {
       const [approvals, setApprovals] = React.useState<ApprovalRecord[]>([initialApproval]);
       setExternalApprovals = setApprovals;
@@ -1006,32 +888,127 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     }
 
     await act(async () => {
-      env?.root.render(React.createElement(HarnessWrapper));
+      env!.root.render(React.createElement(HarnessWrapper));
     });
 
     expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(1);
     expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(1);
 
+    // Unrelated approval added / new array reference with unchanged apr_1 status & updated_at -> 0 refetches
     await act(async () => {
-      setExternalApprovals?.([
+      setExternalApprovals([
         { ...initialApproval },
-        makeApproval("apr_ext_other", "PENDING_APPROVAL", "2026-01-01T00:02:00Z"),
+        makeApproval("apr_other", "PENDING_APPROVAL", "2026-01-01T00:01:00Z"),
       ]);
     });
 
     expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(1);
     expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(1);
+
+    // Local reject followed by approvals updating to the same status/updated_at -> 0 redundant getApprovalItem calls
+    refreshWalletState.mockImplementationOnce(async () => {
+      setExternalApprovals([
+        makeApproval("apr_1", "REJECTED", "2026-01-01T00:05:00Z"),
+        makeApproval("apr_other", "PENDING_APPROVAL", "2026-01-01T00:01:00Z"),
+      ]);
+    });
+
+    const declineBtn = env!.container.findAll(
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Decline",
+    )[0];
+    expect(declineBtn).toBeDefined();
+
+    await act(async () => {
+      declineBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    expect(harness.mocks.rejectApproval).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(1);
+    // 1 for initial getApprovalItem + 1 for rejectApproval POST (0 for redundant refetch)
+    expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(2);
+
+    // Genuine remote status/updated_at change DOES refetch
+    await act(async () => {
+      setExternalApprovals([makeApproval("apr_1", "CANCELLED_BY_FREEZE", "2026-01-01T00:09:00Z")]);
+    });
+
+    expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(2);
+    expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(3);
   });
 
-  it("sends exactly 1 /api/v1/health call on handleSaveEndpoints with both sync and delayed storage.onChanged", async () => {
-    const harness = createExtensionHarness({
-      surface: "sidepanel",
+  it("skips redundant getApprovalItem refetch after local handleApproveAndSign", async () => {
+    const harness = createHarnessAdapter({ approvalId: "apr_approve_1" });
+    const initialApproval = makeApproval(
+      "apr_approve_1",
+      "PENDING_APPROVAL",
+      "2026-01-01T00:00:00Z",
+    );
+    const refreshWalletState = vi.fn(async () => {});
+    const announceNotice = vi.fn();
+
+    let setExternalApprovals!: React.Dispatch<React.SetStateAction<ApprovalRecord[]>>;
+    function HarnessWrapper() {
+      const [approvals, setApprovals] = React.useState<ApprovalRecord[]>([initialApproval]);
+      setExternalApprovals = setApprovals;
+      const walletValue = React.useMemo(
+        () =>
+          ({
+            status: "unlocked",
+            identity: makeIdentity(TEST_C_OLD),
+            approvals,
+            refreshWalletState,
+            announceNotice,
+          }) as unknown as WalletContextValue,
+        [approvals],
+      );
+      return React.createElement(
+        PlatformAdapterProvider,
+        { adapter: harness.adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: walletValue },
+          React.createElement(ApproveDetailView),
+        ),
+      );
+    }
+
+    await act(async () => {
+      env!.root.render(React.createElement(HarnessWrapper));
+    });
+
+    expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(1);
+
+    refreshWalletState.mockImplementationOnce(async () => {
+      setExternalApprovals([
+        makeApproval("apr_approve_1", "APPROVED_SETTLED", "2026-01-01T00:05:00Z"),
+      ]);
+    });
+
+    const approveBtn = env!.container.findAll(
+      (el) => el.getAttribute("data-testid") === "approve-detail-sign-btn",
+    )[0];
+    expect(approveBtn).toBeDefined();
+
+    await act(async () => {
+      approveBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    expect(harness.mocks.submitApproval).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getApprovalItem).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.signAdminProof).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends exactly 1 /api/v1/health call on handleSaveEndpoints with sync subscribeChanged and preserves cross-tab refreshes", async () => {
+    const harness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
       initialApiUrl: "https://api.turqwallet.xyz",
-      emitSubscribeOnSave: "after",
+      emitSubscribeOnSave: "sync",
     });
 
     await act(async () => {
-      env?.root.render(
+      env!.root.render(
         React.createElement(
           PlatformAdapterProvider,
           { adapter: harness.adapter },
@@ -1043,23 +1020,114 @@ describe("wallet UI fetch parallelization and deduplication (extension)", () => 
     harness.mocks.getHealth.mockClear();
     harness.toastsRecorded.length = 0;
 
-    const localPresetBtn = env?.container.findAll(
+    // Click the Local (127.0.0.1:4000) preset button, then submit the endpoints form
+    const localPresetBtn = env!.container.findAll(
       (el) => el.tagName === "BUTTON" && el.textContent.includes("127.0.0.1:4000"),
     )[0];
     expect(localPresetBtn).toBeDefined();
 
     await act(async () => {
-      localPresetBtn?.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+      localPresetBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
     });
 
-    const endpointForm = env?.container.findAll(
+    const endpointForm = env!.container.findAll(
       (el) =>
         el.tagName === "FORM" && el.findAll((child) => child.id === "settings-api-url").length > 0,
     )[0];
     expect(endpointForm).toBeDefined();
 
     await act(async () => {
-      endpointForm?.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
+      endpointForm!.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000");
+    expect(harness.toastsRecorded).toEqual([
+      {
+        kind: "success",
+        text: "Connected to http://127.0.0.1:4000 (Protocol 30).",
+      },
+    ]);
+
+    // Error case: still 1 health check and preserves error toast
+    harness.mocks.getHealth.mockClear();
+    harness.toastsRecorded.length = 0;
+    harness.mocks.getHealth.mockRejectedValueOnce(new Error("Connection refused"));
+
+    const prodPresetBtn = env!.container.findAll(
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("api.turqwallet.xyz"),
+    )[0];
+    expect(prodPresetBtn).toBeDefined();
+
+    await act(async () => {
+      prodPresetBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      endpointForm!.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.toastsRecorded).toEqual([
+      {
+        kind: "error",
+        text: "Endpoint check failed: Connection refused",
+      },
+    ]);
+
+    // Cross-tab endpoint update still refreshes health once
+    harness.mocks.getHealth.mockClear();
+    harness.mocks.getHealth.mockResolvedValueOnce(makeHealth(31));
+
+    await act(async () => {
+      harness.emitCrossTabEndpoints({
+        apiUrl: "https://staging.turqwallet.xyz",
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        webAppUrl: "https://app.turqwallet.xyz",
+      });
+    });
+
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz");
+  });
+
+  it("sends exactly 1 /api/v1/health call on handleSaveEndpoints with delayed storage.onChanged", async () => {
+    const harness = createHarnessAdapter({
+      surface: "sidepanel",
+      withEndpoints: true,
+      initialApiUrl: "https://api.turqwallet.xyz",
+      emitSubscribeOnSave: "after",
+    });
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(WalletProvider, null, React.createElement(SettingsView)),
+        ),
+      );
+    });
+
+    harness.mocks.getHealth.mockClear();
+    harness.toastsRecorded.length = 0;
+
+    const localPresetBtn = env!.container.findAll(
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("127.0.0.1:4000"),
+    )[0];
+    expect(localPresetBtn).toBeDefined();
+
+    await act(async () => {
+      localPresetBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    const endpointForm = env!.container.findAll(
+      (el) =>
+        el.tagName === "FORM" && el.findAll((child) => child.id === "settings-api-url").length > 0,
+    )[0];
+    expect(endpointForm).toBeDefined();
+
+    await act(async () => {
+      endpointForm!.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
     });
 
     // Wait for delayed storage.onChanged timer to flush

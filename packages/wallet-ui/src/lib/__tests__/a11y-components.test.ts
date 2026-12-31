@@ -1,23 +1,22 @@
 import React, { act } from "react";
-import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
 import * as stroops from "@turq/wallet-core/stroops";
+import { ReceiveModal } from "../../components/receive-modal";
+import { ThemeToggle } from "../../components/theme-toggle";
+import { AgentsView } from "../../components/views/agents-view";
+import { ExploreView } from "../../components/views/explore-view";
+import { SendSignView } from "../../components/views/send-sign-view";
+import { SettingsView } from "../../components/views/settings-view";
 import {
-  AgentsView,
-  ExploreView,
   PlatformAdapterProvider,
-  ReceiveModal,
-  SendSignView,
-  SettingsView,
-  ThemeToggle,
-  WalletContext,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
-} from "@turq/wallet-ui";
+} from "../../context/platform-adapter";
+import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
+import { setupFakeDom } from "../../test-utils/react-dom-shim";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -51,7 +50,7 @@ const mockAdapter = {
     approvalHref: (id: string) => `/approve?id=${id}`,
     pairingHref: (id: string) => `/agent/pair?id=${id}`,
   },
-  surface: { surface: "tab", isCompact: false },
+  surface: { surface: "web", isCompact: false },
   assets: {
     resolveAssetUrl: (p: string) => p,
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
@@ -79,7 +78,7 @@ const mockAdapter = {
 } as unknown as PlatformAdapter;
 
 const mockWallet = {
-  surface: "tab",
+  surface: "web",
   isCompact: false,
   identity: {
     c_address: TEST_C_ADDRESS,
@@ -117,7 +116,7 @@ function renderWithWallet(element: React.ReactElement): string {
   );
 }
 
-describe("extension accessibility semantics", () => {
+describe("wallet-ui accessibility semantics", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -146,27 +145,23 @@ describe("extension accessibility semantics", () => {
       });
     };
 
-    // System mode with OS dark preference
     stubColorScheme("light dark", true);
     const systemDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(systemDarkHtml).toContain('aria-label="Dark mode"');
     expect(systemDarkHtml).toContain('aria-pressed="true"');
     expect(systemDarkHtml).toContain('title="Switch to light mode"');
 
-    // System mode with OS light preference
     stubColorScheme("light dark", false);
     const systemLightHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(systemLightHtml).toContain('aria-label="Dark mode"');
     expect(systemLightHtml).toContain('aria-pressed="false"');
     expect(systemLightHtml).toContain('title="Switch to dark mode"');
 
-    // Explicit dark override even when OS is light
     stubColorScheme("dark", false);
     const pinnedDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(pinnedDarkHtml).toContain('aria-pressed="true"');
     expect(pinnedDarkHtml).toContain('title="Switch to light mode"');
 
-    // Explicit light override even when OS is dark
     stubColorScheme("light", true);
     const pinnedLightHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(pinnedLightHtml).toContain('aria-pressed="false"');
@@ -212,150 +207,7 @@ describe("extension accessibility semantics", () => {
   });
 
   it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
-    class FakeNode {
-      nodeType: number;
-      nodeName: string;
-      parentNode: FakeNode | null = null;
-      childNodes: FakeNode[] = [];
-      ownerDocument: FakeDocument;
-      constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-        this.nodeType = nodeType;
-        this.nodeName = nodeName;
-        this.ownerDocument = ownerDocument;
-      }
-      get firstChild(): FakeNode | null {
-        return this.childNodes[0] ?? null;
-      }
-      get lastChild(): FakeNode | null {
-        return this.childNodes[this.childNodes.length - 1] ?? null;
-      }
-      get nextSibling(): FakeNode | null {
-        if (!this.parentNode) return null;
-        const idx = this.parentNode.childNodes.indexOf(this);
-        return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-      }
-      appendChild<T extends FakeNode>(child: T): T {
-        if (child.parentNode) child.parentNode.removeChild(child);
-        child.parentNode = this;
-        this.childNodes.push(child);
-        return child;
-      }
-      removeChild<T extends FakeNode>(child: T): T {
-        const idx = this.childNodes.indexOf(child);
-        if (idx >= 0) {
-          this.childNodes.splice(idx, 1);
-          child.parentNode = null;
-        }
-        return child;
-      }
-      insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-        if (!refNode) return this.appendChild(newNode);
-        if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-        const idx = this.childNodes.indexOf(refNode);
-        if (idx < 0) return this.appendChild(newNode);
-        newNode.parentNode = this;
-        this.childNodes.splice(idx, 0, newNode);
-        return newNode;
-      }
-      addEventListener() {}
-      removeEventListener() {}
-    }
-
-    class FakeText extends FakeNode {
-      nodeValue: string;
-      constructor(value: string, ownerDocument: FakeDocument) {
-        super(3, "#text", ownerDocument);
-        this.nodeValue = value;
-      }
-      get data() {
-        return this.nodeValue;
-      }
-      set data(val: string) {
-        this.nodeValue = String(val);
-      }
-    }
-
-    class FakeElement extends FakeNode {
-      tagName: string;
-      namespaceURI = "http://www.w3.org/1999/xhtml";
-      style: Record<string, string> = {};
-      attributes = new Map<string, string>();
-      constructor(tagName: string, ownerDocument: FakeDocument) {
-        super(1, tagName.toUpperCase(), ownerDocument);
-        this.tagName = tagName.toUpperCase();
-      }
-      setAttribute(name: string, value: string) {
-        this.attributes.set(name, String(value));
-      }
-      getAttribute(name: string) {
-        return this.attributes.get(name) ?? null;
-      }
-      removeAttribute(name: string) {
-        this.attributes.delete(name);
-      }
-      findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
-        const matches: FakeElement[] = [];
-        const walk = (node: FakeNode) => {
-          if (node instanceof FakeElement && predicate(node)) matches.push(node);
-          for (const child of node.childNodes) walk(child);
-        };
-        walk(this);
-        return matches;
-      }
-    }
-
-    class FakeDocument extends FakeNode {
-      documentElement: FakeElement;
-      body: FakeElement;
-      head: FakeElement;
-      defaultView: Record<string, unknown>;
-      constructor(win: Record<string, unknown>) {
-        super(9, "#document", null as unknown as FakeDocument);
-        this.ownerDocument = this;
-        this.defaultView = win;
-        this.documentElement = new FakeElement("html", this);
-        this.head = new FakeElement("head", this);
-        this.body = new FakeElement("body", this);
-        this.documentElement.appendChild(this.head);
-        this.documentElement.appendChild(this.body);
-        this.appendChild(this.documentElement);
-      }
-      createElement(tagName: string) {
-        return new FakeElement(tagName, this);
-      }
-      createElementNS(_ns: string, tagName: string) {
-        return new FakeElement(tagName, this);
-      }
-      createTextNode(text: string) {
-        return new FakeText(text, this);
-      }
-      createComment(text: string) {
-        const node = new FakeText(text, this);
-        node.nodeType = 8;
-        node.nodeName = "#comment";
-        return node;
-      }
-    }
-
-    const win: Record<string, unknown> = {
-      HTMLElement: FakeElement,
-      HTMLIFrameElement: FakeElement,
-      Node: FakeNode,
-      Element: FakeElement,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    const doc = new FakeDocument(win);
-    win.document = doc;
-    const container = doc.createElement("div");
-    doc.body.appendChild(container);
-
-    vi.stubGlobal("window", win);
-    vi.stubGlobal("document", doc);
-    vi.stubGlobal("Node", FakeNode);
-    vi.stubGlobal("Element", FakeElement);
-    vi.stubGlobal("HTMLElement", FakeElement);
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const env = setupFakeDom();
 
     const agentsAdapter = {
       ...mockAdapter,
@@ -385,10 +237,9 @@ describe("extension accessibility semantics", () => {
       },
     } as unknown as PlatformAdapter;
 
-    const root = createRoot(container as unknown as Element);
     try {
       await act(async () => {
-        root.render(
+        env.root.render(
           React.createElement(
             PlatformAdapterProvider,
             { adapter: agentsAdapter },
@@ -401,15 +252,13 @@ describe("extension accessibility semantics", () => {
         );
       });
 
-      const progressBars = container.findAll((el) => el.tagName === "PROGRESS");
+      const progressBars = env.container.findAll((el) => el.tagName === "PROGRESS");
       expect(progressBars).toHaveLength(1);
       expect(progressBars[0]!.getAttribute("value")).toBe("35");
       expect(progressBars[0]!.getAttribute("max")).toBe("100");
       expect(progressBars[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
     } finally {
-      await act(async () => {
-        root.unmount();
-      });
+      await env.cleanup();
     }
   });
 });

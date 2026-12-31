@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -11,21 +12,15 @@ import {
   CompactTextButton,
   CompactTextLink,
   compactTextLinkClassName,
-} from "@turq/wallet-ui";
+} from "../compact-target";
 
-describe("web 24px hit-target utility and compact primitives", () => {
-  it("defines @utility touch-target-24 in shared a11y.css imported by base.css and globals.css", () => {
-    const globalsCss = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
-    expect(globalsCss).toContain('@import "@turq/wallet-ui/styles/base.css"');
-    const baseCss = readFileSync(
-      resolve(process.cwd(), "../../packages/wallet-ui/src/styles/base.css"),
-      "utf8",
-    );
+const currentDir = dirname(fileURLToPath(import.meta.url));
+
+describe("24px hit-target utility and compact primitives", () => {
+  it("defines @utility touch-target-24 in shared a11y.css imported by base.css", () => {
+    const baseCss = readFileSync(resolve(currentDir, "../../styles/base.css"), "utf8");
     expect(baseCss).toContain('@import "./a11y.css"');
-    const a11yCss = readFileSync(
-      resolve(process.cwd(), "../../packages/wallet-ui/src/styles/a11y.css"),
-      "utf8",
-    );
+    const a11yCss = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
     expect(a11yCss).toMatch(
       /@utility\s+touch-target-24\s*\{[\s\S]*min-width:\s*24px;[\s\S]*min-height:\s*24px;/,
     );

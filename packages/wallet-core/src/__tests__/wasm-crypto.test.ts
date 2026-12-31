@@ -1,34 +1,34 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   WasmUnlockedSigner,
   initSync,
   turq_crypto_version,
+  wasm_compute_offchain_digest,
   wasm_create_wallet,
   wasm_derive_public_identity,
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
   wasm_import_wallet,
   wasm_verify_offchain_message,
-} from "@turq/wallet-core/wasm";
-import { deriveBootstrapFactoryId } from "@turq/wallet-core";
-import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+} from "../../wasm/turq_crypto";
+import { deriveBootstrapFactoryId } from "../stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
 
 const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
 const TEST_PASSPHRASE = "correct horse battery staple 2026";
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
 beforeAll(async () => {
-  const wasmPath = path.resolve(
-    __dirname,
-    "../../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
-  );
+  const wasmPath = path.resolve(currentDir, "../../wasm/turq_crypto_bg.wasm");
   const bytes = await readFile(wasmPath);
   initSync({ module: bytes });
 });
 
-describe("turq-crypto WASM inside extension bundle", () => {
+describe("turq-crypto WASM module", () => {
   it("reports version and creates deterministic 24-word ML-DSA-65 wallets", () => {
     expect(turq_crypto_version()).toBeTruthy();
 
@@ -38,12 +38,13 @@ describe("turq-crypto WASM inside extension bundle", () => {
     const created = JSON.parse(
       wasm_create_wallet(TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
     ) as {
-      mnemonic_phrase?: string;
+      mnemonic_phrase: string;
       vault_json: string;
       c_address: string;
       public_key_hex: string;
     };
 
+    expect(created.mnemonic_phrase.trim().split(/\s+/)).toHaveLength(24);
     expect(created.c_address.startsWith("C")).toBe(true);
     expect(created.public_key_hex).toHaveLength(1952 * 2);
 
@@ -64,6 +65,15 @@ describe("turq-crypto WASM inside extension bundle", () => {
       c_address: string;
       public_key_hex: string;
     };
+
+    const restoredWithOtherPass = JSON.parse(
+      wasm_import_wallet(mnemonic, "other-passphrase", TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
+    ) as {
+      c_address: string;
+      public_key_hex: string;
+    };
+    expect(restoredWithOtherPass.c_address).toBe(imported.c_address);
+    expect(restoredWithOtherPass.public_key_hex).toBe(imported.public_key_hex);
 
     const rederived = JSON.parse(
       wasm_derive_public_identity(mnemonic, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
@@ -86,7 +96,7 @@ describe("turq-crypto WASM inside extension bundle", () => {
     expect(() => WasmUnlockedSigner.unlock(imported.vault_json, "wrong-passphrase")).toThrow();
   });
 
-  it("signs Soroban auth payloads, off-chain messages, and admin proofs", () => {
+  it("signs Soroban auth payloads, off-chain messages, and admin proofs with domain separation and seed hydration", () => {
     const created = JSON.parse(
       wasm_create_wallet(TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
     ) as {
@@ -98,6 +108,14 @@ describe("turq-crypto WASM inside extension bundle", () => {
     const payloadHex = "ab".repeat(32);
     const ts = BigInt(1_760_000_000);
     const msg = "Approve session with Example App";
+
+    const digestHex = wasm_compute_offchain_digest(
+      "https://example.org",
+      created.c_address,
+      ts,
+      msg,
+    );
+    expect(digestHex).toHaveLength(64);
 
     // WasmUnlockedSigner caches expanded key in WASM memory and zeroizes on lock()
     expect(() => WasmUnlockedSigner.unlock(created.vault_json, "wrong-passphrase")).toThrow();
@@ -138,6 +156,16 @@ describe("turq-crypto WASM inside extension bundle", () => {
           msgSig,
         ),
       ).toBe(false);
+      expect(
+        wasm_verify_offchain_message(
+          created.public_key_hex,
+          "https://example.org",
+          created.c_address,
+          ts,
+          "tampered",
+          msgSig,
+        ),
+      ).toBe(false);
 
       adminSig = signer.sign_admin_proof(
         ts,
@@ -164,7 +192,7 @@ describe("turq-crypto WASM inside extension bundle", () => {
       expect(() =>
         signer.sign_offchain_message("turq-admin:v1", ts, "POST\n/api/v1/freeze\nnonce-1"),
       ).toThrow(/reserved admin domain/i);
-      expect(() => signer.sign_offchain_message(" TURQ-ADMIN:v2 ", ts, "hello")).toThrow(
+      expect(() => signer.sign_offchain_message("  TURQ-ADMIN:v2  ", ts, "hello")).toThrow(
         /reserved admin domain/i,
       );
 

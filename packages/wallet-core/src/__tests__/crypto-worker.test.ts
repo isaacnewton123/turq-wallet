@@ -1,21 +1,25 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StoredVaultRecord } from "@turq/wallet-core/crypto/vault-db";
+import type { StoredVaultRecord } from "../crypto/vault-db";
 import type {
   AdminProofResult,
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
   VaultStatusWithSeed,
   WorkerResponseMessage,
-} from "@turq/wallet-core/crypto/worker-protocol";
-import { readStoredVault } from "@turq/wallet-core/crypto/vault-db";
-import { deriveBootstrapFactoryId, STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
+} from "../crypto/worker-protocol";
+import { readStoredVault } from "../crypto/vault-db";
+import { deriveBootstrapFactoryId } from "../stellar-xdr";
+import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
+import { createCryptoWorkerHandler } from "../crypto/crypto.worker";
+import { WasmUnlockedSigner, wasm_verify_offchain_message } from "../../wasm/turq_crypto";
 
 let storedVault: StoredVaultRecord | null = null;
 const postedMessages: WorkerResponseMessage[] = [];
 
-vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
+vi.mock("../crypto/vault-db", () => ({
   readStoredVault: vi.fn(async () => storedVault),
   writeStoredVault: vi.fn(async (record: StoredVaultRecord) => {
     storedVault = record;
@@ -28,34 +32,17 @@ vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
 
 const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
-const PASSPHRASE = "extension-worker-passphrase";
+const PASSPHRASE = "worker-test-passphrase";
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
-type HandleRequestFn = typeof import("@/lib/crypto/crypto.worker").handleRequest;
-let handleRequest: HandleRequestFn;
-let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlockedSigner;
-let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
+const handleRequest = createCryptoWorkerHandler({
+  postMessage: (msg) => {
+    postedMessages.push(msg);
+  },
+});
 
 beforeAll(async () => {
-  (
-    globalThis as unknown as {
-      self: { onmessage: unknown; postMessage: (m: WorkerResponseMessage) => void };
-    }
-  ).self = {
-    onmessage: null,
-    postMessage: (msg: WorkerResponseMessage) => {
-      postedMessages.push(msg);
-    },
-  };
-  const wasmMod = await import("@turq/wallet-core/wasm");
-  WasmUnlockedSignerClass = wasmMod.WasmUnlockedSigner;
-  verifyOffchainMessage = wasmMod.wasm_verify_offchain_message;
-  const workerMod = await import("@/lib/crypto/crypto.worker");
-  handleRequest = workerMod.handleRequest;
-
-  const wasmPath = path.resolve(
-    __dirname,
-    "../../../packages/wallet-core/wasm/turq_crypto_bg.wasm",
-  );
+  const wasmPath = path.resolve(currentDir, "../../wasm/turq_crypto_bg.wasm");
   const bytes = readFileSync(wasmPath);
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   await handleRequest({ id: "init", type: "INIT_WASM", wasmBytes: arrayBuffer });
@@ -73,18 +60,18 @@ afterEach(async () => {
   await handleRequest({ id: "cleanup-after", type: "LOCK_VAULT" });
 });
 
-describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
+describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
   it("signs Soroban auth, off-chain messages, and admin proofs via cached handle without re-unlocking", async () => {
     const mnemonic = (await handleRequest({
       id: "1",
       type: "GENERATE_MNEMONIC",
     })) as string;
 
-    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
-    const sorobanSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_soroban_auth");
-    const offchainSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_offchain_message");
-    const adminSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_admin_proof");
-    const lockSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "lock");
+    const unlockSpy = vi.spyOn(WasmUnlockedSigner, "unlock");
+    const sorobanSpy = vi.spyOn(WasmUnlockedSigner.prototype, "sign_soroban_auth");
+    const offchainSpy = vi.spyOn(WasmUnlockedSigner.prototype, "sign_offchain_message");
+    const adminSpy = vi.spyOn(WasmUnlockedSigner.prototype, "sign_admin_proof");
+    const lockSpy = vi.spyOn(WasmUnlockedSigner.prototype, "lock");
 
     const created = (await handleRequest({
       id: "2",
@@ -97,36 +84,48 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(created.status).toBe("unlocked");
     expect(unlockSpy).toHaveBeenCalledTimes(1);
 
+    // Explicit lock + UNLOCK_VAULT path
+    await handleRequest({ id: "3", type: "LOCK_VAULT" });
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+
+    const unlocked = (await handleRequest({
+      id: "4",
+      type: "UNLOCK_VAULT",
+      passphrase: PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(unlocked.status).toBe("unlocked");
+    expect(unlockSpy).toHaveBeenCalledTimes(2);
+
     // Hydrate session replaces and locks the previous signer
     const hydrated = (await handleRequest({
-      id: "3",
+      id: "5",
       type: "HYDRATE_SESSION",
       passphrase: PASSPHRASE,
       autoLockMinutes: 15,
     })) as VaultStatusSnapshot;
     expect(hydrated.status).toBe("unlocked");
-    expect(unlockSpy).toHaveBeenCalledTimes(2);
-    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(unlockSpy).toHaveBeenCalledTimes(3);
+    expect(lockSpy).toHaveBeenCalledTimes(2);
 
-    // Perform all 3 signing operations: unlock count must stay at 2
+    // Perform all 3 signing operations: unlock count must stay at 3
     const sorobanSig = (await handleRequest({
-      id: "4",
+      id: "6",
       type: "SIGN_SOROBAN_AUTH",
       signaturePayloadHex: "ab".repeat(32),
     })) as string;
     expect(sorobanSig).toHaveLength(3309 * 2);
 
     const offchain = (await handleRequest({
-      id: "5",
+      id: "7",
       type: "SIGN_OFFCHAIN_MESSAGE",
       domain: "https://example.org",
-      message: "cached extension signer test",
+      message: "cached signer test",
       timestamp: 1_790_000_000,
     })) as SignedOffchainMessageResult;
     expect(offchain.signatureHex).toHaveLength(3309 * 2);
     expect(offchain.context).toBe("turq:message:v1");
 
-    const verified = verifyOffchainMessage(
+    const verified = wasm_verify_offchain_message(
       offchain.publicKeyHex,
       offchain.domain,
       offchain.cAddress,
@@ -137,9 +136,9 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(verified).toBe(true);
 
     const adminProof = (await handleRequest({
-      id: "7",
+      id: "8",
       type: "SIGN_ADMIN_PROOF",
-      method: "POST",
+      method: "post",
       pathAndQuery: "/api/v1/freeze",
       rawBody: '{"freeze":true}',
     })) as AdminProofResult;
@@ -147,7 +146,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(adminProof.address).toBe(hydrated.identity?.c_address);
 
     // Zero additional unlocks during signing
-    expect(unlockSpy).toHaveBeenCalledTimes(2);
+    expect(unlockSpy).toHaveBeenCalledTimes(3);
     expect(sorobanSpy).toHaveBeenCalledTimes(1);
     expect(offchainSpy).toHaveBeenCalledTimes(1);
     expect(adminSpy).toHaveBeenCalledTimes(1);
@@ -155,13 +154,13 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     // EXPORT_MNEMONIC still requires the passphrase
     await expect(
       handleRequest({
-        id: "8",
+        id: "9",
         type: "EXPORT_MNEMONIC",
         passphrase: "wrong-passphrase",
       }),
     ).rejects.toThrow();
     const exported = (await handleRequest({
-      id: "9",
+      id: "10",
       type: "EXPORT_MNEMONIC",
       passphrase: PASSPHRASE,
     })) as string;
@@ -176,7 +175,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
       type: "GENERATE_MNEMONIC",
     })) as string;
 
-    const lockSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "lock");
+    const lockSpy = vi.spyOn(WasmUnlockedSigner.prototype, "lock");
 
     await handleRequest({
       id: "2",
@@ -201,7 +200,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         type: "SIGN_SOROBAN_AUTH",
         signaturePayloadHex: "11".repeat(32),
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
     await expect(
       handleRequest({
         id: "5",
@@ -209,7 +208,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         domain: "https://example.org",
         message: "blocked",
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
     await expect(
       handleRequest({
         id: "6",
@@ -218,7 +217,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         pathAndQuery: "/api/v1/freeze",
         rawBody: "{}",
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
 
     // 2. Auto-lock timeout
     await handleRequest({
@@ -242,7 +241,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         type: "SIGN_SOROBAN_AUTH",
         signaturePayloadHex: "22".repeat(32),
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
 
     // 3. WIPE_VAULT
     await handleRequest({
@@ -265,7 +264,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         pathAndQuery: "/api/v1/freeze",
         rawBody: "{}",
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
   }, 20_000);
 
   it("hydrates from 32-byte seed without Argon2id, reads IndexedDB at most once, and zeroizes seed buffer", async () => {
@@ -293,11 +292,11 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
       signaturePayloadHex: "cd".repeat(32),
     })) as string;
 
-    // Simulate a fresh extension view open (locked worker memory, vault in IndexedDB)
+    // Simulate a fresh view open (locked worker memory, vault in IndexedDB)
     await handleRequest({ id: "seed-4", type: "LOCK_VAULT" });
 
-    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
-    const fromSeedSpy = vi.spyOn(WasmUnlockedSignerClass, "from_seed");
+    const unlockSpy = vi.spyOn(WasmUnlockedSigner, "unlock");
+    const fromSeedSpy = vi.spyOn(WasmUnlockedSigner, "from_seed");
     const readVaultMock = vi.mocked(readStoredVault);
     readVaultMock.mockClear();
 
@@ -367,7 +366,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
 
     await handleRequest({ id: "mismatch-3", type: "LOCK_VAULT" });
 
-    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
+    const unlockSpy = vi.spyOn(WasmUnlockedSigner, "unlock");
     const readVaultMock = vi.mocked(readStoredVault);
     readVaultMock.mockClear();
 
@@ -395,6 +394,6 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         type: "SIGN_SOROBAN_AUTH",
         signaturePayloadHex: "ee".repeat(32),
       }),
-    ).rejects.toThrow("Wallet is locked");
+    ).rejects.toThrow("Vault is locked");
   }, 20_000);
 });

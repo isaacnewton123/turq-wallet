@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { turqApi } from "@/lib/api-client";
+import { createTurqApiClient, type AdminProofSigner } from "../api-client";
 import type {
   AccountInfoResponse,
-  AdminProofSigner,
   ApprovalRecord,
   ApprovalSseEvent,
   WalletActivityItem,
-} from "@turq/wallet-core";
+} from "../types";
 import {
   SSE_REFRESH_DEBOUNCE_MS,
   createSseRefreshScheduler,
   createWalletDataRefresher,
   type VisibilityDocument,
-} from "@turq/wallet-core/wallet-refresh";
+} from "../wallet-refresh";
 
+const turqApi = createTurqApiClient(() => "http://127.0.0.1:4000");
 const TEST_C_ADDRESS = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 
 function makeAccount(balance: string): AccountInfoResponse {
@@ -263,19 +263,30 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
         });
       }
       if (url.includes("/approvals/")) {
-        return new Response(JSON.stringify({ approvals: [] }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            approvals: [
+              makeApproval("apr_a", "PENDING_APPROVAL"),
+              makeApproval("apr_b", "PENDING_APPROVAL"),
+            ],
+          }),
+          { status: 200 },
+        );
       }
       return new Response(JSON.stringify(makeAccount("100000000")), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
     const fakeDoc = createFakeDocument("visible");
+    const syncBackgroundBadgeCount = vi.fn();
     const refresher = createWalletDataRefresher({
       getAccount: (c, s) => turqApi.getAccount(c, s),
       listApprovals: (c, st, s) => turqApi.listApprovals(c, signProof, st, s),
       listAccountActivity: (c, l, s) => turqApi.listAccountActivity(c, l, s),
       onAccount: vi.fn(),
-      onApprovals: vi.fn(),
+      onApprovals: (next) => {
+        syncBackgroundBadgeCount(next.filter((a) => a.status === "PENDING_APPROVAL").length);
+      },
       onActivity: vi.fn(),
     });
     const scheduler = createSseRefreshScheduler({
@@ -324,6 +335,8 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
 
     expect(baselineUnthrottledRequests).toBe(30);
     expect(httpRequests).toBe(3);
+    expect(syncBackgroundBadgeCount).toHaveBeenCalledTimes(1);
+    expect(syncBackgroundBadgeCount).toHaveBeenCalledWith(2);
 
     scheduler.dispose();
     unsubscribe();
@@ -429,6 +442,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     let latestAccount: AccountInfoResponse | null = null;
     let latestApprovals: ApprovalRecord[] = [];
     let latestActivity: WalletActivityItem[] = [];
+    const syncBackgroundBadgeCount = vi.fn();
 
     const refresher = createWalletDataRefresher({
       getAccount: (_c, signal) => {
@@ -442,6 +456,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
       },
       onApprovals: (a) => {
         latestApprovals = a;
+        syncBackgroundBadgeCount(a.filter((item) => item.status === "PENDING_APPROVAL").length);
       },
       onActivity: (a) => {
         latestActivity = a;
@@ -467,6 +482,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     expect(latestAccount).toEqual(newerAccount);
     expect(latestApprovals).toEqual(newerApprovals);
     expect(latestActivity).toEqual(newerActivity);
+    expect(syncBackgroundBadgeCount).toHaveBeenLastCalledWith(0);
 
     // Older refresh settles late (even if it resolved instead of rejecting with AbortError)
     firstAccount.resolve(makeAccount("10000000"));
@@ -478,6 +494,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     expect(latestAccount).toEqual(newerAccount);
     expect(latestApprovals).toEqual(newerApprovals);
     expect(latestActivity).toEqual(newerActivity);
+    expect(syncBackgroundBadgeCount).toHaveBeenCalledTimes(1);
   });
 
   it("ignores AbortError rejections cleanly without throwing", async () => {
