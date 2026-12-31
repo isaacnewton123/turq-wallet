@@ -414,40 +414,44 @@ export function AgentPairView() {
           </dl>
         </TechDetails>
 
-        {isApproved && (
-          <StatusBanner
-            tone="status"
-            data-testid="pair-approved-banner"
-            className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
-              <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
-              <p className="text-caption opacity-90">
-                {session.status === "CLAIMED"
-                  ? "Your assistant has retrieved its scoped connection key."
-                  : "Your assistant is picking up its scoped connection key now."}
-              </p>
-            </div>
-          </StatusBanner>
-        )}
+        <StatusBanner
+          tone="status"
+          data-testid="pair-approved-banner"
+          className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
+        >
+          {isApproved ? (
+            <>
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 space-y-0.5 @sm/wallet:space-y-1">
+                <p className="font-semibold">Connected! You can return to {session.client_name}.</p>
+                <p className="text-caption opacity-90">
+                  {session.status === "CLAIMED"
+                    ? "Your assistant has retrieved its scoped connection key."
+                    : "Your assistant is picking up its scoped connection key now."}
+                </p>
+              </div>
+            </>
+          ) : null}
+        </StatusBanner>
 
-        {session.status === "REJECTED" && (
-          <StatusBanner
-            tone="status"
-            data-testid="pair-rejected-banner"
-            className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
-          >
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Connection declined. Nothing was authorized.</span>
-          </StatusBanner>
-        )}
+        <StatusBanner
+          tone="status"
+          data-testid="pair-rejected-banner"
+          className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
+        >
+          {session.status === "REJECTED" ? (
+            <>
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Connection declined. Nothing was authorized.</span>
+            </>
+          ) : null}
+        </StatusBanner>
 
-        {session.status === "EXPIRED" && (
-          <ReviewErrorBox title="Connection link expired">
-            Ask {session.client_name} to start a fresh Turq pairing session.
-          </ReviewErrorBox>
-        )}
+        <ReviewErrorBox title="Connection link expired">
+          {session.status === "EXPIRED" ? (
+            <>Ask {session.client_name} to start a fresh Turq pairing session.</>
+          ) : null}
+        </ReviewErrorBox>
       </FullReviewScaffold>
     );
   }

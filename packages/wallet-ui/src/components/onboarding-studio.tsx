@@ -508,15 +508,13 @@ export function OnboardingStudio() {
                   </div>
                 </div>
 
-                {errorMsg && (
-                  <div
-                    id={passwordErrorId}
-                    role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
+                <StatusBanner
+                  tone="alert"
+                  id={passwordErrorId}
+                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
+                >
+                  {errorMsg}
+                </StatusBanner>
 
                 <button
                   type="submit"
@@ -645,15 +643,13 @@ export function OnboardingStudio() {
                   <span>I saved my 24-word recovery phrase in a safe place</span>
                 </label>
 
-                {errorMsg && (
-                  <div
-                    id={backupErrorId}
-                    role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
+                <StatusBanner
+                  tone="alert"
+                  id={backupErrorId}
+                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
+                >
+                  {errorMsg}
+                </StatusBanner>
 
                 <button
                   type="submit"
@@ -745,15 +741,13 @@ export function OnboardingStudio() {
                   </StatusBanner>
                 </div>
 
-                {errorMsg && (
-                  <div
-                    id={importErrorId}
-                    role="alert"
-                    className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
+                <StatusBanner
+                  tone="alert"
+                  id={importErrorId}
+                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
+                >
+                  {errorMsg}
+                </StatusBanner>
 
                 <button
                   type="submit"

@@ -7,6 +7,7 @@ import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { StatusBanner } from "./status-banner";
 import { isEmptyStatusContent, StatusMessage } from "./status-message";
 
 interface ReviewCardProps {
@@ -415,11 +416,9 @@ export function ReviewInlineGateCard({
               }`}
             />
           </div>
-          {error && (
-            <p id={errorId} role="alert" className="text-xs text-danger">
-              {error}
-            </p>
-          )}
+          <StatusBanner tone="alert" id={errorId} className="text-xs text-danger">
+            {error}
+          </StatusBanner>
           <button
             type="submit"
             disabled={busy}

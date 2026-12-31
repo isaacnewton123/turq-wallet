@@ -10,6 +10,7 @@ import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
@@ -141,15 +142,13 @@ export function UnlockScreen() {
               />
             </div>
 
-            {errorMsg && (
-              <div
-                id={errorId}
-                role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere @sm/wallet:p-3.5"
-              >
-                {errorMsg}
-              </div>
-            )}
+            <StatusBanner
+              tone="alert"
+              id={errorId}
+              className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere @sm/wallet:p-3.5"
+            >
+              {errorMsg}
+            </StatusBanner>
 
             <button
               type="submit"

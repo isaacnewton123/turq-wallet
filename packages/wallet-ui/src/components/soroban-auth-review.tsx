@@ -16,8 +16,10 @@ import {
   isValidRecipientAddress,
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
-import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
+import { AlertOctagon } from "lucide-react";
+import { ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
+import { StatusBanner } from "./status-banner";
 
 export interface PlainLanguageSorobanSummary {
   actionLabel: string;
@@ -413,36 +415,45 @@ function RiskBannerList({
   itemTestIdPrefix: string;
   compact?: boolean;
 }) {
-  if (warnings.length === 0) {
-    return null;
-  }
+  const hasWarnings = warnings.length > 0;
+  const dangerWarnings = warnings.filter((warning) => warning.severity === "danger");
+  const cautionWarnings = warnings.filter((warning) => warning.severity !== "danger");
+  const spacingClass = compact ? "space-y-1.5" : "space-y-2 @sm/wallet:space-y-2.5";
 
   return (
     <div
-      className={compact ? "space-y-1.5" : "space-y-2 @sm/wallet:space-y-2.5"}
-      data-testid={containerTestId}
+      className={hasWarnings ? spacingClass : "sr-only"}
+      data-testid={hasWarnings ? containerTestId : undefined}
     >
-      {warnings.map((warning) =>
-        warning.severity === "danger" ? (
-          <ReviewErrorBox
-            key={`${warning.code}-${warning.title}`}
-            title={warning.title}
-            compact={compact}
-            testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
-          >
-            {warning.description}
-          </ReviewErrorBox>
-        ) : (
-          <ReviewWarningBox
-            key={`${warning.code}-${warning.title}`}
-            title={warning.title}
-            compact={compact}
-            testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
-          >
-            {warning.description}
-          </ReviewWarningBox>
-        ),
-      )}
+      <StatusBanner tone="alert" className={dangerWarnings.length > 0 ? spacingClass : undefined}>
+        {dangerWarnings.length > 0
+          ? dangerWarnings.map((warning) => (
+              <div
+                key={`${warning.code}-${warning.title}`}
+                data-testid={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
+                className={`flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container text-xs text-on-danger-container ${
+                  compact ? "p-2.5" : "p-3 sm:p-3.5"
+                }`}
+              >
+                <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+                  <p className="font-semibold">{warning.title}</p>
+                  <div>{warning.description}</div>
+                </div>
+              </div>
+            ))
+          : null}
+      </StatusBanner>
+      {cautionWarnings.map((warning) => (
+        <ReviewWarningBox
+          key={`${warning.code}-${warning.title}`}
+          title={warning.title}
+          compact={compact}
+          testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
+        >
+          {warning.description}
+        </ReviewWarningBox>
+      ))}
     </div>
   );
 }
@@ -632,12 +643,12 @@ export function SorobanAuthRiskBanners({
   inspected,
   compact = false,
 }: {
-  inspected: Pick<InspectedSorobanAuthPreimage, "risks">;
+  inspected?: Pick<InspectedSorobanAuthPreimage, "risks"> | null;
   compact?: boolean;
 }) {
   return (
     <RiskBannerList
-      warnings={inspected.risks.warnings}
+      warnings={inspected?.risks.warnings ?? []}
       containerTestId="soroban-auth-risk-banners"
       itemTestIdPrefix="soroban-auth-risk"
       compact={compact}
@@ -649,12 +660,12 @@ export function SorobanTxAuthRiskBanners({
   inspected,
   compact = false,
 }: {
-  inspected: Pick<InspectedSorobanTxAuth, "risks">;
+  inspected?: Pick<InspectedSorobanTxAuth, "risks"> | null;
   compact?: boolean;
 }) {
   return (
     <RiskBannerList
-      warnings={inspected.risks.warnings}
+      warnings={inspected?.risks.warnings ?? []}
       containerTestId="approval-auth-risk-banners"
       itemTestIdPrefix="approval-auth-risk"
       compact={compact}

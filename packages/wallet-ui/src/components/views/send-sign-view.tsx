@@ -10,6 +10,7 @@ import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
+import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 
 const AMOUNT_PRESETS = [
@@ -417,41 +418,43 @@ export function SendSignView() {
             </button>
           </div>
 
-          {hasZeroKnownBalance && (
-            <div
-              role="status"
-              data-testid="send-zero-balance-guard"
-              className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-semibold text-ink">
-                  {isNativeXlm
-                    ? "Your XLM balance is 0"
-                    : `No ${selectedMeta.symbol} available to send`}
-                </p>
-                <p className="leading-relaxed text-muted">
-                  {isNativeXlm
-                    ? "Add free test XLM before sending a transfer."
-                    : `Receive ${selectedMeta.symbol} first or choose another token.`}
-                </p>
-              </div>
-              {isNativeXlm && (
-                <button
-                  type="button"
-                  data-testid="send-faucet-btn"
-                  onClick={() => void handleFundFromFaucet()}
-                  disabled={faucetBusy}
-                  className={fluidButtonClassName(
-                    "md",
-                    "shrink-0 gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
-                  )}
-                >
-                  <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{faucetBusy ? "Adding test XLM…" : "Get free test XLM"}</span>
-                </button>
-              )}
-            </div>
-          )}
+          <StatusBanner
+            tone="status"
+            data-testid="send-zero-balance-guard"
+            className="mb-4 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs @sm/wallet:mb-5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:gap-3 @sm/wallet:p-4"
+          >
+            {hasZeroKnownBalance ? (
+              <>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-ink">
+                    {isNativeXlm
+                      ? "Your XLM balance is 0"
+                      : `No ${selectedMeta.symbol} available to send`}
+                  </p>
+                  <p className="leading-relaxed text-muted">
+                    {isNativeXlm
+                      ? "Add free test XLM before sending a transfer."
+                      : `Receive ${selectedMeta.symbol} first or choose another token.`}
+                  </p>
+                </div>
+                {isNativeXlm && (
+                  <button
+                    type="button"
+                    data-testid="send-faucet-btn"
+                    onClick={() => void handleFundFromFaucet()}
+                    disabled={faucetBusy}
+                    className={fluidButtonClassName(
+                      "md",
+                      "shrink-0 gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                    )}
+                  >
+                    <Droplets className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{faucetBusy ? "Adding test XLM…" : "Get free test XLM"}</span>
+                  </button>
+                )}
+              </>
+            ) : null}
+          </StatusBanner>
 
           <form
             onSubmit={(e) => void handleTransferSubmit(e)}

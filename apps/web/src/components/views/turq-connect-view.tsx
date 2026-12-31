@@ -276,12 +276,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       hideWarningBanner={Boolean(callbackValidation.blockedError || signedOutput || rejected)}
       beforeReview={
         <>
-          {callbackValidation.blockedError && (
-            <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
-              {callbackValidation.blockedError}
-            </ReviewErrorBox>
-          )}
-          {urlParsed.parseError && <ReviewErrorBox>{urlParsed.parseError}</ReviewErrorBox>}
+          <ReviewErrorBox title="Unsafe Return Link Blocked" testId="blocked-callback-alert">
+            {callbackValidation.blockedError ?? null}
+          </ReviewErrorBox>
+          <ReviewErrorBox>{urlParsed.parseError ?? null}</ReviewErrorBox>
         </>
       }
       afterReview={

@@ -8,6 +8,7 @@ import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { DappEntry } from "../../types";
 import { fluidButtonClassName } from "../fluid-button";
+import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
 import { TestnetBadge } from "../testnet-badge";
 
@@ -153,11 +154,9 @@ export function ExploreView() {
               Open
             </button>
           </div>
-          {searchError && (
-            <p id={searchErrorId} role="alert" className="mt-2 px-1 text-xs text-danger">
-              {searchError}
-            </p>
-          )}
+          <StatusBanner tone="alert" id={searchErrorId} className="mt-2 px-1 text-xs text-danger">
+            {searchError}
+          </StatusBanner>
         </form>
       </search>
 

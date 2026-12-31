@@ -430,18 +430,27 @@ export function DappApprovalReview({
             {authPreimageError ?? txInspectionError ?? null}
           </ReviewErrorBox>
 
-          {!authPreimageError &&
-            !txInspectionError &&
-            !hideWarningBanner &&
-            (inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedAuth} compact={compact} />
-            ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedTx} compact={compact} />
-            ) : (
-              <ReviewWarningBox title={copy.warningTitle} compact={compact}>
-                {copy.warningBody}
-              </ReviewWarningBox>
-            ))}
+          {(() => {
+            const showRiskBanners = !authPreimageError && !txInspectionError && !hideWarningBanner;
+            const activeRiskInspection = showRiskBanners
+              ? inspectedAuth && inspectedAuth.risks.warnings.length > 0
+                ? inspectedAuth
+                : inspectedTx && inspectedTx.risks.warnings.length > 0
+                  ? inspectedTx
+                  : null
+              : null;
+
+            return (
+              <>
+                <SorobanAuthRiskBanners inspected={activeRiskInspection} compact={compact} />
+                {showRiskBanners && !activeRiskInspection && (
+                  <ReviewWarningBox title={copy.warningTitle} compact={compact}>
+                    {copy.warningBody}
+                  </ReviewWarningBox>
+                )}
+              </>
+            );
+          })()}
 
           {isSorobanInspectionMethod && (
             <StatusMessage

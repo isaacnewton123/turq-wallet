@@ -352,15 +352,17 @@ export function ApproveDetailView() {
           )
         }
       >
-        {addressMismatch && (
-          <ReviewErrorBox title="Wrong unlocked wallet">
-            This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
-            while your current unlocked wallet is{" "}
-            <code className="break-all font-mono">{identity.c_address}</code>.
-          </ReviewErrorBox>
-        )}
+        <ReviewErrorBox title="Wrong unlocked wallet">
+          {addressMismatch ? (
+            <>
+              This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
+              while your current unlocked wallet is{" "}
+              <code className="break-all font-mono">{identity.c_address}</code>.
+            </>
+          ) : null}
+        </ReviewErrorBox>
 
-        {inspectedTxAuth?.ok && <SorobanTxAuthRiskBanners inspected={inspectedTxAuth.data} />}
+        <SorobanTxAuthRiskBanners inspected={inspectedTxAuth?.ok ? inspectedTxAuth.data : null} />
 
         <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
           <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
