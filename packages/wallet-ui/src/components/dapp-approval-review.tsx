@@ -4,19 +4,14 @@ import type {
   InspectedSorobanAuthPreimage,
   InspectedSorobanTransaction,
 } from "@turq/wallet-core/stellar-xdr";
-import {
-  inspectSorobanAuthPreimageXdr,
-  inspectSorobanTransactionEnvelopeXdr,
-  resolveExpirationLedger,
-  signAndEnforceEnvelope,
-} from "@turq/wallet-core/stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core/stroops-format";
 import type { TurqConnectMethod } from "@turq/wallet-core/turq-connect";
 import type React from "react";
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import {
   useOptionalPlatformServices,
   type PlatformCryptoWorker,
+  type PlatformServicesAdapter,
 } from "../context/platform-adapter";
 import type { PublicWalletIdentity } from "../types";
 import { FullReviewScaffold } from "./full-approval-screen";
@@ -59,6 +54,7 @@ export interface DappRequestInspection {
   txInspectionError: string | null;
   inspectedAuth: InspectedSorobanAuthPreimage | null;
   authPreimageError: string | null;
+  inspectionLoading: boolean;
 }
 
 export interface ExecuteDappApprovalParams {
@@ -69,6 +65,7 @@ export interface ExecuteDappApprovalParams {
   deployAccount: (mlDsaPublicKeyHex: string) => Promise<unknown>;
   getStellarRpcUrl: () => string;
   formatActionableError: (err: unknown) => string;
+  loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
 }
 
 export interface DappApprovalReviewProps {
@@ -134,32 +131,119 @@ export function getDappReviewCopy(
   }
 }
 
+const loadDefaultStellarXdr: PlatformServicesAdapter["loadStellarXdr"] = () =>
+  import("@turq/wallet-core/stellar-xdr");
+
+const defaultFormatError = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
+
+interface AsyncInspectionState {
+  key: string;
+  inspectedTx: InspectedSorobanTransaction | null;
+  txInspectionError: string | null;
+  inspectedAuth: InspectedSorobanAuthPreimage | null;
+  authPreimageError: string | null;
+}
+
 export function useDappRequestInspection(
   request: DappApprovalRequest | null,
   walletCAddress?: string | null,
 ): DappRequestInspection {
-  const txInspection = useMemo(() => {
-    if (request?.method !== "turq:sign_transaction") return null;
-    return inspectSorobanTransactionEnvelopeXdr(request.unsignedXdr ?? "", {
-      walletCAddress,
-      networkPassphrase: request.networkPassphrase,
-      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-    });
-  }, [request, walletCAddress]);
+  const platformServices = useOptionalPlatformServices();
+  const loadStellarXdr = platformServices?.services.loadStellarXdr ?? loadDefaultStellarXdr;
+  const formatError = platformServices?.services.formatActionableError ?? defaultFormatError;
 
-  const authPreimageCheck = useMemo(() => {
-    if (request?.method !== "turq:sign_auth_entry") return null;
-    return inspectSorobanAuthPreimageXdr(request.preimageXdr ?? "", {
-      walletCAddress,
-      expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-    });
-  }, [request, walletCAddress]);
+  const method = request?.method ?? null;
+  const unsignedXdr = request?.unsignedXdr ?? "";
+  const networkPassphrase = request?.networkPassphrase;
+  const preimageXdr = request?.preimageXdr ?? "";
 
+  const inspectionKey =
+    method === "turq:sign_transaction"
+      ? `tx:${walletCAddress ?? ""}:${networkPassphrase ?? ""}:${unsignedXdr}`
+      : method === "turq:sign_auth_entry"
+        ? `auth:${walletCAddress ?? ""}:${preimageXdr}`
+        : null;
+
+  const [inspectionState, setInspectionState] = useState<AsyncInspectionState | null>(null);
+
+  useEffect(() => {
+    if (!inspectionKey) return;
+    let active = true;
+
+    void loadStellarXdr()
+      .then((stellarXdr) => {
+        if (!active) return;
+        if (method === "turq:sign_transaction") {
+          const result = stellarXdr.inspectSorobanTransactionEnvelopeXdr(unsignedXdr, {
+            walletCAddress,
+            networkPassphrase,
+            expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          });
+          setInspectionState({
+            key: inspectionKey,
+            inspectedTx: result.ok ? result.data : null,
+            txInspectionError: result.ok ? null : result.error,
+            inspectedAuth: null,
+            authPreimageError: null,
+          });
+        } else if (method === "turq:sign_auth_entry") {
+          const result = stellarXdr.inspectSorobanAuthPreimageXdr(preimageXdr, {
+            walletCAddress,
+            expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+          });
+          setInspectionState({
+            key: inspectionKey,
+            inspectedTx: null,
+            txInspectionError: null,
+            inspectedAuth: result.ok ? result.data : null,
+            authPreimageError: result.ok ? null : result.error,
+          });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const message = formatError(err);
+        setInspectionState({
+          key: inspectionKey,
+          inspectedTx: null,
+          txInspectionError: method === "turq:sign_transaction" ? message : null,
+          inspectedAuth: null,
+          authPreimageError: method === "turq:sign_auth_entry" ? message : null,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    inspectionKey,
+    method,
+    unsignedXdr,
+    networkPassphrase,
+    preimageXdr,
+    walletCAddress,
+    loadStellarXdr,
+    formatError,
+  ]);
+
+  if (!inspectionKey) {
+    return {
+      inspectedTx: null,
+      txInspectionError: null,
+      inspectedAuth: null,
+      authPreimageError: null,
+      inspectionLoading: false,
+    };
+  }
+
+  const isCurrent = inspectionState?.key === inspectionKey;
   return {
-    inspectedTx: txInspection?.ok ? txInspection.data : null,
-    txInspectionError: txInspection && !txInspection.ok ? txInspection.error : null,
-    inspectedAuth: authPreimageCheck?.ok ? authPreimageCheck.data : null,
-    authPreimageError: authPreimageCheck && !authPreimageCheck.ok ? authPreimageCheck.error : null,
+    inspectedTx: isCurrent ? inspectionState.inspectedTx : null,
+    txInspectionError: isCurrent ? inspectionState.txInspectionError : null,
+    inspectedAuth: isCurrent ? inspectionState.inspectedAuth : null,
+    authPreimageError: isCurrent ? inspectionState.authPreimageError : null,
+    inspectionLoading: !isCurrent,
   };
 }
 
@@ -171,6 +255,7 @@ export async function executeDappApproval({
   deployAccount,
   getStellarRpcUrl,
   formatActionableError,
+  loadStellarXdr,
 }: ExecuteDappApprovalParams): Promise<unknown> {
   switch (request.method) {
     case "turq:connect": {
@@ -186,7 +271,8 @@ export async function executeDappApproval({
       return cryptoWorker.signOffchainMessage(domain, request.message ?? "");
     }
     case "turq:sign_auth_entry": {
-      const parsedAuth = inspectSorobanAuthPreimageXdr(request.preimageXdr ?? "", {
+      const stellarXdr = await (loadStellarXdr ?? loadDefaultStellarXdr)();
+      const parsedAuth = stellarXdr.inspectSorobanAuthPreimageXdr(request.preimageXdr ?? "", {
         walletCAddress: identity.c_address,
         expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
       });
@@ -202,7 +288,8 @@ export async function executeDappApproval({
       };
     }
     case "turq:sign_transaction": {
-      const parsedTx = inspectSorobanTransactionEnvelopeXdr(request.unsignedXdr ?? "", {
+      const stellarXdr = await (loadStellarXdr ?? loadDefaultStellarXdr)();
+      const parsedTx = stellarXdr.inspectSorobanTransactionEnvelopeXdr(request.unsignedXdr ?? "", {
         walletCAddress: identity.c_address,
         networkPassphrase: request.networkPassphrase,
         expectedNetworkPassphrase: STELLAR_TESTNET_PASSPHRASE,
@@ -212,9 +299,9 @@ export async function executeDappApproval({
       }
       const unsignedXdr = (request.unsignedXdr ?? "").trim();
       const rpcUrl = getStellarRpcUrl();
-      const expLedger = await resolveExpirationLedger(rpcUrl);
+      const expLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
       const signOnce = () =>
-        signAndEnforceEnvelope({
+        stellarXdr.signAndEnforceEnvelope({
           rpcUrl,
           assembledXdrB64: unsignedXdr,
           walletCAddress: identity.c_address,
@@ -267,7 +354,7 @@ export function DappApprovalReview({
   const platformServices = useOptionalPlatformServices();
   const isCompact = compact ?? platformServices?.surface.isCompact ?? false;
   const copy = getDappReviewCopy(request, requestingOrigin);
-  const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError } =
+  const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
     useDappRequestInspection(request, walletCAddress);
 
   return (
@@ -285,7 +372,11 @@ export function DappApprovalReview({
             onConfirm={onApprove}
             cancelDisabled={busy}
             confirmDisabled={
-              busy || confirmDisabled || Boolean(authPreimageError) || Boolean(txInspectionError)
+              busy ||
+              confirmDisabled ||
+              inspectionLoading ||
+              Boolean(authPreimageError) ||
+              Boolean(txInspectionError)
             }
             confirmDanger={Boolean(
               inspectedAuth?.risks.isHighRisk || inspectedTx?.risks.isHighRisk,
