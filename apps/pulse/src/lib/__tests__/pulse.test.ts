@@ -5,9 +5,9 @@ import {
   buildSimulatedCallXdr,
   buildVaultArgs,
   fetchAllBalances,
-  fetchPulseHealth,
   submitSponsoredTx,
 } from "../pulse-chain";
+import { fetchPulseHealth } from "../pulse-health";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
   NATIVE_XLM_SAC_TESTNET,

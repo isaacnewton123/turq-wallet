@@ -42,7 +42,8 @@ import {
   parseUnits7ToStroops,
   truncateAddress,
 } from "./lib/format";
-import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
+import type { PulseBalances } from "./lib/pulse-chain";
+import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -155,7 +156,6 @@ export default function App() {
 
   const loadHealth = useCallback(async () => {
     try {
-      const { fetchPulseHealth } = await loadPulseChain();
       const info = await fetchPulseHealth();
       setHealth(info);
       setHealthError(null);
@@ -168,8 +168,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    void loadPulseChain()
-      .then(({ fetchPulseHealth }) => fetchPulseHealth())
+    void fetchPulseHealth()
       .then((info) => {
         if (!active) return;
         setHealth(info);

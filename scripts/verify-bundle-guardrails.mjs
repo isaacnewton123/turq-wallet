@@ -59,7 +59,9 @@ function formatKb(bytes) {
 function findForbiddenDeps(content) {
   const hits = [];
   for (const { dep, markers } of FORBIDDEN_SIGNATURES) {
-    const matched = markers.filter((m) => content.includes(m));
+    const matched = markers.filter((m) =>
+      /^[A-Za-z0-9_$]+$/.test(m) ? new RegExp(`\\b${m}\\b`).test(content) : content.includes(m),
+    );
     if (matched.length > 0) {
       hits.push({ dep, matched });
     }
@@ -79,27 +81,42 @@ function collectStaticEsmGraph(entryFile, seen = new Set()) {
   return seen;
 }
 
-function collectWebStartupScriptNames(webRoot, errors) {
-  const htmlPath = path.join(webRoot, ".next/server/app/index.html");
+const WEB_STARTUP_ROUTES = [
+  {
+    route: "/",
+    htmlRel: ".next/server/app/index.html",
+    clientManifestRel: ".next/server/app/page_client-reference-manifest.js",
+  },
+  {
+    route: "/connect",
+    htmlRel: ".next/server/app/connect.html",
+    clientManifestRel: ".next/server/app/connect/page_client-reference-manifest.js",
+  },
+  {
+    route: "/sign",
+    htmlRel: ".next/server/app/sign.html",
+    clientManifestRel: ".next/server/app/sign/page_client-reference-manifest.js",
+  },
+];
+
+function collectWebStartupScriptNames(webRoot, routeSpec, errors) {
+  const htmlPath = path.join(webRoot, routeSpec.htmlRel);
   if (fs.existsSync(htmlPath)) {
     const html = fs.readFileSync(htmlPath, "utf8");
     const scriptNames = [
       ...new Set([...html.matchAll(/\/_next\/static\/chunks\/([^"'\s]+\.js)/g)].map((m) => m[1])),
     ];
     if (scriptNames.length === 0) {
-      errors.push("[web] No startup JS chunks found in .next/server/app/index.html");
+      errors.push(`[web] ${routeSpec.route} No startup JS chunks found in ${routeSpec.htmlRel}`);
     }
     return scriptNames;
   }
 
   const buildManifestPath = path.join(webRoot, ".next/build-manifest.json");
-  const clientManifestPath = path.join(
-    webRoot,
-    ".next/server/app/page_client-reference-manifest.js",
-  );
+  const clientManifestPath = path.join(webRoot, routeSpec.clientManifestRel);
   if (!fs.existsSync(buildManifestPath) || !fs.existsSync(clientManifestPath)) {
     errors.push(
-      `[web] Missing production build artifacts: ${path.relative(REPO_ROOT, htmlPath)} (and dynamic fallback manifests)`,
+      `[web] ${routeSpec.route} Missing production build artifacts: ${path.relative(REPO_ROOT, htmlPath)} (and dynamic fallback manifest ${routeSpec.clientManifestRel})`,
     );
     return [];
   }
@@ -115,7 +132,7 @@ function collectWebStartupScriptNames(webRoot, errors) {
   for (const file of buildManifest.polyfillFiles ?? []) addChunkPath(file);
   for (const file of buildManifest.rootMainFiles ?? []) addChunkPath(file);
 
-  // Extract static/chunks/*.js entries from the root page client reference manifest.
+  // Extract static/chunks/*.js entries from the route's client reference manifest.
   const clientManifestSrc = fs.readFileSync(clientManifestPath, "utf8");
   for (const match of clientManifestSrc.matchAll(/static\/chunks\/([A-Za-z0-9_.-]+\.js)/g)) {
     names.add(match[1]);
@@ -133,7 +150,7 @@ function collectWebStartupScriptNames(webRoot, errors) {
   const scriptNames = [...names];
   if (scriptNames.length === 0) {
     errors.push(
-      "[web] No startup JS chunks found in .next/build-manifest.json or page_client-reference-manifest.js",
+      `[web] ${routeSpec.route} No startup JS chunks found in .next/build-manifest.json or ${routeSpec.clientManifestRel}`,
     );
   }
   return scriptNames;
@@ -143,29 +160,41 @@ function verifyWeb(errors) {
   const webRoot = path.join(REPO_ROOT, "apps/web");
   const chunksDir = path.join(webRoot, ".next/static/chunks");
 
-  const scriptNames = collectWebStartupScriptNames(webRoot, errors);
-  if (scriptNames.length === 0) {
-    return;
-  }
+  let verifiedAnyRoute = false;
+  for (const routeSpec of WEB_STARTUP_ROUTES) {
+    const scriptNames = collectWebStartupScriptNames(webRoot, routeSpec, errors);
+    if (scriptNames.length === 0) {
+      continue;
+    }
+    verifiedAnyRoute = true;
 
-  let totalBytes = 0;
-  for (const name of scriptNames) {
-    const filePath = path.join(chunksDir, name);
-    if (!fs.existsSync(filePath)) continue;
-    const size = fs.statSync(filePath).size;
-    totalBytes += size;
-    const content = fs.readFileSync(filePath, "utf8");
-    for (const hit of findForbiddenDeps(content)) {
+    let totalBytes = 0;
+    for (const name of scriptNames) {
+      const filePath = path.join(chunksDir, name);
+      if (!fs.existsSync(filePath)) continue;
+      const size = fs.statSync(filePath).size;
+      totalBytes += size;
+      const content = fs.readFileSync(filePath, "utf8");
+      for (const hit of findForbiddenDeps(content)) {
+        errors.push(
+          `[web] ${routeSpec.route} startup chunk ${name} contains forbidden dependency ${hit.dep} (matched: ${hit.matched.join(", ")})`,
+        );
+      }
+    }
+
+    if (totalBytes > BUDGETS.webStartupMaxBytes) {
       errors.push(
-        `[web] Startup chunk ${name} contains forbidden dependency ${hit.dep} (matched: ${hit.matched.join(", ")})`,
+        `[web] ${routeSpec.route} startup JS size ${formatKb(totalBytes)} exceeds budget ${formatKb(BUDGETS.webStartupMaxBytes)}`,
       );
     }
+
+    console.log(
+      `[web] ${routeSpec.route}: ${scriptNames.length} startup chunks, total ${formatKb(totalBytes)} (budget ${formatKb(BUDGETS.webStartupMaxBytes)})`,
+    );
   }
 
-  if (totalBytes > BUDGETS.webStartupMaxBytes) {
-    errors.push(
-      `[web] Startup JS size ${formatKb(totalBytes)} exceeds budget ${formatKb(BUDGETS.webStartupMaxBytes)}`,
-    );
+  if (!verifiedAnyRoute) {
+    return;
   }
 
   const cssFiles = fs
@@ -177,10 +206,6 @@ function verifyWeb(errors) {
       "[web] Missing non-empty CSS bundle in .next/static/chunks (check sideEffects CSS rules)",
     );
   }
-
-  console.log(
-    `[web] OK: ${scriptNames.length} startup chunks, total ${formatKb(totalBytes)} (budget ${formatKb(BUDGETS.webStartupMaxBytes)})`,
-  );
 }
 
 function verifyExtension(errors) {
@@ -209,7 +234,7 @@ function verifyExtension(errors) {
   }
 
   const allStartupFiles = new Set();
-  for (const page of ["popup.html", "sidepanel.html", "wallet.html"]) {
+  for (const page of ["popup.html", "sidepanel.html", "wallet.html", "confirm.html"]) {
     const htmlPath = path.join(outDir, page);
     if (!fs.existsSync(htmlPath)) {
       errors.push(`[extension] Missing ${page} in chrome-mv3 build`);

@@ -6,11 +6,6 @@ export interface ToastAction {
   external?: boolean;
 }
 
-export interface AnnounceNoticeOptions {
-  action?: ToastAction;
-  durationMs?: number;
-}
-
 export interface ToastMessage {
   id: string;
   kind: ToastKind;

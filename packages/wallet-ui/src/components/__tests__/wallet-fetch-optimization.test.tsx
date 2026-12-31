@@ -412,7 +412,6 @@ function createHarnessAdapter(options?: {
       },
       qr: {
         generateQrMatrix: vi.fn(async () => ({ size: 1, margin: 2, rows: [[true]] })),
-        generateQrSvg: vi.fn(async () => "<svg/>"),
       },
       agentPrompt: { buildOneLineAgentPrompt: vi.fn(() => "") },
       stroops: {

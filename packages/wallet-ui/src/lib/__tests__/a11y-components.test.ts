@@ -2,8 +2,8 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
-import * as stroops from "@turq/wallet-core/stroops";
+import { generateQrMatrix } from "@turq/wallet-core/qr";
+import * as stroops from "@turq/wallet-core/stroops-format";
 import { ReceiveModal } from "../../components/receive-modal";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { AgentsView } from "../../components/views/agents-view";
@@ -57,7 +57,7 @@ const mockAdapter = {
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
   },
   services: {
-    qr: { generateQrMatrix, generateQrSvg },
+    qr: { generateQrMatrix },
     stroops,
     api: {
       listDapps: vi.fn().mockResolvedValue([]),
@@ -120,13 +120,6 @@ function renderWithWallet(element: React.ReactElement): string {
 describe("wallet-ui accessibility semantics", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('marks generated QR SVG with aria-hidden="true"', async () => {
-    const svg = await generateQrSvg(TEST_C_ADDRESS);
-    expect(svg).toMatch(/<svg\b[^>]*aria-hidden="true"/);
-    expect(svg).toContain("</svg>");
-    await expect(generateQrSvg("   ")).rejects.toThrow();
   });
 
   it("exposes stable label and aria-pressed state on ThemeToggle across system, dark, and light color-scheme states", () => {

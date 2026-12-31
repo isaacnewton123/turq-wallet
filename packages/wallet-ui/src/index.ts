@@ -165,7 +165,6 @@ export {
   handleRovingTabKeyDown,
   resolveRovingIndex,
   useRovingTablist,
-  type RovingKey,
   type RovingKeyEventLike,
   type RovingTabPanelProps,
   type RovingTabProps,
