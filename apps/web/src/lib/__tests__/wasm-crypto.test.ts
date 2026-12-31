@@ -136,4 +136,93 @@ describe("turq-crypto browser WASM module", () => {
       signer.free();
     }
   }, 20_000);
+
+  it("supports single-pass import_and_unlock and staged rebind_factory without exposing secrets", () => {
+    initTestWasm();
+
+    const SECOND_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+    const phrase = wasm_generate_mnemonic();
+    const expected = JSON.parse(wasm_derive_public_identity(phrase, SAMPLE_FACTORY, TESTNET));
+    const expectedSecond = JSON.parse(wasm_derive_public_identity(phrase, SECOND_FACTORY, TESTNET));
+
+    const imported = WasmUnlockedSigner.import_and_unlock(
+      phrase,
+      "strong-pass",
+      SAMPLE_FACTORY,
+      TESTNET,
+    );
+    let metadata: {
+      c_address: string;
+      public_key_hex: string;
+      vault_json: string;
+      mnemonic_phrase?: string;
+    };
+    let signer: WasmUnlockedSigner;
+    try {
+      metadata = JSON.parse(imported.metadata_json());
+      expect(metadata.c_address).toBe(expected.c_address);
+      expect(metadata.public_key_hex).toBe(expected.public_key_hex);
+      expect(metadata.mnemonic_phrase).toBeUndefined();
+      signer = imported.take_signer();
+      expect(() => imported.take_signer()).toThrow();
+    } finally {
+      imported.free();
+    }
+
+    try {
+      const payloadHex = "5a".repeat(32);
+      const sigFromImport = signer.sign_soroban_auth(payloadHex);
+      const unlocked = WasmUnlockedSigner.unlock(metadata.vault_json, "strong-pass");
+      try {
+        expect(unlocked.sign_soroban_auth(payloadHex)).toBe(sigFromImport);
+      } finally {
+        unlocked.lock();
+        unlocked.free();
+      }
+
+      // Seed extraction works once on imported signer
+      const seed = signer.take_seed();
+      expect(seed).toHaveLength(32);
+      seed.fill(0);
+      expect(() => signer.take_seed()).toThrow();
+
+      // Rebind rejects wrong passphrase and mismatched vault
+      expect(() =>
+        signer.rebind_factory(metadata.vault_json, "wrong-pass", SECOND_FACTORY, TESTNET),
+      ).toThrow();
+      const otherVault = JSON.parse(wasm_create_wallet("strong-pass", SAMPLE_FACTORY, TESTNET));
+      expect(() =>
+        signer.rebind_factory(otherVault.vault_json, "strong-pass", SECOND_FACTORY, TESTNET),
+      ).toThrow(/vault integrity mismatch/i);
+
+      // Rebind + abort preserves original c_address
+      const staged = JSON.parse(
+        signer.rebind_factory(metadata.vault_json, "strong-pass", SECOND_FACTORY, TESTNET),
+      ) as { c_address: string; vault_json: string; mnemonic_phrase?: string };
+      expect(staged.c_address).toBe(expectedSecond.c_address);
+      expect(staged.mnemonic_phrase).toBeUndefined();
+      signer.abort_rebind();
+      expect(() => signer.commit_rebind()).toThrow();
+      expect(JSON.parse(signer.public_identity_json()).c_address).toBe(expected.c_address);
+
+      // Rebind + commit updates c_address and produces a decryptable vault with a fresh nonce
+      const rebound = JSON.parse(
+        signer.rebind_factory(metadata.vault_json, "strong-pass", SECOND_FACTORY, TESTNET),
+      ) as { c_address: string; vault_json: string };
+      const origVaultParsed = JSON.parse(metadata.vault_json) as { nonce_b64: string };
+      const reboundVaultParsed = JSON.parse(rebound.vault_json) as {
+        c_address: string;
+        nonce_b64: string;
+      };
+      expect(reboundVaultParsed.c_address).toBe(expectedSecond.c_address);
+      expect(reboundVaultParsed.nonce_b64).not.toBe(origVaultParsed.nonce_b64);
+
+      signer.commit_rebind();
+      expect(JSON.parse(signer.public_identity_json()).c_address).toBe(expectedSecond.c_address);
+      expect(wasm_export_mnemonic(rebound.vault_json, "strong-pass")).toBe(phrase);
+    } finally {
+      signer.lock();
+      signer.free();
+    }
+  }, 20_000);
 });
