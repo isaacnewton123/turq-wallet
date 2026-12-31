@@ -16,7 +16,7 @@ use turq_types::{ContractCallArg, StroopAmount};
 
 use crate::{
     error::AppError,
-    xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes},
+    xdr_guard::{compute_soroban_auth_payload, parse_v1_envelope, sha256_bytes, RPC_XDR_LIMITS},
 };
 
 const MAX_ARG_DEPTH: usize = 8;
@@ -194,12 +194,6 @@ pub fn encode_contract_call_args(args: &[ContractCallArg]) -> Result<Vec<ScVal>,
         encoded.push(encode_contract_call_arg_depth(arg, 0, &mut node_count)?);
     }
     Ok(encoded)
-}
-
-/// Encodes a typed MCP `ContractCallArg` into a Soroban `ScVal`.
-pub fn encode_contract_call_arg(arg: &ContractCallArg) -> Result<ScVal, AppError> {
-    let mut node_count = 0usize;
-    encode_contract_call_arg_depth(arg, 0, &mut node_count)
 }
 
 fn encode_contract_call_arg_depth(
@@ -643,7 +637,7 @@ fn address_credentials_mut(
 
 /// Decodes a base64 `ScVal` string.
 pub fn decode_scval_b64(raw: &str) -> Result<ScVal, AppError> {
-    ScVal::from_xdr_base64(raw.trim(), Limits::none())
+    ScVal::from_xdr_base64(raw.trim(), RPC_XDR_LIMITS)
         .map_err(|e| AppError::UpstreamRpc(format!("invalid ScVal XDR from RPC: {e}")))
 }
 
@@ -726,7 +720,7 @@ mod tests {
             current = json!({ "type": "vec", "value": [current] });
         }
         let arg: ContractCallArg = serde_json::from_value(current).expect("valid json");
-        let err = encode_contract_call_arg(&arg).unwrap_err();
+        let err = encode_contract_call_args(&[arg]).unwrap_err();
         assert!(matches!(
             err,
             AppError::BadRequest {
