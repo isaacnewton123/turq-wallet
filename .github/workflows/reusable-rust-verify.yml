@@ -8,7 +8,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Read by soroban-sdk's build.rs when compiling wasm32v1-none contracts directly with cargo.
   STELLAR_CLI_VERSION: "30.1.0"
+  WASM_PACK_VERSION: "0.15.2"
 
 jobs:
   rust-lint:
@@ -133,7 +135,7 @@ jobs:
       - name: Install wasm-pack
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
-          tool: wasm-pack
+          tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
 
       - name: Setup Chrome and Chromedriver
         id: setup-chrome
