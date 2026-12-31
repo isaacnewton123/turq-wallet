@@ -1,0 +1,19 @@
+name: Scheduled Dependency Audit
+
+on:
+  schedule:
+    # Weekly audit every Monday at 09:00 UTC to catch newly disclosed advisories on main.
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: Dependency Security Audit
+    uses: ./.github/workflows/reusable-dependency-audit.yml

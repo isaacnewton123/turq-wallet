@@ -6,6 +6,7 @@
     "prepare": "node -e \"const fs=require('node:fs'),{execSync}=require('node:child_process'),ci=(process.env.CI||'').toLowerCase();if((ci&&ci!=='false'&&ci!=='0')||!fs.existsSync('.git'))process.exit(0);execSync('lefthook install',{stdio:'inherit'})\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "audit:js": "pnpm audit --audit-level=high",
     "scripts:lint": "eslint --max-warnings=0 scripts eslint.config.mjs",
     "core:lint": "pnpm --filter @turq/wallet-core lint",
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
