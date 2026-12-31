@@ -19,7 +19,6 @@ import {
   inspectSorobanAuthPreimageXdr,
   inspectSorobanTransactionAuthXdr,
   inspectSorobanTransactionEnvelopeXdr,
-  inspectSorobanTransactionXdr,
   simulateRawRpc,
 } from "@turq/wallet-core";
 import {
@@ -73,11 +72,20 @@ describe("Soroban Protocol 30 XDR builders & Two-Pass Auth injection", () => {
     const parsed = TransactionBuilder.fromXDR(baseB64, STELLAR_TESTNET_PASSPHRASE);
     expect(parsed.operations).toHaveLength(1);
 
-    const inspected = inspectSorobanTransactionXdr(baseB64);
-    expect(inspected.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
-    expect(inspected.method).toBe("transfer");
-    expect(inspected.argCount).toBe(3);
-    expect(inspected.operationType).toBe("invokeHostFunction");
+    const env = xdr.TransactionEnvelope.fromXDR(baseB64, "base64");
+    expect(env.type).toBe("envelopeTypeTx");
+    if (env.type !== "envelopeTypeTx") return;
+    const op = env.v1.tx.operations[0];
+    expect(op?.body.type).toBe("invokeHostFunction");
+    if (op?.body.type !== "invokeHostFunction") return;
+    const hostFn = op.body.invokeHostFunctionOp.hostFunction;
+    expect(hostFn.type).toBe("hostFunctionTypeInvokeContract");
+    if (hostFn.type !== "hostFunctionTypeInvokeContract") return;
+    expect(Address.fromScAddress(hostFn.invokeContract.contractAddress).toString()).toBe(
+      NATIVE_XLM_SAC_TESTNET,
+    );
+    expect(hostFn.invokeContract.functionName.toString()).toBe("transfer");
+    expect(hostFn.invokeContract.args).toHaveLength(3);
   });
 
   it("builds classic G... -> C... SAC migration XDR and stellar CLI command", () => {
@@ -94,11 +102,20 @@ describe("Soroban Protocol 30 XDR builders & Two-Pass Auth injection", () => {
     expect(plan.cliCommand).toContain(NATIVE_XLM_SAC_TESTNET);
     expect(plan.cliCommand).toContain(WALLET_C);
 
-    const inspected = inspectSorobanTransactionXdr(plan.unsignedXdrB64);
-    expect(inspected.contractId).toBe(NATIVE_XLM_SAC_TESTNET);
-    expect(inspected.method).toBe("transfer");
-    expect(inspected.argCount).toBe(3);
-    expect(inspected.operationType).toBe("invokeHostFunction");
+    const env = xdr.TransactionEnvelope.fromXDR(plan.unsignedXdrB64, "base64");
+    expect(env.type).toBe("envelopeTypeTx");
+    if (env.type !== "envelopeTypeTx") return;
+    const op = env.v1.tx.operations[0];
+    expect(op?.body.type).toBe("invokeHostFunction");
+    if (op?.body.type !== "invokeHostFunction") return;
+    const hostFn = op.body.invokeHostFunctionOp.hostFunction;
+    expect(hostFn.type).toBe("hostFunctionTypeInvokeContract");
+    if (hostFn.type !== "hostFunctionTypeInvokeContract") return;
+    expect(Address.fromScAddress(hostFn.invokeContract.contractAddress).toString()).toBe(
+      NATIVE_XLM_SAC_TESTNET,
+    );
+    expect(hostFn.invokeContract.functionName.toString()).toBe("transfer");
+    expect(hostFn.invokeContract.args).toHaveLength(3);
   });
 });
 

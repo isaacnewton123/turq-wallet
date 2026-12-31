@@ -16,8 +16,8 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "@turq/wallet-ui";
-import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
-import * as stroops from "@turq/wallet-core/stroops";
+import { generateQrMatrix } from "@turq/wallet-core/qr";
+import * as stroops from "@turq/wallet-core/stroops-format";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -57,7 +57,7 @@ const mockAdapter = {
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
   },
   services: {
-    qr: { generateQrMatrix, generateQrSvg },
+    qr: { generateQrMatrix },
     stroops,
     api: {
       listDapps: vi.fn().mockResolvedValue([]),
