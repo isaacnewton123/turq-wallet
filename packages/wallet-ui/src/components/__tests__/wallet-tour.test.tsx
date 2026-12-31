@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WalletTour } from "../wallet-tour";
 import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
-import { setupFakeDom } from "../../testing/dom-shim";
+import { findElement, setupFakeDom } from "../../testing/dom-shim";
 
 interface RegisteredListener {
   type: string;
@@ -24,8 +24,23 @@ function createMinimalDomHarness() {
     toJSON: () => ({}),
   }));
 
+  const stepTwoRectSpy = vi.fn(() => ({
+    top: 220,
+    left: 60,
+    width: 180,
+    height: 44,
+    right: 240,
+    bottom: 264,
+    x: 60,
+    y: 220,
+    toJSON: () => ({}),
+  }));
+
   const targetEl = {
     getBoundingClientRect: getBoundingClientRectSpy,
+  };
+  const stepTwoTargetEl = {
+    getBoundingClientRect: stepTwoRectSpy,
   };
 
   const registered: RegisteredListener[] = [];
@@ -57,6 +72,9 @@ function createMinimalDomHarness() {
     querySelectorAll: (selector: string) => {
       if (selector === '[data-tour="hero-balance"]') {
         return [targetEl];
+      }
+      if (selector === '[data-tour="action-faucet"]') {
+        return [stepTwoTargetEl];
       }
       return [];
     },
@@ -103,6 +121,7 @@ function createMinimalDomHarness() {
     pendingRafs,
     cancelledRafIds,
     getBoundingClientRectSpy,
+    stepTwoRectSpy,
     dispatchWindowEvent,
     flushAnimationFrames,
   };
@@ -194,5 +213,114 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
     expect(scrollOpts.signal?.aborted).toBe(true);
     expect(harness.win.cancelAnimationFrame).toHaveBeenCalledTimes(1);
     expect(harness.pendingRafs.size).toBe(0);
+  });
+
+  it("positions the spotlight with translate3d and disables transform transitions during scroll and resize", async () => {
+    const harness = createMinimalDomHarness();
+    cleanupDom = harness.cleanup;
+
+    const root: Root = createRoot(harness.container as unknown as Element);
+
+    const mockContext = {
+      isCompact: false,
+      tourOpen: true,
+      closeTour: vi.fn(),
+    } as unknown as WalletContextValue;
+
+    await act(async () => {
+      root.render(
+        React.createElement(
+          WalletContext.Provider,
+          { value: mockContext },
+          React.createElement(WalletTour),
+        ),
+      );
+    });
+
+    await act(async () => {
+      harness.flushAnimationFrames();
+    });
+
+    const getSpotlight = () =>
+      findElement(
+        harness.container,
+        (el) => el.getAttribute("data-testid") === "wallet-tour-spotlight",
+      );
+
+    const spotlight = getSpotlight();
+    expect(spotlight).not.toBeNull();
+    expect(spotlight?.classList.contains("top-0")).toBe(true);
+    expect(spotlight?.classList.contains("left-0")).toBe(true);
+    expect(spotlight?.classList.contains("motion-safe:transition-transform")).toBe(true);
+    expect(spotlight?.classList.contains("motion-safe:duration-150")).toBe(true);
+    expect(spotlight?.className).not.toContain("transition-[top,left,width,height]");
+    expect(spotlight?.style.transform).toBe("translate3d(34px, 94px, 0)");
+    expect(spotlight?.style.top).toBeUndefined();
+    expect(spotlight?.style.left).toBeUndefined();
+
+    // Simulate scroll: transform updates immediately without transition lag.
+    harness.getBoundingClientRectSpy.mockReturnValue({
+      top: 24,
+      left: 40,
+      width: 240,
+      height: 80,
+      right: 280,
+      bottom: 104,
+      x: 40,
+      y: 24,
+      toJSON: () => ({}),
+    });
+
+    harness.dispatchWindowEvent("scroll");
+    await act(async () => {
+      harness.flushAnimationFrames();
+    });
+
+    expect(getSpotlight()?.style.transform).toBe("translate3d(34px, 18px, 0)");
+    expect(getSpotlight()?.classList.contains("motion-safe:transition-transform")).toBe(false);
+    expect(getSpotlight()?.classList.contains("motion-safe:duration-150")).toBe(false);
+
+    // Advance to step 2: transition-transform re-enables for the step transition.
+    const nextButton = findElement(
+      harness.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Next"),
+    );
+    expect(nextButton).not.toBeNull();
+
+    await act(async () => {
+      nextButton?.click();
+    });
+    await act(async () => {
+      harness.flushAnimationFrames();
+    });
+
+    expect(getSpotlight()?.style.transform).toBe("translate3d(54px, 214px, 0)");
+    expect(getSpotlight()?.classList.contains("motion-safe:transition-transform")).toBe(true);
+    expect(getSpotlight()?.classList.contains("motion-safe:duration-150")).toBe(true);
+
+    // Simulate resize: transition-transform disables again.
+    harness.stepTwoRectSpy.mockReturnValue({
+      top: 190,
+      left: 50,
+      width: 200,
+      height: 44,
+      right: 250,
+      bottom: 234,
+      x: 50,
+      y: 190,
+      toJSON: () => ({}),
+    });
+
+    harness.dispatchWindowEvent("resize");
+    await act(async () => {
+      harness.flushAnimationFrames();
+    });
+
+    expect(getSpotlight()?.style.transform).toBe("translate3d(44px, 184px, 0)");
+    expect(getSpotlight()?.classList.contains("motion-safe:transition-transform")).toBe(false);
+
+    await act(async () => {
+      root.unmount();
+    });
   });
 });
