@@ -302,8 +302,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("Enter your password to unlock your wallet.");
+    const errorId = input?.getAttribute("aria-describedby");
+    expect(errorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === errorId);
+    expect(inlineError?.textContent).toContain("Enter your password to unlock your wallet.");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(input?.focused).toBe(true);
     expect(input?.getAttribute("aria-invalid")).toBe("true");
   });
@@ -606,8 +609,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("24-word recovery phrase");
+    const backupErrorId = checkbox?.getAttribute("aria-describedby");
+    expect(backupErrorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === backupErrorId);
+    expect(inlineError?.textContent).toContain("24-word recovery phrase");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(checkbox?.focused).toBe(true);
   });
 
@@ -1205,12 +1211,21 @@ describe("Wallet form hardening", () => {
       expect(customUrlSubmitBtn?.disabled).toBe(false);
       expect(customUrlSubmitBtn?.textContent).toContain("Open site");
 
-      // Empty submit shows inline role="alert", aria-invalid="true", and focuses input
+      const getCustomUrlInlineError = () => {
+        const describedBy = (customUrlInput?.getAttribute("aria-describedby") ?? "")
+          .split(/\s+/)
+          .filter(Boolean);
+        const errorId = describedBy[1];
+        return errorId ? findElement(disclosure!, (el) => el.id === errorId) : null;
+      };
+
+      // Empty submit shows inline error via aria-describedby (no conditional role="alert"), aria-invalid="true", and focuses input
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
       });
-      let alert = findElement(disclosure!, (el) => el.getAttribute("role") === "alert");
-      expect(alert).not.toBeNull();
+      let inlineError = getCustomUrlInlineError();
+      expect(inlineError).not.toBeNull();
+      expect(inlineError?.getAttribute("role")).toBeNull();
       expect(customUrlInput?.focused).toBe(true);
       expect(customUrlInput?.getAttribute("aria-invalid")).toBe("true");
       expect(openSpy).not.toHaveBeenCalled();
@@ -1219,15 +1234,16 @@ describe("Wallet form hardening", () => {
       act(() => {
         setControlledInput(customUrlInput!, "https://savings");
       });
-      expect(findElement(disclosure!, (el) => el.getAttribute("role") === "alert")).toBeNull();
+      expect(getCustomUrlInlineError()).toBeNull();
       expect(customUrlInput?.getAttribute("aria-invalid")).toBe("false");
 
       // Single-label non-localhost host is rejected
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
       });
-      alert = findElement(disclosure!, (el) => el.getAttribute("role") === "alert");
-      expect(alert).not.toBeNull();
+      inlineError = getCustomUrlInlineError();
+      expect(inlineError).not.toBeNull();
+      expect(inlineError?.getAttribute("role")).toBeNull();
       expect(customUrlInput?.getAttribute("aria-invalid")).toBe("true");
       expect(openSpy).not.toHaveBeenCalled();
 
@@ -1238,8 +1254,9 @@ describe("Wallet form hardening", () => {
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
       });
-      alert = findElement(disclosure!, (el) => el.getAttribute("role") === "alert");
-      expect(alert?.textContent).toContain("Only http:// or https://");
+      inlineError = getCustomUrlInlineError();
+      expect(inlineError?.textContent).toContain("Only http:// or https://");
+      expect(inlineError?.getAttribute("role")).toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
 
       // Valid HTTPS URL opens in a new tab with noopener,noreferrer
@@ -1249,7 +1266,7 @@ describe("Wallet form hardening", () => {
       act(() => {
         customUrlForm?.dispatchEvent(new FakeEvent("submit"));
       });
-      expect(findElement(disclosure!, (el) => el.getAttribute("role") === "alert")).toBeNull();
+      expect(getCustomUrlInlineError()).toBeNull();
       expect(openSpy).toHaveBeenCalledWith(
         "https://pulse.turqwallet.xyz/",
         "_blank",

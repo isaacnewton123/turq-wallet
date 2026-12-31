@@ -28,6 +28,21 @@ export {
 } from "./context/platform-adapter";
 
 export {
+  LiveAnnouncerContext,
+  LiveAnnouncerProvider,
+  QUEUE_ANNOUNCE_DELAY_MS,
+  createLiveAnnouncer,
+  useLiveAnnouncer,
+  useOptionalLiveAnnouncer,
+  type CreateLiveAnnouncerOptions,
+  type LiveAnnouncer,
+  type LiveAnnouncerContextValue,
+  type LiveAnnouncerProviderProps,
+  type LiveRegionPoliteness,
+  type LiveRegionTargets,
+} from "./context/live-announcer";
+
+export {
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,

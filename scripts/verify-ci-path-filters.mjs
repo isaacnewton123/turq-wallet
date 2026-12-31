@@ -18,10 +18,13 @@
  *    changes and depend on `rust-build-artifacts`.
  * 5. Ensures every path in `API_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-api-docs-parity.mjs`) triggers `api-docs-parity` in both
- *    `.github/workflows/ci.yml` and `lefthook.yml`, and every path in
+ *    `.github/workflows/ci.yml` and `lefthook.yml`, every path in
  *    `SECURITY_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
- *    in both `.github/workflows/ci.yml` and `lefthook.yml`.
+ *    in both `.github/workflows/ci.yml` and `lefthook.yml`, and the
+ *    `ci-path-filters` hook in `lefthook.yml` covers core workflow/parity
+ *    files, workspace manifests, local composite actions (`.github/actions/**`),
+ *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`).
  * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
  *
@@ -48,8 +51,11 @@ const WORKSPACE_TO_CI_JOB = {
 
 const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 const PARITY_SCRIPT_REL = "scripts/verify-ci-path-filters.mjs";
+const API_DOCS_PARITY_SCRIPT_REL = "scripts/verify-api-docs-parity.mjs";
+const SECURITY_DOCS_PARITY_SCRIPT_REL = "scripts/verify-security-docs-parity.mjs";
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
+const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
 const LEFTHOOK_REL = "lefthook.yml";
 
 function toPosix(filePath) {
@@ -1146,7 +1152,7 @@ function verify() {
     }
   }
 
-  // 6. Verify cross-workspace script import parity in apps/*/scripts/**.
+  // 6. Verify cross-workspace script import parity in apps/*/scripts/** and apps/*/tests/**.
   for (const edge of scriptImports) {
     const consumerJobName = WORKSPACE_TO_CI_JOB[edge.consumerWorkspace];
     const consumerJob = consumerJobName ? workflow.jobs.get(consumerJobName) : null;
@@ -1293,6 +1299,46 @@ function verify() {
     }
   }
 
+  // 8c. Verify pre-commit hook `ci-path-filters` in `lefthook.yml` covers core
+  //     workflow/parity files, workspace manifests, composite actions, and app scripts/tests.
+  const lefthookCiPathFilterGlobs = parseLefthookCommandGlobs(lefthookContent, "ci-path-filters");
+  if (!lefthookCiPathFilterGlobs || lefthookCiPathFilterGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'ci-path-filters' is missing or has an empty 'glob' list.",
+    );
+  } else {
+    const lefthookCiFilterRegexes = lefthookCiPathFilterGlobs.map(lefthookGlobToRegExp);
+    const appWorkspaceDirs = [...workspaces.keys()].filter((wsDir) => wsDir.startsWith("apps/"));
+    const probeAppDirs = appWorkspaceDirs.length > 0 ? appWorkspaceDirs : ["apps/example"];
+    const requiredCiPathFilterPaths = [
+      CI_WORKFLOW_REL,
+      RELEASE_WORKFLOW_REL,
+      REUSABLE_RUST_BUILD_WORKFLOW_REL,
+      LEFTHOOK_REL,
+      PARITY_SCRIPT_REL,
+      API_DOCS_PARITY_SCRIPT_REL,
+      SECURITY_DOCS_PARITY_SCRIPT_REL,
+      ...[...workspaces.keys()].map((wsDir) => `${wsDir}/package.json`),
+      ...requiredActionPaths,
+    ];
+    for (const wsDir of probeAppDirs) {
+      for (const subDir of ["scripts", "tests"]) {
+        for (const ext of SCRIPT_EXTENSIONS) {
+          requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/sample${ext}`);
+          requiredCiPathFilterPaths.push(`${wsDir}/${subDir}/nested/sample${ext}`);
+        }
+      }
+    }
+
+    for (const requiredPath of requiredCiPathFilterPaths) {
+      if (!lefthookCiFilterRegexes.some((re) => re.test(requiredPath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'ci-path-filters' glob does not cover '${requiredPath}'.`,
+        );
+      }
+    }
+  }
+
   // 9. Verify Swatinem/rust-cache shared-key parity between CI and release workflows.
   const ciRustBuildJob = workflow.jobs.get("rust-build-artifacts");
   const releaseBuildWasmLines = releaseJobBlocks.get("build-wasm");
@@ -1332,7 +1378,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths and ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths, ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths, and ci-path-filters hook verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 

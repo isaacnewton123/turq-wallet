@@ -11,13 +11,7 @@ import {
   type PlatformAdapter,
   type WalletActivityItem,
 } from "../../index";
-import {
-  FakeEvent,
-  findElement,
-  findElements,
-  setupFakeDom,
-  type FakeDomEnv,
-} from "../../testing/dom-shim";
+import { FakeEvent, findElement, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
@@ -479,8 +473,12 @@ describe("OnboardingStudio and UnlockScreen deduplication and validation copy", 
         form?.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
       });
 
-      const alerts = findElements(dom.container, (el) => el.getAttribute("role") === "alert");
-      const alertText = alerts.map((el) => el.textContent).join(" ");
+      const textarea = findElement(dom.container, (el) => el.id === "restore-mnemonic-input");
+      const errorId = textarea?.getAttribute("aria-describedby");
+      expect(errorId).toBeTruthy();
+      const inlineError = findElement(dom.container, (el) => el.id === errorId);
+      expect(inlineError?.getAttribute("role")).toBeNull();
+      const alertText = inlineError?.textContent ?? "";
       expect(alertText).toContain(testCase.expected);
       expect(alertText).not.toContain("Expected 24 recovery words");
 
