@@ -23,7 +23,8 @@ export type RiskFlag =
   | "UNVERIFIED_CONTRACT"
   | "LARGE_AMOUNT"
   | "HIGH_DAILY_UTILIZATION"
-  | "REGULATED_ASSET_FLAG";
+  | "REGULATED_ASSET_FLAG"
+  | "SIGNER_ROTATION";
 
 export type ExposureTier =
   | "EXPOSED_ACTIVE_ED25519"
@@ -146,6 +147,7 @@ export interface DappEntry {
   name: string;
   category: "defi" | "payments" | "oracles" | "rwa" | "agentic";
   tagline: string;
+  technical_details?: string | null;
   network: string;
   contract_id: string | null;
   live_on_testnet: boolean;

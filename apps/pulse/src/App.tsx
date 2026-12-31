@@ -158,13 +158,8 @@ export default function App() {
   const actionErrorId = useId();
   const amountErrorId = useId();
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const hasActionError = Boolean(actionError);
-  const { arm: armActionErrorDismissFocus } = useFocusTransition({
-    transitionKey: hasActionError,
-    requireArmed: true,
-    enabled: !hasActionError,
-    resolveTarget: () => amountInputRef.current,
-  });
+  const xlmAssetButtonRef = useRef<HTMLButtonElement>(null);
+  const usdcAssetButtonRef = useRef<HTMLButtonElement>(null);
 
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
@@ -611,6 +606,7 @@ export default function App() {
         <StatusMessage
           politeness="assertive"
           data-testid="pulse-health-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {healthError ? (
@@ -641,6 +637,7 @@ export default function App() {
 
         <StatusMessage
           data-testid="pulse-tx-step-status"
+          restoreFocusTo={amountInputRef}
           className={
             txStep
               ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
@@ -674,6 +671,7 @@ export default function App() {
           id={actionErrorId}
           politeness="assertive"
           data-testid="pulse-action-error"
+          restoreFocusTo={amountInputRef}
           className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
         >
           {actionError ? (
@@ -693,10 +691,7 @@ export default function App() {
                 </div>
               </div>
               <CompactTextButton
-                onClick={() => {
-                  armActionErrorDismissFocus();
-                  dispatch({ type: "ACTION_ERROR_SET", error: null });
-                }}
+                onClick={() => dispatch({ type: "ACTION_ERROR_SET", error: null })}
                 className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
               >
                 Dismiss
@@ -729,6 +724,10 @@ export default function App() {
           <StatusMessage
             politeness="assertive"
             data-testid="pulse-balance-error"
+            restoreFocusTo={() =>
+              (vaultAsset === "xlm" ? xlmAssetButtonRef.current : usdcAssetButtonRef.current) ??
+              amountInputRef.current
+            }
             className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
           >
             {balanceError ? (
@@ -779,6 +778,7 @@ export default function App() {
               return (
                 <button
                   key={key}
+                  ref={key === "xlm" ? xlmAssetButtonRef : usdcAssetButtonRef}
                   type="button"
                   {...getToggleButtonProps(selected)}
                   data-testid={`pulse-asset-${key}`}
@@ -1101,7 +1101,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-mono text-ink hover:text-primary hover:underline"
                   >
-                    <span>{truncateAddress(pulseContractId, 5, 4)}</span>
+                    <span translate="no">{truncateAddress(pulseContractId, 5, 4)}</span>
                     <span className="sr-only">{" View TurqPulse contract on StellarExpert"}</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
@@ -1109,11 +1109,15 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Signing</dt>
-                <dd className="m-0 font-mono text-ink">ML-DSA-65</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  ML-DSA-65
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">Network</dt>
-                <dd className="m-0 font-mono text-ink">Protocol 30</dd>
+                <dd className="m-0 font-mono text-ink" translate="no">
+                  Protocol 30
+                </dd>
               </div>
               {health?.latestLedger != null ? (
                 <div className="flex items-center justify-between gap-2">

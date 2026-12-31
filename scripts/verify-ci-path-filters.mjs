@@ -38,6 +38,7 @@ const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const WORKSPACE_TO_CI_JOB = {
+  "packages/eslint-config": "shared-packages",
   "packages/wallet-core": "shared-packages",
   "packages/wallet-ui": "shared-packages",
   "apps/web": "web-wallet",

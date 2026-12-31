@@ -37,6 +37,46 @@ export function toggleAgentScope(current: readonly TokenScope[], scope: TokenSco
   return current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope];
 }
 
+export interface ParsedPairingInput {
+  id: string;
+  code: string;
+}
+
+export function parsePairingInput(raw: string): ParsedPairingInput | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("pair_")) {
+    return { id: trimmed, code: "" };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const match = parsed.pathname.match(/\/pair\/(pair_[a-zA-Z0-9_-]+)/);
+    const id = match?.[1] ?? parsed.searchParams.get("id") ?? "";
+    const code = parsed.searchParams.get("code") ?? "";
+    if (id.startsWith("pair_")) {
+      return { id, code };
+    }
+  } catch {
+    // Not a URL
+  }
+  return null;
+}
+
+export function formatExpirationLabel(ttlSeconds: number): string {
+  const match = EXPIRATION_OPTIONS.find((opt) => opt.seconds === ttlSeconds);
+  if (match) return `After ${match.label}`;
+  if (ttlSeconds >= 86_400 && ttlSeconds % 86_400 === 0) {
+    const days = ttlSeconds / 86_400;
+    return `After ${days} ${days === 1 ? "day" : "days"}`;
+  }
+  if (ttlSeconds >= 3600 && ttlSeconds % 3600 === 0) {
+    const hours = ttlSeconds / 3600;
+    return `After ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const minutes = Math.max(1, Math.round(ttlSeconds / 60));
+  return `After ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
 export interface ValidateAgentPolicyInput {
   perTxXlm: string;
   dailyXlm: string;

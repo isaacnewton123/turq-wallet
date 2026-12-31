@@ -225,6 +225,7 @@ export interface PlatformCryptoWorker {
   onAutoLock: (listener: (snapshot: VaultStatusSnapshot) => void) => () => void;
   getStatus: () => Promise<VaultStatusSnapshot>;
   generateMnemonic: () => Promise<string>;
+  validateMnemonic: (mnemonicPhrase: string) => Promise<boolean>;
   previewIdentity: (
     mnemonicPhrase: string,
     factoryCAddress: string,
@@ -236,6 +237,7 @@ export interface PlatformCryptoWorker {
     factoryCAddress: string;
     networkPassphrase: string;
   }) => Promise<VaultStatusSnapshot>;
+  rekeyVault: (mnemonicPhrase: string, passphrase?: string) => Promise<VaultStatusSnapshot>;
   unlockVault: (passphrase: string) => Promise<VaultStatusSnapshot>;
   lockVault: () => Promise<VaultStatusSnapshot>;
   setAutoLockMinutes: (minutes: number) => Promise<VaultStatusSnapshot>;

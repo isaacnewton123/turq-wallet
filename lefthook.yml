@@ -38,12 +38,15 @@ pre-commit:
       glob:
         - "scripts/*.{js,mjs}"
         - "scripts/**/*.{js,mjs}"
+        - "packages/eslint-config/*.{js,mjs}"
+        - "packages/eslint-config/**/*.{js,mjs}"
         - "eslint.config.mjs"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     scripts-test:
       glob:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
+        - "scripts/verify-bundle-guardrails.mjs"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-security-docs-parity.mjs"
         - "scripts/*.test.mjs"

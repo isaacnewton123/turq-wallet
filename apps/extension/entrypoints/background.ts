@@ -217,9 +217,9 @@ async function readSessionEnvelope(): Promise<{
   publicKeyHex: string | null;
   autoLockMinutes: number;
 }> {
-  const autoLockMinutes = await getAutoLockMinutesSetting();
   const area = getSessionStorageArea();
   if (!area) {
+    const autoLockMinutes = await getAutoLockMinutesSetting();
     return {
       unlocked: false,
       passphrase: null,
@@ -228,13 +228,23 @@ async function readSessionEnvelope(): Promise<{
       autoLockMinutes,
     };
   }
-  const res = await area.get(SESSION_ENVELOPE_KEY);
+  const [autoLockMinutes, res] = await Promise.all([
+    getAutoLockMinutesSetting(),
+    area.get(SESSION_ENVELOPE_KEY),
+  ]);
   const envelope = res[SESSION_ENVELOPE_KEY] as SealedSessionEnvelope | undefined;
+  if (envelope == null) {
+    return {
+      unlocked: false,
+      passphrase: null,
+      signingSeed: null,
+      publicKeyHex: null,
+      autoLockMinutes,
+    };
+  }
   const unsealed = await unsealSessionPassphrase(envelope, Date.now(), sessionKeyStore);
   if (!unsealed) {
-    if (envelope) {
-      await area.remove(SESSION_ENVELOPE_KEY);
-    }
+    await area.remove(SESSION_ENVELOPE_KEY);
     await clearSessionKey();
     return {
       unlocked: false,
