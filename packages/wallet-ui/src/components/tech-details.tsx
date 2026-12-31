@@ -33,10 +33,10 @@ export function TechDetails({
       data-testid={testId}
       className={`group w-full min-w-0 max-w-full ${className}`}
     >
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full py-1 text-xs font-medium text-muted transition-colors duration-150 ease-out hover:text-ink [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full py-1.5 touch-target-24 text-xs font-medium text-muted transition-colors duration-150 ease-out hover:text-ink [&::-webkit-details-marker]:hidden">
         <span id={labelId}>{label}</span>
         <ChevronDown
-          className="h-3.5 w-3.5 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
+          className="h-3.5 w-3.5 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 [details[open]>summary>&]:rotate-180"
           aria-hidden="true"
         />
       </summary>

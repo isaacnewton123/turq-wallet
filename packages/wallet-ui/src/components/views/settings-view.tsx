@@ -919,12 +919,11 @@ export function SettingsView() {
 
           <div className="space-y-3 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">
             <p id="settings-rotate-signer-heading" className="font-semibold text-ink">
-              Rotate ML-DSA-65 signing key
+              Rotate signing key
             </p>
             <p className="text-xs leading-relaxed text-muted">
-              Generate a fresh 24-word replacement key and automatically update your local encrypted
-              vault after on-chain confirmation, or rotate to a raw 3,904-character hex public key
-              for CLI recovery workflows.
+              Create a new 24-word recovery phrase and automatically switch this browser to the new
+              key after you confirm. Advanced raw public key rotation is also available inside.
             </p>
             <button
               type="button"

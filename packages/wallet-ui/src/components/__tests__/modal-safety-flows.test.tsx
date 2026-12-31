@@ -277,6 +277,25 @@ describe("Modal safety flows & guided key rotation", () => {
       await Promise.resolve();
     });
 
+    // Guided rotation is the sole default view with no SegmentedControl tabs
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "rotate-tab-guided"),
+    ).toBeNull();
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "rotate-tab-advanced"),
+    ).toBeNull();
+    expect(findElement(dom.container, (el) => el.getAttribute("role") === "tablist")).toBeNull();
+
+    // Default modal copy outside <details> contains no cryptographic protocol jargon
+    const rawHexDetails = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "rotate-raw-hex-details",
+    );
+    expect(rawHexDetails?.tagName).toBe("DETAILS");
+    expect(rawHexDetails?.getAttribute("open")).toBeNull();
+    const defaultCopy = dom.container.textContent.replace(rawHexDetails?.textContent ?? "", "");
+    expect(defaultCopy).not.toMatch(/ML-DSA-65|Smart Account|on-chain|local vault/i);
+
     const wordGrid = findElement(
       dom.container,
       (el) => el.getAttribute("data-testid") === "guided-rotation-mnemonic-grid",
@@ -356,15 +375,16 @@ describe("Modal safety flows & guided key rotation", () => {
       await Promise.resolve();
     });
 
-    // Partial failure state must keep phrase visible and expose retry button
+    // Partial failure state must keep phrase visible and expose plain-language retry button
     const partialAlert = findElement(
       dom.container,
       (el) => el.getAttribute("data-testid") === "rekey-partial-failure-panel",
     );
     expect(partialAlert).not.toBeNull();
     expect(partialAlert?.textContent).toContain(
-      "On-chain key rotated, but local vault update failed",
+      "Signing key updated, but this browser could not save it yet",
     );
+    expect(partialAlert?.textContent).not.toMatch(/ML-DSA-65|Smart Account|on-chain|local vault/i);
     const retainedGrid = findElement(
       dom.container,
       (el) => el.getAttribute("data-testid") === "rekey-recovery-mnemonic-grid",
@@ -375,10 +395,10 @@ describe("Modal safety flows & guided key rotation", () => {
     expect(retainedWords).toHaveLength(24);
     expect(retainedWords[0]?.textContent).toContain("legal");
 
-    // Retry local vault update succeeds without re-running on-chain rotation
+    // Retry saving in this browser succeeds without re-running signer rotation
     const retryBtn = findElement(
       dom.container,
-      (el) => el.tagName === "BUTTON" && el.textContent.includes("Retry local vault update"),
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Retry saving in this browser"),
     );
     expect(retryBtn).not.toBeNull();
     await act(async () => {
@@ -391,7 +411,7 @@ describe("Modal safety flows & guided key rotation", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("KeyRotationModal Advanced raw hex tab warns of local lockout before and after rotation", async () => {
+  it("KeyRotationModal raw hex TechDetails disclosure starts collapsed and warns of local lockout before and after rotation", async () => {
     const dom = setupFakeDom();
     activeCleanups.push(dom.cleanup);
     const adapter = makeAdapter();
@@ -411,23 +431,31 @@ describe("Modal safety flows & guided key rotation", () => {
       await Promise.resolve();
     });
 
-    const advancedTab = findElement(
+    const rawHexDetails = findElement(
       dom.container,
-      (el) => el.getAttribute("data-testid") === "rotate-tab-advanced",
+      (el) => el.getAttribute("data-testid") === "rotate-raw-hex-details",
     );
+    expect(rawHexDetails?.tagName).toBe("DETAILS");
+    expect(rawHexDetails?.getAttribute("open")).toBeNull();
+    const summary = rawHexDetails
+      ? findElement(rawHexDetails, (el) => el.tagName === "SUMMARY")
+      : null;
+    expect(summary?.textContent).toContain("Advanced: rotate to a raw public key");
     await act(async () => {
-      advancedTab?.dispatchEvent(new FakeEvent("click"));
+      rawHexDetails?.setAttribute("open", "");
+      summary?.dispatchEvent(new FakeEvent("click"));
     });
 
     const preWarning = findElement(
-      dom.container,
+      rawHexDetails!,
       (el) => el.getAttribute("data-testid") === "rotate-raw-hex-warning",
     );
     expect(preWarning).not.toBeNull();
     expect(preWarning?.textContent).toContain("immediately stop signing");
+    expect(rawHexDetails?.textContent).toContain("1,952-byte ML-DSA-65 public key hex");
 
-    const hexInput = findElement(dom.container, (el) => el.id === "rotate-pk-hex");
-    const ackInput = findElement(dom.container, (el) => el.id === "rotate-ack");
+    const hexInput = findElement(rawHexDetails!, (el) => el.id === "rotate-pk-hex");
+    const ackInput = findElement(rawHexDetails!, (el) => el.id === "rotate-ack");
     const form = findParentForm(hexInput);
     await act(async () => {
       setInputValue(hexInput!, NEW_PK_HEX);
@@ -453,6 +481,7 @@ describe("Modal safety flows & guided key rotation", () => {
     );
     expect(postWarning).not.toBeNull();
     expect(postWarning?.textContent).toContain("can no longer sign");
+    expect(postWarning?.textContent).not.toMatch(/ML-DSA-65|Smart Account|on-chain|local vault/i);
   });
 
   it("UnlockScreen reset confirmation modal warns of permanent fund loss, focuses Cancel, and requires checkbox before wipeVault", async () => {
