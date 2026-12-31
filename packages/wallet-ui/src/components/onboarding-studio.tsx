@@ -13,6 +13,7 @@ import { CompactTextButton } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { RecoveryPhraseGrid } from "./recovery-phrase-grid";
 import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -163,11 +164,6 @@ export function OnboardingStudio() {
   const activeMnemonic = useMemo(
     () => (flow === "create" ? generatedMnemonic : restorePhrase.trim().replace(/\s+/g, " ")),
     [flow, generatedMnemonic, restorePhrase],
-  );
-
-  const generatedWords = useMemo(
-    () => (generatedMnemonic ? generatedMnemonic.split(/\s+/) : []),
-    [generatedMnemonic],
   );
 
   const importWordCount = useMemo(
@@ -601,58 +597,24 @@ export function OnboardingStudio() {
                   </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-2">
-                  <CopyButton
-                    text={generatedMnemonic}
-                    label="Copy phrase"
-                    copiedLabel="Copied"
-                    errorLabel="Copy failed"
-                    iconClassName="h-3.5 w-3.5"
-                    idleIconClassName="text-muted"
-                    copiedIconClassName="text-success"
-                    errorIconClassName="text-danger"
-                    errorClassName="text-danger"
-                    onCopySuccess={() =>
-                      announceNotice("success", "Recovery phrase copied.", { durationMs: 2400 })
-                    }
-                    onCopyError={() =>
-                      announceNotice(
-                        "error",
-                        "Could not copy recovery phrase. Write down or select the words manually.",
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void loadNewMnemonic()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    New phrase
-                  </button>
-                </div>
-
-                <ol
-                  data-testid="mnemonic-grid"
-                  className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 @xs/wallet:grid-cols-3 @md/wallet:grid-cols-4"
-                >
-                  {generatedWords.map((word, idx) => (
-                    <li
-                      key={`${idx}-${word}`}
-                      className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption @sm/wallet:gap-1.5 @sm/wallet:px-2.5 @sm/wallet:py-2 @sm/wallet:text-xs"
-                      translate="no"
+                <RecoveryPhraseGrid
+                  mnemonic={generatedMnemonic}
+                  testId="mnemonic-grid"
+                  copyLabel="Copy phrase"
+                  copiedNotice="Recovery phrase copied."
+                  announceNotice={announceNotice}
+                  responsiveMode="container"
+                  trailingActions={
+                    <button
+                      type="button"
+                      onClick={() => void loadNewMnemonic()}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:px-3.5"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-2xs text-muted @sm/wallet:text-caption"
-                      >
-                        {idx + 1}.
-                      </span>
-                      <span className="min-w-0 truncate font-medium text-ink">{word}</span>
-                    </li>
-                  ))}
-                </ol>
+                      <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      New phrase
+                    </button>
+                  }
+                />
 
                 <label
                   htmlFor="confirm-mnemonic-backup"

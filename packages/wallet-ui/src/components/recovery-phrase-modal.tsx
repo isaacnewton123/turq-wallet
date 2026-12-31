@@ -1,10 +1,10 @@
 "use client";
 
 import { AlertTriangle, Clock, EyeOff, KeyRound, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
-import { CopyButton } from "./copy-button";
+import { RecoveryPhraseGrid } from "./recovery-phrase-grid";
 
 export const DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS = 60;
 
@@ -90,8 +90,6 @@ function RecoveryPhraseDialog({
     };
   }, [autoHideSeconds]);
 
-  const words = useMemo(() => mnemonic.trim().split(/\s+/).filter(Boolean), [mnemonic]);
-
   return (
     <AccessibleDialog
       modal={true}
@@ -137,59 +135,23 @@ function RecoveryPhraseDialog({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            data-testid="recovery-phrase-countdown"
-            className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1 text-xs font-medium tabular-nums text-muted"
-          >
-            <Clock className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
-            Auto-hides in {secondsLeft}s
-          </span>
-          <CopyButton
-            text={mnemonic}
-            label="Copy phrase"
-            copiedLabel="Copied"
-            errorLabel="Copy failed"
-            iconClassName="h-3.5 w-3.5"
-            idleIconClassName="text-muted"
-            copiedIconClassName="text-success"
-            errorIconClassName="text-danger"
-            errorClassName="text-danger"
-            onCopySuccess={() =>
-              announceNotice?.("success", "Recovery phrase copied.", { durationMs: 2400 })
-            }
-            onCopyError={() =>
-              announceNotice?.(
-                "error",
-                "Could not copy recovery phrase. Write down or select the words manually.",
-              )
-            }
-            liveStatus={{
-              copiedMessage: "Recovery phrase copied.",
-              errorMessage:
-                "Could not copy recovery phrase. Write down or select the words manually.",
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5"
-          />
-        </div>
-
-        <ol
-          data-testid="recovery-phrase-grid"
-          className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 sm:grid-cols-3 md:grid-cols-4"
-        >
-          {words.map((word, idx) => (
-            <li
-              key={`${idx}-${word}`}
-              className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption sm:gap-1.5 sm:px-2.5 sm:py-2 sm:text-xs"
-              translate="no"
+        <RecoveryPhraseGrid
+          mnemonic={mnemonic}
+          testId="recovery-phrase-grid"
+          copyLabel="Copy phrase"
+          copiedNotice="Recovery phrase copied."
+          announceNotice={announceNotice}
+          responsiveMode="viewport"
+          leadingActions={
+            <span
+              data-testid="recovery-phrase-countdown"
+              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1 text-xs font-medium tabular-nums text-muted"
             >
-              <span aria-hidden="true" className="shrink-0 text-2xs text-muted sm:text-caption">
-                {idx + 1}.
-              </span>
-              <span className="min-w-0 truncate font-medium text-ink">{word}</span>
-            </li>
-          ))}
-        </ol>
+              <Clock className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
+              Auto-hides in {secondsLeft}s
+            </span>
+          }
+        />
 
         <div className="flex justify-end pt-1">
           <button
