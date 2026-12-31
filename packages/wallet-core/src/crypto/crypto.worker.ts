@@ -30,9 +30,11 @@ interface UnlockedSession {
 
 export interface CryptoWorkerOptions {
   /**
-   * When provided, automatically initializes WASM on the first worker message
-   * (used by web wallet and browser extension). When omitted, the worker requires
-   * an explicit `INIT_WASM` message carrying `wasmBytes` (used by Node unit tests).
+   * When provided, `startCryptoWorker` prewarms WASM immediately on worker boot
+   * (used by web wallet and browser extension), while direct
+   * `createCryptoWorkerHandler` callers initialize lazily on the first message.
+   * When omitted, the worker requires an explicit `INIT_WASM` message carrying
+   * `wasmBytes` (used by Node unit tests).
    */
   autoInitWasm?: () => Promise<void>;
   messages?: {
@@ -48,7 +50,7 @@ function randomAdminNonceHex(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
+function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
   const lockedError =
     options.messages?.lockedError ?? "Vault is locked. Unlock with your passphrase first.";
   const noVaultError = options.messages?.noVaultError ?? "No encrypted wallet found in IndexedDB";
@@ -88,6 +90,21 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
       return wasmReadyPromise;
     }
     throw new Error("Crypto WASM module not initialized");
+  }
+
+  function prewarmWasm(): void {
+    if (!options.autoInitWasm) {
+      return;
+    }
+    try {
+      void ensureWasmReady().catch(() => {
+        // Transient boot prewarm failures are swallowed so they do not trigger
+        // unhandled rejections in the worker scope; ensureWasmReady resets
+        // wasmReadyPromise to null so the next RPC retries cleanly.
+      });
+    } catch {
+      wasmReadyPromise = null;
+    }
   }
 
   function clearAutoLockTimer() {
@@ -179,7 +196,7 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
     };
   }
 
-  return async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
+  async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
     if (msg.type === "INIT_WASM") {
       await initWasmBytes(msg.wasmBytes);
       return { ready: true, version: turq_crypto_version() };
@@ -461,11 +478,17 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
         return out;
       }
     }
-  };
+  }
+
+  return { handleRequest, prewarmWasm };
+}
+
+export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
+  return createCryptoWorkerRuntime(options).handleRequest;
 }
 
 export function startCryptoWorker(options: CryptoWorkerOptions = {}): void {
-  const handleRequest = createCryptoWorkerHandler(options);
+  const { handleRequest, prewarmWasm } = createCryptoWorkerRuntime(options);
   self.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
     const req = event.data;
     void handleRequest(req)
@@ -493,4 +516,5 @@ export function startCryptoWorker(options: CryptoWorkerOptions = {}): void {
         self.postMessage(res);
       });
   };
+  prewarmWasm();
 }
