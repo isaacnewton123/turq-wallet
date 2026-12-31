@@ -7,11 +7,13 @@ import {
   STELLAR_TESTNET_PASSPHRASE,
 } from "@turq/wallet-core/stroops-format";
 import {
+  AgentsView,
   ApprovalReviewShell,
   ApproveDetailView,
   FullTxApprovalView,
   PlatformAdapterProvider,
   type ApprovalItemResponse,
+  type ApprovalSummary,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformStellarXdr,
@@ -448,5 +450,208 @@ describe("ApprovalReviewShell unified review flows", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("ApproveDetailView displays AI Assistant origin, omits Requested amount hero on zero-value contract calls, and makes 0 listTokens calls", async () => {
+    const unsignedXdr = makeSorobanTxXdr({
+      outerContractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+      outerMethod: "claim_reward",
+      authEntries: [],
+    });
+    const listTokens = vi.fn().mockResolvedValue([]);
+    const item: ApprovalItemResponse = {
+      approval_id: "appr-zero-call",
+      c_address: TEST_WALLET_C,
+      token_id: "tok_0123456789abcdef0123456789abcdef",
+      token_label: "Claude Desktop",
+      kind: "contract_call",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+      method: "claim_reward",
+      summary: "Claim daily staking reward",
+      recipient: null,
+      amount_stroops: "0",
+      args_json: [],
+      unsigned_xdr: unsignedXdr,
+      ml_dsa_pk_hex: "bb".repeat(32),
+      network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+      risk_flags: [],
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams({ id: "appr-zero-call" }),
+      api: {
+        getApprovalItem: vi.fn().mockResolvedValue(item),
+        listTokens,
+      },
+    });
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApproveDetailView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    expect(listTokens).not.toHaveBeenCalled();
+    expect(html).toContain("AI Assistant");
+    expect(findByTestId(dom.container, "approval-detail-origin")?.textContent).toBe(
+      "Claude Desktop",
+    );
+    expect(html).not.toContain("Requested amount");
+    expect(html).not.toContain("0.00 TOKEN");
+  });
+
+  it("ApproveDetailView falls back to truncated token_id when token_label is null and keeps Requested amount hero on transfers and non-zero contract calls", async () => {
+    const unsignedXdr = makeSorobanTxXdr({
+      outerContractId: NATIVE_XLM_SAC_TESTNET,
+      outerMethod: "transfer",
+      authEntries: [],
+    });
+    const transferItem: ApprovalItemResponse = {
+      approval_id: "appr-transfer-fallback",
+      c_address: TEST_WALLET_C,
+      token_id: "tok_0123456789abcdef0123456789abcdef",
+      token_label: null,
+      kind: "transfer",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: NATIVE_XLM_SAC_TESTNET,
+      method: "transfer",
+      summary: "Send 2.5 XLM",
+      recipient: ALT_RECIPIENT_G,
+      amount_stroops: "25000000",
+      args_json: [],
+      unsigned_xdr: unsignedXdr,
+      ml_dsa_pk_hex: "bb".repeat(32),
+      network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+      risk_flags: [],
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams({ id: "appr-transfer-fallback" }),
+      api: {
+        getApprovalItem: vi.fn().mockResolvedValue(transferItem),
+      },
+    });
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApproveDetailView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    expect(findByTestId(dom.container, "approval-detail-origin")?.textContent).toBe(
+      "tok_012345…cdef",
+    );
+    expect(html).toContain("Requested amount");
+    expect(html).toContain("2.50 XLM");
+  });
+
+  it("AgentsView displays requesting assistant labels and omits Amount: 0.00 on zero-value contract calls", async () => {
+    const zeroCall: ApprovalSummary = {
+      approval_id: "apr-zero",
+      c_address: TEST_WALLET_C,
+      token_id: "tok_claude",
+      token_label: "Claude Desktop",
+      kind: "contract_call",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+      method: "claim_reward",
+      recipient: null,
+      amount_stroops: "0",
+      risk_flags: [],
+      summary: "Claim staking reward",
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+    const transferApproval: ApprovalSummary = {
+      approval_id: "apr-xfer",
+      c_address: TEST_WALLET_C,
+      token_id: "tok_cursor",
+      token_label: "Cursor Agent",
+      kind: "transfer",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: NATIVE_XLM_SAC_TESTNET,
+      method: "transfer",
+      recipient: ALT_RECIPIENT_G,
+      amount_stroops: "15000000",
+      risk_flags: [],
+      summary: "Send 1.50 XLM",
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+
+    const adapter = createTestAdapter({
+      api: {
+        listTokens: vi.fn().mockResolvedValue([]),
+      },
+    });
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createTestWallet({
+              approvals: [zeroCall, transferApproval],
+            })}
+          >
+            <AgentsView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(findByTestId(dom.container, "pending-approval-assistant-apr-zero")?.textContent).toBe(
+      "Claude Desktop",
+    );
+    const zeroAmountEl = findByTestId(dom.container, "pending-approval-amount-apr-zero");
+    expect(zeroAmountEl?.textContent).toContain("No direct transfer");
+    expect(zeroAmountEl?.textContent).not.toContain("Amount: 0.00");
+
+    expect(findByTestId(dom.container, "pending-approval-assistant-apr-xfer")?.textContent).toBe(
+      "Cursor Agent",
+    );
+    expect(findByTestId(dom.container, "pending-approval-amount-apr-xfer")?.textContent).toContain(
+      "Amount: 1.50 XLM",
+    );
   });
 });
