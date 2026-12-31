@@ -14,7 +14,6 @@ import {
   STELLAR_LAB_TESTNET_IMPORT_URL,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
-  formatAccountMenuLabel,
   formatAddressPillActionText,
   formatAddressPillLabel,
   formatFriendlyAmount,
@@ -139,7 +138,6 @@ export interface PlatformExtensionAdapter {
   };
   openFullTab?: (routePath?: string) => Promise<void>;
   canOpenSidePanel?: () => boolean;
-  openSidePanel?: () => Promise<boolean>;
 }
 
 export type AdminSignFn = (
@@ -353,7 +351,6 @@ export interface PlatformStroopsHelpers {
   ACCOUNT_MENU_SR_LABEL: string;
   formatAddressPillLabel: (address: string) => string;
   formatAddressPillActionText: (labelPrefix?: string) => string;
-  formatAccountMenuLabel: (address: string) => string;
   isValidCAddress: (addr: string) => boolean;
   isValidGAddress: (addr: string) => boolean;
   isValidRecipientAddress: (addr: string) => boolean;
@@ -457,7 +454,6 @@ const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
   ACCOUNT_MENU_SR_LABEL,
   formatAddressPillLabel,
   formatAddressPillActionText,
-  formatAccountMenuLabel,
   isValidCAddress,
   isValidGAddress,
   isValidRecipientAddress,

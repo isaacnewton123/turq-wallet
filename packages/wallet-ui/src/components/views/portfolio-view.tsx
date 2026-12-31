@@ -217,7 +217,6 @@ export function PortfolioView() {
       )}
 
       <section
-        data-tour="hero-balance"
         aria-label="Portfolio summary"
         className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7"
       >
