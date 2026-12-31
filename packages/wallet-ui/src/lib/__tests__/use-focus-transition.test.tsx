@@ -2,17 +2,21 @@ import React, { StrictMode, act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AgentsView,
   OnboardingStudio,
   PlatformAdapterProvider,
   SendSignView,
   SettingsView,
+  UnlockScreen,
   createDefaultPlatformServices,
   useFocusTransition,
+  type ConnectedSiteRecord,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
   type PlatformImageProps,
   type PlatformLinkProps,
+  type ScopedTokenSummary,
 } from "../../index";
 import { useFocusTransition as useFocusTransitionFromPrimitives } from "../../primitives";
 import {
@@ -57,17 +61,25 @@ function createFocusDomHarness() {
 }
 
 function makeAdapter(overrides?: {
+  api?: Partial<PlatformApiClient>;
   cryptoWorker?: Partial<PlatformCryptoWorker>;
   extension?: PlatformAdapter["extension"];
   searchParams?: URLSearchParams;
+  replace?: (href: string) => void;
 }): PlatformAdapter {
   const services = createDefaultPlatformServices({
     api: {
       listDapps: vi.fn(async () => []),
       listTokens: vi.fn(async () => []),
+      revokeToken: vi.fn(async (tokenId: string) => ({
+        token_id: tokenId,
+        revoked: true,
+        cancelled_approvals: 0,
+      })),
       getPairingSession: vi.fn(),
       approvePairing: vi.fn(),
       rejectPairing: vi.fn(),
+      ...(overrides?.api ?? {}),
     } as unknown as PlatformApiClient,
     formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
     isApiError: (err): err is { message: string; status: number; code?: string } => {
@@ -113,7 +125,7 @@ function makeAdapter(overrides?: {
       fullPath: "/",
       params: {},
       push: vi.fn(),
-      replace: vi.fn(),
+      replace: overrides?.replace ?? vi.fn(),
       Link,
       approvalHref: (id: string) => `/approve/${id}`,
       pairingHref: (id: string) => `/pair/${id}`,
@@ -765,5 +777,594 @@ describe("useFocusTransition", () => {
       (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove wallet"),
     );
     expect(dom.doc.activeElement).toBe(removeWalletBtnAfterCancel);
+  });
+
+  it("UnlockScreen moves focus to Cancel on reset confirmation and returns focus to reset trigger on Cancel under StrictMode", async () => {
+    const dom = createFocusDomHarness();
+    const adapter = makeAdapter();
+    const wallet = makeWalletContext({ status: "locked" });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <UnlockScreen />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+    });
+
+    const resetTrigger = findElement(
+      dom.container,
+      (el) =>
+        el.tagName === "BUTTON" &&
+        el.textContent.includes("Forgot password? Reset wallet on this device"),
+    );
+    expect(resetTrigger).not.toBeNull();
+    resetTrigger?.focus();
+
+    await act(async () => {
+      resetTrigger?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const cancelBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Cancel",
+    );
+    const confirmResetBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Confirm reset"),
+    );
+    expect(cancelBtn).not.toBeNull();
+    expect(confirmResetBtn).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(cancelBtn);
+    expect(dom.doc.activeElement).not.toBe(confirmResetBtn);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    await act(async () => {
+      cancelBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const resetTriggerAfterCancel = findElement(
+      dom.container,
+      (el) =>
+        el.tagName === "BUTTON" &&
+        el.textContent.includes("Forgot password? Reset wallet on this device"),
+    );
+    expect(resetTriggerAfterCancel).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(resetTriggerAfterCancel);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+  });
+
+  it("SendSignView focuses #send-token-search when activating Clear token search under StrictMode", async () => {
+    const dom = createFocusDomHarness();
+    const adapter = makeAdapter();
+    const wallet = makeWalletContext();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <SendSignView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+    });
+
+    const searchInput = findElement(dom.container, (el) => el.id === "send-token-search");
+    expect(searchInput).not.toBeNull();
+    await act(async () => {
+      setInputValue(searchInput!, "xlm");
+    });
+
+    const clearBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.getAttribute("aria-label") === "Clear token search",
+    );
+    expect(clearBtn).not.toBeNull();
+    clearBtn?.focus();
+    expect(dom.doc.activeElement).toBe(clearBtn);
+
+    await act(async () => {
+      clearBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(searchInput?.value).toBe("");
+    expect(dom.doc.activeElement).toBe(searchInput);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+  });
+
+  it("AgentsView empty-state Connect an assistant buttons switch to the new tab and focus inside the new tab panel", async () => {
+    const dom = createFocusDomHarness();
+    const wallet = makeWalletContext();
+
+    function AgentsHarness({ initialTab }: { initialTab: "requests" | "connected" }) {
+      const [search, setSearch] = useState(
+        initialTab === "requests"
+          ? new URLSearchParams()
+          : new URLSearchParams(`tab=${initialTab}`),
+      );
+      const adapter = makeAdapter({
+        searchParams: search,
+        replace: (href: string) => {
+          const query = href.split("?")[1] ?? "";
+          setSearch(new URLSearchParams(query));
+        },
+      });
+      return (
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <AgentsView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>
+      );
+    }
+
+    // 1. From requests empty state
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <AgentsHarness initialTab="requests" />
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const requestsPanel = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tabpanel" && el.id.endsWith("-panel-requests"),
+    );
+    const connectFromRequestsBtn = requestsPanel
+      ? findElement(
+          requestsPanel,
+          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an assistant"),
+        )
+      : null;
+    expect(connectFromRequestsBtn).not.toBeNull();
+    connectFromRequestsBtn?.focus();
+
+    await act(async () => {
+      connectFromRequestsBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const newPanelFromRequests = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tabpanel" && el.id.endsWith("-panel-new"),
+    );
+    const setupHeadingFromRequests = findElement(
+      dom.container,
+      (el) => el.id === "agents-one-line-setup-heading",
+    );
+    expect(newPanelFromRequests?.hasAttribute("hidden")).toBe(false);
+    expect(setupHeadingFromRequests?.getAttribute("tabindex")).toBe("-1");
+    expect(dom.doc.activeElement).toBe(setupHeadingFromRequests);
+    expect(newPanelFromRequests?.contains(dom.doc.activeElement as FakeNode)).toBe(true);
+
+    // 2. From connected empty state
+    await act(async () => {
+      root?.unmount();
+    });
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <AgentsHarness initialTab="connected" />
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const connectedPanel = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tabpanel" && el.id.endsWith("-panel-connected"),
+    );
+    const connectFromConnectedBtn = connectedPanel
+      ? findElement(
+          connectedPanel,
+          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an assistant"),
+        )
+      : null;
+    expect(connectFromConnectedBtn).not.toBeNull();
+    connectFromConnectedBtn?.focus();
+
+    await act(async () => {
+      connectFromConnectedBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const newPanelFromConnected = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tabpanel" && el.id.endsWith("-panel-new"),
+    );
+    const setupHeadingFromConnected = findElement(
+      dom.container,
+      (el) => el.id === "agents-one-line-setup-heading",
+    );
+    expect(newPanelFromConnected?.hasAttribute("hidden")).toBe(false);
+    expect(dom.doc.activeElement).toBe(setupHeadingFromConnected);
+    expect(newPanelFromConnected?.contains(dom.doc.activeElement as FakeNode)).toBe(true);
+  });
+
+  it("AgentsView moves focus to next active Disconnect, previous active Disconnect, or Refresh on revoke and respects async focus safety", async () => {
+    const dom = createFocusDomHarness();
+    const wallet = makeWalletContext();
+
+    const makeToken = (
+      id: string,
+      label: string,
+      revokedAt: string | null = null,
+    ): ScopedTokenSummary => ({
+      token_id: id,
+      c_address: WALLET_C,
+      label,
+      scopes: ["read:balances"],
+      per_tx_limit_stroops: "250000000",
+      daily_limit_stroops: "1000000000",
+      daily_spent_or_pending_stroops: "0",
+      allowed_recipients: [],
+      allowed_contracts: [],
+      expires_at: "2027-01-01T00:00:00Z",
+      revoked_at: revokedAt,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    let serverTokens: ScopedTokenSummary[] = [
+      makeToken("tok_1", "Alpha"),
+      makeToken("tok_2", "Beta"),
+      makeToken("tok_3", "Gamma"),
+    ];
+    let pendingRevokeResolver: (() => void) | null = null;
+    let deferNextRevoke = false;
+
+    const adapter = makeAdapter({
+      searchParams: new URLSearchParams("tab=connected"),
+      api: {
+        listTokens: vi.fn(async () => serverTokens.map((t) => ({ ...t }))),
+        revokeToken: vi.fn(async (tokenId: string) => {
+          if (deferNextRevoke) {
+            deferNextRevoke = false;
+            await new Promise<void>((resolve) => {
+              pendingRevokeResolver = resolve;
+            });
+          }
+          serverTokens = serverTokens.map((t) =>
+            t.token_id === tokenId ? { ...t, revoked_at: "2026-12-31T00:00:00Z" } : t,
+          );
+          return { token_id: tokenId, revoked: true, cancelled_approvals: 0 };
+        }),
+      },
+    });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <AgentsView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const getDisconnectBtn = (tokenId: string) => {
+      const row = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === `token-row-${tokenId}`,
+      );
+      return row
+        ? findElement(row, (el) => el.tagName === "BUTTON" && el.textContent.includes("Disconnect"))
+        : null;
+    };
+
+    // 1. Revoke first active token (tok_1) -> moves focus to next active Disconnect (tok_2)
+    const tok1Btn = getDisconnectBtn("tok_1");
+    expect(tok1Btn).not.toBeNull();
+    tok1Btn?.focus();
+    await act(async () => {
+      tok1Btn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(getDisconnectBtn("tok_2"));
+
+    // 2. Revoke last active token (tok_3) -> moves focus to previous active Disconnect (tok_2)
+    const tok3Btn = getDisconnectBtn("tok_3");
+    expect(tok3Btn).not.toBeNull();
+    tok3Btn?.focus();
+    await act(async () => {
+      tok3Btn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(getDisconnectBtn("tok_2"));
+
+    // 3. Revoke sole remaining active token (tok_2) -> moves focus to Refresh button
+    const tok2Btn = getDisconnectBtn("tok_2");
+    expect(tok2Btn).not.toBeNull();
+    tok2Btn?.focus();
+    await act(async () => {
+      tok2Btn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const refreshBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Refresh"),
+    );
+    expect(refreshBtn).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(refreshBtn);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 4. Async race safety: moving focus elsewhere while revoke is in flight does not steal focus
+    serverTokens = [makeToken("tok_4", "Delta"), makeToken("tok_5", "Epsilon")];
+    await act(async () => {
+      refreshBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const tok4Btn = getDisconnectBtn("tok_4");
+    const pauseBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Pause wallet"),
+    );
+    expect(tok4Btn).not.toBeNull();
+    expect(pauseBtn).not.toBeNull();
+
+    deferNextRevoke = true;
+    tok4Btn?.focus();
+    await act(async () => {
+      tok4Btn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    // User moves focus to Pause wallet while revoke is still in flight
+    pauseBtn?.focus();
+    expect(dom.doc.activeElement).toBe(pauseBtn);
+
+    await act(async () => {
+      pendingRevokeResolver?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(pauseBtn);
+  });
+
+  it("SettingsView moves focus on Disconnect and Disconnect all in Connected websites and respects async focus safety", async () => {
+    const dom = createFocusDomHarness();
+    const wallet = makeWalletContext();
+
+    let connectedSites: ConnectedSiteRecord[] = [
+      {
+        origin: "https://alpha.example",
+        appName: "Alpha",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+      {
+        origin: "https://beta.example",
+        appName: "Beta",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+      {
+        origin: "https://gamma.example",
+        appName: "Gamma",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    let pendingDisconnectResolver: (() => void) | null = null;
+    let deferNextDisconnect = false;
+
+    const adapter = makeAdapter({
+      extension: {
+        connectedSites: {
+          list: vi.fn(async () => [...connectedSites]),
+          disconnect: vi.fn(async (origin: string) => {
+            if (deferNextDisconnect) {
+              deferNextDisconnect = false;
+              await new Promise<void>((resolve) => {
+                pendingDisconnectResolver = resolve;
+              });
+            }
+            connectedSites = connectedSites.filter((s) => s.origin !== origin);
+            return [...connectedSites];
+          }),
+          disconnectAll: vi.fn(async () => {
+            connectedSites = [];
+          }),
+        },
+      },
+    });
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <SettingsView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const getSitesSection = () => findElement(dom.container, (el) => el.id === "connected-sites");
+    const getSiteDisconnectBtn = (origin: string) => {
+      const section = getSitesSection();
+      if (!section) return null;
+      const originNode = findElement(
+        section,
+        (el) => el.tagName === "P" && el.textContent.trim() === origin,
+      );
+      const row = originNode?.parentNode?.parentNode;
+      if (!(row instanceof FakeElement)) return null;
+      return findElement(
+        row,
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Disconnect",
+      );
+    };
+    const getSitesHeading = () => {
+      const section = getSitesSection();
+      return section
+        ? findElement(
+            section,
+            (el) => el.tagName === "H2" && el.textContent.includes("Connected websites"),
+          )
+        : null;
+    };
+
+    // 1. Disconnect first site (alpha) -> moves focus to next site's Disconnect (beta)
+    const alphaBtn = getSiteDisconnectBtn("https://alpha.example");
+    expect(alphaBtn).not.toBeNull();
+    alphaBtn?.focus();
+    await act(async () => {
+      alphaBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(getSiteDisconnectBtn("https://beta.example"));
+
+    // 2. Disconnect last site (gamma) -> moves focus to previous site's Disconnect (beta)
+    const gammaBtn = getSiteDisconnectBtn("https://gamma.example");
+    expect(gammaBtn).not.toBeNull();
+    gammaBtn?.focus();
+    await act(async () => {
+      gammaBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(getSiteDisconnectBtn("https://beta.example"));
+
+    // 3. Disconnect sole remaining site (beta) -> moves focus to Connected websites heading
+    const betaBtn = getSiteDisconnectBtn("https://beta.example");
+    expect(betaBtn).not.toBeNull();
+    betaBtn?.focus();
+    await act(async () => {
+      betaBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const sitesHeading = getSitesHeading();
+    expect(sitesHeading).not.toBeNull();
+    expect(sitesHeading?.getAttribute("tabindex")).toBe("-1");
+    expect(dom.doc.activeElement).toBe(sitesHeading);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 4. Disconnect all -> moves focus to Connected websites heading
+    connectedSites = [
+      {
+        origin: "https://one.example",
+        appName: "One",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+      {
+        origin: "https://two.example",
+        appName: "Two",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    await act(async () => {
+      root?.unmount();
+    });
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <SettingsView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const disconnectAllBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Disconnect all",
+    );
+    expect(disconnectAllBtn).not.toBeNull();
+    disconnectAllBtn?.focus();
+    await act(async () => {
+      disconnectAllBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(getSitesHeading());
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 5. Async race safety: moving focus elsewhere while disconnect is in flight does not steal focus
+    connectedSites = [
+      {
+        origin: "https://race.example",
+        appName: "Race",
+        cAddress: WALLET_C,
+        connectedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    await act(async () => {
+      root?.unmount();
+    });
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <StrictMode>
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider value={wallet}>
+              <SettingsView />
+            </WalletTestProvider>
+          </PlatformAdapterProvider>
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const raceBtn = getSiteDisconnectBtn("https://race.example");
+    const lockBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Lock",
+    );
+    expect(raceBtn).not.toBeNull();
+    expect(lockBtn).not.toBeNull();
+
+    deferNextDisconnect = true;
+    raceBtn?.focus();
+    await act(async () => {
+      raceBtn?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    lockBtn?.focus();
+    expect(dom.doc.activeElement).toBe(lockBtn);
+
+    await act(async () => {
+      pendingDisconnectResolver?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.doc.activeElement).toBe(lockBtn);
   });
 });
