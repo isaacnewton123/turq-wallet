@@ -391,6 +391,52 @@ impl StellarRpcClient {
         Ok(Some(pk))
     }
 
+    /// Fetches raw contract instance [`LedgerEntryItem`]s for one or more Soroban `C...`
+    /// addresses using batched `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`]
+    /// keys each.
+    ///
+    /// Input addresses are deduplicated before querying. Fails closed on invalid addresses or
+    /// upstream RPC errors.
+    pub async fn get_contract_instance_entries(
+        &self,
+        c_addresses: &[&str],
+    ) -> Result<HashMap<String, LedgerEntryItem>, AppError> {
+        let mut addr_to_key: HashMap<String, String> = HashMap::new();
+        let mut encoded = Vec::new();
+
+        for &addr in c_addresses {
+            if addr_to_key.contains_key(addr) {
+                continue;
+            }
+            let key_b64 = contract_instance_ledger_key_b64(addr)?;
+            addr_to_key.insert(addr.to_owned(), key_b64.clone());
+            encoded.push(key_b64);
+        }
+
+        if encoded.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut key_to_item: HashMap<String, LedgerEntryItem> = HashMap::new();
+        for chunk in encoded.chunks(MAX_LEDGER_ENTRIES_BATCH) {
+            let batch = self.get_ledger_entries(chunk).await?;
+            if let Some(entries) = batch.entries {
+                for item in entries {
+                    key_to_item.insert(item.key.clone(), item);
+                }
+            }
+        }
+
+        let mut found = HashMap::new();
+        for (addr, key_b64) in addr_to_key {
+            if let Some(item) = key_to_item.get(&key_b64) {
+                found.insert(addr, item.clone());
+            }
+        }
+
+        Ok(found)
+    }
+
     /// Checks whether multiple Soroban `C...` contract instances exist on ledger using batched
     /// `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`] keys each.
     ///

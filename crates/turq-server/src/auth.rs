@@ -109,20 +109,16 @@ pub async fn resolve_active_wallet_pk(
     }
 }
 
-/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
-/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
-/// caller-supplied public key to overwrite existing state.
-pub async fn sync_deployed_wallet_pk(
+/// Syncs a deployed Smart Account's SQLite row from a pre-fetched authoritative on-chain
+/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), guarded by the caller's
+/// pre-RPC `pk_sync_generation` snapshot so stale reads never overwrite a concurrently
+/// rotated key.
+pub async fn sync_deployed_wallet_pk_from_onchain(
     db: &TurqDb,
-    rpc: &StellarRpcClient,
     c_address: &str,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    let start_gen = db.pk_sync_generation(c_address);
-    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
-        AppError::UpstreamRpc(format!(
-            "deployed smart account {c_address} is missing on-chain OwnerPk"
-        ))
-    })?;
+    onchain_pk: &[u8; ML_DSA_65_PK_LEN],
+    start_gen: u64,
+) -> Result<(), AppError> {
     let onchain_pk_hex = hex::encode(onchain_pk);
 
     let sync_lock = db.pk_sync_lock(c_address).await;
@@ -137,6 +133,25 @@ pub async fn sync_deployed_wallet_pk(
             db.upsert_wallet(c_address, &onchain_pk_hex).await?;
         }
     }
+
+    Ok(())
+}
+
+/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
+/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
+/// caller-supplied public key to overwrite existing state.
+pub async fn sync_deployed_wallet_pk(
+    db: &TurqDb,
+    rpc: &StellarRpcClient,
+    c_address: &str,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let start_gen = db.pk_sync_generation(c_address);
+    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
+        AppError::UpstreamRpc(format!(
+            "deployed smart account {c_address} is missing on-chain OwnerPk"
+        ))
+    })?;
+    sync_deployed_wallet_pk_from_onchain(db, c_address, &onchain_pk, start_gen).await?;
 
     Ok(onchain_pk)
 }
