@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, Bot, Compass, Home, Send, ShieldCheck } from "lucide-react";
+import { AlertOctagon, Bot, Compass, Home, QrCode, Send } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { usePlatformNavigation } from "../context/platform-adapter";
 import {
@@ -43,9 +43,8 @@ export interface WalletShellLazyComponents {
 const NAV_ITEMS = [
   { href: "/", label: "Wallet", icon: Home, tourId: undefined },
   { href: "/send", label: "Send", icon: Send, tourId: undefined },
-  { href: "/explore", label: "Explore", icon: Compass, tourId: "nav-explore" },
+  { href: "/explore", label: "Apps", icon: Compass, tourId: "nav-explore" },
   { href: "/agents", label: "Assistants", icon: Bot, tourId: "nav-agents" },
-  { href: "/audit", label: "Upgrade", icon: ShieldCheck, tourId: undefined },
 ];
 
 export interface WalletShellProps {
@@ -152,6 +151,31 @@ function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
     <span className="absolute right-2.5 top-0.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-3xs font-bold text-on-primary sm:right-3 sm:top-1">
       {pendingCount}
     </span>
+  );
+}
+
+function ShellReceiveButton() {
+  const { isCompact } = useWalletAuth();
+  const { openReceiveModal } = useWalletActions();
+
+  return (
+    <button
+      type="button"
+      data-testid="shell-receive-btn"
+      onClick={openReceiveModal}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-secondary-container font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90 ${
+        isCompact
+          ? "min-h-8 gap-1 px-2.5 py-1 text-caption"
+          : "min-h-10 gap-1.5 px-3.5 py-1.5 text-xs"
+      }`}
+    >
+      <QrCode
+        className={isCompact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"}
+        aria-hidden="true"
+      />
+      <span>Receive</span>
+      <span className="sr-only"> QR code</span>
+    </button>
   );
 }
 
@@ -295,7 +319,7 @@ export function WalletShell({
                 variant="nav"
                 ariaLabel="Primary wallet navigation"
                 LinkComponent={Link}
-                className="hidden gap-0.5 rounded-full p-1 lg:flex"
+                className="hidden gap-0.5 rounded-full p-1 md:flex"
                 itemClassName="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-1.5 text-[0.8125rem] font-semibold ease-out"
                 items={NAV_ITEMS.map((item) => {
                   const active =
@@ -317,6 +341,7 @@ export function WalletShell({
             )}
 
             <div className="flex min-w-0 items-center gap-1.5">
+              <ShellReceiveButton />
               {headerActions}
               <AccountMenu />
             </div>
@@ -329,7 +354,7 @@ export function WalletShell({
               ? "turq-scroll gap-4 overflow-y-auto px-3.5 pb-4 pt-4"
               : isCompact
                 ? "gap-4 px-3.5 pb-20 pt-4"
-                : "max-w-[960px] gap-6 px-4 pb-24 pt-7 sm:px-6 lg:pb-14"
+                : "max-w-[960px] gap-6 px-4 pb-24 pt-7 sm:px-6 md:pb-14"
           }`}
         >
           <ShellStatusBanners />
@@ -340,9 +365,9 @@ export function WalletShell({
           aria-label={isCompact ? "Wallet navigation" : "Mobile wallet navigation"}
           className={`z-30 shrink-0 border-t border-hairline bg-card ${
             surface === "popup" ? "" : "fixed inset-x-0 bottom-0 pb-[env(safe-area-inset-bottom)]"
-          } ${isCompact ? "" : "lg:hidden"}`}
+          } ${isCompact ? "" : "md:hidden"}`}
         >
-          <div className="mx-auto grid h-14 max-w-md grid-cols-5 items-center px-1.5 sm:h-16 sm:px-2">
+          <div className="mx-auto grid h-14 max-w-md grid-cols-4 items-center px-1.5 sm:h-16 sm:px-2">
             {NAV_ITEMS.map((item) => {
               const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               const Icon = item.icon;

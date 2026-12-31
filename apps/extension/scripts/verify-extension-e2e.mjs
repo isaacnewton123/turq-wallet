@@ -356,7 +356,7 @@ async function main() {
       );
       if (surfacePath === "wallet.html") {
         // 1. ReceiveModal: initial focus, inert background, Tab/Shift+Tab trap, Escape focus restoration
-        await p.getByRole("button", { name: "Receive" }).click();
+        await p.getByRole("button", { name: "Receive", exact: true }).click();
         await p.getByRole("heading", { name: "Receive tokens" }).waitFor({ state: "visible" });
         const receiveState = await p.evaluate(() => {
           const dialog = document.querySelector("dialog:modal");

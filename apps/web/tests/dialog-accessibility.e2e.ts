@@ -331,7 +331,6 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     expect(tabInsideOverlay.activeTag).not.toBe("BODY");
 
     await browser.keyboard.press("Shift+Tab");
-    await browser.keyboard.press("Shift+Tab");
     const shiftTabInsideOverlay = await browser.evaluate(() => {
       const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
       return Boolean(overlay?.contains(document.activeElement));

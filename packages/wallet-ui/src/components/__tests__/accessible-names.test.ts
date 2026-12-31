@@ -196,19 +196,24 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
     expect(button.accessibleName).toContain(button.visibleLabel);
   });
 
-  it("hides decorative avatar initials and includes truncated address and Account menu in AccountMenu trigger", () => {
+  it("hides decorative avatar initials and includes Main Wallet and Account menu in AccountMenu trigger", () => {
     const markup = renderWithWallet(createElement(AccountMenu));
-    const expectedVisible = stroops.truncateStrKey(TEST_C_ADDRESS, 4, 4);
     const button = inspectButton(markup);
 
     expect(button.ariaLabel).toBeNull();
-    expect(button.visibleLabel).toBe(expectedVisible);
-    expect(button.accessibleName).toBe(`${expectedVisible} Account menu`);
+    expect(button.visibleLabel).toBe("Main Wallet");
+    expect(button.accessibleName).toBe("Main Wallet Account menu");
     expect(button.accessibleName).toContain(button.visibleLabel);
     expect(button.accessibleName.startsWith(button.visibleLabel)).toBe(true);
     expect(markup).not.toContain('aria-haspopup="menu"');
     expect(markup).toContain('aria-controls="');
     expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('data-testid="menu-upgrade-link"');
+    expect(markup).toContain('href="/audit"');
+    expect(markup).toContain('data-testid="menu-theme-option-system"');
+    expect(markup).toContain('data-testid="menu-theme-option-light"');
+    expect(markup).toContain('data-testid="menu-theme-option-dark"');
+    expect(markup).toContain("max-h-[calc(100dvh-4.5rem)]");
   });
 
   it("exposes Label in Name compliant accessible names for open AccountMenu Explorer link and Copy/Copied button", async () => {

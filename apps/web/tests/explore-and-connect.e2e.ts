@@ -13,7 +13,7 @@ describe("explore dapps and external wallet requests", { tags: ["explore", "conn
     screen,
   }) => {
     await createWallet(app, screen);
-    await navigatePrimary(screen, "Explore");
+    await navigatePrimary(screen, "Apps");
     await screen.getByTestId("turq-pulse-featured-card").waitFor();
 
     await expect(screen.getByTestId("launch-turq-pulse-link")).toHaveAttribute(
