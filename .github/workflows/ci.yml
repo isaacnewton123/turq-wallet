@@ -16,6 +16,7 @@ env:
   CARGO_TERM_COLOR: always
   STELLAR_CLI_VERSION: "30.1.0"
   STELLAR_CLI_SHA256: "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
+  WASM_PACK_VERSION: "0.15.2"
   ACTIONLINT_VERSION: "1.7.12"
   ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 
@@ -199,7 +200,7 @@ jobs:
       - name: Compute Rust artifact cache key
         id: rust-cache-key
         env:
-          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ env.STELLAR_CLI_VERSION }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
+          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ env.STELLAR_CLI_VERSION }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
         run: echo "key=${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"
 
       - name: Check Rust build artifacts cache
@@ -314,7 +315,7 @@ jobs:
       - name: Install wasm-pack
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
-          tool: wasm-pack
+          tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
 
       - name: Cache stellar-cli
         id: stellar-cli-cache
