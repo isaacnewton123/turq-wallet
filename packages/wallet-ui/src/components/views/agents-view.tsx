@@ -1,5 +1,6 @@
 "use client";
 
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import {
   AlertTriangle,
   Bot,
@@ -182,19 +183,24 @@ export function AgentsView() {
 
   useEffect(() => {
     if (!cAddress) return;
-    let active = true;
+    const controller = new AbortController();
     void services.api
-      .listTokens(cAddress, (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b))
+      .listTokens(
+        cAddress,
+        (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        controller.signal,
+      )
       .then((list) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setTokens(list);
         }
       })
       .catch((err) => {
-        if (active) announceNotice("error", services.formatActionableError(err));
+        if (controller.signal.aborted || isAbortError(err)) return;
+        announceNotice("error", services.formatActionableError(err));
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [announceNotice, cAddress, services]);
 

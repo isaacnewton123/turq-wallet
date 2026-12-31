@@ -207,23 +207,38 @@ function createDefaultMockApi(overrides?: Partial<PlatformApiClient>): PlatformA
       fee_stroops: 100,
       stellar_lab_url: "https://stellar.expert/explorer/testnet/tx/tx_sponsor",
     }),
-    auditClassicAccount: async (gAddress: string): Promise<ClassicAuditReport> => ({
-      g_address: gAddress,
-      network: "testnet",
-      exposure_tier: "DORMANT_STRKEY_PUBLIC",
-      quantum_vulnerable: false,
-      master_key_weight: 1,
-      thresholds: { low: 1, med: 1, high: 1 },
-      ed25519_signers_count: 1,
-      outbound_tx_count_sampled: 0,
-      xlm_balance_stroops: "0",
-      xlm_reserve_stroops: "0",
-      xlm_migratable_stroops: "0",
-      assets: [],
-      recommended_action: "No action required.",
-    }),
-    listDapps: async () => [],
-    listTokens: async () => [],
+    auditClassicAccount: async (
+      gAddress: string,
+      _signal?: AbortSignal,
+    ): Promise<ClassicAuditReport> => {
+      void _signal;
+      return {
+        g_address: gAddress,
+        network: "testnet",
+        exposure_tier: "DORMANT_STRKEY_PUBLIC",
+        quantum_vulnerable: false,
+        master_key_weight: 1,
+        thresholds: { low: 1, med: 1, high: 1 },
+        ed25519_signers_count: 1,
+        outbound_tx_count_sampled: 0,
+        xlm_balance_stroops: "0",
+        xlm_reserve_stroops: "0",
+        xlm_migratable_stroops: "0",
+        assets: [],
+        recommended_action: "No action required.",
+      };
+    },
+    listDapps: async (_category?: string, _signal?: AbortSignal) => {
+      void _category;
+      void _signal;
+      return [];
+    },
+    listTokens: async (_cAddress, _signAdmin, _signal?: AbortSignal) => {
+      void _cAddress;
+      void _signAdmin;
+      void _signal;
+      return [];
+    },
     createScopedToken: async (input): Promise<CreateTokenResponse> => ({
       token: {
         token_id: "tok_1",
@@ -247,11 +262,19 @@ function createDefaultMockApi(overrides?: Partial<PlatformApiClient>): PlatformA
       cancelled_approvals: 0,
     }),
     listApprovals: async () => [],
-    getApprovalItem: async (approvalId: string): Promise<ApprovalItemResponse> => ({
-      ...makeApproval(approvalId),
-      ml_dsa_pk_hex: MOCK_PUBLIC_KEY_HEX,
-      network_passphrase: MOCK_TESTNET_PASSPHRASE,
-    }),
+    getApprovalItem: async (
+      approvalId: string,
+      _signAdmin,
+      _signal?: AbortSignal,
+    ): Promise<ApprovalItemResponse> => {
+      void _signAdmin;
+      void _signal;
+      return {
+        ...makeApproval(approvalId),
+        ml_dsa_pk_hex: MOCK_PUBLIC_KEY_HEX,
+        network_passphrase: MOCK_TESTNET_PASSPHRASE,
+      };
+    },
     submitApproval: async (approvalId: string) => ({
       approval: makeApproval(approvalId, { status: "APPROVED_SETTLED", tx_hash: "tx_hash_123" }),
       stellar_lab_url: "https://stellar.expert/explorer/testnet/tx/tx_hash_123",
@@ -262,7 +285,10 @@ function createDefaultMockApi(overrides?: Partial<PlatformApiClient>): PlatformA
       is_frozen: isFrozen,
       cancelled_approvals: 0,
     }),
-    getPairingSession: async (pairingId: string) => makeDefaultPairingSession(pairingId),
+    getPairingSession: async (pairingId: string, _signal?: AbortSignal) => {
+      void _signal;
+      return makeDefaultPairingSession(pairingId);
+    },
     approvePairing: async (pairingId: string, input): Promise<ApprovePairingResponse> => ({
       pairing: makeDefaultPairingSession(pairingId, {
         status: "APPROVED",
