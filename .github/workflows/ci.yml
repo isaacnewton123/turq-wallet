@@ -163,7 +163,7 @@ jobs:
                 packages/wallet-ui/*)
                   wallet_ui=true
                   ;;
-                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|scripts/verify-bundle-guardrails.mjs)
+                package.json|pnpm-lock.yaml|pnpm-workspace.yaml|packages/eslint-config/*|scripts/verify-bundle-guardrails.mjs)
                   workspace_js=true
                   ;;
                 apps/web/scripts/mock-stellar-testnet.mjs|apps/web/scripts/mock-stellar-testnet.d.ts)
