@@ -223,10 +223,8 @@ describe("TurqPulse accessibility semantics", () => {
     expect(directChildren).not.toContain("p");
 
     expect(dlInner).toContain('<dt class="text-muted">Network fee</dt>');
-    expect(dlInner).toContain(
-      '<dd class="m-0 font-semibold text-success">Free (Sponsored on Testnet)</dd>',
-    );
-    expect(dlInner).toContain('<dt class="text-muted">Authorization</dt>');
-    expect(dlInner).toContain('<dd class="m-0 font-mono text-ink">ML-DSA-65</dd>');
+    expect(dlInner).toContain('<dd class="m-0 font-semibold text-success">Free on Testnet</dd>');
+    expect(dlInner).toContain('<dt class="text-muted">Approval</dt>');
+    expect(dlInner).toContain('<dd class="m-0 font-medium text-ink">Sign in Turq Wallet</dd>');
   });
 });
