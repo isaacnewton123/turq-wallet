@@ -7,6 +7,7 @@ import {
   fetchAllBalances,
   submitSponsoredTx,
 } from "../pulse-chain";
+import { formatBalanceError, formatHealthError, formatTransactionError } from "../pulse-errors";
 import { fetchPulseHealth } from "../pulse-health";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
@@ -494,5 +495,55 @@ describe("TurqPulse savings helpers", () => {
       vaultXlmStroops: 40_000_000n,
       vaultUsdcStroops: 15_000_000n,
     });
+  });
+
+  it("fetchAllBalances propagates RPC simulation failures instead of silently returning 0n", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              latestLedger: 6500123,
+              error: "HostError: Error(Storage, MissingValue)",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+
+    await expect(
+      fetchAllBalances({
+        userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+        pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+        relayerAddress,
+      }),
+    ).rejects.toThrow("HostError: Error(Storage, MissingValue)");
+  });
+
+  it("maps raw relayer, balance, and transaction errors to plain language with technical details", () => {
+    const healthErr = formatHealthError(new Error("Could not reach Turq relayer (503)."));
+    expect(healthErr.message).toBe(
+      "Could not connect to the TurqPulse service right now. Please try again in a moment.",
+    );
+    expect(healthErr.technicalDetails).toBe("Could not reach Turq relayer (503).");
+
+    const balErr = formatBalanceError(new Error("HostError: Error(Contract, #1)"));
+    expect(balErr.message).toBe(
+      "Could not load your balances from Stellar Testnet. Try refreshing again.",
+    );
+    expect(balErr.technicalDetails).toBe("HostError: Error(Contract, #1)");
+
+    const txErr = formatTransactionError(new Error("Broadcast failed (HTTP 502)."));
+    expect(txErr.message).toBe(
+      "Could not submit your transaction right now. Please try again in a moment.",
+    );
+    expect(txErr.technicalDetails).toBe("Broadcast failed (HTTP 502).");
+
+    const declinedErr = formatTransactionError(new Error("Request declined in Turq Wallet."));
+    expect(declinedErr.message).toBe("Request declined in Turq Wallet.");
+    expect(declinedErr.technicalDetails).toBeUndefined();
   });
 });

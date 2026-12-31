@@ -84,20 +84,16 @@ export async function fetchAllBalances(params: {
   const usdcSc = Address.fromString(USDC_SAC_TESTNET).toScVal();
 
   const [walletXlm, walletUsdc, vaultXlm, vaultUsdc] = await Promise.all([
-    simulateRead(server, params.relayerAddress, NATIVE_XLM_SAC_TESTNET, "balance", [userSc]).catch(
-      () => 0n,
-    ),
-    simulateRead(server, params.relayerAddress, USDC_SAC_TESTNET, "balance", [userSc]).catch(
-      () => 0n,
-    ),
+    simulateRead(server, params.relayerAddress, NATIVE_XLM_SAC_TESTNET, "balance", [userSc]),
+    simulateRead(server, params.relayerAddress, USDC_SAC_TESTNET, "balance", [userSc]),
     simulateRead(server, params.relayerAddress, params.pulseContractId, "balance_of", [
       userSc,
       xlmSc,
-    ]).catch(() => 0n),
+    ]),
     simulateRead(server, params.relayerAddress, params.pulseContractId, "balance_of", [
       userSc,
       usdcSc,
-    ]).catch(() => 0n),
+    ]),
   ]);
 
   return {
