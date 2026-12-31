@@ -579,7 +579,7 @@ export default function App() {
                   role="region"
                   aria-labelledby={connectTriggerId}
                   data-testid="pulse-connect-dropdown"
-                  className="turq-disclosure-popover turq-pulse-connect-popover pulse-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
+                  className="turq-disclosure-popover turq-pulse-connect-popover surface-sheet w-72 max-w-[calc(100dvw-2rem)] space-y-2 p-3 text-ink"
                 >
                   <button
                     type="button"
@@ -733,7 +733,7 @@ export default function App() {
           ) : null}
         </StatusMessage>
 
-        <section className="pulse-sheet space-y-3 p-5 sm:p-6">
+        <section className="surface-sheet space-y-3 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">Balances</h2>
             <button
@@ -839,7 +839,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="pulse-sheet space-y-5 p-5 sm:p-6">
+        <section className="surface-sheet space-y-5 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SegmentedControl
               variant="toggle"
@@ -988,7 +988,7 @@ export default function App() {
         </section>
 
         {receipts.length > 0 && (
-          <section className="pulse-sheet space-y-3 p-5 sm:p-6">
+          <section className="surface-sheet space-y-3 p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-ink">Confirmed transactions</h2>
             <ul className="list-none m-0 p-0 divide-y divide-hairline">
               {receipts.map((item) => (
