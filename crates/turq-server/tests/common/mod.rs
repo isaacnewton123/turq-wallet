@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod db_fixtures;
+
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
@@ -26,10 +28,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
     AccountEntry, AccountEntryExt, AccountId, ContractDataDurability, ContractDataEntry,
-    ContractExecutable, ContractId, ExtensionPoint, Hash, HostFunction, LedgerEntryData, LedgerKey,
-    Limits, OperationBody, PublicKey, ReadXdr, ScAddress, ScVal, SequenceNumber,
-    SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanCredentials,
-    SorobanTransactionData, String32, Thresholds, TransactionEnvelope, Uint256, WriteXdr,
+    ContractExecutable, ExtensionPoint, Hash, HostFunction, LedgerEntryData, LedgerKey, Limits,
+    OperationBody, PublicKey, ReadXdr, ScVal, SequenceNumber, SorobanAuthorizationEntry,
+    SorobanAuthorizedFunction, SorobanCredentials, SorobanTransactionData, String32, Thresholds,
+    TransactionEnvelope, Uint256, WriteXdr,
 };
 use tempfile::TempDir;
 use tokio::sync::{Barrier, Mutex, Notify};
@@ -40,6 +42,7 @@ use turq_crypto::{
 use turq_server::{
     build_router,
     config::ServerConfig,
+    tx_builder::{i128_to_scval, sc_address_to_strkey, scval_to_i128, strkey_to_sc_address},
     xdr_guard::{compute_soroban_auth_payload, sha256_bytes},
     AppState,
 };
@@ -167,12 +170,12 @@ impl Default for MockLedgerState {
     }
 }
 
-struct InFlightGuard {
+pub struct InFlightGuard {
     in_flight: Arc<AtomicUsize>,
 }
 
 impl InFlightGuard {
-    fn enter(in_flight: Arc<AtomicUsize>, max_in_flight: &Arc<AtomicUsize>) -> Self {
+    pub fn enter(in_flight: Arc<AtomicUsize>, max_in_flight: &AtomicUsize) -> Self {
         let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         max_in_flight.fetch_max(current, Ordering::SeqCst);
         Self { in_flight }
@@ -726,7 +729,7 @@ async fn handle_get_ledger_entries(
                         }
                     }
                     LedgerKey::ContractData(cd_key) => {
-                        if let Some(cid) = sc_address_to_str(&cd_key.contract) {
+                        if let Some(cid) = sc_address_to_strkey(&cd_key.contract) {
                             if state.deployed_contracts.contains(&cid) {
                                 let storage = if let Some(acct) = state.smart_accounts.get(&cid) {
                                     let owner_key = ScVal::Vec(Some(stellar_xdr::ScVec(
@@ -1136,7 +1139,10 @@ fn execute_or_sim_host_fn(
                     state.pulse_contract_id = Some(cid.clone());
                 }
             }
-            Ok((ScVal::Address(str_to_sc_addr(&cid)?), Vec::new()))
+            Ok((
+                ScVal::Address(strkey_to_sc_address(&cid).map_err(|e| e.to_string())?),
+                Vec::new(),
+            ))
         }
         HostFunction::CreateContractV2(args) => {
             let cid = compute_create_contract_id(state.network_id, &args.contract_id_preimage)?;
@@ -1146,10 +1152,13 @@ fn execute_or_sim_host_fn(
                     state.factory_contract_id = Some(cid.clone());
                 }
             }
-            Ok((ScVal::Address(str_to_sc_addr(&cid)?), Vec::new()))
+            Ok((
+                ScVal::Address(strkey_to_sc_address(&cid).map_err(|e| e.to_string())?),
+                Vec::new(),
+            ))
         }
         HostFunction::InvokeContract(invoke) => {
-            let target = sc_address_to_str(&invoke.contract_address)
+            let target = sc_address_to_strkey(&invoke.contract_address)
                 .ok_or_else(|| "bad contract address".to_owned())?;
             let method = String::from_utf8_lossy(invoke.function_name.0.as_slice()).to_string();
 
@@ -1182,14 +1191,20 @@ fn execute_or_sim_host_fn(
                             max_per_tx: None,
                         });
                 }
-                return Ok((ScVal::Address(str_to_sc_addr(&c_addr)?), Vec::new()));
+                return Ok((
+                    ScVal::Address(strkey_to_sc_address(&c_addr).map_err(|e| e.to_string())?),
+                    Vec::new(),
+                ));
             }
 
             if let Some(acct) = state.smart_accounts.get(&target).cloned() {
                 match method.as_str() {
                     "is_frozen" => return Ok((ScVal::Bool(acct.is_frozen), Vec::new())),
                     "get_max_per_tx" => {
-                        return Ok((acct.max_per_tx.map_or(ScVal::Void, i128_sc), Vec::new()));
+                        return Ok((
+                            acct.max_per_tx.map_or(ScVal::Void, i128_to_scval),
+                            Vec::new(),
+                        ));
                     }
                     "get_owner" => {
                         let bytes = acct
@@ -1233,7 +1248,10 @@ fn execute_or_sim_host_fn(
 
             if method == "admin" {
                 if let Some(issuer_g) = state.sac_admins.get(&target) {
-                    return Ok((ScVal::Address(str_to_sc_addr(issuer_g)?), Vec::new()));
+                    return Ok((
+                        ScVal::Address(strkey_to_sc_address(issuer_g).map_err(|e| e.to_string())?),
+                        Vec::new(),
+                    ));
                 }
                 return Err("no admin for SAC".to_owned());
             }
@@ -1242,13 +1260,14 @@ fn execute_or_sim_host_fn(
                 let Some(ScVal::Address(holder)) = invoke.args.first() else {
                     return Err("balance expects Address".to_owned());
                 };
-                let holder_str = sc_address_to_str(holder).ok_or_else(|| "bad addr".to_owned())?;
+                let holder_str =
+                    sc_address_to_strkey(holder).ok_or_else(|| "bad addr".to_owned())?;
                 let bal = state
                     .sac_balances
                     .get(&(target, holder_str))
                     .copied()
                     .unwrap_or(0);
-                return Ok((i128_sc(bal), Vec::new()));
+                return Ok((i128_to_scval(bal), Vec::new()));
             }
 
             if let Some(custom_entries) = state
@@ -1265,9 +1284,10 @@ fn execute_or_sim_host_fn(
                 else {
                     return Err("transfer expects (from, to, amount)".to_owned());
                 };
-                let from_str = sc_address_to_str(from_addr).ok_or_else(|| "bad from".to_owned())?;
-                let to_str = sc_address_to_str(to_addr).ok_or_else(|| "bad to".to_owned())?;
-                let amount = sc_to_i128(amt_val).ok_or_else(|| "bad amount".to_owned())?;
+                let from_str =
+                    sc_address_to_strkey(from_addr).ok_or_else(|| "bad from".to_owned())?;
+                let to_str = sc_address_to_strkey(to_addr).ok_or_else(|| "bad to".to_owned())?;
+                let amount = scval_to_i128(amt_val).ok_or_else(|| "bad amount".to_owned())?;
                 if amount <= 0 {
                     return Err("transfer amount must be positive".to_owned());
                 }
@@ -1314,7 +1334,7 @@ fn execute_or_sim_host_fn(
                     return Err("attest expects author Address".to_owned());
                 };
                 let author_str =
-                    sc_address_to_str(author_addr).ok_or_else(|| "bad author".to_owned())?;
+                    sc_address_to_strkey(author_addr).ok_or_else(|| "bad author".to_owned())?;
                 let recorded = handle_authorizer(
                     state,
                     &author_str,
@@ -1337,7 +1357,7 @@ fn execute_or_sim_host_fn(
             let mut recorded = Vec::new();
             if matches!(auth_mode, Some("record")) || auth.is_empty() {
                 if let Some(ScVal::Address(first_addr)) = invoke.args.first() {
-                    if let Some(addr_str) = sc_address_to_str(first_addr) {
+                    if let Some(addr_str) = sc_address_to_strkey(first_addr) {
                         if state.smart_accounts.contains_key(&addr_str) {
                             recorded = handle_authorizer(
                                 state,
@@ -1383,7 +1403,7 @@ fn handle_authorizer(
     if matches!(auth_mode, Some("record")) || auth.is_empty() {
         state.next_nonce += 1;
         let addr_creds = stellar_xdr::SorobanAddressCredentials {
-            address: str_to_sc_addr(authorizer)?,
+            address: strkey_to_sc_address(authorizer).map_err(|e| e.to_string())?,
             nonce: state.next_nonce,
             signature_expiration_ledger: state.ledger_seq + 200,
             signature: ScVal::Void,
@@ -1408,7 +1428,7 @@ fn handle_authorizer(
         .smart_accounts
         .get(authorizer)
         .ok_or_else(|| format!("missing account {authorizer}"))?;
-    let is_self_recovery = sc_address_to_str(&invoke.contract_address).as_deref()
+    let is_self_recovery = sc_address_to_strkey(&invoke.contract_address).as_deref()
         == Some(authorizer)
         && matches!(
             invoke.function_name.0.as_slice(),
@@ -1423,7 +1443,7 @@ fn handle_authorizer(
         }
     }
 
-    let authorizer_sc = str_to_sc_addr(authorizer)?;
+    let authorizer_sc = strkey_to_sc_address(authorizer).map_err(|e| e.to_string())?;
     for entry in auth {
         let sig_val = match &entry.credentials {
             SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c)
@@ -1467,32 +1487,7 @@ fn compute_create_contract_id(
         .to_owned())
 }
 
-fn str_to_sc_addr(addr: &str) -> Result<ScAddress, String> {
-    if let Ok(pk) = stellar_strkey::ed25519::PublicKey::from_string(addr) {
-        return Ok(ScAddress::Account(AccountId(
-            PublicKey::PublicKeyTypeEd25519(Uint256(pk.0)),
-        )));
-    }
-    if let Ok(c) = stellar_strkey::Contract::from_string(addr) {
-        return Ok(ScAddress::Contract(ContractId(Hash(c.0))));
-    }
-    Err(format!("bad StrKey {addr}"))
-}
-
-fn sc_address_to_str(addr: &ScAddress) -> Option<String> {
-    match addr {
-        ScAddress::Account(id) => Some(account_id_to_g(id)),
-        ScAddress::Contract(ContractId(Hash(bytes))) => Some(
-            stellar_strkey::Contract(*bytes)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-        _ => None,
-    }
-}
-
-fn account_id_to_g(id: &AccountId) -> String {
+pub fn account_id_to_g(id: &AccountId) -> String {
     match &id.0 {
         PublicKey::PublicKeyTypeEd25519(Uint256(bytes)) => {
             stellar_strkey::ed25519::PublicKey(*bytes)
@@ -1503,7 +1498,7 @@ fn account_id_to_g(id: &AccountId) -> String {
     }
 }
 
-fn muxed_to_g(m: &stellar_xdr::MuxedAccount) -> String {
+pub fn muxed_to_g(m: &stellar_xdr::MuxedAccount) -> String {
     match m {
         stellar_xdr::MuxedAccount::Ed25519(Uint256(b)) => stellar_strkey::ed25519::PublicKey(*b)
             .to_string()
@@ -1515,21 +1510,6 @@ fn muxed_to_g(m: &stellar_xdr::MuxedAccount) -> String {
                 .as_str()
                 .to_owned()
         }
-    }
-}
-
-#[allow(clippy::cast_sign_loss)]
-fn i128_sc(v: i128) -> ScVal {
-    ScVal::I128(stellar_xdr::Int128Parts {
-        hi: (v >> 64) as i64,
-        lo: v as u64,
-    })
-}
-
-fn sc_to_i128(v: &ScVal) -> Option<i128> {
-    match v {
-        ScVal::I128(p) => Some((i128::from(p.hi) << 64) | i128::from(p.lo)),
-        _ => None,
     }
 }
 
