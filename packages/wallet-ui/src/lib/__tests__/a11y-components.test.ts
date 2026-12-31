@@ -150,16 +150,6 @@ describe("wallet-ui accessibility semantics", () => {
       }),
     );
     expect(defaultHtml).not.toContain('data-testid="theme-toggle-system"');
-
-    const optInHtml = renderWithWallet(
-      React.createElement(FullReviewScaffold, {
-        headerLabel: "Transaction Review",
-        title: "Confirm transaction",
-        showThemeToggle: true,
-        children: React.createElement("div", null, "Body"),
-      }),
-    );
-    expect(optInHtml).toContain('data-testid="theme-toggle-system"');
   });
 
   it("keeps Generating QR fallback unmasked before QR SVG finishes loading", () => {

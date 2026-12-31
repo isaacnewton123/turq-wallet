@@ -3,6 +3,7 @@
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
@@ -56,6 +57,7 @@ export function ExploreView() {
   const { services } = usePlatformServices();
   const { identity, pulseContractId } = useWalletAuth();
   const { announceNotice } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
@@ -180,6 +182,7 @@ export function ExploreView() {
               const result = validateCustomAppUrl(customUrl);
               if (!result.ok) {
                 setCustomUrlError(result.error);
+                announceLive("assertive", result.error);
                 customUrlInputRef.current?.focus();
                 return;
               }
@@ -232,7 +235,7 @@ export function ExploreView() {
               </button>
             </div>
             {customUrlError && (
-              <p id={customUrlErrorId} role="alert" className="px-1 text-xs text-danger">
+              <p id={customUrlErrorId} className="px-1 text-xs text-danger">
                 {customUrlError}
               </p>
             )}
@@ -287,7 +290,6 @@ export function ExploreView() {
               </a>
             </div>
           </div>
-
           {pulseEntry?.technical_details && (
             <TechDetails label="Technical details" testId="turq-pulse-tech-details">
               <div className="space-y-1.5">

@@ -8,6 +8,7 @@ export const wasm_compute_offchain_digest: (a: number, b: number, c: number, d: 
 export const wasm_derive_public_identity: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const wasm_export_mnemonic: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasm_generate_mnemonic: (a: number) => void;
+export const wasm_validate_mnemonic: (a: number, b: number, c: number) => void;
 export const wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
 export const wasmimportedvault_metadata_json: (a: number, b: number) => void;
 export const wasmimportedvault_take_signer: (a: number, b: number) => void;
@@ -16,6 +17,7 @@ export const wasmunlockedsigner_clear_seed: (a: number) => void;
 export const wasmunlockedsigner_commit_rebind: (a: number, b: number) => void;
 export const wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasmunlockedsigner_import_and_unlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+export const wasmunlockedsigner_import_for_account: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const wasmunlockedsigner_lock: (a: number) => void;
 export const wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
 export const wasmunlockedsigner_rebind_factory: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;

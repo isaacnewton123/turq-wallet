@@ -35,6 +35,7 @@ export type WorkerMethod =
   | { type: "INIT_WASM"; wasmBytes: ArrayBuffer }
   | { type: "GET_STATUS" }
   | { type: "GENERATE_MNEMONIC" }
+  | { type: "VALIDATE_MNEMONIC"; mnemonicPhrase: string }
   | {
       type: "PREVIEW_IDENTITY";
       mnemonicPhrase: string;
@@ -47,6 +48,12 @@ export type WorkerMethod =
       passphrase: string;
       factoryCAddress: string;
       networkPassphrase: string;
+      includeSigningSeed?: boolean;
+    }
+  | {
+      type: "REKEY_VAULT";
+      mnemonicPhrase: string;
+      passphrase?: string;
       includeSigningSeed?: boolean;
     }
   | {

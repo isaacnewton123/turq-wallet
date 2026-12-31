@@ -1,11 +1,13 @@
 "use client";
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
-import { CheckCircle2, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
+import { CheckCircle2, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import {
+  formatExpirationLabel,
   toggleAgentScope,
   validateAgentPolicy,
   type AgentPolicyField,
@@ -13,6 +15,7 @@ import {
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { PairingSessionPublic, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
+import { AssistantPolicySummary } from "../assistant-policy-summary";
 import { fluidButtonClassName } from "../fluid-button";
 import { focusFirstInvalidField, useFormErrors } from "../form-field";
 import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
@@ -31,6 +34,7 @@ export function AgentPairView() {
   const Link = navigation.Link;
   const { status, identity } = useWalletAuth();
   const { refreshWalletState, announceNotice } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
 
   const [session, setSession] = useState<PairingSessionPublic | null>(null);
   const [loading, setLoading] = useState(true);
@@ -47,6 +51,7 @@ export function AgentPairView() {
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
+  const lastAnnouncedStatusKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!pairingId) {
@@ -67,7 +72,9 @@ export function AgentPairView() {
       })
       .catch((err) => {
         if (controller.signal.aborted || isAbortError(err)) return;
-        setLoadError(services.formatActionableError(err));
+        const message = services.formatActionableError(err);
+        setLoadError(message);
+        announceLive("assertive", message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -75,11 +82,44 @@ export function AgentPairView() {
     return () => {
       controller.abort();
     };
-  }, [pairingId, services]);
+  }, [announceLive, pairingId, services]);
 
   const isUnlocked = status === "unlocked" && Boolean(identity);
   const effectiveLoading = isUnlocked && Boolean(pairingId) && loading;
   const effectiveLoadError = pairingId ? loadError : "Missing pairing session ID.";
+
+  const pairingStatusKey =
+    isUnlocked && !effectiveLoading && !effectiveLoadError && session
+      ? `${session.pairing_id}:${session.status}`
+      : null;
+
+  useEffect(() => {
+    if (!pairingStatusKey || !session) {
+      lastAnnouncedStatusKeyRef.current = null;
+      return;
+    }
+    if (lastAnnouncedStatusKeyRef.current === pairingStatusKey) return;
+
+    if (session.status === "APPROVED" || session.status === "CLAIMED") {
+      lastAnnouncedStatusKeyRef.current = pairingStatusKey;
+      const detail =
+        session.status === "CLAIMED"
+          ? "Your assistant has retrieved its scoped connection key."
+          : "Your assistant is picking up its scoped connection key now.";
+      announceLive("polite", `Connected! You can return to ${session.client_name}. ${detail}`);
+    } else if (session.status === "REJECTED") {
+      lastAnnouncedStatusKeyRef.current = pairingStatusKey;
+      announceLive("polite", "Connection declined. Nothing was authorized.");
+    } else if (session.status === "EXPIRED") {
+      lastAnnouncedStatusKeyRef.current = pairingStatusKey;
+      announceLive(
+        "assertive",
+        `Connection link expired. Ask ${session.client_name} to start a fresh Turq pairing session.`,
+      );
+    } else {
+      lastAnnouncedStatusKeyRef.current = null;
+    }
+  }, [announceLive, pairingStatusKey, session]);
 
   let view: ReactNode;
 
@@ -129,7 +169,9 @@ export function AgentPairView() {
           </Link>
         }
       >
-        <ReviewErrorBox>{effectiveLoadError ?? "Pairing session not found."}</ReviewErrorBox>
+        <ReviewErrorBox live={false}>
+          {effectiveLoadError ?? "Pairing session not found."}
+        </ReviewErrorBox>
       </FullReviewScaffold>
     );
   } else {
@@ -137,8 +179,6 @@ export function AgentPairView() {
       Boolean(urlCode) && urlCode.toUpperCase() !== session.user_code.toUpperCase();
     const isPending = session.status === "PENDING";
     const isApproved = session.status === "APPROVED" || session.status === "CLAIMED";
-    const hasProposeScope =
-      scopes.includes("propose:transfer") || scopes.includes("propose:contract_call");
 
     const handleToggleScope = (scope: TokenScope) => {
       clearError("scopes");
@@ -268,55 +308,15 @@ export function AgentPairView() {
           </ReviewWarningBox>
         )}
 
-        <div className="space-y-2">
-          <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
-          <div className="divide-y divide-hairline overflow-clip rounded-2xl border border-hairline bg-well">
-            <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
-                <Eye className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">See your balances and activity</p>
-                <p className="mt-0.5 text-caption leading-relaxed text-muted">
-                  Read-only access to token balances, audit checks, and transaction status.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
-                <Sparkles
-                  className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4"
-                  aria-hidden="true"
-                />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">
-                  {hasProposeScope
-                    ? "Propose actions for your approval"
-                    : "Read-only assistant session"}
-                </p>
-                <p className="mt-0.5 text-caption leading-relaxed text-muted">
-                  {hasProposeScope
-                    ? "Any transfer or app action waits for your approval."
-                    : "This AI Assistant can inspect state but cannot propose outgoing transactions."}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
-                <Lock className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">Your Recovery phrase stays private</p>
-                <p className="mt-0.5 text-caption leading-relaxed text-muted">
-                  Your 24-word Recovery phrase and signing keys never leave this browser.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <AssistantPolicySummary
+          heading="Permissions requested"
+          scopes={scopes}
+          dailyLimit={`${dailyXlm || "0"} XLM`}
+          perTxLimit={`${perTxXlm || "0"} XLM`}
+          expiresAt={formatExpirationLabel(ttlSeconds)}
+          showPrivateKeyNote
+          testId="pair-policy-summary"
+        />
 
         {isPending && (
           <form
@@ -401,6 +401,7 @@ export function AgentPairView() {
         {isApproved && (
           <StatusBanner
             tone="status"
+            live={false}
             data-testid="pair-approved-banner"
             className="flex items-start gap-2 rounded-2xl border border-success/35 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:gap-2.5 @sm/wallet:p-4"
           >
@@ -419,6 +420,7 @@ export function AgentPairView() {
         {session.status === "REJECTED" && (
           <StatusBanner
             tone="status"
+            live={false}
             data-testid="pair-rejected-banner"
             className="flex items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution @sm/wallet:p-4"
           >
@@ -428,7 +430,7 @@ export function AgentPairView() {
         )}
 
         {session.status === "EXPIRED" && (
-          <ReviewErrorBox title="Connection link expired">
+          <ReviewErrorBox title="Connection link expired" live={false}>
             Ask {session.client_name} to start a fresh Turq pairing session.
           </ReviewErrorBox>
         )}

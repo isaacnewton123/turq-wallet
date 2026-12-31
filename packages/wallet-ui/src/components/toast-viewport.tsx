@@ -2,33 +2,29 @@
 
 import { AlertCircle, CheckCircle2, ExternalLink, Info, X } from "lucide-react";
 import { type FocusEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  REPEAT_ANNOUNCE_DELAY_MS,
+  createLiveAnnouncer,
+  useOptionalLiveAnnouncer,
+  type AriaNotifyFn,
+  type AriaNotifyOptions,
+  type AriaNotifyPriority,
+  type LiveRegionNode,
+  type ToastLiveRegionTargets,
+} from "../context/live-announcer";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import { findFirstFocusableElement } from "../lib/dialog-focus";
 import type { ToastMessage } from "../types";
 import { CompactIconButton } from "./compact-target";
 
-export interface LiveRegionNode {
-  textContent: string | null;
-}
-
-export interface ToastLiveRegionTargets {
-  polite: LiveRegionNode | null;
-  assertive: LiveRegionNode | null;
-}
-
-export type AriaNotifyPriority = "normal" | "high";
-
-export interface AriaNotifyOptions {
-  priority?: AriaNotifyPriority;
-}
-
-export type AriaNotifyFn = (announcement: string, options?: AriaNotifyOptions) => void;
-
-type DocumentWithAriaNotify = Document & {
-  ariaNotify?: AriaNotifyFn;
+export {
+  REPEAT_ANNOUNCE_DELAY_MS,
+  type AriaNotifyFn,
+  type AriaNotifyOptions,
+  type AriaNotifyPriority,
+  type LiveRegionNode,
+  type ToastLiveRegionTargets,
 };
-
-export const REPEAT_ANNOUNCE_DELAY_MS = 20;
 
 export function formatToastAnnouncement(toast: Pick<ToastMessage, "text" | "action">): string {
   if (!toast.action) {
@@ -41,15 +37,6 @@ export function formatToastAnnouncement(toast: Pick<ToastMessage, "text" | "acti
   return /[.!?]$/.test(trimmed) ? `${trimmed} Actions available` : `${trimmed}. Actions available`;
 }
 
-function getDocumentAriaNotify(): AriaNotifyFn | null {
-  if (typeof document === "undefined") return null;
-  const doc = document as DocumentWithAriaNotify;
-  if (typeof doc.ariaNotify !== "function") return null;
-  return (announcement, options) => {
-    doc.ariaNotify!(announcement, options);
-  };
-}
-
 export function createToastLiveAnnouncer(
   schedule: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout> = (fn, delayMs) =>
     setTimeout(fn, delayMs),
@@ -57,80 +44,24 @@ export function createToastLiveAnnouncer(
   ariaNotify?: AriaNotifyFn | null,
 ) {
   const seenIds = new Set<string>();
-  const pendingTimers: Partial<Record<"polite" | "assertive", ReturnType<typeof setTimeout>>> = {};
-  const lastText: Record<"polite" | "assertive", string> = {
-    polite: "",
-    assertive: "",
-  };
-
-  const resolveAriaNotify = (): AriaNotifyFn | null => {
-    if (typeof ariaNotify === "function") return ariaNotify;
-    if (ariaNotify === null) return null;
-    return getDocumentAriaNotify();
-  };
-
-  const announce = (channel: "polite" | "assertive", node: LiveRegionNode | null, text: string) => {
-    if (!node) return;
-    const existingTimer = pendingTimers[channel];
-    if (existingTimer !== undefined) {
-      cancel(existingTimer);
-      delete pendingTimers[channel];
-    }
-
-    if (lastText[channel] === text || node.textContent === text) {
-      node.textContent = "";
-      pendingTimers[channel] = schedule(() => {
-        delete pendingTimers[channel];
-        node.textContent = text;
-        lastText[channel] = text;
-      }, REPEAT_ANNOUNCE_DELAY_MS);
-    } else {
-      node.textContent = text;
-      lastText[channel] = text;
-    }
-  };
+  const core = createLiveAnnouncer({
+    schedule,
+    cancel,
+    ariaNotify,
+    sequenceDelayMs: 0,
+  });
 
   return {
     sync(toasts: ToastMessage[], targets: ToastLiveRegionTargets) {
-      const notify = resolveAriaNotify();
-      let latestPolite: string | null = null;
-      let latestAssertive: string | null = null;
-
       for (const toast of toasts) {
         if (seenIds.has(toast.id)) continue;
         seenIds.add(toast.id);
         const announcement = formatToastAnnouncement(toast);
-        if (notify) {
-          const priority: AriaNotifyPriority = toast.kind === "error" ? "high" : "normal";
-          notify(announcement, { priority });
-          continue;
-        }
-        if (toast.kind === "error") {
-          latestAssertive = announcement;
-        } else {
-          latestPolite = announcement;
-        }
-      }
-
-      if (notify) {
-        return;
-      }
-
-      if (latestPolite !== null) {
-        announce("polite", targets.polite, latestPolite);
-      }
-      if (latestAssertive !== null) {
-        announce("assertive", targets.assertive, latestAssertive);
+        core.announce(toast.kind === "error" ? "assertive" : "polite", announcement, targets);
       }
     },
     dispose() {
-      for (const channel of ["polite", "assertive"] as const) {
-        const timer = pendingTimers[channel];
-        if (timer !== undefined) {
-          cancel(timer);
-          delete pendingTimers[channel];
-        }
-      }
+      core.dispose();
     },
   };
 }
@@ -312,10 +243,12 @@ function isPopoverOpen(el: HTMLElement): boolean {
 }
 
 export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewportProps) {
+  const liveAnnouncer = useOptionalLiveAnnouncer();
   const viewportRef = useRef<HTMLElement>(null);
   const politeRef = useRef<HTMLDivElement>(null);
   const assertiveRef = useRef<HTMLDivElement>(null);
   const announcerRef = useRef<ReturnType<typeof createToastLiveAnnouncer> | null>(null);
+  const announcedToastIdsRef = useRef<Set<string>>(new Set());
   const prevToastIdsRef = useRef<Set<string>>(new Set());
   const cardElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const lastExternalFocusRef = useRef<Element | null>(null);
@@ -427,6 +360,18 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
       }
     }
 
+    if (liveAnnouncer) {
+      for (const toast of toasts) {
+        if (announcedToastIdsRef.current.has(toast.id)) continue;
+        announcedToastIdsRef.current.add(toast.id);
+        liveAnnouncer.announceLive(
+          toast.kind === "error" ? "assertive" : "polite",
+          formatToastAnnouncement(toast),
+        );
+      }
+      return;
+    }
+
     if (!announcerRef.current) {
       announcerRef.current = createToastLiveAnnouncer();
     }
@@ -434,7 +379,7 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
       polite: politeRef.current,
       assertive: assertiveRef.current,
     });
-  }, [toasts]);
+  }, [liveAnnouncer, toasts]);
 
   useEffect(() => {
     const viewportEl = viewportRef.current;
@@ -448,22 +393,26 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
 
   return (
     <>
-      <div
-        ref={politeRef}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        data-testid="toast-live-polite"
-        className="sr-only"
-      />
-      <div
-        ref={assertiveRef}
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
-        data-testid="toast-live-assertive"
-        className="sr-only"
-      />
+      {!liveAnnouncer && (
+        <>
+          <div
+            ref={politeRef}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-testid="toast-live-polite"
+            className="sr-only"
+          />
+          <div
+            ref={assertiveRef}
+            role="alert"
+            aria-live="assertive"
+            aria-atomic="true"
+            data-testid="toast-live-assertive"
+            className="sr-only"
+          />
+        </>
+      )}
       <section
         ref={viewportRef}
         popover="manual"
