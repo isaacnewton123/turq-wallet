@@ -159,6 +159,7 @@ describe("TestnetBadge", () => {
       "utf8",
     );
     expect(tokenDetailSrc).toContain("<TestnetBadge");
+    expect(tokenDetailSrc).toContain("initialFocusRef={closeButtonRef}");
 
     const receiveSrc = fs.readFileSync(
       path.join(REPO_ROOT, "packages/wallet-ui/src/components/receive-modal.tsx"),
