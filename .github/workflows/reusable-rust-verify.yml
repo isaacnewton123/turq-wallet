@@ -11,8 +11,8 @@ env:
   STELLAR_CLI_VERSION: "30.1.0"
 
 jobs:
-  rust-lint-and-test:
-    name: Rust Lint, Unit & Browser WASM Tests
+  rust-lint:
+    name: Rust Format & Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,12 +40,95 @@ jobs:
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-workspace
+          shared-key: rust-lint
 
       - name: Ensure native TLS system headers
         run: |
           dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
             (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Build Soroban contract WASMs for workspace lint
+        run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked
+
+      - name: Clippy (workspace native targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Clippy (turq-crypto browser WASM target)
+        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
+
+  rust-workspace-test:
+    name: Rust Workspace Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Rust toolchain version
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+          if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
+            exit 1
+          fi
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
+          targets: wasm32v1-none
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-workspace-test
+
+      - name: Ensure native TLS system headers
+        run: |
+          dpkg -s pkg-config libssl-dev >/dev/null 2>&1 || \
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev)
+
+      - name: Build Soroban contract WASMs for workspace tests
+        run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked
+
+      - name: Run workspace unit, KAT, Soroban, and property tests
+        run: cargo test --workspace --locked
+
+  rust-wasm-browser-test:
+    name: Rust Browser WASM Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Rust toolchain version
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+          if [[ ! "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Expected pinned X.Y.Z toolchain.channel in rust-toolchain.toml, got '$channel'" >&2
+            exit 1
+          fi
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
+          targets: wasm32-unknown-unknown
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-wasm-browser-test
 
       - name: Install wasm-pack
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
@@ -58,21 +141,6 @@ jobs:
         with:
           chrome-version: stable
           install-chromedriver: true
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Build Soroban contract WASMs for workspace tests
-        run: cargo build --target wasm32v1-none --release -p turq-account -p turq-factory -p turq-pulse --locked
-
-      - name: Clippy (workspace native targets)
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Clippy (turq-crypto browser WASM target)
-        run: cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
-
-      - name: Run workspace unit, KAT, Soroban, and property tests
-        run: cargo test --workspace --locked
 
       - name: Run turq-crypto tests in headless Chrome
         run: |
