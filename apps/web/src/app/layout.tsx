@@ -46,6 +46,9 @@ export const metadata: Metadata = {
   appleWebApp: {
     title: "Turq Wallet",
   },
+  other: {
+    "text-scale": "scale",
+  },
 };
 
 export const viewport: Viewport = {
