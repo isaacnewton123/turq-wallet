@@ -40,6 +40,12 @@ pre-commit:
         - "scripts/**/*.{js,mjs}"
         - "eslint.config.mjs"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
+    scripts-test:
+      glob:
+        - ".github/release-governance.json"
+        - "scripts/sync-release-governance.mjs"
+        - "scripts/*.test.mjs"
+      run: pnpm scripts:test
     workflow-lint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: actionlint {staged_files}
