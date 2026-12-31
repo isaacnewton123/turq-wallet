@@ -11,6 +11,7 @@ import { CompactCheckbox } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "./form-field";
 import { SegmentedControl } from "./segmented-control";
+import { StatusBanner } from "./status-banner";
 
 const FALLBACK_PREVIEW_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const ROTATION_TABS = ["guided", "advanced"] as const;
@@ -277,13 +278,18 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
         </button>
       </div>
 
+      <StatusBanner tone="alert" className="sr-only">
+        {rekeyError
+          ? `On-chain key rotated, but local vault update failed (${rekeyError}). Save the 24-word recovery phrase before closing.`
+          : rawHexRotated
+            ? "Local browser vault is now invalidated. Remove this wallet and import the replacement 24-word recovery phrase to sign again."
+            : null}
+      </StatusBanner>
+
       {/* Partial failure recovery state: on-chain rotation succeeded, local vault re-key failed */}
       {rekeyError ? (
         <div className="mt-4 space-y-4 sm:mt-5" data-testid="rekey-partial-failure-panel">
-          <div
-            role="alert"
-            className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/40 bg-danger-container p-3.5 text-xs text-on-danger-container"
-          >
+          <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/40 bg-danger-container p-3.5 text-xs text-on-danger-container">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="font-semibold">On-chain key rotated, but local vault update failed</p>
@@ -351,10 +357,7 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
         </div>
       ) : rawHexRotated ? (
         <div className="mt-4 space-y-4 sm:mt-5" data-testid="raw-hex-lockout-notice">
-          <div
-            role="alert"
-            className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3.5 text-xs text-ink"
-          >
+          <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3.5 text-xs text-ink">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="font-semibold text-caution">Local browser vault is now invalidated</p>
@@ -485,14 +488,12 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                 </ol>
               )}
 
-              {generateError && (
-                <div
-                  role="alert"
-                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
-                >
-                  {generateError}
-                </div>
-              )}
+              <StatusBanner
+                tone="alert"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
+              >
+                {generateError}
+              </StatusBanner>
 
               <div className="space-y-1">
                 <CompactCheckbox
@@ -511,15 +512,13 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                 >
                   I saved this replacement 24-word recovery phrase in a safe place.
                 </CompactCheckbox>
-                {guidedForm.errors.guidedAck && (
-                  <p
-                    id="rotate-guided-ack-error"
-                    role="alert"
-                    className="text-xs font-medium text-danger"
-                  >
-                    {guidedForm.errors.guidedAck}
-                  </p>
-                )}
+                <StatusBanner
+                  tone="alert"
+                  id="rotate-guided-ack-error"
+                  className="text-xs font-medium text-danger"
+                >
+                  {guidedForm.errors.guidedAck}
+                </StatusBanner>
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -604,11 +603,13 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                   I hold the recovery phrase for this replacement key and understand this browser
                   vault will be invalidated.
                 </CompactCheckbox>
-                {advancedForm.errors.rotateAck && (
-                  <p id="rotate-ack-error" role="alert" className="text-xs font-medium text-danger">
-                    {advancedForm.errors.rotateAck}
-                  </p>
-                )}
+                <StatusBanner
+                  tone="alert"
+                  id="rotate-ack-error"
+                  className="text-xs font-medium text-danger"
+                >
+                  {advancedForm.errors.rotateAck}
+                </StatusBanner>
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

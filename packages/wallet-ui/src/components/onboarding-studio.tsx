@@ -389,7 +389,7 @@ export function OnboardingStudio() {
             className="turq-progress block h-1.5 w-full"
           />
 
-          <article className="surface-sheet min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
+          <article className="surface-sheet min-w-0 overflow-clip p-5 @sm/wallet:p-7 @md/wallet:p-9">
             {effectiveStep === 1 && (
               <div className="space-y-6 @sm/wallet:space-y-7">
                 <header className="flex flex-col items-center space-y-2.5 text-center @sm/wallet:space-y-3">

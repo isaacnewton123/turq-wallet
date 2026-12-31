@@ -47,6 +47,7 @@ pre-commit:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
         - "scripts/verify-bundle-guardrails.mjs"
+        - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-security-docs-parity.mjs"
         - "scripts/*.test.mjs"
       run: pnpm scripts:test

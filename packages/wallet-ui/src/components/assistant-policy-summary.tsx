@@ -76,7 +76,7 @@ export function AssistantPolicySummary({
     <div data-testid={testId} className="space-y-2.5">
       {heading && <p className="px-1 text-xs font-medium text-muted">{heading}</p>}
 
-      <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
+      <div className="divide-y divide-hairline overflow-clip rounded-2xl border border-hairline bg-well">
         {readOptions.length > 0 && (
           <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">

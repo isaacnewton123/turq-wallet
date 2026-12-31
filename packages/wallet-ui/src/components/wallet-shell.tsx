@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, Bot, Compass, Home, QrCode, Send } from "lucide-react";
+import { AlertOctagon, Bot, Compass, Home, Send } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { usePlatformNavigation } from "../context/platform-adapter";
 import {
@@ -154,31 +154,6 @@ function NavPendingBadge({ variant }: { variant: "desktop" | "mobile" }) {
   );
 }
 
-function ShellReceiveButton() {
-  const { isCompact } = useWalletAuth();
-  const { openReceiveModal } = useWalletActions();
-
-  return (
-    <button
-      type="button"
-      data-testid="shell-receive-btn"
-      onClick={openReceiveModal}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-secondary-container font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90 ${
-        isCompact
-          ? "min-h-8 gap-1 px-2.5 py-1 text-caption"
-          : "min-h-10 gap-1.5 px-3.5 py-1.5 text-xs"
-      }`}
-    >
-      <QrCode
-        className={isCompact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"}
-        aria-hidden="true"
-      />
-      <span>Receive</span>
-      <span className="sr-only"> QR code</span>
-    </button>
-  );
-}
-
 function ShellStatusBanners() {
   const { Link } = usePlatformNavigation();
   const { accountInfo, pendingCount } = useWalletData();
@@ -301,7 +276,7 @@ export function WalletShell({
 
       <FullActionHidingContainer
         className={`flex flex-col bg-surface text-ink ${
-          surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-dvh"
+          surface === "popup" ? "h-[600px] overflow-clip" : "min-h-dvh"
         }`}
       >
         <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
@@ -341,7 +316,6 @@ export function WalletShell({
             )}
 
             <div className="flex min-w-0 items-center gap-1.5">
-              <ShellReceiveButton />
               {headerActions}
               <AccountMenu />
             </div>

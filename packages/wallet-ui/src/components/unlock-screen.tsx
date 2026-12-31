@@ -11,6 +11,7 @@ import { BrandLogo } from "./brand-logo";
 import { CompactCheckbox, CompactTextButton } from "./compact-target";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
@@ -117,7 +118,7 @@ export function UnlockScreen() {
         tabIndex={-1}
         className="@container/wallet flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8"
       >
-        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
+        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-clip p-5 @sm/wallet:p-7 @md/wallet:p-9">
           <header className="flex flex-col items-center space-y-2 text-center @sm/wallet:space-y-2.5">
             <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl">Welcome back</h1>
             <p className="text-xs text-muted @sm/wallet:text-sm">
@@ -262,11 +263,13 @@ export function UnlockScreen() {
                 I have my 24-word recovery phrase and understand my funds will be permanently lost
                 without it.
               </CompactCheckbox>
-              {resetAckError && (
-                <p id={resetAckErrorId} role="alert" className="text-xs font-medium text-danger">
-                  {resetAckError}
-                </p>
-              )}
+              <StatusBanner
+                tone="alert"
+                id={resetAckErrorId}
+                className="text-xs font-medium text-danger"
+              >
+                {resetAckError}
+              </StatusBanner>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

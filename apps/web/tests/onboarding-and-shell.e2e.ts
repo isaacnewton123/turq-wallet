@@ -17,7 +17,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
   }) => {
     await createWallet(app, screen, { fund: false });
 
-    await screen.getByRole("button", "Get free test XLM").tap();
+    await screen.getByRole("button", "Free XLM").tap();
 
     const faucetToast = screen
       .getByTestId("toast-success")
@@ -203,14 +203,15 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       });
   });
 
-  test("displays the smart account QR code and address in the receive modal directly from shell Receive action", async ({
+  test("displays the smart account QR code and address in the receive modal from the account menu", async ({
     app,
     browser,
     screen,
   }) => {
     const { cAddress } = await createWallet(app, screen);
 
-    await screen.getByTestId("shell-receive-btn").tap();
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-receive-qr").tap();
 
     await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
     const qrContainer = browser.locator('[data-testid="receive-qr-svg"]');
@@ -374,7 +375,9 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     // Verify activity history is sourced from the blockchain/server and survives a full vault wipe.
     await screen.getByRole("tab", /^Activity/).tap();
-    await expect(screen.getByTestId("activity-row").first()).toContainText(/Testnet faucet/i);
+    await expect(screen.getByTestId("activity-row").first()).toContainText(
+      /Added 100 free test XLM/i,
+    );
   });
 
   test("serves per-request nonce CSP, security headers, and popup-safe COOP across wallet routes", async ({

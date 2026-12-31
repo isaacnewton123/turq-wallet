@@ -310,8 +310,6 @@ html[data-turq-surface="popup"] {
   }
 
   dialog.turq-dialog[popover] {
-    inset: auto;
-    margin: 0;
     width: auto;
     height: auto;
   }

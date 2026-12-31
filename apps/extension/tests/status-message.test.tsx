@@ -20,13 +20,33 @@ import {
   type WalletTestSlices,
 } from "@turq/wallet-ui/testing/wallet-test-provider";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
+import { ActiveRouteView } from "@/components/wallet-app";
+import { ExtensionRouterProvider, useExtensionRouter } from "@/context/router-context";
 import type { PendingDappApproval } from "@/lib/extension-types";
 
 const mockGetPendingDappRequest = vi.fn<(reqId: string) => Promise<PendingDappApproval | null>>();
+let suspendAuditView: Promise<void> | null = null;
 
-vi.mock("@/lib/extension-bridge", () => ({
-  getPendingDappRequest: (reqId: string) => mockGetPendingDappRequest(reqId),
-  resolvePendingDappRequest: vi.fn(),
+vi.mock("@/lib/extension-bridge", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/extension-bridge")>();
+  return {
+    ...actual,
+    getPendingDappRequest: (reqId: string) => mockGetPendingDappRequest(reqId),
+    resolvePendingDappRequest: vi.fn(),
+  };
+});
+
+vi.mock("@turq/wallet-ui/views/portfolio-view", () => ({
+  PortfolioView: () => <div data-testid="mock-portfolio-view">Portfolio</div>,
+}));
+
+vi.mock("@turq/wallet-ui/views/audit-view", () => ({
+  AuditView: () => {
+    if (suspendAuditView) {
+      throw suspendAuditView;
+    }
+    return <div data-testid="mock-audit-view">Audit Ready</div>;
+  },
 }));
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
@@ -124,7 +144,12 @@ describe("StatusMessage", () => {
   beforeEach(() => {
     env = createFakeDomMount(
       { createRoot, act },
-      { windowOverrides: { location: { search: "" } } },
+      {
+        windowOverrides: {
+          location: { search: "", hash: "" },
+          history: { pushState: vi.fn(), replaceState: vi.fn() },
+        },
+      },
     );
   });
 
@@ -354,10 +379,13 @@ describe("StatusMessage", () => {
         el.getAttribute("aria-live") === "polite" &&
         el.getAttribute("aria-atomic") === "true",
     );
-    expect(statusNodes).toHaveLength(1);
+    expect(statusNodes.length).toBe(2);
     const liveNode = statusNodes[0]!;
+    const rejectedStatusNode = statusNodes[1]!;
     expect(liveNode.textContent).toBe("Checking transaction details on Stellar Testnet…");
     expect(liveNode.className).toBe("text-center text-xs text-muted");
+    expect(rejectedStatusNode.className).toBe("sr-only");
+    expect(rejectedStatusNode.textContent).toBe("");
 
     await act(async () => {
       resolveSim({
@@ -370,8 +398,7 @@ describe("StatusMessage", () => {
     });
 
     const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
-    expect(afterNodes).toHaveLength(1);
-    expect(afterNodes[0]).toBe(liveNode);
+    expect(afterNodes).toEqual([liveNode, rejectedStatusNode]);
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
   });
@@ -667,12 +694,82 @@ describe("StatusMessage", () => {
     });
 
     const afterNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
-    expect(afterNodes).toHaveLength(1);
     expect(afterNodes[0]).toBe(liveNode);
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
+    for (const node of afterNodes.slice(1)) {
+      expect(node.className).toBe("sr-only");
+      expect(node.textContent).toBe("");
+    }
     expect(
       env.container.findAll((el) => el.getAttribute("data-testid") === "dapp-confirm-approve-btn"),
+    ).toHaveLength(1);
+  });
+
+  it("hoists a persistent sr-only StatusMessage above Suspense in ActiveRouteView without duplicating visual fallback text", async () => {
+    let pushRoute!: (href: string) => void;
+    function RouterBridge() {
+      const { push } = useExtensionRouter();
+      pushRoute = push;
+      return null;
+    }
+
+    let resolveAudit!: () => void;
+    suspendAuditView = new Promise<void>((resolve) => {
+      resolveAudit = resolve;
+    });
+
+    await act(async () => {
+      env.root.render(
+        <ExtensionRouterProvider>
+          <RouterBridge />
+          <ActiveRouteView />
+        </ExtensionRouterProvider>,
+      );
+    });
+
+    const initialStatusNodes = env.container.findAll(
+      (el) =>
+        el.getAttribute("role") === "status" &&
+        el.getAttribute("aria-live") === "polite" &&
+        el.getAttribute("aria-atomic") === "true",
+    );
+    expect(initialStatusNodes).toHaveLength(1);
+    const hoistedNode = initialStatusNodes[0]!;
+    expect(hoistedNode.className).toBe("sr-only");
+    expect(hoistedNode.textContent).toBe("");
+
+    // Navigate to lazy /audit route while it suspends
+    await act(async () => {
+      pushRoute("/audit");
+      await Promise.resolve();
+    });
+
+    const loadingStatusNodes = env.container.findAll((el) => el.getAttribute("role") === "status");
+    expect(loadingStatusNodes).toEqual([hoistedNode]);
+    expect(hoistedNode.className).toBe("sr-only");
+    expect(hoistedNode.textContent).toBe("Loading…");
+
+    const visualFallbacks = env.container.findAll(
+      (el) => el.getAttribute("role") !== "status" && el.textContent === "Loading…",
+    );
+    expect(visualFallbacks).toHaveLength(1);
+    expect(visualFallbacks[0]!.getAttribute("aria-hidden")).toBe("true");
+
+    // Resolve suspended lazy route
+    await act(async () => {
+      suspendAuditView = null;
+      resolveAudit();
+      await Promise.resolve();
+    });
+
+    expect(env.container.findAll((el) => el.getAttribute("role") === "status")).toEqual([
+      hoistedNode,
+    ]);
+    expect(hoistedNode.className).toBe("sr-only");
+    expect(hoistedNode.textContent).toBe("");
+    expect(
+      env.container.findAll((el) => el.getAttribute("data-testid") === "mock-audit-view"),
     ).toHaveLength(1);
   });
 });

@@ -165,6 +165,15 @@ describe("TestnetBadge", () => {
       "utf8",
     );
     expect(receiveSrc).toContain("Test tokens only. Do not send real XLM or USDC to this address.");
+    expect(receiveSrc).toContain('text-[#070B0E]">Generating QR…');
+    expect(receiveSrc).not.toContain('text-muted">Generating QR…');
+
+    const accountMenuSrc = fs.readFileSync(
+      path.join(REPO_ROOT, "packages/wallet-ui/src/components/account-menu.tsx"),
+      "utf8",
+    );
+    expect(accountMenuSrc).toContain("<TestnetBadge");
+    expect(accountMenuSrc).toContain("Safety Check &amp; Upgrade");
 
     const onboardingSrc = fs.readFileSync(
       path.join(REPO_ROOT, "packages/wallet-ui/src/components/onboarding-studio.tsx"),

@@ -427,4 +427,111 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
       cleanupDom = null;
     }
   });
+
+  it("tethers to active targets via data-tour-anchor, flips fallback placement when target is in lower half, and uses plain language on step 4", async () => {
+    const attrs = new Map<string, string>();
+    const makeAnchorTarget = (top: number, height: number) => ({
+      getBoundingClientRect: vi.fn(() => ({
+        top,
+        left: 24,
+        width: 140,
+        height,
+        right: 164,
+        bottom: top + height,
+        x: 24,
+        y: top,
+        toJSON: () => ({}),
+      })),
+      setAttribute: vi.fn((k: string, v: string) => {
+        attrs.set(k, v);
+      }),
+      removeAttribute: vi.fn((k: string) => {
+        attrs.delete(k);
+      }),
+    });
+
+    const topTarget = makeAnchorTarget(120, 44);
+    const bottomTarget = makeAnchorTarget(540, 48);
+
+    const pendingRafs: FrameRequestCallback[] = [];
+    const dom = setupFakeDom({
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-tour="action-receive"]') return [topTarget];
+        if (selector === '[data-tour="action-faucet"]') return [topTarget];
+        if (selector === '[data-tour="action-send"]') return [topTarget];
+        if (selector === '[data-tour="nav-explore"]') return [bottomTarget];
+        return [];
+      },
+      windowOverrides: {
+        innerHeight: 600,
+        innerWidth: 360,
+        requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+          pendingRafs.push(cb);
+          return pendingRafs.length;
+        }),
+        cancelAnimationFrame: vi.fn(),
+      },
+    });
+    cleanupDom = dom.cleanup;
+
+    const flush = async () => {
+      await act(async () => {
+        while (pendingRafs.length > 0) {
+          pendingRafs.shift()?.(performance.now());
+        }
+      });
+    };
+
+    const root: Root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root.render(
+        React.createElement(
+          WalletTestProvider,
+          {
+            auth: { isCompact: true },
+            ui: { tourOpen: true },
+            actions: { closeTour: vi.fn() },
+          },
+          React.createElement(WalletTour),
+        ),
+      );
+    });
+    await flush();
+
+    const getCard = () =>
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "wallet-tour-card");
+
+    expect(topTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+    expect(getCard()?.className).toContain("turq-tour-popover-anchored");
+    expect(getCard()?.className).toContain("turq-tour-popover-fallback-bottom");
+
+    // Advance to step 4 (nav-explore in bottom half of viewport)
+    for (let i = 0; i < 3; i++) {
+      const nextBtn = findElement(
+        dom.container,
+        (el) => el.tagName === "BUTTON" && el.textContent.includes("Next"),
+      );
+      await act(async () => {
+        nextBtn?.click();
+      });
+      await flush();
+    }
+
+    expect(bottomTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+    expect(getCard()?.className).toContain("turq-tour-popover-fallback-top");
+
+    const desc = findElement(
+      dom.container,
+      (el) => el.getAttribute("id") === "wallet-tour-description",
+    );
+    expect(desc?.textContent).toContain("verified Stellar apps");
+    expect(desc?.textContent).toContain("saved notes");
+    expect(desc?.textContent).not.toMatch(/dApps/i);
+    expect(desc?.textContent).not.toMatch(/on-chain/i);
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(bottomTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+  });
 });

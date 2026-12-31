@@ -229,7 +229,7 @@ describe("FullReviewScaffold sticky chrome markup", () => {
       </PlatformAdapterProvider>,
     );
 
-    expect(popupHtml).toContain("h-[600px] overflow-hidden");
+    expect(popupHtml).toContain("h-[600px] overflow-clip");
     expect(popupHtml).toContain("turq-scroll");
   });
 });
