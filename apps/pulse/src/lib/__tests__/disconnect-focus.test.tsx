@@ -9,13 +9,18 @@ import {
 } from "@turq/wallet-ui/testing/dom-shim";
 import { DEFAULT_PULSE_CONTRACT_ID } from "../constants";
 
+const mockBuildSimulatedCallXdr = vi.fn(async () => "UNSIGNED_XDR");
+
 vi.mock("../pulse-chain", () => ({
   fetchAllBalances: vi.fn(async () => ({
-    walletXlmStroops: 0n,
+    walletXlmStroops: 50_000_000n,
     walletUsdcStroops: 0n,
     vaultXlmStroops: 0n,
     vaultUsdcStroops: 0n,
   })),
+  buildVaultArgs: () => [],
+  buildSimulatedCallXdr: () => mockBuildSimulatedCallXdr(),
+  submitSponsoredTx: vi.fn(),
 }));
 
 import App from "../../App";
@@ -289,9 +294,28 @@ describe("TurqPulse disconnect focus transition", () => {
     expect(submitBtn).not.toBeNull();
     expect(form).not.toBeNull();
 
-    // Trigger an action error by submitting an empty amount.
+    // Trigger an action error by submitting a valid amount when simulation fails.
+    const reactPropsKey = Object.keys(amountInput!).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const triggerAmountChange = (value: string) => {
+      const onChange = (
+        amountInput as unknown as Record<
+          string,
+          { onChange?: (e: { target: { value: string } }) => void }
+        >
+      )[reactPropsKey!]?.onChange;
+      amountInput!.value = value;
+      onChange?.({ target: { value } });
+    };
+
+    mockBuildSimulatedCallXdr.mockRejectedValueOnce(new Error("Simulation rejected"));
+    await act(async () => {
+      triggerAmountChange("1");
+    });
     await act(async () => {
       form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
     });
 
     const errorBanner = findElement(
@@ -323,9 +347,12 @@ describe("TurqPulse disconnect focus transition", () => {
     expect(doc.activeElement).toBe(amountInput);
     expect(doc.activeElement).not.toBe(doc.body);
 
-    // Re-trigger action error, then clear it by typing in #pulse-vault-amount -> focus stays on input.
+    // Re-trigger action error, then clear it by typing in #pulse-vault-amount -> focus stays on other control.
+    mockBuildSimulatedCallXdr.mockRejectedValueOnce(new Error("Simulation rejected"));
     await act(async () => {
       form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
     });
     expect(
       findElement(
@@ -342,18 +369,8 @@ describe("TurqPulse disconnect focus transition", () => {
     otherBtn?.focus();
 
     // Simulate input onChange while focus is on another control -> unarmed clear must not steal focus.
-    const reactPropsKey = Object.keys(amountInput!).find((key) => key.startsWith("__reactProps$"));
-    expect(reactPropsKey).toBeTruthy();
-    const onChange = (
-      amountInput as unknown as Record<
-        string,
-        { onChange?: (e: { target: { value: string } }) => void }
-      >
-    )[reactPropsKey!]?.onChange;
-
     await act(async () => {
-      amountInput!.value = "10";
-      onChange?.({ target: { value: "10" } });
+      triggerAmountChange("10");
     });
 
     expect(

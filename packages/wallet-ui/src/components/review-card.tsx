@@ -47,7 +47,7 @@ export function ReviewCard({
   return (
     <article
       className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card ${
-        compact ? "p-4" : "p-5 sm:p-7"
+        compact ? "p-4" : "p-5 @sm/wallet:p-7"
       }`}
     >
       {onClose && (
@@ -56,7 +56,7 @@ export function ReviewCard({
           onClick={onClose}
           disabled={closeDisabled}
           aria-label={closeLabel}
-          className="absolute right-3.5 top-3.5 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40 sm:right-4 sm:top-4"
+          className="absolute right-3.5 top-3.5 rounded-full p-2 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-40 @sm/wallet:right-4 @sm/wallet:top-4"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -66,18 +66,18 @@ export function ReviewCard({
         <header className="flex flex-col items-center text-center">
           <BrandLogo size={compact ? 28 : 32} showWordmark={false} />
           {title && (
-            <HeadingTag className="mt-2.5 sm:mt-3 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:text-[1.375rem]">
+            <HeadingTag className="mt-2.5 @sm/wallet:mt-3 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:text-[1.375rem]">
               {title}
             </HeadingTag>
           )}
           {subtitle && (
-            <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
+            <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere @sm/wallet:mt-1.5">
               {subtitle}
             </p>
           )}
 
           {accountAddress && (
-            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption sm:mt-3.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
+            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption @sm/wallet:mt-3.5 @sm/wallet:px-3.5 @sm/wallet:py-1.5 @sm/wallet:text-xs">
               <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
               <span className="font-medium text-ink">{accountLabel}</span>
               <span className="font-mono text-muted" translate="no">
@@ -89,15 +89,17 @@ export function ReviewCard({
       )}
 
       <div
-        className={`${shouldRenderHeader ? (compact ? "mt-3" : "mt-4 sm:mt-5") : ""} min-w-0 ${
-          compact ? "space-y-3" : "space-y-3.5 sm:space-y-4"
+        className={`${shouldRenderHeader ? (compact ? "mt-3" : "mt-4 @sm/wallet:mt-5") : ""} min-w-0 ${
+          compact ? "space-y-3" : "space-y-3.5 @sm/wallet:space-y-4"
         }`}
       >
         {children}
       </div>
 
       {footer && (
-        <footer className="mt-5 border-t border-hairline pt-4 sm:mt-6 sm:pt-5">{footer}</footer>
+        <footer className="mt-5 border-t border-hairline pt-4 @sm/wallet:mt-6 @sm/wallet:pt-5">
+          {footer}
+        </footer>
       )}
     </article>
   );
@@ -119,7 +121,7 @@ export function ReviewSummaryWell({
   return (
     <div
       className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well text-xs ${
-        compact ? "px-3 py-0.5" : "px-3.5 py-1 sm:px-4"
+        compact ? "px-3 py-0.5" : "px-3.5 py-1 @sm/wallet:px-4"
       } ${className}`}
     >
       {header}
@@ -149,7 +151,7 @@ export function ReviewRow({
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-2 ${
-        compact ? "py-1.5" : "py-2.5 sm:py-3"
+        compact ? "py-1.5" : "py-2.5 @sm/wallet:py-3"
       }`}
     >
       <dt className="shrink-0 text-muted">{label}</dt>
@@ -181,7 +183,7 @@ export function ReviewWarningBox({
     <div
       data-testid={testId}
       className={`flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well text-xs ${
-        compact ? "p-2.5" : "p-3 sm:p-3.5"
+        compact ? "p-2.5" : "p-3 @sm/wallet:p-3.5"
       }`}
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
@@ -215,7 +217,7 @@ export function ReviewErrorBox({
       className={
         hasVisibleContent
           ? `flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container text-xs text-on-danger-container ${
-              compact ? "p-2.5" : "p-3 sm:p-3.5"
+              compact ? "p-2.5" : "p-3 @sm/wallet:p-3.5"
             }`
           : "sr-only"
       }
@@ -257,14 +259,14 @@ export function ReviewTwoButtonFooter({
   confirmTestId?: string;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+    <div className="grid grid-cols-2 gap-2.5 @sm/wallet:gap-3">
       <button
         type="button"
         data-testid={cancelTestId}
         onClick={onCancel}
         disabled={cancelDisabled}
         className={fluidButtonClassName(
-          "lg-to-xl",
+          "lg-to-xl-wallet",
           "rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40",
         )}
       >
@@ -277,7 +279,7 @@ export function ReviewTwoButtonFooter({
         onClick={confirmForm ? undefined : onConfirm}
         disabled={confirmDisabled}
         className={fluidButtonClassName(
-          "lg-to-xl",
+          "lg-to-xl-wallet",
           `gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
             confirmDanger
               ? "bg-danger-container text-on-danger-container"
@@ -285,7 +287,10 @@ export function ReviewTwoButtonFooter({
           }`,
         )}
       >
-        <ShieldCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+        <ShieldCheck
+          className="h-3.5 w-3.5 shrink-0 @sm/wallet:h-4 @sm/wallet:w-4"
+          aria-hidden="true"
+        />
         <span className="truncate">{confirmLabel}</span>
       </button>
     </div>
