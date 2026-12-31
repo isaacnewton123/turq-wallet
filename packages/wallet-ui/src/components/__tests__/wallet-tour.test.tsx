@@ -2,7 +2,9 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WalletTour } from "../wallet-tour";
+import { PlatformAdapterProvider } from "../../context/platform-adapter";
 import { findElement, setupFakeDom } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
 interface RegisteredListener {
@@ -525,7 +527,9 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
       (el) => el.getAttribute("id") === "wallet-tour-description",
     );
     expect(desc?.textContent).toContain("verified Stellar apps");
-    expect(desc?.textContent).toContain("saved notes");
+    expect(desc?.textContent).toContain("TurqPulse");
+    expect(desc?.textContent).toContain("deposit and withdraw test XLM or USDC");
+    expect(desc?.textContent).not.toContain("saved notes");
     expect(desc?.textContent).not.toMatch(/dApps/i);
     expect(desc?.textContent).not.toMatch(/on-chain/i);
 
@@ -533,5 +537,233 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
       root.unmount();
     });
     expect(bottomTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+  });
+
+  it("re-measures and anchors the spotlight when pathname changes via PlatformAdapterProvider", async () => {
+    let homeMounted = false;
+    const receiveTarget = {
+      getBoundingClientRect: vi.fn(() => ({
+        top: 140,
+        left: 32,
+        width: 160,
+        height: 48,
+        right: 192,
+        bottom: 188,
+        x: 32,
+        y: 140,
+        toJSON: () => ({}),
+      })),
+      setAttribute: vi.fn(),
+      removeAttribute: vi.fn(),
+    };
+
+    const pendingRafs: FrameRequestCallback[] = [];
+    const dom = setupFakeDom({
+      querySelectorAll: (selector: string) =>
+        homeMounted && selector === '[data-tour="action-receive"]' ? [receiveTarget] : [],
+      windowOverrides: {
+        innerHeight: 800,
+        innerWidth: 1200,
+        requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+          pendingRafs.push(cb);
+          return pendingRafs.length;
+        }),
+        cancelAnimationFrame: vi.fn(),
+      },
+    });
+    cleanupDom = dom.cleanup;
+
+    const flush = async () => {
+      await act(async () => {
+        while (pendingRafs.length > 0) {
+          pendingRafs.shift()?.(performance.now());
+        }
+      });
+    };
+
+    const renderWithPathname = (pathname: string) =>
+      React.createElement(
+        PlatformAdapterProvider,
+        {
+          adapter: createMockPlatformAdapter({ navigation: { pathname } }),
+        },
+        React.createElement(
+          WalletTestProvider,
+          {
+            auth: { isCompact: false },
+            ui: { tourOpen: true },
+            actions: { closeTour: vi.fn() },
+          },
+          React.createElement(WalletTour),
+        ),
+      );
+
+    const root: Root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root.render(renderWithPathname("/explore"));
+    });
+    await flush();
+
+    const getSpotlight = () =>
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "wallet-tour-spotlight",
+      );
+
+    expect(getSpotlight()).toBeNull();
+    expect(receiveTarget.setAttribute).not.toHaveBeenCalled();
+
+    // Navigate to "/" where PortfolioView mounts [data-tour="action-receive"].
+    homeMounted = true;
+    await act(async () => {
+      root.render(renderWithPathname("/"));
+    });
+    await flush();
+
+    expect(getSpotlight()).not.toBeNull();
+    expect(getSpotlight()?.style.transform).toBe("translate3d(26px, 134px, 0)");
+    expect(receiveTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(receiveTarget.removeAttribute).toHaveBeenCalledWith("data-tour-anchor");
+  });
+
+  it("anchors via MutationObserver when the target mounts asynchronously and disconnects immediately afterward", async () => {
+    let targetMounted = false;
+    const receiveTarget = {
+      getBoundingClientRect: vi.fn(() => ({
+        top: 180,
+        left: 50,
+        width: 120,
+        height: 44,
+        right: 170,
+        bottom: 224,
+        x: 50,
+        y: 180,
+        toJSON: () => ({}),
+      })),
+      setAttribute: vi.fn(),
+      removeAttribute: vi.fn(),
+    };
+
+    const observerInstances: Array<{
+      callback: MutationCallback;
+      observe: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockMutationObserver {
+      callback: MutationCallback;
+      observe = vi.fn();
+      disconnect = vi.fn();
+      takeRecords = vi.fn(() => []);
+
+      constructor(callback: MutationCallback) {
+        this.callback = callback;
+        observerInstances.push(this);
+      }
+    }
+
+    const g = globalThis as Record<string, unknown>;
+    const hadMutationObserver = Object.prototype.hasOwnProperty.call(g, "MutationObserver");
+    const previousMutationObserver = g.MutationObserver;
+    g.MutationObserver = MockMutationObserver;
+
+    const pendingRafs: FrameRequestCallback[] = [];
+    const dom = setupFakeDom({
+      querySelectorAll: (selector: string) =>
+        targetMounted && selector === '[data-tour="action-receive"]' ? [receiveTarget] : [],
+      windowOverrides: {
+        innerHeight: 800,
+        innerWidth: 1200,
+        requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+          pendingRafs.push(cb);
+          return pendingRafs.length;
+        }),
+        cancelAnimationFrame: vi.fn(),
+      },
+    });
+    cleanupDom = () => {
+      dom.cleanup();
+      if (hadMutationObserver) {
+        g.MutationObserver = previousMutationObserver;
+      } else {
+        delete g.MutationObserver;
+      }
+    };
+
+    const flush = async () => {
+      await act(async () => {
+        while (pendingRafs.length > 0) {
+          pendingRafs.shift()?.(performance.now());
+        }
+      });
+    };
+
+    const root: Root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root.render(
+        React.createElement(
+          WalletTestProvider,
+          {
+            auth: { isCompact: false },
+            ui: { tourOpen: true },
+            actions: { closeTour: vi.fn() },
+          },
+          React.createElement(WalletTour),
+        ),
+      );
+    });
+    await flush();
+
+    const getSpotlight = () =>
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "wallet-tour-spotlight",
+      );
+
+    expect(getSpotlight()).toBeNull();
+    expect(observerInstances).toHaveLength(1);
+    const firstObserver = observerInstances[0]!;
+    expect(firstObserver.observe).toHaveBeenCalledWith(dom.doc.body, {
+      childList: true,
+      subtree: true,
+    });
+    expect(firstObserver.disconnect).not.toHaveBeenCalled();
+
+    // Simulate async mount of [data-tour="action-receive"] triggering DOM mutations.
+    targetMounted = true;
+    firstObserver.callback([], firstObserver as unknown as MutationObserver);
+    await flush();
+
+    expect(getSpotlight()).not.toBeNull();
+    expect(getSpotlight()?.style.transform).toBe("translate3d(44px, 174px, 0)");
+    expect(receiveTarget.setAttribute).toHaveBeenCalledWith("data-tour-anchor", "active");
+    expect(firstObserver.disconnect).toHaveBeenCalledTimes(1);
+
+    // Advance to step 2 whose target never mounts, then unmount to verify observer cleanup.
+    const nextBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Next"),
+    );
+    await act(async () => {
+      nextBtn?.click();
+    });
+    await flush();
+
+    expect(observerInstances).toHaveLength(2);
+    const secondObserver = observerInstances[1]!;
+    expect(secondObserver.observe).toHaveBeenCalledWith(dom.doc.body, {
+      childList: true,
+      subtree: true,
+    });
+    expect(secondObserver.disconnect).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(secondObserver.disconnect).toHaveBeenCalledTimes(1);
   });
 });
