@@ -1427,6 +1427,25 @@ async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
     let approvals = list_json["approvals"].as_array().expect("approvals array");
     assert_eq!(approvals.len(), 1);
     assert_eq!(approvals[0]["approval_id"], prop.approval_id);
+    assert!(
+        approvals[0].get("unsigned_xdr").is_none(),
+        "list endpoint must omit unsigned_xdr"
+    );
+    assert!(
+        approvals[0].get("args_json").is_none(),
+        "list endpoint must omit args_json"
+    );
+    assert!(
+        approvals[0]["risk_flags"].is_array(),
+        "list endpoint must preserve risk_flags"
+    );
+    assert_eq!(approvals[0]["c_address"], owner_c);
+    assert_eq!(approvals[0]["status"], "PENDING_APPROVAL");
+    assert_eq!(
+        approvals[0]["recipient"],
+        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    );
+    assert!(approvals[0]["updated_at"].as_str().is_some());
 
     let replay_list = apply_headers(
         harness
@@ -1456,6 +1475,10 @@ async fn approval_read_endpoints_require_owner_admin_proof_and_ownership() {
     let item_json: Value = owner_item.json().await.expect("item json");
     assert_eq!(item_json["approval_id"], prop.approval_id);
     assert!(item_json["unsigned_xdr"].as_str().is_some());
+    assert!(
+        item_json.get("args_json").is_some(),
+        "item endpoint must include args_json"
+    );
 
     let owner_stream = apply_headers(
         harness

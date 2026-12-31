@@ -16,7 +16,7 @@ import { usePlatformServices } from "./platform-adapter";
 import type {
   AccountInfoResponse,
   AnnounceNoticeOptions,
-  ApprovalRecord,
+  ApprovalSummary,
   DeployAccountResponse,
   HealthResponse,
   PublicWalletIdentity,
@@ -71,7 +71,7 @@ export interface WalletAuthContextValue {
 
 export interface WalletDataContextValue {
   accountInfo: AccountInfoResponse | null;
-  approvals: ApprovalRecord[];
+  approvals: ApprovalSummary[];
   pendingCount: number;
   activity: WalletActivityItem[];
 }
@@ -171,7 +171,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [endpoints, setEndpoints] = useState<RuntimeEndpointConfig | null>(null);
   const [accountInfo, setAccountInfo] = useState<AccountInfoResponse | null>(null);
-  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [activity, setActivity] = useState<WalletActivityItem[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modalTarget, setModalTarget] = useState<ApprovalModalTarget | null>(null);
@@ -995,6 +995,10 @@ export function useWalletActions(): WalletActionsContextValue {
   throw new Error("useWalletActions must be used inside <WalletProvider>");
 }
 
+/**
+ * @deprecated Subscribe to minimal domain slices via `useWalletAuth`, `useWalletData`,
+ * `useWalletUi`, or `useWalletActions` instead to avoid unnecessary re-renders.
+ */
 export function useWallet(): WalletContextValue {
   const ctx = useContext(WalletContext);
   if (!ctx) {

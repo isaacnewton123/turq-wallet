@@ -12,8 +12,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
 import type { ActivitySource, ApprovalStatus, BalanceEntry } from "../../types";
 import { TokenDetailSheet } from "../token-detail-sheet";
@@ -48,31 +48,38 @@ function statusTextStyle(status: ApprovalStatus): string {
   }
 }
 
-function formatActivityDate(iso: string): string {
+let cachedActivityDateFormatter: Intl.DateTimeFormat | null = null;
+
+function getActivityDateFormatter(): Intl.DateTimeFormat {
+  if (!cachedActivityDateFormatter) {
+    cachedActivityDateFormatter = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  return cachedActivityDateFormatter;
+}
+
+export function formatActivityDate(iso: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(ts));
+  return getActivityDateFormatter().format(new Date(ts));
 }
 
 export function PortfolioView() {
-  const { navigation, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
+  const { isCompact, identity, factoryContractId } = useWalletAuth();
+  const { accountInfo, activity } = useWalletData();
   const {
-    isCompact,
-    identity,
-    factoryContractId,
-    accountInfo,
-    activity,
     fundFromFaucet,
     deployCurrentAccount,
     refreshWalletState,
     openReceiveModal,
     announceNotice,
-  } = useWallet();
+  } = useWalletActions();
 
   const Link = navigation.Link;
 

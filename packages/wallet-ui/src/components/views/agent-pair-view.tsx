@@ -2,8 +2,8 @@
 
 import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { PairingSessionPublic, TokenScope } from "../../types";
 import {
   FieldsetGroup,
@@ -39,13 +39,15 @@ const EXPIRATION_OPTIONS = [
 ] as const;
 
 export function AgentPairView() {
-  const { navigation, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
   const pairingId =
     navigation.params?.pairingId?.trim() || navigation.searchParams.get("id")?.trim() || "";
   const urlCode = navigation.searchParams.get("code")?.trim() ?? "";
 
   const Link = navigation.Link;
-  const { status, identity, refreshWalletState, announceNotice } = useWallet();
+  const { status, identity } = useWalletAuth();
+  const { refreshWalletState, announceNotice } = useWalletActions();
 
   const [session, setSession] = useState<PairingSessionPublic | null>(null);
   const [loading, setLoading] = useState(true);

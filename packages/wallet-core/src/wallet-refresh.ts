@@ -1,4 +1,4 @@
-import type { AccountInfoResponse, ApprovalRecord, WalletActivityItem } from "./types";
+import type { AccountInfoResponse, ApprovalSummary, WalletActivityItem } from "./types";
 
 export const SSE_REFRESH_DEBOUNCE_MS = 200;
 
@@ -8,14 +8,14 @@ export interface WalletDataRefresherDeps {
     cAddress: string,
     status?: string,
     signal?: AbortSignal,
-  ) => Promise<ApprovalRecord[]>;
+  ) => Promise<ApprovalSummary[]>;
   listAccountActivity: (
     cAddress: string,
     limit?: number,
     signal?: AbortSignal,
   ) => Promise<WalletActivityItem[]>;
   onAccount: (account: AccountInfoResponse) => void;
-  onApprovals: (approvals: ApprovalRecord[]) => void;
+  onApprovals: (approvals: ApprovalSummary[]) => void;
   onActivity: (activity: WalletActivityItem[]) => void;
 }
 

@@ -695,6 +695,21 @@ fn decode_contract_event(
     })
 }
 
+fn resolve_stellar_expert_activity(
+    from_body: Option<ParsedTxActivity>,
+    decode_meta: impl FnOnce() -> Option<ParsedTxActivity>,
+) -> Option<ParsedTxActivity> {
+    match from_body {
+        Some(body) if !body.summary.starts_with("Called ") => Some(body),
+        Some(body) => match decode_meta() {
+            // Prefer semantic event summaries over generic fallback invoke summaries.
+            Some(meta) if !meta.summary.starts_with("Called ") => Some(meta),
+            _ => Some(body),
+        },
+        None => decode_meta(),
+    }
+}
+
 async fn fetch_stellar_expert_items(
     client: &reqwest::Client,
     base_url: Option<&str>,
@@ -748,30 +763,21 @@ async fn fetch_stellar_expert_items(
                 extract_invoke_from_envelope(&env, c_address, relayer_g, factory_id, pulse_id)
             });
 
-        let from_meta = rec
-            .meta
-            .as_deref()
-            .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
-            .and_then(|meta| {
-                let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
-                    .into_iter()
-                    .filter_map(|ev| decode_contract_event(ev, rec.ledger, &created_at, &rec.hash))
-                    .collect();
-                pick_best_event_summary(&decoded, c_address, relayer_g, factory_id, pulse_id)
-            });
-
-        let parsed = match (from_body, from_meta) {
-            (Some(body), Some(meta)) => {
-                // Prefer semantic event summaries over generic fallback invoke summaries.
-                if body.summary.starts_with("Called ") && !meta.summary.starts_with("Called ") {
-                    meta
-                } else {
-                    body
-                }
-            }
-            (Some(body), None) => body,
-            (None, Some(meta)) => meta,
-            (None, None) => continue,
+        let Some(parsed) = resolve_stellar_expert_activity(from_body, || {
+            rec.meta
+                .as_deref()
+                .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
+                .and_then(|meta| {
+                    let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
+                        .into_iter()
+                        .filter_map(|ev| {
+                            decode_contract_event(ev, rec.ledger, &created_at, &rec.hash)
+                        })
+                        .collect();
+                    pick_best_event_summary(&decoded, c_address, relayer_g, factory_id, pulse_id)
+                })
+        }) else {
+            continue;
         };
 
         out.push(parsed_to_item(
@@ -1689,6 +1695,322 @@ mod tests {
         assert_eq!(
             short_addr(&long),
             format!("{}...{}", &long[..5], &long[long.len() - 4..])
+        );
+    }
+
+    fn sample_parsed_activity(summary: &str) -> ParsedTxActivity {
+        ParsedTxActivity {
+            kind: WalletActivityKind::ContractCall,
+            direction: ActivityDirection::Out,
+            source: ActivitySource::OnChain,
+            summary: summary.to_owned(),
+            amount_stroops: StroopAmount(0),
+            asset_sac: None,
+            symbol: None,
+            contract_id: None,
+            method: None,
+            counterparty: None,
+        }
+    }
+
+    #[test]
+    fn resolve_stellar_expert_activity_skips_meta_decode_for_semantic_body() {
+        let body = sample_parsed_activity("Sent 2 XLM to CAAAA...AAAA");
+        let mut meta_decode_calls = 0usize;
+
+        let resolved = resolve_stellar_expert_activity(Some(body.clone()), || {
+            meta_decode_calls += 1;
+            Some(sample_parsed_activity("Should never be decoded"))
+        })
+        .expect("semantic body should resolve");
+
+        assert_eq!(meta_decode_calls, 0);
+        assert_parsed_eq(&resolved, &body);
+    }
+
+    #[test]
+    fn resolve_stellar_expert_activity_decodes_meta_for_generic_body_and_preserves_precedence() {
+        let generic_body = sample_parsed_activity("Called swap on CAAAA...AAAA");
+        let semantic_meta = sample_parsed_activity("Received 5 USDC from CBBBB...BBBB");
+        let generic_meta = sample_parsed_activity("Called fallback on CBBBB...BBBB");
+
+        // Generic body + semantic meta -> decodes meta once and prefers semantic meta.
+        let mut calls = 0usize;
+        let resolved = resolve_stellar_expert_activity(Some(generic_body.clone()), || {
+            calls += 1;
+            Some(semantic_meta.clone())
+        })
+        .expect("should resolve to semantic meta");
+        assert_eq!(calls, 1);
+        assert_parsed_eq(&resolved, &semantic_meta);
+
+        // Generic body + generic meta -> decodes meta once and keeps body.
+        calls = 0;
+        let resolved = resolve_stellar_expert_activity(Some(generic_body.clone()), || {
+            calls += 1;
+            Some(generic_meta)
+        })
+        .expect("should fall back to generic body");
+        assert_eq!(calls, 1);
+        assert_parsed_eq(&resolved, &generic_body);
+
+        // Generic body + None meta (missing or malformed) -> decodes meta once and keeps body.
+        calls = 0;
+        let resolved = resolve_stellar_expert_activity(Some(generic_body.clone()), || {
+            calls += 1;
+            None
+        })
+        .expect("should fall back to generic body when meta is None");
+        assert_eq!(calls, 1);
+        assert_parsed_eq(&resolved, &generic_body);
+    }
+
+    #[test]
+    fn resolve_stellar_expert_activity_decodes_meta_when_body_is_none() {
+        let semantic_meta = sample_parsed_activity("Deposited 1 XLM to TurqPulse");
+        let generic_meta = sample_parsed_activity("Called ping on CBBBB...BBBB");
+
+        // None body + semantic meta -> decodes meta once and returns meta.
+        let mut calls = 0usize;
+        let resolved = resolve_stellar_expert_activity(None, || {
+            calls += 1;
+            Some(semantic_meta.clone())
+        })
+        .expect("should resolve from meta");
+        assert_eq!(calls, 1);
+        assert_parsed_eq(&resolved, &semantic_meta);
+
+        // None body + generic meta -> decodes meta once and returns meta.
+        calls = 0;
+        let resolved = resolve_stellar_expert_activity(None, || {
+            calls += 1;
+            Some(generic_meta.clone())
+        })
+        .expect("should resolve generic meta when body is None");
+        assert_eq!(calls, 1);
+        assert_parsed_eq(&resolved, &generic_meta);
+
+        // None body + None meta -> decodes meta once and returns None (record skipped).
+        calls = 0;
+        let resolved = resolve_stellar_expert_activity(None, || {
+            calls += 1;
+            None
+        });
+        assert_eq!(calls, 1);
+        assert!(resolved.is_none());
+    }
+
+    #[test]
+    fn benchmark_lazy_vs_eager_meta_decode_over_100_records() {
+        use std::time::Instant;
+        use stellar_xdr::{
+            ContractEventV0, ContractId, ExtensionPoint, Hash, InvokeContractArgs,
+            InvokeHostFunctionOp, LedgerEntryChanges, Memo, MuxedAccount, Operation,
+            OperationMetaV2, Preconditions, ScString, SequenceNumber, Transaction, TransactionExt,
+            TransactionMetaV4, TransactionV1Envelope, Uint256,
+        };
+
+        let wallet = test_contract_addr(1);
+        let relayer = test_account_addr(2);
+        let sender = test_account_addr(3);
+        let sender_pk = stellar_strkey::ed25519::PublicKey::from_string(&sender).unwrap();
+        let sac_cid = stellar_strkey::Contract::from_string(NATIVE_XLM_SAC_TESTNET).unwrap();
+
+        let make_record = |idx: u32| -> StellarExpertTxRecord {
+            let amount = 10_000_000i128 + i128::from(idx) * 1_000_000;
+            let tx = Transaction {
+                source_account: MuxedAccount::Ed25519(Uint256(sender_pk.0)),
+                fee: 100,
+                seq_num: SequenceNumber(i64::from(idx) + 1),
+                cond: Preconditions::None,
+                memo: Memo::None,
+                operations: vec![Operation {
+                    source_account: None,
+                    body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                        host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                            contract_address: strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).unwrap(),
+                            function_name: "transfer".try_into().unwrap(),
+                            args: vec![
+                                addr_scval(&sender),
+                                addr_scval(&wallet),
+                                i128_scval(amount),
+                            ]
+                            .try_into()
+                            .unwrap(),
+                        }),
+                        auth: Default::default(),
+                    }),
+                }]
+                .try_into()
+                .unwrap(),
+                ext: TransactionExt::V0,
+            };
+            let body_b64 = TransactionEnvelope::Tx(TransactionV1Envelope {
+                tx,
+                signatures: Default::default(),
+            })
+            .to_xdr_base64(Limits::none())
+            .unwrap();
+
+            let ev = ContractEvent {
+                ext: ExtensionPoint::V0,
+                contract_id: Some(ContractId(Hash(sac_cid.0))),
+                type_: ContractEventType::Contract,
+                body: ContractEventBody::V0(ContractEventV0 {
+                    topics: vec![
+                        sym_scval("transfer"),
+                        addr_scval(&sender),
+                        addr_scval(&wallet),
+                        ScVal::String(ScString("native".try_into().unwrap())),
+                    ]
+                    .try_into()
+                    .unwrap(),
+                    data: i128_scval(amount),
+                }),
+            };
+            let meta_b64 = TransactionMeta::V4(TransactionMetaV4 {
+                ext: ExtensionPoint::V0,
+                tx_changes_before: LedgerEntryChanges::default(),
+                operations: vec![OperationMetaV2 {
+                    ext: ExtensionPoint::V0,
+                    changes: LedgerEntryChanges::default(),
+                    events: vec![ev.clone(), ev.clone(), ev].try_into().unwrap(),
+                }]
+                .try_into()
+                .unwrap(),
+                tx_changes_after: LedgerEntryChanges::default(),
+                soroban_meta: None,
+                events: Default::default(),
+                diagnostic_events: Default::default(),
+            })
+            .to_xdr_base64(Limits::none())
+            .unwrap();
+
+            StellarExpertTxRecord {
+                hash: format!("{idx:064x}"),
+                ledger: 6_490_000 + idx,
+                ts: 1_798_500_000 + i64::from(idx),
+                body: Some(body_b64),
+                meta: Some(meta_b64),
+                result: None,
+            }
+        };
+
+        let records: Vec<StellarExpertTxRecord> = (0..100).map(make_record).collect();
+        let created_at = "2026-12-30T00:00:00+00:00";
+
+        let parse_eager = || -> Vec<ParsedTxActivity> {
+            records
+                .iter()
+                .filter_map(|rec| {
+                    let from_body = rec
+                        .body
+                        .as_deref()
+                        .and_then(|b64| {
+                            TransactionEnvelope::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok()
+                        })
+                        .and_then(|env| {
+                            extract_invoke_from_envelope(&env, &wallet, &relayer, None, None)
+                        });
+                    let from_meta = rec
+                        .meta
+                        .as_deref()
+                        .and_then(|b64| {
+                            TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok()
+                        })
+                        .and_then(|meta| {
+                            let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
+                                .into_iter()
+                                .filter_map(|ev| {
+                                    decode_contract_event(ev, rec.ledger, created_at, &rec.hash)
+                                })
+                                .collect();
+                            pick_best_event_summary(&decoded, &wallet, &relayer, None, None)
+                        });
+                    match (from_body, from_meta) {
+                        (Some(body), Some(meta)) => {
+                            if body.summary.starts_with("Called ")
+                                && !meta.summary.starts_with("Called ")
+                            {
+                                Some(meta)
+                            } else {
+                                Some(body)
+                            }
+                        }
+                        (Some(body), None) => Some(body),
+                        (None, Some(meta)) => Some(meta),
+                        (None, None) => None,
+                    }
+                })
+                .collect()
+        };
+
+        let parse_lazy = || -> Vec<ParsedTxActivity> {
+            records
+                .iter()
+                .filter_map(|rec| {
+                    let from_body = rec
+                        .body
+                        .as_deref()
+                        .and_then(|b64| {
+                            TransactionEnvelope::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok()
+                        })
+                        .and_then(|env| {
+                            extract_invoke_from_envelope(&env, &wallet, &relayer, None, None)
+                        });
+                    resolve_stellar_expert_activity(from_body, || {
+                        rec.meta
+                            .as_deref()
+                            .and_then(|b64| {
+                                TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok()
+                            })
+                            .and_then(|meta| {
+                                let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
+                                    .into_iter()
+                                    .filter_map(|ev| {
+                                        decode_contract_event(ev, rec.ledger, created_at, &rec.hash)
+                                    })
+                                    .collect();
+                                pick_best_event_summary(&decoded, &wallet, &relayer, None, None)
+                            })
+                    })
+                })
+                .collect()
+        };
+
+        let eager_out = parse_eager();
+        let lazy_out = parse_lazy();
+        assert_eq!(eager_out.len(), 100);
+        assert_eq!(lazy_out.len(), 100);
+        for (a, b) in eager_out.iter().zip(lazy_out.iter()) {
+            assert_parsed_eq(a, b);
+        }
+
+        let rounds = 5usize;
+        let mut eager_ms = Vec::with_capacity(rounds);
+        let mut lazy_ms = Vec::with_capacity(rounds);
+        for _ in 0..rounds {
+            let start = Instant::now();
+            let res = parse_eager();
+            assert_eq!(res.len(), 100);
+            eager_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+
+            let start = Instant::now();
+            let res = parse_lazy();
+            assert_eq!(res.len(), 100);
+            lazy_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        eager_ms.sort_by(|a, b| a.total_cmp(b));
+        lazy_ms.sort_by(|a, b| a.total_cmp(b));
+        let eager_median = eager_ms[rounds / 2];
+        let lazy_median = lazy_ms[rounds / 2];
+        eprintln!(
+            "stellar expert 100-record parse benchmark: eager_median={eager_median:.3} ms, lazy_median={lazy_median:.3} ms ({:.2}x faster)",
+            eager_median / lazy_median
+        );
+        assert!(
+            lazy_median < eager_median,
+            "expected lazy decode ({lazy_median:.3} ms) to be faster than eager decode ({eager_median:.3} ms)"
         );
     }
 }

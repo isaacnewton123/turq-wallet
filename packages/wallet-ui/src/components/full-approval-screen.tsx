@@ -5,8 +5,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import {
   type ApprovalModalTarget,
+  type WalletActionsContextValue,
   getApprovalDefaults,
-  useWallet,
+  useWalletActions,
+  useWalletAuth,
+  useWalletData,
+  useWalletUi,
 } from "../context/wallet-context";
 import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
@@ -52,7 +56,7 @@ export function FullReviewScaffold({
   children,
 }: FullReviewScaffoldProps) {
   const { services } = usePlatformServices();
-  const { surface, isCompact } = useWallet();
+  const { surface, isCompact } = useWalletAuth();
   const isPopup = surface === "popup";
   const footerRef = useRef<HTMLElement>(null);
 
@@ -168,14 +172,9 @@ interface RecordingSimulationState {
 }
 
 export function FullTxApprovalView() {
-  const {
-    identity,
-    relayerGAddress,
-    modalTarget,
-    closeApprovalModal,
-    completeUserApproval,
-    announceNotice,
-  } = useWallet();
+  const { identity, relayerGAddress } = useWalletAuth();
+  const { modalTarget } = useWalletUi();
+  const { closeApprovalModal, completeUserApproval, announceNotice } = useWalletActions();
 
   if (!modalTarget || modalTarget.mode !== "user" || !identity) return null;
 
@@ -206,12 +205,12 @@ function FullTxApprovalInner({
   target: Extract<ApprovalModalTarget, { mode: "user" }>;
   closeApprovalModal: () => void;
   completeUserApproval: (
-    res: Parameters<ReturnType<typeof useWallet>["completeUserApproval"]>[0],
+    res: Parameters<WalletActionsContextValue["completeUserApproval"]>[0],
   ) => Promise<void>;
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
   const { services } = usePlatformServices();
-  const { isCompact } = useWallet();
+  const { isCompact } = useWalletAuth();
   const [simLoading, setSimLoading] = useState(true);
   const [simError, setSimError] = useState<string | null>(null);
   const [simResult, setSimResult] = useState<RecordingSimulationState | null>(null);
@@ -403,15 +402,10 @@ function FullTxApprovalInner({
 }
 
 export function FullPauseApprovalView() {
-  const {
-    identity,
-    accountInfo,
-    relayerGAddress,
-    freezeModalOpen,
-    closeFreezeModal,
-    refreshWalletState,
-    announceNotice,
-  } = useWallet();
+  const { identity, relayerGAddress } = useWalletAuth();
+  const { accountInfo } = useWalletData();
+  const { freezeModalOpen } = useWalletUi();
+  const { closeFreezeModal, refreshWalletState, announceNotice } = useWalletActions();
 
   if (!freezeModalOpen || !identity) return null;
 
