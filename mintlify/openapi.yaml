@@ -549,6 +549,10 @@ components:
                 type: string
               tagline:
                 type: string
+              technical_details:
+                type: string
+                nullable: true
+                description: Optional protocol and contract details for developers and MCP agents.
               network:
                 type: string
               contract_id:
