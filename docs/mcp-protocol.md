@@ -128,11 +128,11 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   }
   ```
 - **Server Pre-Flight:**
-  1. Verifies token active/unexpired, `is_frozen == false`, scope `propose:transfer`.
-  2. Verifies `amount_stroops > 0`, `amount_stroops <= per_tx_limit_stroops`, and `daily_spent_or_pending + amount_stroops <= daily_limit_stroops`.
-  3. Checks `allowed_recipients` (if non-empty, rejects unlisted recipients with `RECIPIENT_NOT_ALLOWLISTED`).
-  4. Builds SEP-41 `transfer(from: c_address, to: recipient, amount)` transaction and runs Recording Mode simulation on Stellar Testnet RPC.
-  5. Evaluates **Risk Flags** and inserts `PENDING_APPROVAL` row.
+  1. Verifies token active/unexpired, `is_frozen == false`, scope `propose:transfer`, and blocks self-calls targeting the bound Smart Account (`asset_sac == token.c_address`, returning `CONTRACT_NOT_ALLOWLISTED`).
+  2. Checks `allowed_contracts` on `asset_sac` (if non-empty, rejects unlisted contracts with `CONTRACT_NOT_ALLOWLISTED`) and `allowed_recipients` (if non-empty, rejects unlisted recipients with `RECIPIENT_NOT_ALLOWLISTED`).
+  3. Verifies `amount_stroops > 0`, `amount_stroops <= per_tx_limit_stroops`, and `daily_spent_or_pending + amount_stroops <= daily_limit_stroops` (`POLICY_LIMIT_EXCEEDED`).
+  4. Builds SEP-41 `transfer(from: c_address, to: recipient, amount)` transaction, runs Recording Mode simulation on Stellar Testnet RPC, and enforces strict leaf-SAC validation via `validate_recorded_transfer_auth_entries`—requiring exactly one direct address `SorobanAuthorizationEntry` for `wallet_c_address`, zero `sub_invocations`, matching `asset_sac`, method `transfer`, and exact `(wallet, recipient, amount)` arguments (rejecting nested/unlisted/mismatched contracts with `CONTRACT_NOT_ALLOWLISTED` and extra or malformed entries with `INVALID_INPUT`).
+  5. Evaluates **Risk Flags** (including `UNVERIFIED_CONTRACT` when `asset_sac` is not in Turq's verified contract directory) and inserts a `PENDING_APPROVAL` row.
 - **Output:**
   ```json
   {
@@ -154,14 +154,14 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
   ```json
   {
     "contract_id": "C...",
-    "method": "attest",
+    "method": "deposit",
     "args": [
       { "type": "address", "value": "C..." },
-      { "type": "bytesN32", "value": "0x..." },
-      { "type": "string", "value": "Invoice verified" }
+      { "type": "address", "value": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC" },
+      { "type": "i128", "value": "10000000" }
     ],
-    "estimated_value_stroops": "0",
-    "reason": "Record post-quantum attestation on TurqPulse"
+    "estimated_value_stroops": "10000000",
+    "reason": "Deposit 1.0 XLM into TurqPulse savings vault"
   }
   ```
 - **Server Pre-Flight & Policy Enforcement:**
@@ -192,13 +192,13 @@ All monetary quantities use integer **stroops** (`1 XLM = 10,000,000 stroops`) s
 
 ### Deterministic Risk Flags
 
-| Flag                     | Trigger Condition                                                                                                |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `NEW_RECIPIENT`          | Destination address has never received a settled transfer from this `c_address`.                                 |
-| `UNVERIFIED_CONTRACT`    | Target `contract_id` is not in Turq's curated directory (`turq_list_dapps`).                                     |
-| `LARGE_AMOUNT`           | `amount_stroops >= 50%` of `per_tx_limit_stroops`.                                                               |
-| `HIGH_DAILY_UTILIZATION` | Rolling 24h usage (including this proposal) exceeds `80%` of `daily_limit_stroops`.                              |
-| `REGULATED_ASSET_FLAG`   | Target SAC wraps a classic asset whose issuer has `AUTH_REQUIRED`, `AUTH_REVOCABLE`, or `AUTH_CLAWBACK_ENABLED`. |
+| Flag                     | Trigger Condition                                                                                                        |
+| :----------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `NEW_RECIPIENT`          | Destination address has never received a settled transfer from this `c_address`.                                         |
+| `UNVERIFIED_CONTRACT`    | Target `asset_sac` (transfers) or `contract_id` (contract calls) is not in Turq's curated directory (`turq_list_dapps`). |
+| `LARGE_AMOUNT`           | `amount_stroops >= 50%` of `per_tx_limit_stroops`.                                                                       |
+| `HIGH_DAILY_UTILIZATION` | Rolling 24h usage (including this proposal) exceeds `80%` of `daily_limit_stroops`.                                      |
+| `REGULATED_ASSET_FLAG`   | Target SAC wraps a classic asset whose issuer has `AUTH_REQUIRED`, `AUTH_REVOCABLE`, or `AUTH_CLAWBACK_ENABLED`.         |
 
 ### Approval Queue State Machine
 
@@ -216,20 +216,20 @@ stateDiagram-v2
 
 ### Standard MCP Error Codes
 
-| Code                        | Meaning & Agent Recovery Action                                                                     |
-| :-------------------------- | :-------------------------------------------------------------------------------------------------- |
-| `UNAUTHORIZED`              | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration.             |
-| `TOKEN_REVOKED`             | User revoked this agent token. Stop immediately and inform the user.                                |
-| `TOKEN_EXPIRED`             | Token TTL elapsed. Request a fresh token from Turq Wallet.                                          |
-| `INSUFFICIENT_SCOPE`        | Token lacks the required scope (e.g., `propose:contract_call`).                                     |
-| `WALLET_FROZEN`             | Emergency Pause is active. All proposals are blocked until the owner unpauses.                      |
-| `POLICY_LIMIT_EXCEEDED`     | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs. |
-| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from configured `allowed_recipients` list.                                        |
-| `CONTRACT_NOT_ALLOWLISTED`  | Target contract missing from configured `allowed_contracts` list.                                   |
-| `SIMULATION_FAILED`         | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic).                       |
-| `ADMIN_PROOF_REPLAYED`      | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window.          |
-| `INVALID_INPUT`             | Malformed address, argument type, or request parameter.                                             |
-| `NOT_FOUND`                 | Unknown `approval_id` or unowned resource.                                                          |
+| Code                        | Meaning & Agent Recovery Action                                                                                                                                                       |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `UNAUTHORIZED`              | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration.                                                                                               |
+| `TOKEN_REVOKED`             | User revoked this agent token. Stop immediately and inform the user.                                                                                                                  |
+| `TOKEN_EXPIRED`             | Token TTL elapsed. Request a fresh token from Turq Wallet.                                                                                                                            |
+| `INSUFFICIENT_SCOPE`        | Token lacks the required scope (e.g., `propose:contract_call`).                                                                                                                       |
+| `WALLET_FROZEN`             | Emergency Pause is active. All proposals are blocked until the owner unpauses.                                                                                                        |
+| `POLICY_LIMIT_EXCEEDED`     | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs.                                                                                   |
+| `RECIPIENT_NOT_ALLOWLISTED` | Recipient missing from configured `allowed_recipients` list.                                                                                                                          |
+| `CONTRACT_NOT_ALLOWLISTED`  | Target `asset_sac`, `contract_id`, or nested contract is missing from `allowed_contracts`, mismatches the requested `asset_sac`, or targets the bound `wallet_c_address` (self-call). |
+| `SIMULATION_FAILED`         | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic).                                                                                                         |
+| `ADMIN_PROOF_REPLAYED`      | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window.                                                                                            |
+| `INVALID_INPUT`             | Malformed address, argument type, or request parameter.                                                                                                                               |
+| `NOT_FOUND`                 | Unknown `approval_id` or unowned resource.                                                                                                                                            |
 
 ---
 

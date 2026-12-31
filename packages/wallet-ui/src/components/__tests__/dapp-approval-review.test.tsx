@@ -2,12 +2,13 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Address, hash, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, hash, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
+  USDC_SAC_TESTNET,
 } from "@turq/wallet-core/stroops-format";
 import {
   DappApprovalReview,
@@ -23,8 +24,13 @@ import {
 } from "../../index";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
-function makePreimageB64(contractId: string, functionName: string): string {
+function makePreimageB64(
+  contractId: string,
+  functionName: string,
+  subInvocations: xdr.SorobanAuthorizedInvocation[] = [],
+): string {
   const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
     new xdr.HashIdPreimageSorobanAuthorization({
       networkId: hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE)),
@@ -38,11 +44,110 @@ function makePreimageB64(contractId: string, functionName: string): string {
             args: [],
           }),
         ),
-        subInvocations: [],
+        subInvocations,
       }),
     }),
   );
   return preimage.toXDR("base64");
+}
+
+function makePaddedAuthPreimageB64(): string {
+  const benignSubs = Array.from({ length: 255 }, () => {
+    return new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+          functionName: "transfer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+  });
+  const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(WALLET_C).toScAddress(),
+        functionName: "rotate_signer",
+        args: [],
+      }),
+    ),
+    subInvocations: [],
+  });
+  return makePreimageB64(NATIVE_XLM_SAC_TESTNET, "transfer", [...benignSubs, hiddenRotate]);
+}
+
+function makePaddedMultiEntryTxB64(): string {
+  const authEntries = Array.from({ length: 256 }, (_, idx) => {
+    return new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: Address.fromString(WALLET_C).toScAddress(),
+          nonce: BigInt(idx + 1),
+          signatureExpirationLedger: 7_000_000,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(USDC_SAC_TESTNET).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    });
+  });
+  authEntries.push(
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: Address.fromString(WALLET_C).toScAddress(),
+          nonce: 257n,
+          signatureExpirationLedger: 7_000_000,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(WALLET_C).toScAddress(),
+            functionName: "rotate_signer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    }),
+  );
+
+  const op = new xdr.Operation({
+    sourceAccount: null,
+    body: xdr.OperationBody.invokeHostFunction(
+      new xdr.InvokeHostFunctionOp({
+        hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+            functionName: "claim_reward",
+            args: [],
+          }),
+        ),
+        auth: authEntries,
+      }),
+    ),
+  });
+
+  const account = new Account(RELAYER_G, "0");
+  return new TransactionBuilder(account, {
+    fee: "100",
+    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+  })
+    .addOperation(op)
+    .setTimeout(0)
+    .build()
+    .toXDR();
 }
 
 describe("createDefaultPlatformServices", () => {
@@ -167,6 +272,37 @@ describe("executeDappApproval", () => {
         formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
       }),
     ).rejects.toThrow();
+  });
+
+  it("refuses to sign truncated risk-scan payloads for turq:sign_auth_entry and turq:sign_transaction", async () => {
+    const cryptoWorker = {
+      signOffchainMessage: vi.fn(),
+      signSorobanAuth: vi.fn(async () => "dd".repeat(32)),
+    };
+
+    await expect(
+      executeDappApproval({
+        request: { method: "turq:sign_auth_entry", preimageXdr: makePaddedAuthPreimageB64() },
+        identity,
+        cryptoWorker,
+        deployAccount: vi.fn(),
+        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
+        formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
+      }),
+    ).rejects.toThrow(/256-node safety limit/);
+
+    await expect(
+      executeDappApproval({
+        request: { method: "turq:sign_transaction", unsignedXdr: makePaddedMultiEntryTxB64() },
+        identity,
+        cryptoWorker,
+        deployAccount: vi.fn(),
+        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
+        formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
+      }),
+    ).rejects.toThrow(/256-node safety limit/);
+
+    expect(cryptoWorker.signSorobanAuth).not.toHaveBeenCalled();
   });
 });
 
@@ -704,5 +840,49 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     expect(findByTestId(container, "invalid-auth-preimage-alert")).toBeNull();
     expect(findByTestId(container, "approve-btn")?.disabled).toBe(false);
     expect(findByTestId(container, "soroban-auth-payload-hex")?.textContent).toHaveLength(64);
+  });
+
+  it("renders error alert and disables Approve & Sign for truncated turq:sign_auth_entry and turq:sign_transaction", async () => {
+    const adapter = makeTestAdapter(vi.fn(async () => realStellarXdr));
+
+    await renderReview(adapter, {
+      request: {
+        method: "turq:sign_auth_entry",
+        appName: "EvilDapp",
+        preimageXdr: makePaddedAuthPreimageB64(),
+      },
+      requestingOrigin: "https://evil.example",
+      walletCAddress: WALLET_C,
+      busy: false,
+      onApprove: () => {},
+      onReject: () => {},
+      approveTestId: "approve-auth-btn",
+      originTestId: "origin-auth",
+    });
+
+    const authAlert = findByTestId(container, "invalid-auth-preimage-alert");
+    expect(authAlert).not.toBeNull();
+    expect(authAlert?.textContent).toContain("256-node safety limit");
+    expect(findByTestId(container, "approve-auth-btn")?.disabled).toBe(true);
+
+    await renderReview(adapter, {
+      request: {
+        method: "turq:sign_transaction",
+        appName: "EvilDapp",
+        unsignedXdr: makePaddedMultiEntryTxB64(),
+      },
+      requestingOrigin: "https://evil.example",
+      walletCAddress: WALLET_C,
+      busy: false,
+      onApprove: () => {},
+      onReject: () => {},
+      approveTestId: "approve-tx-btn",
+      originTestId: "origin-tx",
+    });
+
+    const txAlert = findByTestId(container, "invalid-soroban-tx-alert");
+    expect(txAlert).not.toBeNull();
+    expect(txAlert?.textContent).toContain("256-node safety limit");
+    expect(findByTestId(container, "approve-tx-btn")?.disabled).toBe(true);
   });
 });

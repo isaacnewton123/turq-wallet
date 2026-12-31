@@ -24,6 +24,7 @@
     "./password-input": "./src/components/password-input.tsx",
     "./receive-modal": "./src/components/receive-modal.tsx",
     "./review-card": "./src/components/review-card.tsx",
+    "./scrollable-region": "./src/components/scrollable-region.tsx",
     "./skip-link": "./src/components/skip-link.tsx",
     "./soroban-auth-review": "./src/components/soroban-auth-review.tsx",
     "./status-banner": "./src/components/status-banner.tsx",
@@ -44,7 +45,8 @@
     "./views/send-sign-view": "./src/components/views/send-sign-view.tsx",
     "./views/settings-view": "./src/components/views/settings-view.tsx",
     "./styles/a11y.css": "./src/styles/a11y.css",
-    "./styles/base.css": "./src/styles/base.css"
+    "./styles/base.css": "./src/styles/base.css",
+    "./testing/dom-shim": "./src/testing/dom-shim.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mirrorPublicIdentity, PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
-import { CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
+import { CONNECTED_SITES_KEY, SESSION_TOUCH_MIN_INTERVAL_MS } from "@/lib/extension-bridge";
 import {
   isAllowedDappOrigin,
   sealSessionPassphrase,
+  type SealedSessionEnvelope,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
 
@@ -90,6 +91,10 @@ interface RpcResponse {
 interface BackgroundHarness {
   localStore: Record<string, unknown>;
   sessionStore: Record<string, unknown>;
+  localArea: ReturnType<typeof makeStorageArea>;
+  sessionArea: ReturnType<typeof makeStorageArea>;
+  alarmsCreate: ReturnType<typeof vi.fn>;
+  alarmsClear: ReturnType<typeof vi.fn>;
   createdWindows: Array<{ id: number; url: string; reqId: string }>;
   removedWindowIds: number[];
   sendMessage: (
@@ -172,6 +177,11 @@ async function createBackgroundHarness(options?: {
   const removedWindowIds: number[] = [];
   let nextWindowId = 100;
 
+  const localArea = makeStorageArea(localStore);
+  const sessionArea = makeStorageArea(sessionStore);
+  const alarmsCreate = vi.fn();
+  const alarmsClear = vi.fn(async () => true);
+
   const mockBrowser = {
     runtime: {
       id: "turq-test-ext",
@@ -190,12 +200,12 @@ async function createBackgroundHarness(options?: {
       },
     },
     storage: {
-      local: makeStorageArea(localStore),
-      session: makeStorageArea(sessionStore),
+      local: localArea,
+      session: sessionArea,
     },
     alarms: {
-      create: vi.fn(),
-      clear: vi.fn(async () => true),
+      create: alarmsCreate,
+      clear: alarmsClear,
       onAlarm: {
         addListener: vi.fn((fn: (alarm: { name: string }) => void) => {
           alarmListeners.push(fn);
@@ -282,6 +292,10 @@ async function createBackgroundHarness(options?: {
   return {
     localStore,
     sessionStore,
+    localArea,
+    sessionArea,
+    alarmsCreate,
+    alarmsClear,
     createdWindows,
     removedWindowIds,
     sendMessage,
@@ -778,5 +792,293 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     expect(workerMessages.map((m) => m.type)).toEqual(["INIT_WASM", "HYDRATE_SESSION"]);
     // Failed hydration must clear the invalid background session envelope
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
+  });
+});
+
+describe("session touch throttling, reseal gating, and mutation serialization", () => {
+  const harnesses: BackgroundHarness[] = [];
+
+  afterEach(() => {
+    for (const h of harnesses) {
+      h.closeAllOpenWindows();
+    }
+    harnesses.length = 0;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("coalesces concurrent client touches, throttles within 15s, retries after failure, and syncs lifecycle timestamps", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+    vi.resetModules();
+
+    let resolveFirstTouch!: (val: { ok: boolean }) => void;
+    let failNextTouch = false;
+    const sendMessage = vi.fn((msg: { type: string }) => {
+      if (msg.type === "TURQ_INTERNAL_SESSION_TOUCH") {
+        if (failNextTouch) {
+          failNextTouch = false;
+          return Promise.reject(new Error("service worker reloading"));
+        }
+        if (sendMessage.mock.calls.length === 1) {
+          return new Promise<{ ok: boolean }>((resolve) => {
+            resolveFirstTouch = resolve;
+          });
+        }
+      }
+      return Promise.resolve({ ok: true });
+    });
+
+    vi.stubGlobal("browser", {
+      runtime: { sendMessage },
+    });
+
+    const bridge = await import("@/lib/extension-bridge");
+
+    // Concurrent signing burst shares one in-flight touch message
+    const burst = Promise.all([
+      bridge.touchBackgroundSession(),
+      bridge.touchBackgroundSession(),
+      bridge.touchBackgroundSession(),
+      bridge.touchBackgroundSession(),
+    ]);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenLastCalledWith({ type: "TURQ_INTERNAL_SESSION_TOUCH" });
+
+    resolveFirstTouch({ ok: true });
+    await burst;
+
+    // Calls within the 15s interval are skipped
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS - 1);
+    await Promise.all([bridge.touchBackgroundSession(), bridge.touchBackgroundSession()]);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    // At 15s boundary, transient failure does not update timestamp so next call retries
+    vi.advanceTimersByTime(1);
+    failNextTouch = true;
+    await bridge.touchBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+
+    await bridge.touchBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+
+    // setBackgroundUnlockedSession updates timestamp so immediate touch is skipped
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+    await bridge.setBackgroundUnlockedSession("pass", 15);
+    expect(sendMessage).toHaveBeenCalledTimes(4);
+    await bridge.touchBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(4);
+
+    // setBackgroundAutoLockMinutes updates timestamp so immediate touch is skipped
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+    await bridge.setBackgroundAutoLockMinutes(10);
+    expect(sendMessage).toHaveBeenCalledTimes(5);
+    await bridge.touchBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(5);
+
+    // clearBackgroundSession resets timestamp so next touch sends immediately
+    await bridge.clearBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(6);
+    await bridge.touchBackgroundSession();
+    expect(sendMessage).toHaveBeenCalledTimes(7);
+  });
+
+  it("throttles background touch resealing to at most once per 15s interval and skips local storage writes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    const seed = Array.from({ length: 32 }, (_, i) => (i + 5) & 0xff);
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "strong-passphrase",
+        autoLockMinutes: 15,
+        signingSeed: [...seed],
+        publicKeyHex: TEST_IDENTITY.public_key_hex,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    const initialEnvelope = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+    expect(initialEnvelope).toBeDefined();
+
+    h.localArea.set.mockClear();
+    h.sessionArea.set.mockClear();
+    h.alarmsCreate.mockClear();
+    h.alarmsClear.mockClear();
+
+    // Parallel touch burst within 15s performs zero reseals, storage writes, or alarm resets
+    await Promise.all(
+      Array.from({ length: 5 }, () =>
+        h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER),
+      ),
+    );
+    expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
+    expect(h.localArea.set).toHaveBeenCalledTimes(0);
+    expect(h.alarmsCreate).toHaveBeenCalledTimes(0);
+
+    // After 15s, a parallel burst of 5 touches reseals exactly once and never writes local storage
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+    await Promise.all(
+      Array.from({ length: 5 }, () =>
+        h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER),
+      ),
+    );
+
+    expect(h.sessionArea.set).toHaveBeenCalledTimes(1);
+    expect(h.localArea.set).toHaveBeenCalledTimes(0);
+    expect(h.alarmsCreate).toHaveBeenCalledTimes(1);
+    expect(h.alarmsCreate).toHaveBeenCalledWith("turq-auto-lock", { delayInMinutes: 15 });
+
+    const resealedEnvelope = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+    expect(resealedEnvelope.expiresAt).toBe(
+      initialEnvelope.expiresAt + SESSION_TOUCH_MIN_INTERVAL_MS,
+    );
+
+    const restored = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string; signingSeed?: number[] };
+    expect(restored.unlocked).toBe(true);
+    expect(restored.passphrase).toBe("strong-passphrase");
+    expect(restored.signingSeed).toEqual(seed);
+  });
+
+  it("skips resealing for never-expiring sessions when autoLockMinutes and expiresAt are both 0", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "never-lock-pass",
+        autoLockMinutes: 0,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    h.localArea.set.mockClear();
+    h.sessionArea.set.mockClear();
+    h.alarmsCreate.mockClear();
+
+    vi.advanceTimersByTime(60_000);
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+
+    expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
+    expect(h.localArea.set).toHaveBeenCalledTimes(0);
+    expect(h.alarmsCreate).toHaveBeenCalledTimes(0);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeDefined();
+  });
+
+  it("fails and clears storage on expired or AAD-tampered future expiresAt envelopes during touch", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    // 1. Expired envelope is cleared instead of resealed
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "expiring-pass",
+        autoLockMinutes: 1,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    h.sessionArea.set.mockClear();
+    vi.advanceTimersByTime(60_000);
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+
+    expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+
+    // 2. Tampered future expiresAt bypasses skip gate, fails AAD verification, and clears storage
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "tamper-test-pass",
+        autoLockMinutes: 15,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    const envelope = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+    h.sessionStore["turq_session_envelope_v1"] = {
+      ...envelope,
+      expiresAt: envelope.expiresAt + 60_000,
+    };
+
+    h.sessionArea.set.mockClear();
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+
+    expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+  });
+
+  it("serializes queued clear behind an in-flight touch so a locked session is never resurrected", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    await h.sendMessage(
+      {
+        type: "TURQ_INTERNAL_SESSION_SET",
+        passphrase: "race-pass",
+        autoLockMinutes: 15,
+      },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+
+    // Pause the session storage write triggered by the first touch
+    let signalTouchWriteStarted!: () => void;
+    const touchWriteStarted = new Promise<void>((resolve) => {
+      signalTouchWriteStarted = resolve;
+    });
+    let releaseTouchWrite!: () => void;
+    const origSet = h.sessionArea.set.getMockImplementation()!;
+    h.sessionArea.set.mockImplementationOnce(async (items: Record<string, unknown>) => {
+      signalTouchWriteStarted();
+      await new Promise<void>((resolve) => {
+        releaseTouchWrite = resolve;
+      });
+      await origSet(items);
+    });
+
+    const touchBeforeClear = h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_TOUCH" },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    const clearPromise = h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_CLEAR" },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    const touchAfterClear = h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_TOUCH" },
+      TRUSTED_EXTENSION_SENDER,
+    );
+
+    await touchWriteStarted;
+    releaseTouchWrite();
+    await Promise.all([touchBeforeClear, clearPromise, touchAfterClear]);
+
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    const state = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string | null };
+    expect(state.unlocked).toBe(false);
+    expect(state.passphrase).toBeNull();
   });
 });

@@ -8,12 +8,12 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { TX_BROADCAST_TIMEOUT_MS, fetchWithTimeout } from "@turq/wallet-core/fetch-with-timeout";
 import {
-  RPC_SIMULATION_TIMEOUT_MS,
-  TX_BROADCAST_TIMEOUT_MS,
-  fetchWithTimeout,
-} from "@turq/wallet-core/fetch-with-timeout";
-import { createRpcServer } from "@turq/wallet-core/stellar-xdr";
+  applySimulationToEnvelope,
+  createRpcServer,
+  simulateRawRpc,
+} from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
@@ -108,16 +108,6 @@ export async function fetchAllBalances(params: {
   };
 }
 
-interface RawSimResponse {
-  result?: {
-    error?: string;
-    transactionData?: string;
-    minResourceFee?: string;
-    results?: Array<{ auth?: string[] }>;
-  };
-  error?: { code: number; message: string };
-}
-
 export async function buildSimulatedCallXdr(params: {
   relayerAddress: string;
   pulseContractId: string;
@@ -133,80 +123,9 @@ export async function buildSimulatedCallXdr(params: {
     .setTimeout(180)
     .build();
 
-  const resp = await fetchWithTimeout(getStellarRpcUrl(), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "simulateTransaction",
-      params: {
-        transaction: tx.toXDR(),
-        authMode: "record",
-      },
-    }),
-    timeoutMs: RPC_SIMULATION_TIMEOUT_MS,
-  });
-  if (!resp.ok) {
-    throw new Error(`Soroban RPC simulateTransaction failed (HTTP ${resp.status}).`);
-  }
-  const decoded = (await resp.json()) as RawSimResponse;
-  if (decoded.error) {
-    throw new Error(`Soroban RPC error (${decoded.error.code}): ${decoded.error.message}`);
-  }
-  if (!decoded.result || decoded.result.error) {
-    throw new Error(decoded.result?.error || `Transaction simulation failed for ${params.method}.`);
-  }
-
-  const env = xdr.TransactionEnvelope.fromXDR(tx.toXDR(), "base64");
-  if (env.type !== "envelopeTypeTx") {
-    throw new Error("Expected TransactionV1Envelope.");
-  }
-  const v1 = env.v1;
-  const op = v1.tx.operations[0];
-  if (!op || op.body.type !== "invokeHostFunction") {
-    throw new Error("Expected InvokeHostFunction operation.");
-  }
-  const invokeOp = op.body.invokeHostFunctionOp;
-  const nextAuths = decoded.result.results?.[0]?.auth
-    ? decoded.result.results[0].auth.map((b64) =>
-        xdr.SorobanAuthorizationEntry.fromXDR(b64, "base64"),
-      )
-    : invokeOp.auth;
-  const nextExt = decoded.result.transactionData
-    ? xdr.TransactionExt.sorobanData(
-        xdr.SorobanTransactionData.fromXDR(decoded.result.transactionData, "base64"),
-      )
-    : v1.tx.ext;
-  let nextFee = v1.tx.fee;
-  if (decoded.result.minResourceFee) {
-    const feeTotal = BigInt(decoded.result.minResourceFee) + 100n;
-    nextFee = feeTotal > 0xffffffffn ? 0xffffffff : Number(feeTotal);
-  }
-  const newOp = new xdr.Operation({
-    sourceAccount: op.sourceAccount,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: invokeOp.hostFunction,
-        auth: nextAuths,
-      }),
-    ),
-  });
-  const newTx = new xdr.Transaction({
-    sourceAccount: v1.tx.sourceAccount,
-    fee: nextFee,
-    seqNum: v1.tx.seqNum,
-    cond: v1.tx.cond,
-    memo: v1.tx.memo,
-    operations: [newOp],
-    ext: nextExt,
-  });
-  return xdr.TransactionEnvelope.envelopeTypeTx(
-    new xdr.TransactionV1Envelope({
-      tx: newTx,
-      signatures: v1.signatures,
-    }),
-  ).toXDR("base64");
+  const txXdr = tx.toXDR();
+  const sim = await simulateRawRpc(getStellarRpcUrl(), txXdr, "record");
+  return applySimulationToEnvelope(txXdr, sim, true);
 }
 
 export function buildVaultArgs(params: {

@@ -19,8 +19,10 @@ import {
   getToggleButtonProps,
   getToggleGroupProps,
   hideNativePopover,
+  restoreFocus,
   showNativePopover,
 } from "@turq/wallet-ui/primitives";
+import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
@@ -42,7 +44,6 @@ import {
 } from "./lib/format";
 import type { PulseBalances } from "./lib/pulse-chain";
 import { fetchPulseHealth, type PulseHealthInfo } from "./lib/pulse-health";
-import { usePulseTheme } from "./lib/theme";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -71,7 +72,10 @@ const ZERO_BALANCES: PulseBalances = {
 };
 
 export default function App() {
-  const { theme, toggleTheme } = usePulseTheme();
+  const { theme, toggleTheme } = useTurqTheme({
+    storageKey: "turq_pulse_theme",
+    changeEvent: "turq-pulse-theme-change",
+  });
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -83,30 +87,55 @@ export default function App() {
   const connectPopoverId = `${connectMenuBaseId}-popover`;
   const connectTriggerRef = useRef<HTMLButtonElement>(null);
   const connectPopoverRef = useRef<HTMLDivElement>(null);
+  const connectInvokerRef = useRef<HTMLElement | null>(null);
+  const restoreFocusAfterConnectRef = useRef<HTMLElement | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const isDisconnected = !account;
 
   useEffect(() => {
-    if (!isDisconnected) return;
+    if (!isDisconnected) {
+      const target = restoreFocusAfterConnectRef.current;
+      restoreFocusAfterConnectRef.current = null;
+      if (target && typeof document !== "undefined") {
+        const active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) {
+          restoreFocus(target, document);
+        }
+      }
+      return;
+    }
     const popover = connectPopoverRef.current;
     const trigger = connectTriggerRef.current;
     if (!popover || !trigger) return;
     return bindPopoverFallbackPositioning({
       popover,
       trigger,
-      onOpenChange: setConnectMenuOpen,
+      onOpenChange: (open) => {
+        setConnectMenuOpen(open);
+        if (!open) {
+          connectInvokerRef.current = null;
+        }
+      },
+      getRestoreFocusTarget: () => connectInvokerRef.current,
     });
   }, [isDisconnected]);
 
-  const openConnectMenu = useCallback(() => {
-    showNativePopover(connectPopoverRef.current);
+  const openConnectMenu = useCallback((invoker?: HTMLElement | null) => {
+    const resolvedInvoker =
+      invoker ??
+      (typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    connectInvokerRef.current = resolvedInvoker;
+    showNativePopover(connectPopoverRef.current, { focusOnOpen: true });
   }, []);
 
   const closeConnectMenu = useCallback((options?: { restoreFocus?: boolean }) => {
-    hideNativePopover(
-      connectPopoverRef.current,
-      options?.restoreFocus ? connectTriggerRef.current : null,
-    );
+    const restoreTarget = options?.restoreFocus
+      ? (connectInvokerRef.current ?? connectTriggerRef.current)
+      : null;
+    connectInvokerRef.current = null;
+    hideNativePopover(connectPopoverRef.current, restoreTarget);
   }, []);
   const [connectBusy, setConnectBusy] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
@@ -255,6 +284,7 @@ export default function App() {
     setActionError(null);
     try {
       const connected = await connectWallet(mode);
+      restoreFocusAfterConnectRef.current = connectInvokerRef.current ?? connectTriggerRef.current;
       setAccount(connected);
       setWalletMode(mode);
       closeConnectMenu({ restoreFocus: true });
@@ -324,7 +354,11 @@ export default function App() {
   const handleVaultSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!account || !walletMode) {
-      openConnectMenu();
+      const invoker =
+        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : amountInputRef.current;
+      openConnectMenu(invoker);
       return;
     }
     setActionError(null);
@@ -781,7 +815,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={openConnectMenu}
+                onClick={(e) => openConnectMenu(e.currentTarget)}
                 className="h-11 w-full rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90"
               >
                 Connect Turq Wallet

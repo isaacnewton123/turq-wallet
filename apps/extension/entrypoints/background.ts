@@ -1,5 +1,9 @@
 import { readMirroredPublicIdentity } from "@/lib/crypto/identity-mirror";
-import { AUTO_LOCK_STORAGE_KEY, CONNECTED_SITES_KEY } from "@/lib/extension-bridge";
+import {
+  AUTO_LOCK_STORAGE_KEY,
+  CONNECTED_SITES_KEY,
+  SESSION_TOUCH_MIN_INTERVAL_MS,
+} from "@/lib/extension-bridge";
 import { loadStoredEndpoints } from "@/lib/runtime-config";
 import {
   isAllowedDappOrigin,
@@ -41,6 +45,16 @@ interface WaitingDappResolver {
 
 const waitingDappRequests = new Map<string, WaitingDappResolver>();
 let lastServerPendingCount = 0;
+let sessionMutationQueue: Promise<void> = Promise.resolve();
+
+function enqueueSessionMutation<T>(task: () => Promise<T>): Promise<T> {
+  const next = sessionMutationQueue.then(task, task);
+  sessionMutationQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 function getActionApi() {
   const b = browser as unknown as {
@@ -117,14 +131,47 @@ function parseSeedInput(raw: unknown): Uint8Array | null {
   return null;
 }
 
+function shouldSkipSessionTouchReseal(envelope: SealedSessionEnvelope, now: number): boolean {
+  if (
+    typeof envelope !== "object" ||
+    envelope === null ||
+    typeof envelope.ciphertextB64 !== "string"
+  ) {
+    return false;
+  }
+  const { autoLockMinutes, expiresAt } = envelope;
+  if (autoLockMinutes === 0 && expiresAt === 0) {
+    return true;
+  }
+  if (
+    !Number.isFinite(autoLockMinutes) ||
+    !Number.isInteger(autoLockMinutes) ||
+    autoLockMinutes <= 0 ||
+    autoLockMinutes > 240 ||
+    !Number.isFinite(expiresAt)
+  ) {
+    return false;
+  }
+  if (expiresAt <= now) {
+    return false;
+  }
+  const targetExpiresAt = now + autoLockMinutes * 60_000;
+  return (
+    expiresAt <= targetExpiresAt && targetExpiresAt - expiresAt < SESSION_TOUCH_MIN_INTERVAL_MS
+  );
+}
+
 async function saveSessionEnvelope(
   passphrase: string,
   autoLockMinutes: number,
   seedMeta?: SessionSeedMetadata,
+  options?: { persistAutoLockSetting?: boolean },
 ): Promise<void> {
   const area = getSessionStorageArea();
   const safeMinutes = Math.max(0, Math.min(240, Math.trunc(autoLockMinutes)));
-  await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: safeMinutes });
+  if (options?.persistAutoLockSetting !== false) {
+    await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: safeMinutes });
+  }
   if (area) {
     const envelope = await sealSessionPassphrase(passphrase, safeMinutes, Date.now(), seedMeta);
     await area.set({ [SESSION_ENVELOPE_KEY]: envelope });
@@ -532,13 +579,13 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onStartup.addListener(() => {
-    void clearSessionEnvelope(false);
+    void enqueueSessionMutation(() => clearSessionEnvelope(false));
     void pollServerPendingApprovals();
   });
 
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === AUTO_LOCK_ALARM) {
-      void clearSessionEnvelope(true);
+      void enqueueSessionMutation(() => clearSessionEnvelope(true));
     } else if (alarm.name === BADGE_POLL_ALARM) {
       void pollServerPendingApprovals();
     }
@@ -612,40 +659,57 @@ export default defineBackground(() => {
         case "TURQ_INTERNAL_SESSION_SET": {
           const signingSeed = parseSeedInput(msg.signingSeed);
           try {
-            if (typeof msg.passphrase === "string" && msg.passphrase.length > 0) {
-              const mins =
-                typeof msg.autoLockMinutes === "number"
-                  ? msg.autoLockMinutes
-                  : await getAutoLockMinutesSetting();
-              const seedMeta =
-                signingSeed && typeof msg.publicKeyHex === "string" && msg.publicKeyHex.length > 0
-                  ? { signingSeed, publicKeyHex: msg.publicKeyHex }
-                  : undefined;
-              await saveSessionEnvelope(msg.passphrase, mins, seedMeta);
-              notifyExtensionViews("TURQ_EVENT_SESSION_CHANGED");
-            }
+            await enqueueSessionMutation(async () => {
+              if (typeof msg.passphrase === "string" && msg.passphrase.length > 0) {
+                const mins =
+                  typeof msg.autoLockMinutes === "number"
+                    ? msg.autoLockMinutes
+                    : await getAutoLockMinutesSetting();
+                const seedMeta =
+                  signingSeed && typeof msg.publicKeyHex === "string" && msg.publicKeyHex.length > 0
+                    ? { signingSeed, publicKeyHex: msg.publicKeyHex }
+                    : undefined;
+                await saveSessionEnvelope(msg.passphrase, mins, seedMeta);
+                notifyExtensionViews("TURQ_EVENT_SESSION_CHANGED");
+              }
+            });
           } finally {
             signingSeed?.fill(0);
           }
           return { ok: true };
         }
         case "TURQ_INTERNAL_SESSION_TOUCH": {
-          const cur = await readSessionEnvelope();
-          try {
-            if (cur.unlocked && cur.passphrase) {
-              const seedMeta =
-                cur.signingSeed && cur.publicKeyHex
-                  ? { signingSeed: cur.signingSeed, publicKeyHex: cur.publicKeyHex }
-                  : undefined;
-              await saveSessionEnvelope(cur.passphrase, cur.autoLockMinutes, seedMeta);
+          await enqueueSessionMutation(async () => {
+            const area = getSessionStorageArea();
+            if (!area) return;
+            const res = await area.get(SESSION_ENVELOPE_KEY);
+            const envelope = res[SESSION_ENVELOPE_KEY] as SealedSessionEnvelope | undefined;
+            if (!envelope) return;
+            const now = Date.now();
+            if (shouldSkipSessionTouchReseal(envelope, now)) {
+              return;
             }
-          } finally {
-            cur.signingSeed?.fill(0);
-          }
+            const unsealed = await unsealSessionPassphrase(envelope, now);
+            if (!unsealed) {
+              await area.remove(SESSION_ENVELOPE_KEY);
+              return;
+            }
+            try {
+              const seedMeta =
+                unsealed.signingSeed && unsealed.publicKeyHex
+                  ? { signingSeed: unsealed.signingSeed, publicKeyHex: unsealed.publicKeyHex }
+                  : undefined;
+              await saveSessionEnvelope(unsealed.passphrase, unsealed.autoLockMinutes, seedMeta, {
+                persistAutoLockSetting: false,
+              });
+            } finally {
+              unsealed.signingSeed?.fill(0);
+            }
+          });
           return { ok: true };
         }
         case "TURQ_INTERNAL_SESSION_CLEAR": {
-          await clearSessionEnvelope(true);
+          await enqueueSessionMutation(() => clearSessionEnvelope(true));
           return { ok: true };
         }
         case "TURQ_INTERNAL_SET_AUTO_LOCK": {
@@ -653,19 +717,23 @@ export default defineBackground(() => {
             typeof msg.minutes === "number"
               ? Math.max(0, Math.min(240, Math.trunc(msg.minutes)))
               : 15;
-          await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: mins });
-          const cur = await readSessionEnvelope();
-          try {
-            if (cur.unlocked && cur.passphrase) {
-              const seedMeta =
-                cur.signingSeed && cur.publicKeyHex
-                  ? { signingSeed: cur.signingSeed, publicKeyHex: cur.publicKeyHex }
-                  : undefined;
-              await saveSessionEnvelope(cur.passphrase, mins, seedMeta);
+          await enqueueSessionMutation(async () => {
+            await browser.storage.local.set({ [AUTO_LOCK_STORAGE_KEY]: mins });
+            const cur = await readSessionEnvelope();
+            try {
+              if (cur.unlocked && cur.passphrase) {
+                const seedMeta =
+                  cur.signingSeed && cur.publicKeyHex
+                    ? { signingSeed: cur.signingSeed, publicKeyHex: cur.publicKeyHex }
+                    : undefined;
+                await saveSessionEnvelope(cur.passphrase, mins, seedMeta, {
+                  persistAutoLockSetting: false,
+                });
+              }
+            } finally {
+              cur.signingSeed?.fill(0);
             }
-          } finally {
-            cur.signingSeed?.fill(0);
-          }
+          });
           return { ok: true, autoLockMinutes: mins };
         }
         case "TURQ_INTERNAL_SYNC_BADGE": {

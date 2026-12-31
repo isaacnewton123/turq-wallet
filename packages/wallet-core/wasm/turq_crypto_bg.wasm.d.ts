@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_wasmimportedvault_free: (a: number, b: number) => void;
 export const __wbg_wasmunlockedsigner_free: (a: number, b: number) => void;
 export const turq_crypto_version: (a: number) => void;
 export const wasm_compute_offchain_digest: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number) => void;
@@ -10,10 +11,16 @@ export const wasm_export_mnemonic: (a: number, b: number, c: number, d: number, 
 export const wasm_generate_mnemonic: (a: number) => void;
 export const wasm_import_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
+export const wasmimportedvault_metadata_json: (a: number, b: number) => void;
+export const wasmimportedvault_take_signer: (a: number, b: number) => void;
+export const wasmunlockedsigner_abort_rebind: (a: number) => void;
 export const wasmunlockedsigner_clear_seed: (a: number) => void;
+export const wasmunlockedsigner_commit_rebind: (a: number, b: number) => void;
 export const wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;
+export const wasmunlockedsigner_import_and_unlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const wasmunlockedsigner_lock: (a: number) => void;
 export const wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
+export const wasmunlockedsigner_rebind_factory: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const wasmunlockedsigner_sign_admin_proof: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
 export const wasmunlockedsigner_sign_offchain_message: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number) => void;
 export const wasmunlockedsigner_sign_soroban_auth: (a: number, b: number, c: number, d: number) => void;

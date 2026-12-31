@@ -24,6 +24,7 @@ use crate::{
         contract_strkey, decode_scval_b64, sc_address_to_strkey, scval_to_i128,
         strkey_to_sc_address,
     },
+    xdr_guard::{CLIENT_XDR_LIMITS, RPC_XDR_LIMITS},
 };
 
 const RPC_EVENT_LOOKBACK_LEDGERS: u32 = 500;
@@ -177,54 +178,58 @@ enum PolicyAction {
     RotateSigner,
 }
 
+fn build_pulse_transfer_activity(
+    contract_id: &str,
+    token: Option<String>,
+    raw_amount: i128,
+    direction: ActivityDirection,
+    method: &str,
+    verb: &str,
+    preposition: &str,
+) -> ParsedTxActivity {
+    let amt = raw_amount.max(0);
+    let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
+    let label = token
+        .as_deref()
+        .map(|t| sac_asset_label(t, sym.as_deref()))
+        .unwrap_or_else(|| "token".to_owned());
+    ParsedTxActivity {
+        kind: WalletActivityKind::ContractCall,
+        direction,
+        source: ActivitySource::OnChain,
+        summary: format!(
+            "{verb} {} {label} {preposition} TurqPulse",
+            format_display_amount(amt)
+        ),
+        amount_stroops: StroopAmount(amt),
+        asset_sac: token,
+        symbol: sym,
+        contract_id: Some(contract_id.to_owned()),
+        method: Some(method.to_owned()),
+        counterparty: Some(contract_id.to_owned()),
+    }
+}
+
 fn build_pulse_activity(contract_id: &str, action: PulseAction) -> ParsedTxActivity {
     match action {
-        PulseAction::Deposit { token, raw_amount } => {
-            let amt = raw_amount.max(0);
-            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-            let label = token
-                .as_deref()
-                .map(|t| sac_asset_label(t, sym.as_deref()))
-                .unwrap_or_else(|| "token".to_owned());
-            ParsedTxActivity {
-                kind: WalletActivityKind::ContractCall,
-                direction: ActivityDirection::Out,
-                source: ActivitySource::OnChain,
-                summary: format!(
-                    "Deposited {} {label} to TurqPulse",
-                    format_display_amount(amt)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: token,
-                symbol: sym,
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("deposit".to_owned()),
-                counterparty: Some(contract_id.to_owned()),
-            }
-        }
-        PulseAction::Withdraw { token, raw_amount } => {
-            let amt = raw_amount.max(0);
-            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-            let label = token
-                .as_deref()
-                .map(|t| sac_asset_label(t, sym.as_deref()))
-                .unwrap_or_else(|| "token".to_owned());
-            ParsedTxActivity {
-                kind: WalletActivityKind::ContractCall,
-                direction: ActivityDirection::In,
-                source: ActivitySource::OnChain,
-                summary: format!(
-                    "Withdrew {} {label} from TurqPulse",
-                    format_display_amount(amt)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: token,
-                symbol: sym,
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("withdraw".to_owned()),
-                counterparty: Some(contract_id.to_owned()),
-            }
-        }
+        PulseAction::Deposit { token, raw_amount } => build_pulse_transfer_activity(
+            contract_id,
+            token,
+            raw_amount,
+            ActivityDirection::Out,
+            "deposit",
+            "Deposited",
+            "to",
+        ),
+        PulseAction::Withdraw { token, raw_amount } => build_pulse_transfer_activity(
+            contract_id,
+            token,
+            raw_amount,
+            ActivityDirection::In,
+            "withdraw",
+            "Withdrew",
+            "from",
+        ),
         PulseAction::Attest => ParsedTxActivity {
             kind: WalletActivityKind::ContractCall,
             direction: ActivityDirection::SelfAction,
@@ -437,7 +442,7 @@ pub fn parse_signed_tx_activity(
     factory_id: Option<&str>,
     pulse_id: Option<&str>,
 ) -> Option<ParsedTxActivity> {
-    let env = TransactionEnvelope::from_xdr_base64(signed_tx_xdr.trim(), Limits::none()).ok()?;
+    let env = TransactionEnvelope::from_xdr_base64(signed_tx_xdr.trim(), CLIENT_XDR_LIMITS).ok()?;
     extract_invoke_from_envelope(&env, c_address, relayer_g, factory_id, pulse_id)
 }
 
@@ -499,7 +504,7 @@ fn event_tx_succeeded(result_b64: Option<&str>) -> ApprovalStatus {
     let Some(raw) = result_b64 else {
         return ApprovalStatus::ApprovedSettled;
     };
-    let Ok(res) = TransactionResult::from_xdr_base64(raw.trim(), Limits::none()) else {
+    let Ok(res) = TransactionResult::from_xdr_base64(raw.trim(), RPC_XDR_LIMITS) else {
         return ApprovalStatus::ApprovedSettled;
     };
     match res.result {
@@ -738,7 +743,7 @@ async fn fetch_stellar_expert_items(
         let from_body = rec
             .body
             .as_deref()
-            .and_then(|b64| TransactionEnvelope::from_xdr_base64(b64.trim(), Limits::none()).ok())
+            .and_then(|b64| TransactionEnvelope::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
             .and_then(|env| {
                 extract_invoke_from_envelope(&env, c_address, relayer_g, factory_id, pulse_id)
             });
@@ -746,7 +751,7 @@ async fn fetch_stellar_expert_items(
         let from_meta = rec
             .meta
             .as_deref()
-            .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), Limits::none()).ok())
+            .and_then(|b64| TransactionMeta::from_xdr_base64(b64.trim(), RPC_XDR_LIMITS).ok())
             .and_then(|meta| {
                 let decoded: Vec<DecodedEvent> = extract_events_from_meta(&meta)
                     .into_iter()

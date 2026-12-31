@@ -20,9 +20,22 @@ use crate::{
 
 const MAX_DELEGATE_DEPTH: usize = 8;
 
+/// Bounded XDR decoding limits for client-supplied payloads (matches the 256 KiB HTTP body cap).
+pub const CLIENT_XDR_LIMITS: Limits = Limits {
+    depth: 64,
+    len: 256 * 1024,
+};
+
+/// Bounded XDR decoding limits for upstream Soroban RPC and explorer payloads
+/// (allows larger `TransactionMeta` and `LedgerEntryData` responses while capping recursion depth).
+pub const RPC_XDR_LIMITS: Limits = Limits {
+    depth: 64,
+    len: 4 * 1024 * 1024,
+};
+
 /// Extracts the inner `Transaction` from a client-supplied `TransactionV1Envelope`.
 pub fn parse_v1_envelope(xdr_b64: &str) -> Result<TransactionV1Envelope, AppError> {
-    let env = TransactionEnvelope::from_xdr_base64(xdr_b64.trim(), Limits::none())
+    let env = TransactionEnvelope::from_xdr_base64(xdr_b64.trim(), CLIENT_XDR_LIMITS)
         .map_err(|e| AppError::invalid_input(format!("invalid transaction envelope XDR: {e}")))?;
 
     match env {
@@ -602,4 +615,109 @@ pub fn extract_self_rotate_signer_pk(
 #[must_use]
 pub fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     Sha256::digest(input).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use stellar_xdr::{
+        InvokeContractArgs, InvokeHostFunctionOp, Memo, MuxedAccount, Operation, Preconditions,
+        ScBytes, ScSymbol, ScVec, SequenceNumber,
+    };
+    use turq_types::NATIVE_XLM_SAC_TESTNET;
+
+    use super::*;
+    use crate::tx_builder::{build_invoke_contract_envelope_b64, strkey_to_sc_address};
+
+    const TEST_SOURCE_G: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+    fn build_envelope_with_arg(arg: ScVal) -> String {
+        let contract_address =
+            strkey_to_sc_address(NATIVE_XLM_SAC_TESTNET).expect("valid contract address");
+        let env = TransactionEnvelope::Tx(TransactionV1Envelope {
+            tx: Transaction {
+                source_account: MuxedAccount::Ed25519(Uint256([0u8; 32])),
+                fee: 100,
+                seq_num: SequenceNumber(1),
+                cond: Preconditions::None,
+                memo: Memo::None,
+                operations: vec![Operation {
+                    source_account: None,
+                    body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                        host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                            contract_address,
+                            function_name: ScSymbol("noop".try_into().expect("symbol")),
+                            args: vec![arg].try_into().expect("args"),
+                        }),
+                        auth: vec![].try_into().expect("auth"),
+                    }),
+                }]
+                .try_into()
+                .expect("ops"),
+                ext: TransactionExt::V0,
+            },
+            signatures: vec![].try_into().expect("sigs"),
+        });
+        env.to_xdr_base64(Limits::none())
+            .expect("encode test envelope")
+    }
+
+    #[test]
+    fn parse_v1_envelope_accepts_normal_invoke_contract() {
+        let b64 = build_invoke_contract_envelope_b64(
+            TEST_SOURCE_G,
+            1,
+            NATIVE_XLM_SAC_TESTNET,
+            "balance",
+            vec![ScVal::Void],
+            vec![],
+            100,
+        )
+        .expect("build invoke contract envelope");
+
+        let parsed = parse_v1_envelope(&b64).expect("normal envelope should parse");
+        assert_eq!(parsed.tx.operations.len(), 1);
+    }
+
+    #[test]
+    fn parse_v1_envelope_rejects_deeply_nested_scval_vec() {
+        let mut val = ScVal::Void;
+        for _ in 0..128 {
+            val = ScVal::Vec(Some(ScVec(vec![val].try_into().expect("vec"))));
+        }
+        let b64 = build_envelope_with_arg(val);
+
+        let err = parse_v1_envelope(&b64).expect_err("depth-128 ScVal::Vec must be rejected");
+        match err {
+            AppError::BadRequest { code, message } => {
+                assert_eq!(code, "INVALID_INPUT");
+                assert!(
+                    message.to_lowercase().contains("depth"),
+                    "expected depth limit error message, got: {message}"
+                );
+            }
+            other => panic!("expected AppError::BadRequest(INVALID_INPUT), got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_v1_envelope_rejects_oversized_xdr() {
+        let oversized = ScVal::Bytes(ScBytes(
+            vec![0u8; CLIENT_XDR_LIMITS.len + 1024]
+                .try_into()
+                .expect("scbytes"),
+        ));
+        let b64 = build_envelope_with_arg(oversized);
+
+        let err = parse_v1_envelope(&b64).expect_err("oversized envelope must be rejected");
+        assert!(
+            matches!(
+                err,
+                AppError::BadRequest {
+                    code: "INVALID_INPUT",
+                    ..
+                }
+            ),
+            "expected AppError::BadRequest(INVALID_INPUT), got: {err:?}"
+        );
+    }
 }
