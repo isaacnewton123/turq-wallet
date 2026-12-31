@@ -252,6 +252,252 @@ describe("Modal safety flows & guided key rotation", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("RecoveryPhraseModal announces 20-second pre-expiry warning once inside dialog without moving focus", async () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom();
+    activeCleanups.push(dom.cleanup);
+    const onClose = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+    });
+
+    const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
+    const countdown = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+    );
+    const statusRegion = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-timer-status",
+    );
+
+    expect(countdown).not.toBeNull();
+    expect(countdown?.getAttribute("aria-live")).toBeNull();
+    expect(countdown?.getAttribute("data-warning")).toBe("false");
+    expect(countdown?.textContent).toContain("Auto-hides in 60s");
+
+    expect(statusRegion).not.toBeNull();
+    expect(statusRegion?.getAttribute("role")).toBe("status");
+    expect(statusRegion?.getAttribute("aria-live")).toBe("polite");
+    expect(statusRegion?.textContent).toBe("");
+
+    const initialFocused = dom.doc.activeElement;
+
+    // 39s elapsed -> 21s remaining: no warning yet
+    await act(async () => {
+      vi.advanceTimersByTime(39_000);
+    });
+    expect(countdown?.textContent).toContain("Auto-hides in 21s");
+    expect(countdown?.getAttribute("data-warning")).toBe("false");
+    expect(statusRegion?.textContent).toBe("");
+
+    // 40s elapsed -> 20s remaining: warning highlights and announces once without moving focus
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(countdown?.textContent).toContain("Auto-hides in 20s");
+    expect(countdown?.getAttribute("data-warning")).toBe("true");
+    expect(statusRegion?.textContent).toContain("20 seconds");
+    expect(dom.doc.activeElement).toBe(initialFocused);
+
+    // Subsequent ticks (19s..15s) do not re-announce per second
+    const warningTextAt20s = statusRegion?.textContent;
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(countdown?.textContent).toContain("Auto-hides in 15s");
+    expect(countdown?.getAttribute("data-warning")).toBe("true");
+    expect(statusRegion?.textContent).toBe(warningTextAt20s);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Short duration uses Math.min(20, Math.floor(autoHideSeconds / 2)) -> 5s for 10s timer
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={10} />,
+      );
+    });
+    expect(statusRegion?.textContent).toBe("");
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(countdown?.textContent).toContain("Auto-hides in 5s");
+    expect(countdown?.getAttribute("data-warning")).toBe("true");
+    expect(statusRegion?.textContent).toContain("5 seconds");
+  });
+
+  it("RecoveryPhraseModal supports 10 consecutive +60s extensions and resets the 20s warning threshold", async () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom();
+    activeCleanups.push(dom.cleanup);
+    const onClose = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+    });
+
+    const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
+    const countdown = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+    );
+    const extendBtn = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-extend-btn",
+    );
+    const statusRegion = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-timer-status",
+    );
+    expect(extendBtn).not.toBeNull();
+    expect(extendBtn?.textContent).toContain("Extend +60s");
+
+    // Advance to 20s warning first
+    await act(async () => {
+      vi.advanceTimersByTime(40_000);
+    });
+    expect(countdown?.getAttribute("data-warning")).toBe("true");
+    expect(statusRegion?.textContent).toContain("20 seconds");
+
+    // Click Extend +60s 10 times consecutively (20 + 600 = 620s)
+    extendBtn?.focus();
+    for (let i = 1; i <= 10; i += 1) {
+      await act(async () => {
+        extendBtn?.dispatchEvent(new FakeEvent("click"));
+      });
+      const expectedSeconds = 20 + i * 60;
+      expect(countdown?.textContent).toContain(`Auto-hides in ${expectedSeconds}s`);
+      expect(countdown?.getAttribute("data-warning")).toBe("false");
+      expect(statusRegion?.textContent).toContain(`${expectedSeconds} seconds remaining`);
+      expect(dom.doc.activeElement).toBe(extendBtn);
+    }
+
+    // Counting back down to 20s triggers the warning again (600s elapsed -> 20s left)
+    await act(async () => {
+      vi.advanceTimersByTime(600_000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(countdown?.textContent).toContain("Auto-hides in 20s");
+    expect(countdown?.getAttribute("data-warning")).toBe("true");
+    expect(statusRegion?.textContent).toContain("20 seconds");
+  });
+
+  it("RecoveryPhraseModal pauses and resumes the countdown and still closes on visibilitychange while paused", async () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom();
+    activeCleanups.push(dom.cleanup);
+    const onClose = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+    });
+
+    const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
+    const countdown = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+    );
+    const pauseBtn = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-pause-btn",
+    );
+    const statusRegion = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-timer-status",
+    );
+    expect(pauseBtn).not.toBeNull();
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
+
+    // Advance 15s -> 45s left, then pause
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    pauseBtn?.focus();
+    await act(async () => {
+      pauseBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(pauseBtn?.textContent).toContain("Resume timer");
+    expect(countdown?.textContent).toContain("Auto-hide paused (45s left)");
+    expect(statusRegion?.textContent).toContain("paused with 45 seconds remaining");
+    expect(dom.doc.activeElement).toBe(pauseBtn);
+
+    // Advance well past original 60s timeout while paused -> still open at 45s
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(countdown?.textContent).toContain("Auto-hide paused (45s left)");
+
+    // Resume timer -> continues from 45s
+    await act(async () => {
+      pauseBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(pauseBtn?.textContent).toContain("Pause timer");
+    expect(countdown?.textContent).toContain("Auto-hides in 45s");
+    expect(statusRegion?.textContent).toContain("resumed with 45 seconds remaining");
+
+    // Pause again and verify tab visibilitychange still closes immediately
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(countdown?.textContent).toContain("Auto-hides in 40s");
+    await act(async () => {
+      pauseBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(pauseBtn?.getAttribute("aria-pressed")).toBe("true");
+
+    dom.doc.visibilityState = "hidden";
+    await act(async () => {
+      dom.doc.dispatchEvent(new FakeEvent("visibilitychange"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("RecoveryPhraseModal treats autoHideSeconds={0} as timer disabled while keeping visibilitychange auto-hide", async () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom();
+    activeCleanups.push(dom.cleanup);
+    const onClose = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    await act(async () => {
+      root?.render(
+        <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={0} />,
+      );
+    });
+
+    const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
+    const countdown = findElement(
+      dialog!,
+      (el) => el.getAttribute("data-testid") === "recovery-phrase-countdown",
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(countdown?.textContent).toContain("Auto-hide off");
+    expect(
+      findElement(dialog!, (el) => el.getAttribute("data-testid") === "recovery-phrase-extend-btn"),
+    ).toBeNull();
+    expect(
+      findElement(dialog!, (el) => el.getAttribute("data-testid") === "recovery-phrase-pause-btn"),
+    ).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(300_000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    dom.doc.visibilityState = "hidden";
+    await act(async () => {
+      dom.doc.dispatchEvent(new FakeEvent("visibilitychange"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("KeyRotationModal guided flow requires backup confirmation, passes SIGNER_ROTATION, and re-keys local vault", async () => {
     const dom = setupFakeDom();
     activeCleanups.push(dom.cleanup);
