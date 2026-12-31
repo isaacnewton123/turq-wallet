@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Agent Setup",
+  title: "Assistant Setup",
 };
 
 export default function AgentSetupLayout({ children }: { children: React.ReactNode }) {

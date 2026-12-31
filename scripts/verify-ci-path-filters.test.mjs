@@ -6,8 +6,11 @@ import { describe, it } from "node:test";
 
 import {
   discoverWasmPackOutputWorkspaces,
+  extractBacktickTokens,
   extractReusableWorkflowCall,
+  getConditionalCiJobs,
   parseCiWorkflow,
+  verifyContributorDocsParity,
   verifyRustArtifactsCacheKey,
 } from "./verify-ci-path-filters.mjs";
 
@@ -259,5 +262,188 @@ describe("verifyRustArtifactsCacheKey", () => {
     );
     const workflow = parseCiWorkflow(ciContent);
     assert.deepEqual(verifyRustArtifactsCacheKey(workflow), []);
+  });
+});
+
+function makeConditionalJobsCiYaml() {
+  return `name: CI
+
+jobs:
+  frontend-format:
+    runs-on: ubuntu-latest
+    steps: []
+
+  changes:
+    outputs:
+      rust: \${{ steps.filter.outputs.rust }}
+      docs: \${{ steps.filter.outputs.docs }}
+      ci_config: \${{ steps.filter.outputs.ci_config }}
+    steps:
+      - id: filter
+        run: |
+          rust=false
+          docs=false
+          ci_config=false
+          if [ "\${fallback}" = "true" ]; then
+            rust=true
+            docs=true
+            ci_config=true
+          else
+            case "\${path}" in
+              crates/*)
+                rust=true
+                ;;
+              mintlify/*)
+                docs=true
+                ;;
+              .github/workflows/ci.yml)
+                ci_config=true
+                ;;
+            esac
+          fi
+          echo "rust=\${rust}"
+          echo "docs=\${docs}"
+          echo "ci_config=\${ci_config}"
+
+  rust-lint-and-test:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    steps: []
+
+  security-docs-parity:
+    needs: changes
+    if: >-
+      needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-latest
+    steps: []
+
+  ci-status:
+    needs:
+      - frontend-format
+      - changes
+      - rust-lint-and-test
+      - security-docs-parity
+    if: always()
+    runs-on: ubuntu-latest
+    steps: []
+`;
+}
+
+describe("verifyContributorDocsParity", () => {
+  const sampleWorkspaces = new Map([
+    ["packages/eslint-config", { dir: "packages/eslint-config", name: "@turq/eslint-config" }],
+    ["packages/wallet-core", { dir: "packages/wallet-core", name: "@turq/wallet-core" }],
+    ["apps/web", { dir: "apps/web", name: "turq-wallet-web" }],
+  ]);
+
+  it("extracts inline backtick tokens while ignoring fenced code blocks", () => {
+    const tokens = extractBacktickTokens(`
+Use \`packages/eslint-config\` and \`security-docs-parity\`.
+
+\`\`\`bash
+echo "\`ignored-token\`"
+\`\`\`
+`);
+    assert.deepEqual([...tokens].sort(), ["packages/eslint-config", "security-docs-parity"]);
+  });
+
+  it("passes when AGENTS.md and CONTRIBUTING.md document all packages/* and conditional CI jobs", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    assert.deepEqual(getConditionalCiJobs(workflow), [
+      "rust-lint-and-test",
+      "security-docs-parity",
+    ]);
+
+    const completeDoc = [
+      "Packages: `packages/eslint-config` and `packages/wallet-core`.",
+      "Conditional CI jobs: `rust-lint-and-test`, `security-docs-parity`.",
+    ].join("\n");
+
+    withTempRepo({ "AGENTS.md": completeDoc, "CONTRIBUTING.md": completeDoc }, (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+      });
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  it("reports a clear parity failure when a packages/* workspace is omitted from AGENTS.md or CONTRIBUTING.md", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const completeDoc =
+      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
+    const missingPkgDoc =
+      "Packages: `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
+
+    withTempRepo({ "AGENTS.md": missingPkgDoc, "CONTRIBUTING.md": completeDoc }, (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /AGENTS\.md/);
+      assert.match(errors[0], /packages\/eslint-config/);
+    });
+  });
+
+  it("reports a clear parity failure when a conditional CI job is omitted from AGENTS.md or CONTRIBUTING.md", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const completeDoc =
+      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
+    const missingJobDoc =
+      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`.";
+
+    withTempRepo({ "AGENTS.md": completeDoc, "CONTRIBUTING.md": missingJobDoc }, (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /CONTRIBUTING\.md/);
+      assert.match(errors[0], /security-docs-parity/);
+    });
+  });
+
+  it("reports a failure when a required contributor guide file is missing", () => {
+    const workflow = parseCiWorkflow(makeConditionalJobsCiYaml());
+    const completeDoc =
+      "Packages: `packages/eslint-config`, `packages/wallet-core`. Jobs: `rust-lint-and-test`, `security-docs-parity`.";
+
+    withTempRepo({ "AGENTS.md": completeDoc }, (tmpDir) => {
+      const errors = verifyContributorDocsParity({
+        workflow,
+        workspaces: sampleWorkspaces,
+        repoRoot: tmpDir,
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /CONTRIBUTING\.md/);
+      assert.match(errors[0], /does not exist/);
+    });
+  });
+
+  it("passes against the live repository AGENTS.md, CONTRIBUTING.md, and ci.yml", () => {
+    const ciContent = fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "workflows", "ci.yml"),
+      "utf8",
+    );
+    const workflow = parseCiWorkflow(ciContent);
+    const liveWorkspaces = new Map([
+      ["packages/eslint-config", { dir: "packages/eslint-config", name: "@turq/eslint-config" }],
+      ["packages/wallet-core", { dir: "packages/wallet-core", name: "@turq/wallet-core" }],
+      ["packages/wallet-ui", { dir: "packages/wallet-ui", name: "@turq/wallet-ui" }],
+    ]);
+
+    assert.equal(getConditionalCiJobs(workflow).length, 11);
+    const errors = verifyContributorDocsParity({
+      workflow,
+      workspaces: liveWorkspaces,
+      repoRoot: REPO_ROOT,
+    });
+    assert.deepEqual(errors, []);
   });
 });
