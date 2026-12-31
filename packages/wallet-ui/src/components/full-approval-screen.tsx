@@ -97,7 +97,7 @@ export function FullReviewScaffold({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!isCompact && (
-              <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-[11px] font-medium text-muted sm:inline-flex">
+              <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-caption font-medium text-muted sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
                 Testnet
               </span>
@@ -105,7 +105,7 @@ export function FullReviewScaffold({
             {accountAddress && (
               <span
                 translate="no"
-                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 py-1 font-mono text-[11px] text-ink"
+                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 py-1 font-mono text-caption text-ink"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
                 {services.stroops.truncateStrKey(accountAddress, 4, 4)}
@@ -335,7 +335,7 @@ function FullTxApprovalInner({
       }
     >
       <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center sm:p-4">
-        <p className="text-[11px] font-medium text-muted sm:text-xs">Estimated balance impact</p>
+        <p className="text-caption font-medium text-muted sm:text-xs">Estimated balance impact</p>
         <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink sm:mt-1 sm:text-xl">
           {target.balanceDeltaLabel}
         </p>
@@ -553,7 +553,7 @@ function FullPauseApprovalInner({
           type="checkbox"
           checked={syncOnChain}
           onChange={(e) => setSyncOnChain(e.target.checked)}
-          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+          className="mt-0.5 h-4 w-4"
         />
         <span>Also enforce this pause directly on the Stellar network (recommended).</span>
       </label>

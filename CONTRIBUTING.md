@@ -81,8 +81,8 @@ actionlint -shellcheck "$(command -v shellcheck)"
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) changes:
 
 ```bash
-cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
 pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
+cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
 ```
 
 ## Security Rules

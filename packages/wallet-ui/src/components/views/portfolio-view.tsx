@@ -202,7 +202,7 @@ export function PortfolioView() {
         <div className="flex items-center justify-between gap-2">
           <span
             className={`inline-flex items-center rounded-full bg-secondary-container font-semibold text-on-secondary-container ${
-              isCompact ? "gap-1 px-2.5 py-0.5 text-[11px]" : "gap-1.5 px-3 py-1 text-xs"
+              isCompact ? "gap-1 px-2.5 py-0.5 text-caption" : "gap-1.5 px-3 py-1 text-xs"
             }`}
           >
             <ShieldCheck className={isCompact ? "h-3 w-3" : "h-3.5 w-3.5"} aria-hidden="true" />
@@ -213,7 +213,7 @@ export function PortfolioView() {
             <span
               role="status"
               className={`inline-flex items-center gap-1.5 rounded-full bg-well font-medium text-muted ${
-                isCompact ? "px-2.5 py-0.5 text-[11px]" : "px-3 py-1 text-xs"
+                isCompact ? "px-2.5 py-0.5 text-caption" : "px-3 py-1 text-xs"
               }`}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
@@ -240,7 +240,7 @@ export function PortfolioView() {
           <h1
             data-testid="portfolio-xlm-balance"
             className={`font-semibold tracking-tight tabular-nums text-ink ${
-              isCompact ? "text-3xl" : "text-4xl sm:text-[44px]"
+              isCompact ? "text-3xl" : "text-4xl sm:text-display-lg"
             }`}
           >
             {services.stroops.formatFriendlyAmount(primaryXlmStroops)}{" "}
@@ -353,13 +353,13 @@ export function PortfolioView() {
                     <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
                       <div
                         aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-semibold text-on-secondary-container sm:h-10 sm:w-10 sm:text-xs"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container sm:h-10 sm:w-10 sm:text-xs"
                       >
                         {meta.symbol.slice(0, 4)}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                        <p className="text-[11px] text-muted sm:text-xs">{meta.symbol}</p>
+                        <p className="text-caption text-muted sm:text-xs">{meta.symbol}</p>
                       </div>
                     </div>
 
@@ -371,7 +371,7 @@ export function PortfolioView() {
                         >
                           {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
                         </p>
-                        <p className="text-[11px] text-muted sm:text-xs">{meta.symbol}</p>
+                        <p className="text-caption text-muted sm:text-xs">{meta.symbol}</p>
                       </div>
                       <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
                     </div>
@@ -421,7 +421,7 @@ export function PortfolioView() {
                             <p className="truncate text-xs font-medium text-ink sm:text-sm">
                               {row.summary}
                             </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted sm:text-xs">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted sm:text-xs">
                               <span>{sourceLabel(row.source)}</span>
                               {formattedDate && (
                                 <time dateTime={row.created_at}>{formattedDate}</time>
@@ -451,7 +451,7 @@ export function PortfolioView() {
                             </p>
                           )}
                           <p
-                            className={`text-[10px] font-semibold sm:text-[11px] ${statusTextStyle(row.status)}`}
+                            className={`text-2xs font-semibold sm:text-caption ${statusTextStyle(row.status)}`}
                           >
                             {services.stroops.friendlyApprovalStatus(row.status)}
                           </p>
