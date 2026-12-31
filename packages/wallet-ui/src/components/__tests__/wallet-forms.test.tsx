@@ -880,6 +880,235 @@ describe("Wallet form hardening", () => {
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
   });
 
+  const setInputValue = (input: FakeElement, nextValue: string) => {
+    input.value = nextValue;
+    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onChange = (
+      input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
+    )[reactPropsKey!]?.onChange;
+    onChange?.({ target: { value: nextValue } });
+  };
+
+  const findParentForm = (el: FakeNode | null): FakeElement | null => {
+    let cur = el;
+    while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
+      cur = cur.parentNode;
+    }
+    return cur instanceof FakeElement ? cur : null;
+  };
+
+  it("SettingsView renders a visible label and inline errors with focus routing for recovery-phrase reveal", async () => {
+    const exportMnemonic = vi.fn(async () => {
+      throw new Error("Incorrect password.");
+    });
+    const announceNotice = vi.fn();
+    const adapter = makeAdapter({ cryptoWorker: { exportMnemonic } });
+    const wallet = makeWalletContext({ announceNotice });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const revealInput = findElement(container, (el) => el.id === "reveal-passphrase");
+    const revealLabel = findElement(
+      container,
+      (el) => el.tagName === "LABEL" && el.getAttribute("for") === "reveal-passphrase",
+    );
+    const revealForm = findParentForm(revealInput);
+
+    expect(revealInput).not.toBeNull();
+    expect(revealLabel).not.toBeNull();
+    expect(revealLabel?.className).not.toContain("sr-only");
+    expect(revealLabel?.textContent.trim()).toBe("Wallet password");
+    expect(revealForm?.hasAttribute("novalidate")).toBe(true);
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("false");
+
+    // Empty submit sets inline error, ARIA attributes, and focus
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(exportMnemonic).not.toHaveBeenCalled();
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(revealInput?.getAttribute("aria-describedby")).toBe("reveal-passphrase-error");
+    expect(
+      findElement(container, (el) => el.id === "reveal-passphrase-error")?.textContent,
+    ).toContain("Enter your password");
+    expect(revealInput?.focused).toBe(true);
+
+    // Typing clears the inline error
+    revealInput!.focused = false;
+    act(() => {
+      setInputValue(revealInput!, "wrong-password");
+    });
+
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).toBeNull();
+
+    // Failed decryption shows inline error and routes focus without toast
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(exportMnemonic).toHaveBeenCalledWith("wrong-password");
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(revealInput?.getAttribute("aria-describedby")).toBe("reveal-passphrase-error");
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")?.textContent).toBe(
+      "Incorrect password.",
+    );
+    expect(revealInput?.focused).toBe(true);
+    expect(announceNotice).not.toHaveBeenCalled();
+  });
+
+  it("SettingsView validates network endpoints inline, clears on preset, routes RPC errors, and isolates sibling form errors", async () => {
+    const saveEndpoints = vi.fn(
+      async (v: { apiUrl?: string; rpcUrl?: string; webAppUrl?: string }) => ({
+        apiUrl: v.apiUrl ?? "https://api.turqwallet.xyz",
+        rpcUrl: v.rpcUrl ?? "https://soroban-testnet.stellar.org",
+        webAppUrl: v.webAppUrl ?? "https://app.turqwallet.xyz",
+      }),
+    );
+    const refreshHealth = vi.fn(async () => null);
+    const adapter = makeAdapter({
+      extension: {
+        endpoints: {
+          defaults: {
+            prodApiUrl: "https://api.turqwallet.xyz",
+            localApiUrl: "http://127.0.0.1:4000",
+            testnetRpcUrl: "https://soroban-testnet.stellar.org",
+          },
+          load: vi.fn(async () => ({
+            apiUrl: "https://api.turqwallet.xyz",
+            rpcUrl: "https://soroban-testnet.stellar.org",
+            webAppUrl: "https://app.turqwallet.xyz",
+          })),
+          getCached: () => ({
+            apiUrl: "https://api.turqwallet.xyz",
+            rpcUrl: "https://soroban-testnet.stellar.org",
+            webAppUrl: "https://app.turqwallet.xyz",
+          }),
+          save: saveEndpoints,
+          subscribeChanged: () => () => {},
+        },
+      },
+    });
+    const wallet = makeWalletContext({ refreshHealth });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const apiInput = findElement(container, (el) => el.id === "settings-api-url");
+    const rpcInput = findElement(container, (el) => el.id === "settings-rpc-url");
+    const endpointsForm = findParentForm(apiInput);
+    const revealForm = findParentForm(
+      findElement(container, (el) => el.id === "reveal-passphrase"),
+    );
+
+    expect(endpointsForm?.hasAttribute("novalidate")).toBe(true);
+
+    // Invalid protocol + empty RPC URL fail client-side validation with focus on first invalid input
+    act(() => {
+      setInputValue(apiInput!, "ftp://invalid.example");
+      setInputValue(rpcInput!, "");
+    });
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(saveEndpoints).not.toHaveBeenCalled();
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(apiInput?.getAttribute("aria-describedby")).toBe("settings-api-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-api-url-error")?.textContent,
+    ).toContain("http:// or https://");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(rpcInput?.getAttribute("aria-describedby")).toBe("settings-rpc-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-rpc-url-error")?.textContent,
+    ).toContain("Soroban RPC URL");
+    expect(apiInput?.focused).toBe(true);
+    expect(rpcInput?.focused).toBe(false);
+
+    // Sibling form validation does not clear endpoint errors
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).not.toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-api-url-error")).not.toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-rpc-url-error")).not.toBeNull();
+
+    // Clicking a preset button clears endpoint errors without clearing reveal-passphrase error
+    const testnetPresetBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("api.turqwallet.xyz"),
+    );
+    act(() => {
+      testnetPresetBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findElement(container, (el) => el.id === "settings-api-url-error")).toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-rpc-url-error")).toBeNull();
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).not.toBeNull();
+
+    // RPC-specific save error attaches to rpcUrl and focuses #settings-rpc-url
+    apiInput!.focused = false;
+    rpcInput!.focused = false;
+    saveEndpoints.mockRejectedValueOnce(new Error("Soroban RPC URL is unreachable"));
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(rpcInput?.getAttribute("aria-describedby")).toBe("settings-rpc-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-rpc-url-error")?.textContent,
+    ).toContain("Soroban RPC URL is unreachable");
+    expect(rpcInput?.focused).toBe(true);
+
+    // General health-check error falls back to apiUrl and focuses #settings-api-url
+    apiInput!.focused = false;
+    rpcInput!.focused = false;
+    refreshHealth.mockRejectedValueOnce(new Error("Connection refused"));
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(apiInput?.getAttribute("aria-describedby")).toBe("settings-api-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-api-url-error")?.textContent,
+    ).toContain("Connection refused");
+    expect(apiInput?.focused).toBe(true);
+  });
+
   it("AgentPairView wraps pending controls in form#agent-pair-form and connects footer confirmForm", async () => {
     const pairingSession: PairingSessionPublic = {
       pairing_id: "pair_123",
