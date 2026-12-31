@@ -158,6 +158,10 @@ export {
   REPEAT_ANNOUNCE_DELAY_MS,
   ToastViewport,
   createToastLiveAnnouncer,
+  formatToastAnnouncement,
+  type AriaNotifyFn,
+  type AriaNotifyOptions,
+  type AriaNotifyPriority,
   type LiveRegionNode,
   type ToastLiveRegionTargets,
 } from "./components/toast-viewport";
