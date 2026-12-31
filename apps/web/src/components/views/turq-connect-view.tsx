@@ -296,7 +296,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           {Boolean(signedOutput) && (
             <div
               data-testid="turq-connect-result"
-              className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-success/30 bg-secondary-container p-4 text-xs text-on-secondary-container"
+              className="min-w-0 space-y-3 overflow-clip rounded-2xl border border-success/30 bg-secondary-container p-4 text-xs text-on-secondary-container"
             >
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />

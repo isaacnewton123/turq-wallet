@@ -94,7 +94,7 @@ export function UnlockScreen() {
         tabIndex={-1}
         className="@container/wallet flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8"
       >
-        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
+        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-clip p-5 @sm/wallet:p-7 @md/wallet:p-9">
           <header className="flex flex-col items-center space-y-2 text-center @sm/wallet:space-y-2.5">
             <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl">Welcome back</h1>
             <p className="text-xs text-muted @sm/wallet:text-sm">

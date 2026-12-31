@@ -49,7 +49,7 @@ export function ReviewCard({
 
   return (
     <article
-      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card ${
+      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-clip rounded-3xl border border-hairline bg-card ${
         compact ? "p-4" : "p-5 sm:p-7"
       }`}
     >
@@ -123,7 +123,7 @@ export function ReviewSummaryWell({
 }) {
   return (
     <div
-      className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well text-xs ${
+      className={`min-w-0 divide-y divide-hairline overflow-clip rounded-2xl border border-hairline bg-well text-xs ${
         compact ? "px-3 py-0.5" : "px-3.5 py-1 sm:px-4"
       } ${className}`}
     >

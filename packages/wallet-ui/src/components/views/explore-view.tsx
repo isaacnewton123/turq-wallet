@@ -207,7 +207,7 @@ export function ExploreView() {
         </div>
       </section>
 
-      <section className="surface-sheet overflow-hidden px-4 py-1 @sm/wallet:px-5">
+      <section className="surface-sheet overflow-clip px-4 py-1 @sm/wallet:px-5">
         <StatusMessage
           debounceMs={dappsLoading || !searchQuery.trim() ? 0 : 300}
           className={

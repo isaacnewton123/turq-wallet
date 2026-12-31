@@ -301,7 +301,7 @@ export function WalletShell({
 
       <FullActionHidingContainer
         className={`flex flex-col bg-surface text-ink ${
-          surface === "popup" ? "h-[600px] overflow-hidden" : "min-h-dvh"
+          surface === "popup" ? "h-[600px] overflow-clip" : "min-h-dvh"
         }`}
       >
         <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">

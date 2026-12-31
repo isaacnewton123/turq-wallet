@@ -286,7 +286,7 @@ export function AgentPairView() {
 
         <div className="space-y-2">
           <p className="px-1 text-xs font-medium text-muted">Permissions requested</p>
-          <div className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well">
+          <div className="divide-y divide-hairline overflow-clip rounded-2xl border border-hairline bg-well">
             <div className="flex items-start gap-2.5 p-3 @sm/wallet:gap-3 @sm/wallet:p-4">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container @sm/wallet:h-8 @sm/wallet:w-8">
                 <Eye className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />

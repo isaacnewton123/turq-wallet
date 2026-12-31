@@ -255,7 +255,7 @@ function ToastCard({
       onMouseLeave={handleResume}
       onFocus={handlePause}
       onBlur={handleResume}
-      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-2.5 overflow-hidden rounded-2xl border bg-card px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3 ${borderStyle}`}
+      className={`turq-toast-enter pointer-events-auto flex w-full max-w-[380px] min-w-0 items-start gap-2.5 overflow-clip rounded-2xl border bg-card px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3 ${borderStyle}`}
     >
       <span
         aria-hidden="true"

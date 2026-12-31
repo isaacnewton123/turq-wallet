@@ -27,7 +27,7 @@
     width: 380px;
     min-height: 600px;
     max-height: 600px;
-    overflow: hidden;
+    overflow: clip;
   }
 
   html[data-turq-surface="sidepanel"],
