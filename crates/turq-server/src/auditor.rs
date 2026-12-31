@@ -27,7 +27,7 @@ use crate::{
 
 const FLAG_CACHE_TTL: Duration = Duration::from_secs(300);
 const FLAG_CACHE_MAX_ENTRIES: usize = 256;
-const MAX_CONCURRENT_ISSUER_FETCHES: usize = 8;
+pub(crate) const MAX_CONCURRENT_ISSUER_FETCHES: usize = 8;
 
 #[derive(Debug, Deserialize)]
 struct HorizonAccountResponse {
@@ -185,18 +185,36 @@ impl ClassicAuditor {
         else {
             return false;
         };
+        if sim.error.is_some() {
+            return false;
+        }
         let Some(first) = sim.results.and_then(|r| r.into_iter().next()) else {
             return false;
         };
-        let Ok(ScVal::Address(addr)) = decode_scval_b64(&first.xdr) else {
+        let Ok(val) = decode_scval_b64(&first.xdr) else {
             return false;
         };
-        let Some(issuer) = sc_address_to_strkey(&addr) else {
-            return false;
+        let issuer = match val {
+            ScVal::Address(addr) => match sc_address_to_strkey(&addr) {
+                Some(issuer) if issuer.starts_with('G') => issuer,
+                _ => {
+                    insert_cached_flags(
+                        &self.sac_flags_cache,
+                        sac_c_address.to_owned(),
+                        AssetFlags::default(),
+                    );
+                    return false;
+                }
+            },
+            _ => {
+                insert_cached_flags(
+                    &self.sac_flags_cache,
+                    sac_c_address.to_owned(),
+                    AssetFlags::default(),
+                );
+                return false;
+            }
         };
-        if !issuer.starts_with('G') {
-            return false;
-        }
         let Ok(flags) = self.fetch_issuer_flags(&issuer).await else {
             return false;
         };
@@ -543,8 +561,17 @@ fn insert_cached_flags(
         return;
     };
     let now = Instant::now();
-    if guard.len() >= FLAG_CACHE_MAX_ENTRIES {
+    if guard.len() >= FLAG_CACHE_MAX_ENTRIES && !guard.contains_key(&key) {
         guard.retain(|_, v| now.saturating_duration_since(v.fetched_at) < FLAG_CACHE_TTL);
+        if guard.len() >= FLAG_CACHE_MAX_ENTRIES {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, v)| v.fetched_at)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            }
+        }
     }
     guard.insert(
         key,

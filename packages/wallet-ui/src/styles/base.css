@@ -58,7 +58,15 @@ html[data-turq-surface="sidepanel"] {
 html[data-turq-surface="popup"] {
   --turq-scroll-pad-top: var(--turq-scroll-pad-baseline);
   --turq-scroll-pad-bottom: var(--turq-scroll-pad-baseline);
-  scrollbar-gutter: auto;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --on-surface-variant: light-dark(#334155, #cbd5e1);
+    --outline-variant: light-dark(rgba(15, 23, 32, 0.55), rgba(255, 255, 255, 0.45));
+    --scrollbar-thumb: var(--on-surface);
+    --scrollbar-track: var(--surface);
+  }
 }
 
 @theme inline {
@@ -92,70 +100,46 @@ html[data-turq-surface="popup"] {
   --color-on-danger-container: var(--on-error-container);
 }
 
-@media (pointer: fine) {
-  html {
-    overscroll-behavior: none;
-  }
-}
-
-html {
-  --scrollbar-thumb: var(--input-border);
-  --scrollbar-track: transparent;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-gutter: stable;
-  scroll-padding-top: var(--turq-scroll-pad-top);
-  scroll-padding-bottom: var(--turq-scroll-pad-bottom);
-}
-
-html,
-body {
-  background-color: var(--surface);
-  color: var(--on-surface);
-  font-size-adjust: from-font;
-  overflow-x: clip;
-  -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
-}
-
-::selection {
-  background-color: var(--primary);
-  color: var(--on-primary);
-}
-
-.surface-sheet {
-  background-color: var(--surface-card);
-  border: 1px solid var(--outline-variant);
-  border-radius: 1.5rem;
-}
-
-.turq-segment-active {
-  background-color: var(--surface-tab-active);
-  border-color: var(--border-tab-active);
-  color: var(--on-surface);
-}
-
-@media (forced-colors: active) {
-  .surface-sheet {
-    background-color: Canvas;
-    border: 1px solid ButtonBorder;
-  }
-}
-
-.font-mono,
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-.font-mono {
-  font-size-adjust: from-font;
-}
-
-button,
-a,
-[role="button"] {
-  touch-action: manipulation;
-}
-
 @layer base {
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  html {
+    --scrollbar-thumb: var(--input-border);
+    --scrollbar-track: transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-gutter: stable;
+    scroll-padding-top: var(--turq-scroll-pad-top);
+    scroll-padding-bottom: var(--turq-scroll-pad-bottom);
+  }
+
+  html[data-turq-surface="popup"] {
+    scrollbar-gutter: auto;
+  }
+
+  html,
+  body {
+    background-color: var(--surface);
+    color: var(--on-surface);
+    font-size-adjust: from-font;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
+  }
+
+  ::selection {
+    background-color: var(--primary);
+    color: var(--on-primary);
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
   a[href],
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
@@ -185,6 +169,78 @@ a,
     cursor: not-allowed;
   }
 
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  dialog[tabindex="-1"]:focus,
+  dialog[tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
+  select,
+  select option {
+    background-color: var(--select-bg);
+    color: var(--on-surface);
+  }
+
+  input:user-invalid,
+  textarea:user-invalid,
+  select:user-invalid {
+    border-color: var(--error);
+  }
+
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: max(1rem, 1em);
+    }
+  }
+
+  #send-token-search::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .surface-sheet {
+    background-color: var(--surface-card);
+    border: 1px solid var(--outline-variant);
+    border-radius: 1.5rem;
+  }
+
+  .turq-segment-active {
+    background-color: var(--surface-tab-active);
+    border-color: var(--border-tab-active);
+    color: var(--on-surface);
+  }
+
+  @media (forced-colors: active) {
+    .surface-sheet {
+      background-color: Canvas;
+      border: 1px solid ButtonBorder;
+    }
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-size-adjust: from-font;
+  }
+
   dialog.turq-dialog {
     color: var(--on-surface);
     max-width: none;
@@ -203,6 +259,59 @@ a,
     height: auto;
   }
 
+  dialog.turq-dialog::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.turq-dialog {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-behavior: allow-discrete;
+    }
+
+    dialog.turq-dialog[open],
+    dialog.turq-dialog:modal,
+    dialog.turq-dialog[popover]:popover-open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    dialog.turq-dialog::backdrop {
+      background-color: rgba(0, 0, 0, 0);
+      transition-property: background-color, display, overlay;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-behavior: allow-discrete;
+    }
+
+    dialog.turq-dialog[open]::backdrop,
+    dialog.turq-dialog:modal::backdrop,
+    dialog.turq-dialog[popover]:popover-open::backdrop {
+      background-color: rgba(0, 0, 0, 0.65);
+    }
+
+    @starting-style {
+      dialog.turq-dialog[open],
+      dialog.turq-dialog:modal,
+      dialog.turq-dialog[popover]:popover-open {
+        opacity: 0;
+        transform: translateY(6px) scale(0.98);
+      }
+
+      dialog.turq-dialog[open]::backdrop,
+      dialog.turq-dialog:modal::backdrop,
+      dialog.turq-dialog[popover]:popover-open::backdrop {
+        background-color: rgba(0, 0, 0, 0);
+      }
+    }
+  }
+
   .turq-toast-viewport[popover] {
     inset: auto;
     margin: 0;
@@ -214,170 +323,79 @@ a,
     height: auto;
     overflow: visible;
   }
-}
 
-dialog.turq-dialog::backdrop {
-  background-color: rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  dialog.turq-dialog {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-    transition-property: opacity, transform, display, overlay;
-    transition-duration: 180ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    transition-behavior: allow-discrete;
+  .turq-toast-viewport[popover]:popover-open {
+    display: flex;
   }
 
-  dialog.turq-dialog[open],
-  dialog.turq-dialog:modal,
-  dialog.turq-dialog[popover]:popover-open {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-
-  dialog.turq-dialog::backdrop {
-    background-color: rgba(0, 0, 0, 0);
-    transition-property: background-color, display, overlay;
-    transition-duration: 180ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    transition-behavior: allow-discrete;
-  }
-
-  dialog.turq-dialog[open]::backdrop,
-  dialog.turq-dialog:modal::backdrop,
-  dialog.turq-dialog[popover]:popover-open::backdrop {
-    background-color: rgba(0, 0, 0, 0.65);
-  }
-
-  @starting-style {
-    dialog.turq-dialog[open],
-    dialog.turq-dialog:modal,
-    dialog.turq-dialog[popover]:popover-open {
-      opacity: 0;
-      transform: translateY(6px) scale(0.98);
-    }
-
-    dialog.turq-dialog[open]::backdrop,
-    dialog.turq-dialog:modal::backdrop,
-    dialog.turq-dialog[popover]:popover-open::backdrop {
-      background-color: rgba(0, 0, 0, 0);
-    }
-  }
-}
-
-.turq-toast-viewport[popover]:popover-open {
-  display: flex;
-}
-
-:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-dialog[tabindex="-1"]:focus,
-dialog[tabindex="-1"]:focus-visible {
-  outline: none;
-}
-
-select,
-select option {
-  background-color: var(--select-bg);
-  color: var(--on-surface);
-}
-
-input:user-invalid,
-textarea:user-invalid,
-select:user-invalid {
-  border-color: var(--error);
-}
-
-@media (pointer: coarse) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-  textarea,
-  select {
-    font-size: max(1rem, 1em);
-  }
-}
-
-.turq-progress {
-  appearance: none;
-  -webkit-appearance: none;
-  border: 0 solid;
-  border-radius: 9999px;
-  overflow: clip;
-  background-color: var(--surface-well);
-}
-
-.turq-progress::-webkit-progress-bar {
-  background-color: var(--surface-well);
-  border-radius: 9999px;
-}
-
-.turq-progress::-webkit-progress-value {
-  background-color: var(--primary);
-  border-radius: 9999px;
-}
-
-.turq-progress::-moz-progress-bar {
-  background-color: var(--primary);
-  border-radius: 9999px;
-}
-
-@media (forced-colors: active) {
   .turq-progress {
-    background-color: Canvas;
-    border: 1px solid ButtonBorder;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0 solid;
+    border-radius: 9999px;
+    overflow: clip;
+    background-color: var(--surface-well);
   }
 
   .turq-progress::-webkit-progress-bar {
-    background-color: Canvas;
+    background-color: var(--surface-well);
+    border-radius: 9999px;
   }
 
   .turq-progress::-webkit-progress-value {
-    background-color: Highlight;
+    background-color: var(--primary);
+    border-radius: 9999px;
   }
 
   .turq-progress::-moz-progress-bar {
-    background-color: Highlight;
+    background-color: var(--primary);
+    border-radius: 9999px;
   }
-}
 
-#send-token-search::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
-}
+  @media (forced-colors: active) {
+    .turq-progress {
+      background-color: Canvas;
+      border: 1px solid ButtonBorder;
+    }
 
-h1,
-h2,
-h3 {
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
+    .turq-progress::-webkit-progress-bar {
+      background-color: Canvas;
+    }
 
-.turq-scroll {
-  --scrollbar-thumb: var(--input-border);
-  --scrollbar-track: transparent;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-gutter: stable;
-  scroll-padding-top: var(--turq-scroll-pad-top);
-  scroll-padding-bottom: var(--turq-scroll-pad-bottom);
-}
+    .turq-progress::-webkit-progress-value {
+      background-color: Highlight;
+    }
 
-@media (prefers-contrast: more) {
+    .turq-progress::-moz-progress-bar {
+      background-color: Highlight;
+    }
+  }
+
   .turq-scroll {
-    --scrollbar-thumb: var(--on-surface);
-    --scrollbar-track: var(--surface);
+    --scrollbar-thumb: var(--input-border);
+    --scrollbar-track: transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-gutter: stable;
+    scroll-padding-top: var(--turq-scroll-pad-top);
+    scroll-padding-bottom: var(--turq-scroll-pad-bottom);
   }
 
-  :root {
-    --on-surface-variant: light-dark(#334155, #cbd5e1);
-    --outline-variant: light-dark(rgba(15, 23, 32, 0.55), rgba(255, 255, 255, 0.45));
-    --scrollbar-thumb: var(--on-surface);
-    --scrollbar-track: var(--surface);
+  @media (prefers-contrast: more) {
+    .turq-scroll {
+      --scrollbar-thumb: var(--on-surface);
+      --scrollbar-track: var(--surface);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .turq-toast-enter {
+      animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+  }
+
+  .turq-deferred-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto var(--turq-row-intrinsic-height, 64px);
   }
 }
 
@@ -390,15 +408,4 @@ h3 {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .turq-toast-enter {
-    animation: turq-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-}
-
-.turq-deferred-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto var(--turq-row-intrinsic-height, 64px);
 }

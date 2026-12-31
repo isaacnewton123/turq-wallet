@@ -11,18 +11,7 @@ use common::{apply_headers, generate_test_keypair, sign_admin_headers, spawn_tes
 async fn pairing_lifecycle_single_use_claim_no_disk_secret_and_mcp_access() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
-
-    let deploy_resp: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("deploy json");
+    let deploy_resp = harness.deploy_account(&kp).await;
     let c_address = deploy_resp["c_address"]
         .as_str()
         .expect("c_address")
@@ -234,18 +223,7 @@ async fn pairing_reject_and_rate_limit_enforced() {
     })
     .await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
-
-    let deploy_resp: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("deploy json");
+    let deploy_resp = harness.deploy_account(&kp).await;
     let c_address = deploy_resp["c_address"]
         .as_str()
         .expect("c_address")
@@ -329,18 +307,7 @@ async fn pairing_uses_public_api_url_and_trusted_proxy_ip_headers() {
     })
     .await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
-
-    let deploy_resp: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("deploy json");
+    let deploy_resp = harness.deploy_account(&kp).await;
     let c_address = deploy_resp["c_address"].as_str().expect("c_address");
 
     // Exhaust the per-IP limit (1) for real client 198.51.100.10 behind a trusted proxy chain.

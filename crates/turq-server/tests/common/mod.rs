@@ -423,12 +423,174 @@ impl MockStellarControl {
     }
 }
 
+pub struct CustomMockHarness<S> {
+    pub base_url: Option<String>,
+    pub mock_base_url: String,
+    pub state: Arc<AppState>,
+    pub rpc_state: S,
+    pub http: reqwest::Client,
+    pub _tmp_dir: TempDir,
+}
+
+impl<S> CustomMockHarness<S> {
+    pub fn base_url(&self) -> &str {
+        self.base_url
+            .as_deref()
+            .expect("HTTP API server was not spawned for this harness")
+    }
+}
+
+pub struct CustomMockHarnessBuilder<S> {
+    rpc_router: Router,
+    rpc_state: S,
+    db_filename: String,
+    enable_friendbot: bool,
+    spawn_http_server: bool,
+}
+
+impl<S> CustomMockHarnessBuilder<S> {
+    pub fn new(rpc_router: Router, rpc_state: S) -> Self {
+        Self {
+            rpc_router,
+            rpc_state,
+            db_filename: "turq-test.db".to_owned(),
+            enable_friendbot: false,
+            spawn_http_server: true,
+        }
+    }
+
+    pub fn db_filename(mut self, name: impl Into<String>) -> Self {
+        self.db_filename = name.into();
+        self
+    }
+
+    pub fn with_friendbot(mut self, enabled: bool) -> Self {
+        self.enable_friendbot = enabled;
+        self
+    }
+
+    pub fn with_http_server(mut self, enabled: bool) -> Self {
+        self.spawn_http_server = enabled;
+        self
+    }
+
+    pub async fn spawn(self) -> CustomMockHarness<S> {
+        self.spawn_with_config(|_| {}).await
+    }
+
+    pub async fn spawn_with_config(
+        self,
+        configure: impl FnOnce(&mut ServerConfig),
+    ) -> CustomMockHarness<S> {
+        let rpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock rpc");
+        let rpc_addr = rpc_listener.local_addr().expect("mock rpc addr");
+        let rpc_router = self.rpc_router;
+        tokio::spawn(async move {
+            let _ = axum::serve(rpc_listener, rpc_router).await;
+        });
+        let mock_base_url = format!("http://127.0.0.1:{}", rpc_addr.port());
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut cfg = ServerConfig {
+            db_path: tmp
+                .path()
+                .join(&self.db_filename)
+                .to_string_lossy()
+                .into_owned(),
+            relayer_key_path: tmp.path().join("relayer.key"),
+            stellar_rpc_url: format!("{mock_base_url}/rpc"),
+            stellar_horizon_url: mock_base_url.clone(),
+            friendbot_url: self
+                .enable_friendbot
+                .then(|| format!("{mock_base_url}/friendbot")),
+            wallet_web_url: "http://localhost:3000".to_owned(),
+            ..ServerConfig::default()
+        };
+        configure(&mut cfg);
+
+        let state = AppState::initialize(cfg).await.expect("AppState init");
+        let base_url = if self.spawn_http_server {
+            let app = build_router(state.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind api server");
+            let addr = listener.local_addr().expect("api addr");
+            tokio::spawn(async move {
+                let _ = axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await;
+            });
+            Some(format!("http://127.0.0.1:{}", addr.port()))
+        } else {
+            None
+        };
+
+        CustomMockHarness {
+            base_url,
+            mock_base_url,
+            state,
+            rpc_state: self.rpc_state,
+            http: reqwest::Client::new(),
+            _tmp_dir: tmp,
+        }
+    }
+}
+
 pub struct TestHarness {
     pub base_url: String,
     pub state: Arc<AppState>,
     pub stellar: MockStellarControl,
     pub http: reqwest::Client,
     pub _tmp_dir: TempDir,
+}
+
+impl TestHarness {
+    pub async fn deploy_account(&self, keypair: &TurqKeypair) -> Value {
+        let resp = self
+            .http
+            .post(format!("{}/api/v1/accounts/deploy", self.base_url))
+            .json(&json!({ "ml_dsa_public_key_hex": hex::encode(keypair.public_key_bytes()) }))
+            .send()
+            .await
+            .expect("deploy account request");
+        assert_eq!(
+            resp.status(),
+            reqwest::StatusCode::OK,
+            "deploy_account failed with status {}",
+            resp.status()
+        );
+        resp.json().await.expect("deploy account json")
+    }
+
+    pub async fn create_token(
+        &self,
+        keypair: &TurqKeypair,
+        c_address: &str,
+        payload: Value,
+    ) -> Value {
+        let body = serde_json::to_vec(&payload).expect("serialize create_token payload");
+        let resp = apply_headers(
+            self.http
+                .post(format!("{}/api/v1/tokens", self.base_url))
+                .header("content-type", "application/json")
+                .body(body.clone()),
+            sign_admin_headers(keypair, c_address, "POST", "/api/v1/tokens", &body),
+        )
+        .send()
+        .await
+        .expect("create token request");
+        assert_eq!(
+            resp.status(),
+            reqwest::StatusCode::OK,
+            "create_token failed with status {}",
+            resp.status()
+        );
+        resp.json().await.expect("create token json")
+    }
 }
 
 pub async fn spawn_test_server(configure: impl FnOnce(&mut ServerConfig)) -> TestHarness {
@@ -569,11 +731,42 @@ pub fn sign_admin_headers_with_params(
 }
 
 #[derive(Deserialize)]
-struct RpcReq {
-    id: Value,
-    method: String,
+pub struct RpcReq {
+    pub id: Value,
+    pub method: String,
     #[serde(default)]
-    params: Value,
+    pub params: Value,
+}
+
+pub fn json_rpc_response(id: Value, result: Result<Value, (i64, String)>) -> Json<Value> {
+    match result {
+        Ok(res) => Json(json!({ "jsonrpc": "2.0", "id": id, "result": res })),
+        Err((code, message)) => Json(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": code, "message": message }
+        })),
+    }
+}
+
+pub fn encode_account_entry_xdr(
+    account_id: AccountId,
+    balance: i64,
+    seq_num: i64,
+) -> Result<String, stellar_xdr::Error> {
+    let entry = LedgerEntryData::Account(AccountEntry {
+        account_id,
+        balance,
+        seq_num: SequenceNumber(seq_num),
+        num_sub_entries: 0,
+        inflation_dest: None,
+        flags: 0,
+        home_domain: String32::default(),
+        thresholds: Thresholds([1, 0, 0, 0]),
+        signers: Default::default(),
+        ext: AccountEntryExt::V0,
+    });
+    entry.to_xdr_base64(Limits::none())
 }
 
 #[derive(Deserialize)]
@@ -665,12 +858,7 @@ async fn mock_rpc_handler(
         other => Err((-32601_i64, format!("unknown RPC method {other}"))),
     };
 
-    match res {
-        Ok(result) => Json(json!({ "jsonrpc": "2.0", "id": req.id, "result": result })),
-        Err((code, message)) => Json(
-            json!({ "jsonrpc": "2.0", "id": req.id, "error": { "code": code, "message": message } }),
-        ),
-    }
+    json_rpc_response(req.id, res)
 }
 
 async fn handle_get_ledger_entries(
@@ -706,21 +894,12 @@ async fn handle_get_ledger_entries(
                     LedgerKey::Account(acct_key) => {
                         let g_addr = account_id_to_g(&acct_key.account_id);
                         if let Some(acct) = state.classic_accounts.get(&g_addr) {
-                            let entry = LedgerEntryData::Account(AccountEntry {
-                                account_id: acct_key.account_id,
-                                balance: acct.xlm_balance_stroops,
-                                seq_num: SequenceNumber(acct.seq_num),
-                                num_sub_entries: 0,
-                                inflation_dest: None,
-                                flags: 0,
-                                home_domain: String32::default(),
-                                thresholds: Thresholds([1, 0, 0, 0]),
-                                signers: Default::default(),
-                                ext: AccountEntryExt::V0,
-                            });
-                            let xdr = entry
-                                .to_xdr_base64(Limits::none())
-                                .map_err(|e| (-32603, e.to_string()))?;
+                            let xdr = encode_account_entry_xdr(
+                                acct_key.account_id,
+                                acct.xlm_balance_stroops,
+                                acct.seq_num,
+                            )
+                            .map_err(|e| (-32603, e.to_string()))?;
                             entries.push(json!({
                                 "key": key_b64,
                                 "xdr": xdr,

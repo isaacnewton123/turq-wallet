@@ -4,18 +4,15 @@ mod common;
 
 use std::{sync::Arc, time::Duration};
 
-use serde_json::{json, Value};
+use serde_json::json;
 use tokio::sync::Barrier;
-use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_server::tx_builder::{classic_asset_from_parts, derive_sac_address};
 use turq_types::{
     ClassicAuditReport, ExposureTier, McpErrorCode, RiskFlag, StroopAmount, NATIVE_XLM_SAC_TESTNET,
     STELLAR_TESTNET_PASSPHRASE,
 };
 
-use common::{
-    apply_headers, dummy_g_address, generate_test_keypair, sign_admin_headers, spawn_test_server,
-};
+use common::{dummy_g_address, generate_test_keypair, spawn_test_server};
 
 #[tokio::test]
 async fn auditor_classifies_all_five_exposure_tiers_and_reserve_math() {
@@ -231,48 +228,29 @@ async fn auditor_flags_regulated_assets_and_propagates_regulated_asset_flag_to_m
 
     // Now verify proposing a transfer on that regulated SAC via Turq triggers `REGULATED_ASSET_FLAG`!
     let kp = generate_test_keypair();
-    let pk: [u8; ML_DSA_65_PK_LEN] = *kp.public_key_bytes();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(pk) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
     harness
         .stellar
         .set_sac_balance(&reg_sac, &c_addr, 50_000_000)
         .await;
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_addr,
-        "label": "Regulated Asset Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "500000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("body");
-    let tok_json: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_addr, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("tok")
-    .json()
-    .await
-    .expect("json");
+    let tok_json = harness
+        .create_token(
+            &kp,
+            &c_addr,
+            json!({
+                "c_address": &c_addr,
+                "label": "Regulated Asset Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "500000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_json["raw_token"].as_str().expect("raw_token");
     let auth_tok = harness
         .state
@@ -330,17 +308,7 @@ async fn propose_transfer_overlaps_regulated_check_and_simulation_preserving_fla
     harness.stellar.set_sac_admin(&reg_sac, issuer_reg).await;
 
     let kp = generate_test_keypair();
-    let pk: [u8; ML_DSA_65_PK_LEN] = *kp.public_key_bytes();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(pk) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
     harness
         .stellar
@@ -351,31 +319,22 @@ async fn propose_transfer_overlaps_regulated_check_and_simulation_preserving_fla
         .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_addr, 50_000_000)
         .await;
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_addr,
-        "label": "Parallel Transfer Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "500000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("body");
-    let tok_json: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_addr, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("tok")
-    .json()
-    .await
-    .expect("json");
+    let tok_json = harness
+        .create_token(
+            &kp,
+            &c_addr,
+            json!({
+                "c_address": &c_addr,
+                "label": "Parallel Transfer Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "500000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_json["raw_token"].as_str().expect("raw_token");
     let auth_tok = harness
         .state
@@ -482,48 +441,29 @@ async fn propose_transfer_returns_simulation_failed_when_non_native_sim_fails_co
     harness.stellar.set_sac_admin(&reg_sac, issuer_reg).await;
 
     let kp = generate_test_keypair();
-    let pk: [u8; ML_DSA_65_PK_LEN] = *kp.public_key_bytes();
-    let dep: Value = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(pk) }))
-        .send()
-        .await
-        .expect("deploy")
-        .json()
-        .await
-        .expect("json");
+    let dep = harness.deploy_account(&kp).await;
     let c_addr = dep["c_address"].as_str().expect("c_address").to_owned();
     harness
         .stellar
         .set_sac_balance(&reg_sac, &c_addr, 50_000_000)
         .await;
 
-    let tok_body = serde_json::to_vec(&json!({
-        "c_address": &c_addr,
-        "label": "Sim Fail Agent",
-        "scopes": ["propose:transfer"],
-        "per_tx_limit_stroops": "500000000",
-        "daily_limit_stroops": "500000000",
-        "allowed_recipients": [],
-        "allowed_contracts": [],
-        "ttl_seconds": 3600
-    }))
-    .expect("body");
-    let tok_json: Value = apply_headers(
-        harness
-            .http
-            .post(format!("{}/api/v1/tokens", harness.base_url))
-            .header("content-type", "application/json")
-            .body(tok_body.clone()),
-        sign_admin_headers(&kp, &c_addr, "POST", "/api/v1/tokens", &tok_body),
-    )
-    .send()
-    .await
-    .expect("tok")
-    .json()
-    .await
-    .expect("json");
+    let tok_json = harness
+        .create_token(
+            &kp,
+            &c_addr,
+            json!({
+                "c_address": &c_addr,
+                "label": "Sim Fail Agent",
+                "scopes": ["propose:transfer"],
+                "per_tx_limit_stroops": "500000000",
+                "daily_limit_stroops": "500000000",
+                "allowed_recipients": [],
+                "allowed_contracts": [],
+                "ttl_seconds": 3600
+            }),
+        )
+        .await;
     let raw_token = tok_json["raw_token"].as_str().expect("raw_token");
     let auth_tok = harness
         .state

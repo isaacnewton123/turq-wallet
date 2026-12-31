@@ -18,16 +18,7 @@ async fn steady_state_deploy_batches_preflight_and_owner_pk_into_single_rpc() {
 
     // 1. Warm up bootstrap contracts (TurqFactory + TurqPulse) and relayer funding.
     let kp_bootstrap = generate_test_keypair();
-    let pk_bootstrap_hex = hex::encode(kp_bootstrap.public_key_bytes());
-    let warmup = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_bootstrap_hex }))
-        .send()
-        .await
-        .expect("warmup deploy");
-    assert_eq!(warmup.status(), StatusCode::OK);
-    let warmup_json: Value = warmup.json().await.expect("warmup json");
+    let warmup_json = harness.deploy_account(&kp_bootstrap).await;
     let bootstrap_c_addr = warmup_json["c_address"]
         .as_str()
         .expect("bootstrap c_address")
@@ -37,7 +28,6 @@ async fn steady_state_deploy_batches_preflight_and_owner_pk_into_single_rpc() {
     //    (down from 3 sequential RPCs for factory, pulse, and c_address).
     let kp_new = generate_test_keypair();
     let pk_new_bytes = kp_new.public_key_bytes();
-    let pk_new_hex = hex::encode(pk_new_bytes);
 
     let before_preflight = harness.stellar.get_ledger_entries_calls().await;
     let preflight = harness
@@ -60,16 +50,8 @@ async fn steady_state_deploy_batches_preflight_and_owner_pk_into_single_rpc() {
     // + 1 post-deploy existence verification getLedgerEntries
     // = 3 total (down from 5 before batching).
     let before_new_deploy = harness.stellar.get_ledger_entries_calls().await;
-    let new_deploy_res = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_new_hex }))
-        .send()
-        .await
-        .expect("new account deploy");
+    let new_deploy = harness.deploy_account(&kp_new).await;
     let after_new_deploy = harness.stellar.get_ledger_entries_calls().await;
-    assert_eq!(new_deploy_res.status(), StatusCode::OK);
-    let new_deploy: Value = new_deploy_res.json().await.expect("new deploy json");
     assert_eq!(new_deploy["deployed"], true);
     assert_eq!(new_deploy["already_deployed"], false);
     assert!(new_deploy["tx_hash"].as_str().is_some());
@@ -95,16 +77,8 @@ async fn steady_state_deploy_batches_preflight_and_owner_pk_into_single_rpc() {
     }
 
     let before_idempotent_http = harness.stellar.get_ledger_entries_calls().await;
-    let idempotent_res = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_bootstrap_hex }))
-        .send()
-        .await
-        .expect("idempotent HTTP deploy");
+    let idempotent = harness.deploy_account(&kp_bootstrap).await;
     let after_idempotent_http = harness.stellar.get_ledger_entries_calls().await;
-    assert_eq!(idempotent_res.status(), StatusCode::OK);
-    let idempotent: Value = idempotent_res.json().await.expect("idempotent json");
     assert_eq!(idempotent["c_address"], bootstrap_c_addr);
     assert_eq!(idempotent["deployed"], true);
     assert_eq!(idempotent["already_deployed"], true);
@@ -149,15 +123,7 @@ async fn already_deployed_missing_or_zero_owner_pk_fails_closed_in_single_rpc() 
     let kp = generate_test_keypair();
     let pk_hex = hex::encode(kp.public_key_bytes());
 
-    let deploy_res = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("initial deploy");
-    assert_eq!(deploy_res.status(), StatusCode::OK);
-    let deploy_json: Value = deploy_res.json().await.expect("deploy json");
+    let deploy_json = harness.deploy_account(&kp).await;
     let c_address = deploy_json["c_address"]
         .as_str()
         .expect("c_address")
@@ -209,15 +175,7 @@ async fn concurrent_owner_pk_rotation_during_batched_preflight_does_not_revert_s
     let kp_initial = generate_test_keypair();
     let pk_initial_hex = hex::encode(kp_initial.public_key_bytes());
 
-    let deploy_res = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_initial_hex }))
-        .send()
-        .await
-        .expect("initial deploy");
-    assert_eq!(deploy_res.status(), StatusCode::OK);
-    let deploy_json: Value = deploy_res.json().await.expect("deploy json");
+    let deploy_json = harness.deploy_account(&kp_initial).await;
     let c_address = deploy_json["c_address"]
         .as_str()
         .expect("c_address")
@@ -336,17 +294,9 @@ async fn pinned_missing_factory_fails_without_bootstrapping_in_single_rpc() {
 async fn missing_unpinned_pulse_triggers_fallback_auto_rebootstrap() {
     let harness = spawn_test_server(|_| {}).await;
     let kp = generate_test_keypair();
-    let pk_hex = hex::encode(kp.public_key_bytes());
 
     // Initial deploy bootstraps both TurqFactory and TurqPulse.
-    let res1 = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("initial deploy");
-    assert_eq!(res1.status(), StatusCode::OK);
+    let _ = harness.deploy_account(&kp).await;
 
     let pulse_id = harness
         .state
@@ -370,14 +320,7 @@ async fn missing_unpinned_pulse_triggers_fallback_auto_rebootstrap() {
         .expect("pulse absent check"));
 
     // Next deploy must detect missing pulse in the batched preflight and auto-rebootstrap it.
-    let res2 = harness
-        .http
-        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
-        .json(&json!({ "ml_dsa_public_key_hex": pk_hex }))
-        .send()
-        .await
-        .expect("recover pulse deploy");
-    assert_eq!(res2.status(), StatusCode::OK);
+    let _ = harness.deploy_account(&kp).await;
 
     let recovered_pulse_id = harness
         .state

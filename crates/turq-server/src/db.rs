@@ -29,6 +29,8 @@ use zeroize::Zeroizing;
 
 use crate::error::AppError;
 
+const SQLITE_IN_CHUNK_SIZE: usize = 500;
+
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS wallets (
     c_address       TEXT PRIMARY KEY,
@@ -648,6 +650,7 @@ pub struct TurqDb {
     /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
     policy_load_count: Arc<AtomicU64>,
+    recipient_lookup_query_count: Arc<AtomicU64>,
 }
 
 impl TurqDb {
@@ -697,6 +700,7 @@ impl TurqDb {
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
             policy_load_count: Arc::new(AtomicU64::new(0)),
+            recipient_lookup_query_count: Arc::new(AtomicU64::new(0)),
         };
         db.init_schema().await?;
         Ok(db)
@@ -712,6 +716,12 @@ impl TurqDb {
     #[must_use]
     pub fn policy_load_count(&self) -> u64 {
         self.policy_load_count.load(Ordering::Relaxed)
+    }
+
+    /// Returns the total number of batched SQLite queries executed by `has_unknown_recipient`.
+    #[must_use]
+    pub fn recipient_lookup_query_count(&self) -> u64 {
+        self.recipient_lookup_query_count.load(Ordering::Relaxed)
     }
 
     async fn init_schema(&self) -> Result<(), AppError> {
@@ -1072,8 +1082,6 @@ impl TurqDb {
         &self,
         c_address: &str,
     ) -> Result<Vec<ScopedTokenSummary>, AppError> {
-        const SQLITE_IN_CHUNK_SIZE: usize = 500;
-
         let now = Utc::now();
         self.expire_stale_approvals_for_wallet(c_address, now)
             .await?;
@@ -1379,8 +1387,43 @@ impl TurqDb {
         c_address: &str,
         recipients: &[String],
     ) -> Result<bool, McpErrorCode> {
+        if recipients.is_empty() {
+            return Ok(false);
+        }
+
+        let mut seen = HashSet::with_capacity(recipients.len());
+        let mut unique_recipients = Vec::with_capacity(recipients.len());
         for recipient in recipients {
-            if !self.is_known_recipient(c_address, recipient).await? {
+            if seen.insert(recipient.as_str()) {
+                unique_recipients.push(recipient.as_str());
+            }
+        }
+
+        for chunk in unique_recipients.chunks(SQLITE_IN_CHUNK_SIZE) {
+            self.recipient_lookup_query_count
+                .fetch_add(1, Ordering::Relaxed);
+
+            let mut qb: sqlx::QueryBuilder<'_, sqlx::Sqlite> = sqlx::QueryBuilder::new(
+                "SELECT COUNT(DISTINCT recipient)
+                 FROM approval_requests
+                 WHERE c_address = ",
+            );
+            qb.push_bind(c_address);
+            qb.push(" AND status = 'APPROVED_SETTLED' AND recipient IN (");
+            let mut separated = qb.separated(", ");
+            for recipient in chunk {
+                separated.push_bind(*recipient);
+            }
+            qb.push(")");
+
+            let known_count: i64 = qb
+                .build_query_scalar()
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|_| McpErrorCode::InvalidInput)?;
+
+            let expected_count = i64::try_from(chunk.len()).unwrap_or(i64::MAX);
+            if known_count < expected_count {
                 return Ok(true);
             }
         }
@@ -1405,28 +1448,6 @@ impl TurqDb {
             is_regulated_asset,
         };
         validate_transfer_policy(policy, &input)
-    }
-
-    /// Evaluates transfer guardrails (must be invoked while holding `wallet_lock(c_address)`).
-    pub async fn evaluate_transfer_under_lock(
-        &self,
-        token_id: &str,
-        recipient: &str,
-        amount_stroops: StroopAmount,
-        is_regulated_asset: bool,
-        now: DateTime<Utc>,
-    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
-        let (c_address, policy) = self
-            .load_policy_guardrails_with_wallet(token_id, now)
-            .await?;
-        self.evaluate_transfer_with_policy(
-            &c_address,
-            &policy,
-            recipient,
-            amount_stroops,
-            is_regulated_asset,
-        )
-        .await
     }
 
     /// Evaluates contract-call guardrails against an already-loaded `PolicyGuardrails` snapshot.
@@ -3047,21 +3068,25 @@ mod tests {
 
         let now = Utc::now();
         let amount = StroopAmount(100_000);
+        let policy = db
+            .load_policy_guardrails(&token.token_id, now)
+            .await
+            .expect("load policy");
 
         let known_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, known_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, known_recipient, amount, false)
             .await
             .expect("evaluate known recipient");
         assert!(!known_flags.contains(&RiskFlag::NewRecipient));
 
         let unsettled_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, unsettled_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, unsettled_recipient, amount, false)
             .await
             .expect("evaluate unsettled recipient");
         assert!(unsettled_flags.contains(&RiskFlag::NewRecipient));
 
         let unknown_flags = db
-            .evaluate_transfer_under_lock(&token.token_id, unknown_recipient, amount, false, now)
+            .evaluate_transfer_with_policy(c_address, &policy, unknown_recipient, amount, false)
             .await
             .expect("evaluate unknown recipient");
         assert!(unknown_flags.contains(&RiskFlag::NewRecipient));
@@ -3230,7 +3255,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluate_transfer_with_policy_matches_under_lock_for_all_states() {
+    async fn evaluate_transfer_with_policy_covers_all_states() {
         let db = TurqDb::connect(":memory:").await.expect("connect memory");
         let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
         let known_recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -3287,15 +3312,6 @@ mod tests {
             .expect("load policy");
 
         // 1. Known recipient, non-regulated asset
-        let expected_known = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_known = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3305,19 +3321,9 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_known, expected_known);
         assert_eq!(actual_known, Ok(vec![]));
 
         // 2. Unknown recipient, non-regulated asset
-        let expected_unknown = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                unknown_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_unknown = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3327,19 +3333,9 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_unknown, expected_unknown);
         assert_eq!(actual_unknown, Ok(vec![RiskFlag::NewRecipient]));
 
         // 3. Regulated asset (both known and unknown recipients)
-        let expected_regulated_known = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                true,
-                now,
-            )
-            .await;
         let actual_regulated_known = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3349,21 +3345,11 @@ mod tests {
                 true,
             )
             .await;
-        assert_eq!(actual_regulated_known, expected_regulated_known);
         assert_eq!(
             actual_regulated_known,
             Ok(vec![RiskFlag::RegulatedAssetFlag])
         );
 
-        let expected_regulated_unknown = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                unknown_recipient,
-                StroopAmount(10_000_000),
-                true,
-                now,
-            )
-            .await;
         let actual_regulated_unknown = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3373,7 +3359,6 @@ mod tests {
                 true,
             )
             .await;
-        assert_eq!(actual_regulated_unknown, expected_regulated_unknown);
         assert_eq!(
             actual_regulated_unknown,
             Ok(vec![RiskFlag::NewRecipient, RiskFlag::RegulatedAssetFlag])
@@ -3404,15 +3389,6 @@ mod tests {
             .load_policy_guardrails(&token.token_id, now)
             .await
             .expect("load policy after pending approval");
-        let expected_daily_exceeded = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(50_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_daily_exceeded = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3422,7 +3398,6 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_daily_exceeded, expected_daily_exceeded);
         assert_eq!(
             actual_daily_exceeded,
             Err(McpErrorCode::PolicyLimitExceeded)
@@ -3436,15 +3411,6 @@ mod tests {
             .load_policy_guardrails(&token.token_id, now)
             .await
             .expect("load frozen policy");
-        let expected_frozen = db
-            .evaluate_transfer_under_lock(
-                &token.token_id,
-                known_recipient,
-                StroopAmount(10_000_000),
-                false,
-                now,
-            )
-            .await;
         let actual_frozen = db
             .evaluate_transfer_with_policy(
                 c_address,
@@ -3454,7 +3420,237 @@ mod tests {
                 false,
             )
             .await;
-        assert_eq!(actual_frozen, expected_frozen);
         assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
+    }
+
+    #[tokio::test]
+    async fn has_unknown_recipient_batches_deduplicates_and_chunks() {
+        let db = TurqDb::connect(":memory:").await.expect("connect");
+        let c_address = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+        let other_wallet = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+        let pk_hex_1 = hex::encode([0x11u8; ML_DSA_65_PK_LEN]);
+        let pk_hex_2 = hex::encode([0x22u8; ML_DSA_65_PK_LEN]);
+        db.upsert_wallet(c_address, &pk_hex_1)
+            .await
+            .expect("register primary wallet");
+        db.upsert_wallet(other_wallet, &pk_hex_2)
+            .await
+            .expect("register other wallet");
+
+        let now = Utc::now();
+        let now_str = format_rfc3339(now);
+        let expires_at = format_rfc3339(now + chrono::TimeDelta::hours(1));
+
+        let token = db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: c_address.to_owned(),
+                    label: "Recipient Batch Test".to_owned(),
+                    scopes: vec![TokenScope::ProposeContractCall],
+                    per_tx_limit_stroops: StroopAmount(100_000_000),
+                    daily_limit_stroops: StroopAmount(500_000_000),
+                    allowed_recipients: vec![],
+                    allowed_contracts: vec![],
+                    ttl_seconds: 3600,
+                },
+                &hex::encode([0x91u8; 32]),
+            )
+            .await
+            .expect("create token");
+        let other_token = db
+            .create_scoped_token(
+                NewScopedTokenParams {
+                    c_address: other_wallet.to_owned(),
+                    label: "Other Wallet Token".to_owned(),
+                    scopes: vec![TokenScope::ProposeContractCall],
+                    per_tx_limit_stroops: StroopAmount(100_000_000),
+                    daily_limit_stroops: StroopAmount(500_000_000),
+                    allowed_recipients: vec![],
+                    allowed_contracts: vec![],
+                    ttl_seconds: 3600,
+                },
+                &hex::encode([0x92u8; 32]),
+            )
+            .await
+            .expect("create other token");
+
+        // 1. Empty slice executes 0 SQLite queries and returns false.
+        let q0 = db.recipient_lookup_query_count();
+        assert_eq!(db.has_unknown_recipient(c_address, &[]).await, Ok(false));
+        assert_eq!(db.recipient_lookup_query_count() - q0, 0);
+
+        // Seed 550 known settled recipients (plus a duplicate settled row for recipient 0),
+        // one non-settled recipient, and one settled recipient on another wallet.
+        let known_recipients: Vec<String> =
+            (0..550).map(|i| format!("GRECIPIENT{i:046}")).collect();
+        let pending_only = format!("GPENDING{:048}", 1);
+        let other_wallet_only = format!("GOTHERWALLET{:044}", 1);
+        let completely_unknown = format!("GUNKNOWN{:048}", 1);
+
+        let mut tx = db.pool().begin().await.expect("begin tx");
+        for (idx, recipient) in known_recipients.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO approval_requests (
+                     approval_id, c_address, token_id, kind, status, asset_or_contract,
+                     method, recipient, amount_stroops, args_json, unsigned_xdr,
+                     risk_flags_json, summary, tx_hash, error_message,
+                     expires_at, created_at, updated_at
+                 ) VALUES (?, ?, ?, 'transfer', 'APPROVED_SETTLED', 'XLM', 'transfer', ?, '1000', '{}', '', '[]', 'settled', NULL, NULL, ?, ?, ?)",
+            )
+            .bind(format!("apr_known_{idx}"))
+            .bind(c_address)
+            .bind(&token.token_id)
+            .bind(recipient)
+            .bind(&expires_at)
+            .bind(&now_str)
+            .bind(&now_str)
+            .execute(&mut *tx)
+            .await
+            .expect("insert known settled approval");
+        }
+        // Extra settled row for recipient 0 to verify COUNT(DISTINCT recipient) handles multiple rows.
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                 approval_id, c_address, token_id, kind, status, asset_or_contract,
+                 method, recipient, amount_stroops, args_json, unsigned_xdr,
+                 risk_flags_json, summary, tx_hash, error_message,
+                 expires_at, created_at, updated_at
+             ) VALUES ('apr_known_dup', ?, ?, 'transfer', 'APPROVED_SETTLED', 'XLM', 'transfer', ?, '1000', '{}', '', '[]', 'settled dup', NULL, NULL, ?, ?, ?)",
+        )
+        .bind(c_address)
+        .bind(&token.token_id)
+        .bind(&known_recipients[0])
+        .bind(&expires_at)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await
+        .expect("insert duplicate settled approval");
+
+        // Non-settled approval must not mark recipient as known.
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                 approval_id, c_address, token_id, kind, status, asset_or_contract,
+                 method, recipient, amount_stroops, args_json, unsigned_xdr,
+                 risk_flags_json, summary, tx_hash, error_message,
+                 expires_at, created_at, updated_at
+             ) VALUES ('apr_pending_only', ?, ?, 'transfer', 'PENDING_APPROVAL', 'XLM', 'transfer', ?, '1000', '{}', '', '[]', 'pending', NULL, NULL, ?, ?, ?)",
+        )
+        .bind(c_address)
+        .bind(&token.token_id)
+        .bind(&pending_only)
+        .bind(&expires_at)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await
+        .expect("insert pending approval");
+
+        // Settled approval on a different wallet must not mark recipient as known on c_address.
+        sqlx::query(
+            "INSERT INTO approval_requests (
+                 approval_id, c_address, token_id, kind, status, asset_or_contract,
+                 method, recipient, amount_stroops, args_json, unsigned_xdr,
+                 risk_flags_json, summary, tx_hash, error_message,
+                 expires_at, created_at, updated_at
+             ) VALUES ('apr_other_wallet', ?, ?, 'transfer', 'APPROVED_SETTLED', 'XLM', 'transfer', ?, '1000', '{}', '', '[]', 'other wallet', NULL, NULL, ?, ?, ?)",
+        )
+        .bind(other_wallet)
+        .bind(&other_token.token_id)
+        .bind(&other_wallet_only)
+        .bind(&expires_at)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await
+        .expect("insert other wallet approval");
+        tx.commit().await.expect("commit");
+
+        // 2. All known recipients within one chunk -> false in 1 query.
+        let q_known = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &known_recipients[..10])
+                .await,
+            Ok(false)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_known, 1);
+
+        // 3. One unknown recipient among known ones -> true in 1 query.
+        let mut with_unknown = known_recipients[..5].to_vec();
+        with_unknown.push(completely_unknown.clone());
+        let q_unknown = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &with_unknown).await,
+            Ok(true)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_unknown, 1);
+
+        // Pending-only and other-wallet recipients are still unknown for c_address.
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &[known_recipients[0].clone(), pending_only])
+                .await,
+            Ok(true)
+        );
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &[known_recipients[0].clone(), other_wallet_only])
+                .await,
+            Ok(true)
+        );
+
+        // 4. Duplicate recipients must not skew distinct counts (and deduplicate before chunking).
+        let duplicated_known = vec![
+            known_recipients[0].clone(),
+            known_recipients[0].clone(),
+            known_recipients[1].clone(),
+            known_recipients[1].clone(),
+        ];
+        let q_dup = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &duplicated_known).await,
+            Ok(false)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_dup, 1);
+
+        let duplicated_with_unknown = vec![
+            known_recipients[0].clone(),
+            known_recipients[0].clone(),
+            completely_unknown.clone(),
+            completely_unknown.clone(),
+        ];
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &duplicated_with_unknown)
+                .await,
+            Ok(true)
+        );
+
+        // 5. Batch > 500 unique recipients spans 2 chunks (500 + 50).
+        let q_chunked_all_known = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &known_recipients).await,
+            Ok(false)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_chunked_all_known, 2);
+
+        // Unknown recipient in chunk 1 short-circuits after 1 query.
+        let mut unknown_in_first_chunk = known_recipients.clone();
+        unknown_in_first_chunk[10] = completely_unknown.clone();
+        let q_short_circuit = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &unknown_in_first_chunk)
+                .await,
+            Ok(true)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_short_circuit, 1);
+
+        // Unknown recipient in chunk 2 executes 2 queries and returns true.
+        let mut unknown_in_second_chunk = known_recipients.clone();
+        unknown_in_second_chunk.push(completely_unknown);
+        let q_second_chunk = db.recipient_lookup_query_count();
+        assert_eq!(
+            db.has_unknown_recipient(c_address, &unknown_in_second_chunk)
+                .await,
+            Ok(true)
+        );
+        assert_eq!(db.recipient_lookup_query_count() - q_second_chunk, 2);
     }
 }
