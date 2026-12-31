@@ -86,9 +86,13 @@ export function ReviewCard({
 }
 
 export function ReviewSummaryWell({
+  header,
+  footer,
   children,
   className = "",
 }: {
+  header?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -96,7 +100,9 @@ export function ReviewSummaryWell({
     <div
       className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well px-3.5 py-1 text-xs sm:px-4 ${className}`}
     >
-      {children}
+      {header}
+      <dl className="m-0 divide-y divide-hairline">{children}</dl>
+      {footer}
     </div>
   );
 }
@@ -118,16 +124,16 @@ export function ReviewRow({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 sm:py-3">
-      <span className="shrink-0 text-muted">{label}</span>
-      <span
+      <dt className="shrink-0 text-muted">{label}</dt>
+      <dd
         data-testid={testId}
         translate={mono ? "no" : undefined}
-        className={`min-w-0 text-right font-semibold ${mono ? "font-mono" : ""} ${
+        className={`m-0 min-w-0 text-right font-semibold ${mono ? "font-mono" : ""} ${
           breakAll ? "break-all" : "wrap-anywhere"
         } ${valueClassName}`}
       >
         {value}
-      </span>
+      </dd>
     </div>
   );
 }

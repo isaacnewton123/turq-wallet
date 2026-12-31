@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, Bot, Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Bot, Check, ExternalLink, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { compactTextLinkClassName } from "@turq/wallet-ui/compact-target";
+import { CopyButton } from "@turq/wallet-ui/copy-button";
 import { useWalletActions } from "@turq/wallet-ui/context/wallet-context";
 import { ReviewCard } from "@turq/wallet-ui/review-card";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
@@ -12,7 +13,6 @@ const emptySubscribe = () => () => {};
 
 export default function AgentSetupOverviewPage() {
   const { announceNotice } = useWalletActions();
-  const [copied, setCopied] = useState(false);
 
   const origin = useSyncExternalStore(
     emptySubscribe,
@@ -20,17 +20,6 @@ export default function AgentSetupOverviewPage() {
     () => "http://localhost:3000",
   );
   const promptText = buildOneLineAgentPrompt(origin);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(promptText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      announceNotice("success", "Agent setup prompt copied.", { durationMs: 2400 });
-    } catch {
-      // clipboard unavailable
-    }
-  };
 
   return (
     <ReviewCard
@@ -48,18 +37,23 @@ export default function AgentSetupOverviewPage() {
             {promptText}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
+            <CopyButton
+              text={promptText}
+              label="Copy prompt"
+              copiedLabel="Copied prompt"
+              errorLabel="Copy failed"
+              iconClassName="h-3.5 w-3.5"
+              onCopySuccess={() =>
+                announceNotice("success", "Agent setup prompt copied.", { durationMs: 2400 })
+              }
+              onCopyError={() =>
+                announceNotice(
+                  "error",
+                  "Could not copy agent setup prompt. Select and copy it manually.",
+                )
+              }
               className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {copied ? "Copied prompt" : "Copy prompt"}
-            </button>
+            />
             <a
               href="/agent-setup/prompt.md"
               target="_blank"

@@ -339,10 +339,13 @@ export function ApproveDetailView() {
           </p>
         </div>
 
-        <ReviewSummaryWell>
-          <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
-            {item.summary}
-          </p>
+        <ReviewSummaryWell
+          header={
+            <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere sm:py-3 sm:text-sm">
+              {item.summary}
+            </p>
+          }
+        >
           {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
           <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
         </ReviewSummaryWell>

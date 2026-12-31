@@ -40,6 +40,8 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(block).toContain('[role="tab"][aria-selected="true"]');
     expect(block).toContain('[aria-current="page"]');
     expect(block).toContain('[aria-pressed="true"]');
+    expect(block).toContain('label:has(> input[type="radio"]:checked)');
+    expect(block).toContain(".turq-segment-active");
     expect(block).toContain("Highlight");
     expect(block).toContain("ButtonBorder");
     expect(block).toContain("Canvas");

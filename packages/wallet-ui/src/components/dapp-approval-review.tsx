@@ -430,7 +430,43 @@ export function DappApprovalReview({
             </StatusMessage>
           )}
 
-          <ReviewSummaryWell>
+          <ReviewSummaryWell
+            footer={
+              <>
+                {inspectedAuth?.hasTruncatedValues && (
+                  <p
+                    className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+                    data-testid="soroban-auth-truncated-note"
+                  >
+                    Some deep or large values were truncated for safe display. Inspect the raw XDR
+                    in View Details.
+                  </p>
+                )}
+                {inspectedTx?.hasTruncatedValues && (
+                  <p
+                    className={`${isCompact ? "py-2" : "py-2.5"} text-[11px] text-caution`}
+                    data-testid="soroban-tx-truncated-note"
+                  >
+                    Some deep or large values were truncated for safe display. Inspect the raw XDR
+                    in View Details.
+                  </p>
+                )}
+                {request.method === "turq:sign_auth_entry" ||
+                request.method === "turq:sign_transaction"
+                  ? (inspectedAuth || inspectedTx) &&
+                    request.summary && (
+                      <UnverifiedAppSummaryNote summary={request.summary} compact={isCompact} />
+                    )
+                  : request.summary && (
+                      <p
+                        className={`${isCompact ? "py-2.5" : "py-3"} text-xs font-medium text-ink wrap-anywhere`}
+                      >
+                        {request.summary}
+                      </p>
+                    )}
+              </>
+            }
+          >
             <ReviewRow
               label="Website"
               value={requestingOrigin}
@@ -452,28 +488,18 @@ export function DappApprovalReview({
                 compact={isCompact}
               />
             )}
-            {request.method === "turq:sign_auth_entry" || request.method === "turq:sign_transaction"
-              ? (inspectedAuth || inspectedTx) &&
-                request.summary && (
-                  <UnverifiedAppSummaryNote summary={request.summary} compact={isCompact} />
-                )
-              : request.summary && (
-                  <p
-                    className={`${isCompact ? "py-2.5" : "py-3"} text-xs font-medium text-ink wrap-anywhere`}
-                  >
-                    {request.summary}
-                  </p>
-                )}
             {request.message && (
               <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}>
-                <span className="text-muted">Message</span>
-                <ScrollableRegion
-                  as="pre"
-                  label="Message to sign"
-                  className={`mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card ${isCompact ? "p-2.5 text-[11px]" : "p-3 text-xs"} font-mono text-ink`}
-                >
-                  {request.message}
-                </ScrollableRegion>
+                <dt className="text-muted">Message</dt>
+                <dd className="m-0">
+                  <ScrollableRegion
+                    as="pre"
+                    label="Message to sign"
+                    className={`mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card ${isCompact ? "p-2.5 text-[11px]" : "p-3 text-xs"} font-mono text-ink`}
+                  >
+                    {request.message}
+                  </ScrollableRegion>
+                </dd>
               </div>
             )}
           </ReviewSummaryWell>
