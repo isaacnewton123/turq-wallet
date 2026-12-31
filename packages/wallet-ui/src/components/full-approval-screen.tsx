@@ -227,8 +227,6 @@ export interface FullReviewGateScaffoldProps {
   headerLabel: string;
   noVaultSubtitle: string;
   lockedSubtitle: string;
-  noVaultTitle?: string;
-  loadingTitle?: string;
   lockedTitle?: string;
   loadingText?: string;
   compact?: boolean;
@@ -239,14 +237,16 @@ export function FullReviewGateScaffold({
   headerLabel,
   noVaultSubtitle,
   lockedSubtitle,
-  noVaultTitle = "Set up your wallet first",
-  loadingTitle = "Loading request…",
   lockedTitle = "Unlock your wallet",
   loadingText,
   compact,
 }: FullReviewGateScaffoldProps) {
   const title =
-    status === "no_vault" ? noVaultTitle : status === "loading" ? loadingTitle : lockedTitle;
+    status === "no_vault"
+      ? "Set up your wallet first"
+      : status === "loading"
+        ? "Loading request…"
+        : lockedTitle;
   const subtitle =
     status === "no_vault" ? noVaultSubtitle : status === "loading" ? undefined : lockedSubtitle;
 

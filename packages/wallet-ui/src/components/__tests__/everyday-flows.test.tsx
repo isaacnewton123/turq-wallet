@@ -261,7 +261,7 @@ describe("Refactored upgrade, settings, and assistant flows", () => {
           React.createElement(AgentSetupCard, {
             promptText: "Set up my AI Assistant with Turq",
             promptTestId: "agent-setup-overview-prompt",
-            instructionsHref: "/agent-setup/prompt.md",
+            showInstructionsLink: true,
           }),
         ),
       ),

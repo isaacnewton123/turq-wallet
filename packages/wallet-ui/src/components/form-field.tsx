@@ -90,52 +90,38 @@ export function FormField({
 export interface FieldsetGroupProps {
   id?: string;
   legend: ReactNode;
-  hint?: ReactNode;
   error?: string | null;
   className?: string;
   legendClassName?: string;
   contentClassName?: string;
-  errorClassName?: string;
   children: ReactNode;
 }
 
 export function FieldsetGroup({
   id,
   legend,
-  hint,
   error,
   className = "",
   legendClassName = "block text-xs font-medium text-ink",
   contentClassName = "mt-2 flex flex-wrap gap-2",
-  errorClassName = "mt-1.5 text-xs text-danger",
   children,
 }: FieldsetGroupProps) {
   const generatedId = useId();
   const groupId = id ?? generatedId;
-  const hintId = `${groupId}-hint`;
   const errorId = `${groupId}-error`;
-
-  const describedBy =
-    [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
   return (
     <fieldset
       id={id}
-      aria-describedby={describedBy}
+      aria-describedby={error ? errorId : undefined}
       className={`m-0 min-w-0 border-0 p-0 ${className}`.trim()}
     >
       <legend className={legendClassName}>{legend}</legend>
 
-      {hint && (
-        <p id={hintId} className="mt-1 text-xs text-muted">
-          {hint}
-        </p>
-      )}
-
       <div className={contentClassName}>{children}</div>
 
       {error && (
-        <p id={errorId} className={`flex items-start gap-1.5 ${errorClassName}`}>
+        <p id={errorId} className="flex items-start gap-1.5 mt-1.5 text-xs text-danger">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>

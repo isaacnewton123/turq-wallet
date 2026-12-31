@@ -315,6 +315,13 @@ describe("Wallet form hardening", () => {
     expect(nestedHtml.match(/<h1\b/g) ?? []).toHaveLength(0);
     expect(nestedHtml.match(/<h2\b/g) ?? []).toHaveLength(1);
     expect(nestedHtml).toMatch(/<h2\b[^>]*>Nested Review<\/h2>/);
+
+    const standaloneHtml = renderToStaticMarkup(
+      <ReviewCard hideHeader>
+        <p>Context-free body</p>
+      </ReviewCard>,
+    );
+    expect(standaloneHtml).toContain("Context-free body");
   });
 
   it("FullReviewScaffold with nested ReviewInlineGateCard renders one h1 and one h2 in locked and no_vault states", () => {
