@@ -358,6 +358,125 @@ describe("SendSignView streamlined UX and guards", () => {
       }),
     );
   });
+
+  it("keeps focus on send-faucet-btn with aria-disabled while busy and hands focus to recipientRef or amountRef when balance becomes positive", async () => {
+    let resolveFaucet!: () => void;
+    const fundFromFaucet = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFaucet = resolve;
+        }),
+    );
+    const adapter = makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`));
+
+    const renderWithBalance = (amountStroops: string) => (
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider
+          value={makeWallet({
+            balances: [
+              {
+                asset: "XLM",
+                sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+                amount_stroops: amountStroops,
+                display: amountStroops === "0" ? "0.0000000" : "100.0000000",
+              },
+            ],
+            fundFromFaucet,
+          })}
+        >
+          <SendSignView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>
+    );
+
+    const container = mount(renderWithBalance("0"));
+
+    const guard = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-zero-balance-guard",
+    );
+    expect(guard).not.toBeNull();
+    expect(guard?.getAttribute("role")).toBe("status");
+    expect(guard?.getAttribute("aria-live")).toBe("polite");
+    expect(guard?.getAttribute("aria-atomic")).toBe("true");
+
+    const faucetBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-faucet-btn",
+    );
+    expect(faucetBtn).not.toBeNull();
+    faucetBtn!.focus();
+    expect(dom.doc.activeElement).toBe(faucetBtn);
+
+    // Activate faucet button -> uses aria-disabled (not native disabled) and retains focus while busy.
+    await act(async () => {
+      faucetBtn!.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    expect(fundFromFaucet).toHaveBeenCalledTimes(1);
+    expect(faucetBtn!.disabled).toBe(false);
+    expect(faucetBtn!.getAttribute("aria-disabled")).toBe("true");
+    expect(dom.doc.activeElement).toBe(faucetBtn);
+
+    // Duplicate click while faucetBusy is ignored.
+    await act(async () => {
+      faucetBtn!.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+    expect(fundFromFaucet).toHaveBeenCalledTimes(1);
+
+    // Balance becomes positive while recipient is empty -> focus moves to recipientRef.
+    await act(async () => {
+      resolveFaucet();
+      await Promise.resolve();
+      root?.render(renderWithBalance("1000000000"));
+    });
+
+    const recipientInput = findElement(container, (el) => el.id === "transfer-recipient");
+    const amountInput = findElement(container, (el) => el.id === "transfer-amount");
+    expect(recipientInput).not.toBeNull();
+    expect(amountInput).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(recipientInput);
+    expect(guard?.className).toBe("sr-only");
+    expect(guard?.getAttribute("data-testid")).toBeNull();
+
+    // Re-enter zero balance with recipient already filled -> focus moves to amountRef when guard clears.
+    await act(async () => {
+      setInputValue(recipientInput, RECIPIENT_G);
+      root?.render(renderWithBalance("0"));
+    });
+
+    const faucetBtn2 = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-faucet-btn",
+    );
+    expect(faucetBtn2).not.toBeNull();
+    faucetBtn2!.focus();
+    expect(dom.doc.activeElement).toBe(faucetBtn2);
+
+    await act(async () => {
+      root?.render(renderWithBalance("1000000000"));
+    });
+    expect(dom.doc.activeElement).toBe(amountInput);
+
+    // If guard clears while focus is on an unrelated control, focus stays on that control.
+    await act(async () => {
+      root?.render(renderWithBalance("0"));
+    });
+    const backBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-back-to-tokens",
+    );
+    expect(backBtn).not.toBeNull();
+    backBtn!.focus();
+    expect(dom.doc.activeElement).toBe(backBtn);
+
+    await act(async () => {
+      root?.render(renderWithBalance("1000000000"));
+    });
+    expect(dom.doc.activeElement).toBe(backBtn);
+  });
 });
 
 describe("TokenDetailSheet progressive disclosure and activity parity", () => {

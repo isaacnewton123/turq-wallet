@@ -1,5 +1,6 @@
 "use client";
 
+import type { InspectedSorobanTransaction } from "@turq/wallet-core/stellar-xdr";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
@@ -15,16 +16,15 @@ import {
 import { hasOpenTopLayerDismissibleOverlay, moveFocusToDialog } from "../lib/dialog-focus";
 import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
+import { ApprovalReviewShell, useApprovalSimulation } from "./approval-review-shell";
 import { BrandLogo } from "./brand-logo";
+import { ReviewInlineGateCard, ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
 import {
-  ReviewErrorBox,
-  ReviewRow,
-  ReviewSummaryWell,
-  ReviewTwoButtonFooter,
-  ReviewWarningBox,
-} from "./review-card";
-import { StatusMessage } from "./status-message";
-import { TechDetails } from "./tech-details";
+  extractBundledActionsFromTransaction,
+  summarizeContractAction,
+  summarizeSorobanTransaction,
+} from "./soroban-auth-review";
+import { TechDetailsList, TechDetailsRow } from "./tech-details";
 import { ThemeToggle } from "./theme-toggle";
 
 interface FullReviewScaffoldProps {
@@ -117,7 +117,7 @@ export function FullReviewScaffold({
       <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
         <div
           className={`mx-auto flex w-full max-w-[640px] min-w-0 items-center justify-between gap-2 ${
-            effectiveCompact ? "h-11 px-3" : "h-14 px-4"
+            effectiveCompact ? "min-h-11 px-3 py-1.5" : "min-h-14 px-4 py-2"
           }`}
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
@@ -219,10 +219,50 @@ export function FullReviewScaffold({
               : "px-4 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
           }`}
         >
-          <div className="mx-auto w-full max-w-[500px]">{footer}</div>
+          <div className="@container/wallet mx-auto w-full max-w-[500px]">{footer}</div>
         </footer>
       )}
     </div>
+  );
+}
+
+export interface FullReviewGateScaffoldProps {
+  status: "loading" | "no_vault" | "locked" | "unlocked";
+  headerLabel: string;
+  noVaultSubtitle: string;
+  lockedSubtitle: string;
+  noVaultTitle?: string;
+  loadingTitle?: string;
+  lockedTitle?: string;
+  loadingText?: string;
+  compact?: boolean;
+}
+
+export function FullReviewGateScaffold({
+  status,
+  headerLabel,
+  noVaultSubtitle,
+  lockedSubtitle,
+  noVaultTitle = "Set up your wallet first",
+  loadingTitle = "Loading request…",
+  lockedTitle = "Unlock your wallet",
+  loadingText,
+  compact,
+}: FullReviewGateScaffoldProps) {
+  const title =
+    status === "no_vault" ? noVaultTitle : status === "loading" ? loadingTitle : lockedTitle;
+  const subtitle =
+    status === "no_vault" ? noVaultSubtitle : status === "loading" ? undefined : lockedSubtitle;
+
+  return (
+    <FullReviewScaffold
+      headerLabel={headerLabel}
+      title={title}
+      subtitle={subtitle}
+      compact={compact}
+    >
+      <ReviewInlineGateCard status={status} embedded loadingText={loadingText} compact={compact} />
+    </FullReviewScaffold>
   );
 }
 
@@ -232,6 +272,7 @@ interface RecordingSimulationState {
   expirationLedger: number;
   minResourceFeeStroops: string;
   returnValue: unknown;
+  inspectedTx: InspectedSorobanTransaction | null;
 }
 
 export function FullTxApprovalView() {
@@ -273,45 +314,56 @@ function FullTxApprovalInner({
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
 }) {
   const { services } = usePlatformServices();
-  const [simLoading, setSimLoading] = useState(true);
-  const [simError, setSimError] = useState<string | null>(null);
-  const [simResult, setSimResult] = useState<RecordingSimulationState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    const { rpcUrl, relayerG } = getApprovalDefaults(
-      relayerGAddress,
-      services.runtime.getStellarRpcUrl(),
-    );
-
-    void services
-      .loadStellarXdr()
-      .then((stellarXdr) =>
-        stellarXdr.runRecordingSimulation({
-          rpcUrl,
-          sourceGAddress: relayerG,
-          contractId: target.contractId,
-          method: target.method,
-          args: target.args,
-          networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-        }),
-      )
-      .then((res) => {
-        if (active) setSimResult(res);
-      })
-      .catch((err) => {
-        if (active) setSimError(services.formatActionableError(err));
-      })
-      .finally(() => {
-        if (active) setSimLoading(false);
+  const simulationKey = `${identity.c_address}:${relayerGAddress ?? ""}:${target.contractId}:${target.method}:${target.summary}`;
+  const simulation = useApprovalSimulation<RecordingSimulationState>(
+    simulationKey,
+    async () => {
+      const { rpcUrl, relayerG } = getApprovalDefaults(
+        relayerGAddress,
+        services.runtime.getStellarRpcUrl(),
+      );
+      const stellarXdr = await services.loadStellarXdr();
+      const res = await stellarXdr.runRecordingSimulation({
+        rpcUrl,
+        sourceGAddress: relayerG,
+        contractId: target.contractId,
+        method: target.method,
+        args: target.args,
+        networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
       });
+      let inspectedTx: InspectedSorobanTransaction | null = null;
+      if (typeof stellarXdr.inspectSorobanTransactionEnvelopeXdr === "function") {
+        const inspected = stellarXdr.inspectSorobanTransactionEnvelopeXdr(res.assembledXdrB64, {
+          walletCAddress: identity.c_address,
+          networkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+          expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        });
+        if (inspected.ok) {
+          inspectedTx = inspected.data;
+        }
+      }
+      return { ...res, inspectedTx };
+    },
+    services.formatActionableError,
+  );
 
-    return () => {
-      active = false;
-    };
-  }, [target, relayerGAddress, services]);
+  const simLoading = simulation.loading;
+  const simError = simulation.error;
+  const simResult = simulation.data;
+  const inspectedTx = simResult?.inspectedTx ?? null;
+  const plainSummary = inspectedTx
+    ? summarizeSorobanTransaction(inspectedTx, identity.c_address)
+    : summarizeContractAction({
+        contractId: target.contractId,
+        method: target.method,
+        walletCAddress: identity.c_address,
+      });
+  const bundledActions = inspectedTx
+    ? extractBundledActionsFromTransaction(inspectedTx, identity.c_address)
+    : [];
 
   const riskFlags: RiskFlag[] = target.riskFlags ?? [];
 
@@ -375,7 +427,7 @@ function FullTxApprovalInner({
   };
 
   return (
-    <FullReviewScaffold
+    <ApprovalReviewShell
       headerLabel="Transaction Review"
       title="Confirm transaction"
       subtitle={target.originLabel}
@@ -385,87 +437,91 @@ function FullTxApprovalInner({
       backDisabled={submitting}
       testId="full-approval-screen"
       autoFocusOnMount
-      footer={
-        <ReviewTwoButtonFooter
-          cancelLabel="Cancel"
-          onCancel={closeApprovalModal}
-          confirmLabel={submitting ? "Signing…" : "Approve & Sign"}
-          onConfirm={() => void handleConfirm()}
-          cancelDisabled={submitting}
-          confirmDisabled={submitting || simLoading || Boolean(simError)}
-          confirmTestId="approval-confirm-btn"
-        />
-      }
-    >
-      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
-        <p className="text-caption font-medium text-muted @sm/wallet:text-xs">
-          Estimated balance impact
-        </p>
-        <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink @sm/wallet:mt-1 @sm/wallet:text-xl">
-          {target.balanceDeltaLabel}
-        </p>
-      </div>
-
-      <ReviewSummaryWell
-        header={
+      actions={{
+        cancelLabel: "Cancel",
+        onCancel: closeApprovalModal,
+        confirmLabel: submitting ? "Signing…" : "Approve & Sign",
+        onConfirm: () => void handleConfirm(),
+        cancelDisabled: submitting,
+        confirmDisabled: submitting || simLoading || Boolean(simError),
+        confirmDanger: Boolean(inspectedTx?.risks.isHighRisk),
+        confirmTestId: "approval-confirm-btn",
+      }}
+      statusMessage={{
+        className: "text-center text-xs text-muted",
+        text: simLoading ? "Checking transaction details on Stellar Testnet…" : null,
+      }}
+      errorBox={{
+        title: "Transaction check failed",
+        message: simError || null,
+        onRetry: simulation.retry,
+        retryLabel: "Retry check",
+        retryDisabled: simLoading || submitting,
+        retryTestId: "approval-retry-check-btn",
+      }}
+      review={{
+        hero: {
+          label: "Estimated balance impact",
+          value: target.balanceDeltaLabel,
+        },
+        summaryHeader: (
           <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
             {target.summary}
           </p>
-        }
-      >
-        <ReviewRow label="Action" value={target.method} mono />
-        <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
-      </ReviewSummaryWell>
-
-      {riskFlags.length > 0 && (
-        <ReviewWarningBox title="Things to check">
-          <ul className="space-y-1">
-            {riskFlags.map((flag) => {
-              const info = services.stroops.friendlyRiskMeta(flag);
-              return (
-                <li key={flag}>
-                  <span className="font-semibold text-caution">{info.title}:</span>{" "}
-                  <span>{info.description}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </ReviewWarningBox>
-      )}
-
-      <StatusMessage className="text-center text-xs text-muted">
-        {simLoading ? "Checking transaction details on Stellar Testnet…" : null}
-      </StatusMessage>
-
-      <ReviewErrorBox title="Transaction check failed">{simError || null}</ReviewErrorBox>
-
-      <TechDetails label="View technical details">
-        <div className="grid grid-cols-1 gap-2 @sm/wallet:grid-cols-2">
-          <div className="min-w-0">
-            <span className="text-muted">Contract</span>
-            <p className="mt-0.5 break-all font-mono text-ink" translate="no">
-              {target.contractId}
-            </p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Method</span>
-            <p className="mt-0.5 break-all font-mono text-primary">{target.method}</p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Verification</span>
-            <p className="mt-0.5 font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</p>
-          </div>
-          <div className="min-w-0">
-            <span className="text-muted">Sponsored resource fee</span>
-            <p className="mt-0.5 font-mono tabular-nums text-ink">
-              {simResult
-                ? `${services.stroops.formatStroopsToUnits7(simResult.minResourceFeeStroops)} XLM`
-                : "Metered on confirmation"}
-            </p>
-          </div>
-        </div>
-      </TechDetails>
-    </FullReviewScaffold>
+        ),
+        actionLabel: plainSummary.actionLabel,
+        actionTestId: "full-approval-action",
+        verifiedRecipient: plainSummary.recipientAddress,
+        verifiedRecipientTestId: "full-approval-recipient",
+        additionalActionsCount: plainSummary.additionalActionsCount,
+        additionalActionsTestId: "full-approval-additional-actions",
+        bundledActions,
+        network: inspectedTx
+          ? {
+              name: inspectedTx.networkName,
+              matchesExpected: inspectedTx.networkMatchesExpected,
+              testId: "full-approval-network",
+            }
+          : {
+              name: "Stellar Testnet",
+              matchesExpected: true,
+              testId: "full-approval-network",
+            },
+        networkFeeLabel: "Free (Sponsored)",
+        riskWarnings: inspectedTx?.risks.warnings ?? [],
+        riskBannersContainerTestId: "full-approval-risk-banners",
+        riskBannersItemTestIdPrefix: "full-approval-risk",
+        riskFlags,
+      }}
+      techDetails={{
+        label: "View technical details",
+        testId: "full-approval-tech-details",
+        content: (
+          <TechDetailsList layout="grid">
+            <TechDetailsRow label="Contract" value={target.contractId} code breakAll />
+            <TechDetailsRow
+              label="Method"
+              value={target.method}
+              code
+              breakAll
+              valueClassName="text-primary"
+            />
+            <TechDetailsRow label="Verification" value="CAP-0087, ML-DSA-65 (3,309 B)" code />
+            <TechDetailsRow
+              label="Sponsored resource fee"
+              value={
+                simResult
+                  ? `${services.stroops.formatStroopsToUnits7(simResult.minResourceFeeStroops)} XLM`
+                  : "Metered on confirmation"
+              }
+              mono
+              translateNo={Boolean(simResult)}
+              valueClassName="tabular-nums text-ink"
+            />
+          </TechDetailsList>
+        ),
+      }}
+    />
   );
 }
 

@@ -304,7 +304,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(healthNode.className).not.toBe("sr-only");
   });
 
-  it("keeps pulse-action-error persistently mounted for repeated async failures and preserves aria-describedby and focus wiring", async () => {
+  it("isolates amountError, actionError, and persistently mounted assertive pulse-balance-error without duplicating banners or falsely invalidating untouched inputs", async () => {
     await act(async () => {
       root!.render(<App />);
     });
@@ -314,8 +314,6 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     );
     expect(actionErrorNodes).toHaveLength(1);
     const actionErrorNode = actionErrorNodes[0]!;
-    const actionErrorId = actionErrorNode.getAttribute("id");
-    expect(actionErrorId).toBeTruthy();
     expect(actionErrorNode.getAttribute("role")).toBe("alert");
     expect(actionErrorNode.getAttribute("aria-live")).toBe("assertive");
     expect(actionErrorNode.getAttribute("aria-atomic")).toBe("true");
@@ -323,6 +321,18 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(actionErrorNode.textContent).toBe("");
     // No hidden Dismiss button remains in the DOM when actionError is null.
     expect(actionErrorNode.findAll((el) => el.tagName === "BUTTON")).toHaveLength(0);
+
+    // pulse-balance-error is persistently mounted as an assertive live region.
+    const balanceErrorNodes = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-balance-error",
+    );
+    expect(balanceErrorNodes).toHaveLength(1);
+    const balanceErrorNode = balanceErrorNodes[0]!;
+    expect(balanceErrorNode.getAttribute("role")).toBe("alert");
+    expect(balanceErrorNode.getAttribute("aria-live")).toBe("assertive");
+    expect(balanceErrorNode.getAttribute("aria-atomic")).toBe("true");
+    expect(balanceErrorNode.className).toBe("sr-only");
+    expect(balanceErrorNode.textContent).toBe("");
 
     const amountInput = dom.container.findAll(
       (el) => el.getAttribute("id") === "pulse-vault-amount",
@@ -338,7 +348,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
     });
 
-    // Synchronous validation error sets actionError, wires aria-describedby, and focuses amount input.
+    // Synchronous validation error sets amountError (NOT actionError), wires aria-describedby, and focuses amount input.
     const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
     await act(async () => {
       getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
@@ -346,27 +356,61 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       });
     });
 
-    expect(
-      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error")[0],
-    ).toBe(actionErrorNode);
-    expect(actionErrorNode.className).not.toBe("sr-only");
-    expect(actionErrorNode.textContent).toContain("Dismiss");
+    const amountErrorNode = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-amount-error",
+    )[0];
+    expect(amountErrorNode).toBeTruthy();
+    const amountErrorId = amountErrorNode?.getAttribute("id");
+    expect(amountErrorId).toBeTruthy();
     expect(amountInput.getAttribute("aria-invalid")).toBe("true");
-    expect(amountInput.getAttribute("aria-describedby")).toBe(actionErrorId);
+    expect(amountInput.getAttribute("aria-describedby")).toBe(amountErrorId);
     expect(document.activeElement).toBe(amountInput);
-
-    // Clicking Dismiss clears the live region and removes the Dismiss button from the DOM.
-    const dismissBtn = actionErrorNode.findAll((el) => el.tagName === "BUTTON")[0]!;
-    await act(async () => {
-      getReactProps<{ onClick: () => void }>(dismissBtn).onClick();
-    });
     expect(actionErrorNode.className).toBe("sr-only");
     expect(actionErrorNode.textContent).toBe("");
-    expect(actionErrorNode.findAll((el) => el.tagName === "BUTTON")).toHaveLength(0);
+
+    // Switching asset clears amountError.
+    const usdcAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-usdc",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(usdcAssetBtn).onClick();
+    });
+    expect(amountInput.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput.getAttribute("aria-describedby")).toBeNull();
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-amount-error"),
+    ).toHaveLength(0);
+
+    // Re-trigger amountError and verify switching mode clears it.
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+    expect(amountInput.getAttribute("aria-invalid")).toBe("true");
+    const withdrawBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-withdraw",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(withdrawBtn).onClick();
+    });
     expect(amountInput.getAttribute("aria-invalid")).toBe("false");
     expect(amountInput.getAttribute("aria-describedby")).toBeNull();
 
-    // Repeated async balance refresh failures clear actionError at start of refreshBalances and re-announce.
+    // Switch back to XLM Deposit for balance refresh tests.
+    const xlmAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-xlm",
+    )[0]!;
+    const depositBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-deposit",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(xlmAssetBtn).onClick();
+      getReactProps<{ onClick: () => void }>(depositBtn).onClick();
+    });
+
+    // Repeated async balance refresh failures announce ONLY via pulse-balance-error,
+    // keep pulse-action-error empty, and keep #pulse-vault-amount aria-invalid="false".
     const refreshBtn = dom.container.findAll(
       (el) => el.getAttribute("aria-label") === "Refresh vault balances",
     )[0]!;
@@ -375,21 +419,20 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     await act(async () => {
       getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
     });
-    expect(actionErrorNode.textContent).toContain(
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-balance-error")[0],
+    ).toBe(balanceErrorNode);
+    expect(balanceErrorNode.textContent).toContain(
       "Loading your balances timed out. Try refreshing again.",
     );
-    expect(actionErrorNode.textContent).toContain("RPC balance timeout");
-    expect(actionErrorNode.className).not.toBe("sr-only");
+    expect(balanceErrorNode.textContent).toContain("RPC balance timeout");
+    expect(balanceErrorNode.textContent).toContain("Try again");
+    expect(balanceErrorNode.className).not.toBe("sr-only");
+    expect(actionErrorNode.textContent).toBe("");
+    expect(actionErrorNode.className).toBe("sr-only");
+    expect(amountInput.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput.getAttribute("aria-describedby")).toBeNull();
 
-    // Inline balance error panel also renders with a Try again button and hides silent zero balances.
-    const balanceErrorNode = dom.container.findAll(
-      (el) => el.getAttribute("data-testid") === "pulse-balance-error",
-    )[0];
-    expect(balanceErrorNode).toBeTruthy();
-    expect(balanceErrorNode?.textContent).toContain(
-      "Loading your balances timed out. Try refreshing again.",
-    );
-    expect(balanceErrorNode?.textContent).toContain("Try again");
     const vaultXlmNode = dom.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm",
     )[0]!;
@@ -407,8 +450,9 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
     });
     // Cleared immediately while the repeated refresh is in flight so identical errors re-announce.
-    expect(actionErrorNode.textContent).toBe("");
-    expect(actionErrorNode.className).toBe("sr-only");
+    expect(balanceErrorNode.textContent).toBe("");
+    expect(balanceErrorNode.className).toBe("sr-only");
+    expect(vaultXlmNode.textContent).toBe("Loading…");
 
     await act(async () => {
       secondRefreshDeferred.reject(new Error("RPC balance timeout"));
@@ -419,13 +463,218 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
       }
     });
     expect(
-      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error")[0],
-    ).toBe(actionErrorNode);
-    expect(actionErrorNode.textContent).toContain(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-balance-error")[0],
+    ).toBe(balanceErrorNode);
+    expect(balanceErrorNode.textContent).toContain(
       "Loading your balances timed out. Try refreshing again.",
     );
-    expect(actionErrorNode.textContent).toContain("RPC balance timeout");
-    expect(actionErrorNode.className).not.toBe("sr-only");
+    expect(balanceErrorNode.textContent).toContain("RPC balance timeout");
+    expect(balanceErrorNode.className).not.toBe("sr-only");
+    expect(actionErrorNode.textContent).toBe("");
+    expect(actionErrorNode.className).toBe("sr-only");
+    expect(amountInput.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("shows loading and unavailable placeholders instead of 0.00 or empty-wallet helpers before balances confirm", async () => {
+    const balancesDeferred = createDeferred<{
+      walletXlmStroops: bigint;
+      walletUsdcStroops: bigint;
+      vaultXlmStroops: bigint;
+      vaultUsdcStroops: bigint;
+    }>();
+    mockFetchAllBalances.mockImplementationOnce(() => balancesDeferred.promise);
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    // While initial balance fetch is in flight, show Loading… and never 0.00 or empty-wallet helper.
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm")[0]
+        ?.textContent,
+    ).toBe("Loading…");
+    expect(
+      dom.container.findAll(
+        (el) => el.getAttribute("data-testid") === "pulse-wallet-balance-xlm",
+      )[0]?.textContent,
+    ).toBe("Loading…");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-available-balance")[0]
+        ?.textContent,
+    ).toBe("Loading…");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-zero-balance-helper"),
+    ).toHaveLength(0);
+
+    // Resolve with funded balances.
+    await act(async () => {
+      balancesDeferred.resolve({
+        walletXlmStroops: 50_000_000n,
+        walletUsdcStroops: 0n,
+        vaultXlmStroops: 10_000_000n,
+        vaultUsdcStroops: 0n,
+      });
+      await balancesDeferred.promise;
+    });
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm")[0]
+        ?.textContent,
+    ).toBe("1.00 XLM");
+    expect(
+      dom.container.findAll(
+        (el) => el.getAttribute("data-testid") === "pulse-wallet-balance-xlm",
+      )[0]?.textContent,
+    ).toBe("5.00 XLM");
+  });
+
+  it("shows unavailable placeholders without 0.00 or empty-wallet helper when health check fails", async () => {
+    mockFetchPulseHealth.mockRejectedValue(new Error("Service unavailable"));
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm")[0]
+        ?.textContent,
+    ).toBe("—");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-available-balance")[0]
+        ?.textContent,
+    ).toBe("Unavailable");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-zero-balance-helper"),
+    ).toHaveLength(0);
+  });
+
+  it("shows USDC-specific empty deposit copy and Withdraw empty-vault helper with Switch to Deposit action", async () => {
+    mockFetchAllBalances.mockResolvedValueOnce({
+      walletXlmStroops: 50_000_000n,
+      walletUsdcStroops: 0n,
+      vaultXlmStroops: 0n,
+      vaultUsdcStroops: 0n,
+    });
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    // Switch to USDC in Deposit mode -> USDC-specific copy, no XLM faucet link.
+    const usdcBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-usdc",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(usdcBtn).onClick();
+    });
+    const usdcHelper = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-zero-balance-helper",
+    )[0];
+    expect(usdcHelper).toBeTruthy();
+    expect(usdcHelper?.textContent).toContain("No Testnet USDC in your wallet yet.");
+    expect(usdcHelper?.textContent).not.toContain("XLM");
+
+    // Switch to Withdraw mode -> empty-vault helper with Switch to Deposit button.
+    const withdrawBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-withdraw",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(withdrawBtn).onClick();
+    });
+    const emptyVaultHelper = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-zero-balance-helper",
+    )[0];
+    expect(emptyVaultHelper).toBeTruthy();
+    expect(emptyVaultHelper?.textContent).toContain("No USDC in your vault yet.");
+    const switchToDepositBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-switch-to-deposit-btn",
+    )[0]!;
+    expect(switchToDepositBtn).toBeTruthy();
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(switchToDepositBtn).onClick();
+    });
+    const depositToggle = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-deposit",
+    )[0]!;
+    expect(depositToggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows Connecting... on the active connect option and closes the popover with focus restored on connect failure", async () => {
+    const connectDeferred = createDeferred<{ cAddress: string; publicKeyHex: string }>();
+    mockConnectWallet.mockImplementationOnce(() => connectDeferred.promise);
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const connectTrigger = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-btn",
+    )[0]!;
+    const popover = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-dropdown",
+    )[0]!;
+    const hidePopoverSpy = vi.fn();
+    (
+      popover as unknown as {
+        hidePopover?: () => void;
+        matches?: (selector: string) => boolean;
+      }
+    ).hidePopover = hidePopoverSpy;
+    (
+      popover as unknown as {
+        matches?: (selector: string) => boolean;
+      }
+    ).matches = (selector: string) => selector === ":popover-open";
+
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    expect(webConnectBtn.textContent).toContain("Connecting...");
+    expect(webConnectBtn.disabled).toBe(true);
+
+    await act(async () => {
+      connectDeferred.reject(new Error("Request declined in Turq Wallet."));
+      try {
+        await connectDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+
+    expect(hidePopoverSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(connectTrigger);
+    expect(webConnectBtn.textContent).toContain("Open in browser");
+    expect(webConnectBtn.disabled).toBe(false);
+    const actionErrorNode = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    )[0]!;
+    expect(actionErrorNode.textContent).toContain("Request declined in Turq Wallet.");
   });
 
   it("shows separated In vault and In wallet rows, zero-balance Testnet funding link, and collapsed footer technical details", async () => {
@@ -465,6 +714,25 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(techDetails.textContent).toContain("Protocol 30");
     expect(techDetails.textContent).toContain("#6500123");
 
+    const techDl = techDetails.findAll((el) => el.tagName === "DL")[0];
+    expect(techDl).toBeTruthy();
+    expect(techDl?.className).toMatch(/\bm-0\b/);
+    const techDts = techDetails.findAll((el) => el.tagName === "DT");
+    const techDds = techDetails.findAll((el) => el.tagName === "DD");
+    expect(techDts.length).toBeGreaterThanOrEqual(4);
+    expect(techDds.length).toBeGreaterThanOrEqual(4);
+    for (const dd of techDds) {
+      expect(dd.className).toMatch(/\bm-0\b/);
+    }
+    const vaultContractSpan = techDetails.findAll(
+      (el) => el.tagName === "SPAN" && el.getAttribute("translate") === "no",
+    )[0];
+    expect(vaultContractSpan?.textContent).toContain("CBBBB");
+    const mldsaDd = techDds.find((el) => el.textContent === "ML-DSA-65");
+    expect(mldsaDd?.getAttribute("translate")).toBe("no");
+    const protocolDd = techDds.find((el) => el.textContent === "Protocol 30");
+    expect(protocolDd?.getAttribute("translate")).toBe("no");
+
     const mainEl = dom.container.findAll((el) => el.tagName === "MAIN")[0]!;
     expect(mainEl.textContent).not.toContain("Smart Account");
     expect(mainEl.textContent).not.toContain("ML-DSA-65");
@@ -501,5 +769,176 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(zeroHelper).toBeTruthy();
     const fundingLink = zeroHelper?.findAll((el) => el.tagName === "A")[0];
     expect(fundingLink?.getAttribute("href")).toBe(getWebWalletUrl());
+  });
+
+  it("recovers focus for pulse-health-error, pulse-tx-step-status, and pulse-balance-error without stealing unrelated focus", async () => {
+    await act(async () => {
+      root?.unmount();
+    });
+    dom.cleanup();
+
+    let domRef: ReturnType<typeof setupFakeDom> | null = null;
+    dom = setupFakeDom({
+      querySelectorAll: (selector: string) => {
+        if (!domRef) return [];
+        const body = domRef.doc.body;
+        if (selector === "main h1") {
+          const mains = body.findAll((el) => el.tagName === "MAIN" && !el.hidden);
+          for (const main of mains) {
+            const heading = main.findAll((el) => el.tagName === "H1")[0];
+            if (heading) return [heading];
+          }
+          return [];
+        }
+        return [];
+      },
+    });
+    domRef = dom;
+    root = createRoot(dom.container as unknown as Element);
+
+    // 1. Disconnected health error: Try again falls back to main h1 because amount input is disabled.
+    mockFetchPulseHealth.mockRejectedValueOnce(new Error("Relayer unreachable"));
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const mainHeading = dom.container.findAll((el) => el.tagName === "H1")[0]!;
+    const healthBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-health-error",
+    )[0]!;
+    const healthRetryBtn = healthBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(healthRetryBtn).toBeTruthy();
+    healthRetryBtn.focus();
+    expect(dom.doc.activeElement).toBe(healthRetryBtn);
+
+    mockFetchPulseHealth.mockResolvedValueOnce({
+      pulseContractId: PULSE_CONTRACT,
+      relayerAddress: RELAYER_G,
+    });
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(healthRetryBtn).onClick();
+    });
+    expect(dom.doc.activeElement).toBe(mainHeading);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+    expect(mainHeading.getAttribute("tabindex")).toBe("-1");
+
+    // 2. pulse-balance-error is persistently mounted as an assertive StatusMessage even when empty.
+    const balanceErrorBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-balance-error",
+    )[0]!;
+    expect(balanceErrorBanner).toBeTruthy();
+    expect(balanceErrorBanner.getAttribute("role")).toBe("alert");
+    expect(balanceErrorBanner.getAttribute("aria-live")).toBe("assertive");
+    expect(balanceErrorBanner.getAttribute("aria-atomic")).toBe("true");
+    expect(balanceErrorBanner.className).toBe("sr-only");
+
+    // Connect wallet so amount input is enabled.
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
+    const refreshBtn = dom.container.findAll(
+      (el) => el.getAttribute("aria-label") === "Refresh vault balances",
+    )[0]!;
+
+    // 3. Connected tx completion banner: Dismiss moves focus to #pulse-vault-amount.
+    mockBuildSimulatedCallXdr.mockResolvedValueOnce("UNSIGNED_XDR");
+    mockSignPulseTransaction.mockResolvedValueOnce({ signedXdr: "SIGNED_XDR" });
+    mockSubmitSponsoredTx.mockResolvedValueOnce({ txHash: "c".repeat(64) });
+    await act(async () => {
+      getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
+        { target: { value: "1" } },
+      );
+    });
+    const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+
+    const txStatusBanner = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-tx-step-status",
+    )[0]!;
+    const txDismissBtn = txStatusBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(txDismissBtn).toBeTruthy();
+    txDismissBtn.focus();
+    expect(dom.doc.activeElement).toBe(txDismissBtn);
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(txDismissBtn).onClick();
+    });
+    expect(dom.doc.activeElement).toBe(amountInput);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 4. pulse-balance-error Try again: moves focus to the active vault asset button (never disabled Refresh or body).
+    const usdcAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-usdc",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(usdcAssetBtn).onClick();
+    });
+
+    mockFetchAllBalances.mockRejectedValueOnce(new Error("RPC balance error"));
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    expect(balanceErrorBanner.className).not.toBe("sr-only");
+
+    const balanceRetryBtn = balanceErrorBanner.findAll((el) => el.tagName === "BUTTON")[0]!;
+    expect(balanceRetryBtn).toBeTruthy();
+    balanceRetryBtn.focus();
+    expect(dom.doc.activeElement).toBe(balanceRetryBtn);
+
+    const retryDeferred = createDeferred<{
+      walletXlmStroops: bigint;
+      walletUsdcStroops: bigint;
+      vaultXlmStroops: bigint;
+      vaultUsdcStroops: bigint;
+    }>();
+    mockFetchAllBalances.mockImplementationOnce(() => retryDeferred.promise);
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(balanceRetryBtn).onClick();
+    });
+    expect(refreshBtn.disabled).toBe(true);
+    expect(dom.doc.activeElement).toBe(usdcAssetBtn);
+    expect(dom.doc.activeElement).not.toBe(refreshBtn);
+    expect(dom.doc.activeElement).not.toBe(dom.doc.body);
+
+    // 5. Background balance error clearing while focus is on an unrelated control leaves focus untouched.
+    await act(async () => {
+      retryDeferred.reject(new Error("Still offline"));
+      try {
+        await retryDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+    expect(balanceErrorBanner.className).not.toBe("sr-only");
+
+    const xlmAssetBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-xlm",
+    )[0]!;
+    xlmAssetBtn.focus();
+    expect(dom.doc.activeElement).toBe(xlmAssetBtn);
+
+    mockFetchAllBalances.mockResolvedValueOnce({
+      walletXlmStroops: 50_000_000n,
+      walletUsdcStroops: 0n,
+      vaultXlmStroops: 0n,
+      vaultUsdcStroops: 0n,
+    });
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    expect(balanceErrorBanner.className).toBe("sr-only");
+    expect(dom.doc.activeElement).toBe(xlmAssetBtn);
   });
 });

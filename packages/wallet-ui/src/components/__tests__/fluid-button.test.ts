@@ -193,7 +193,9 @@ function findFixedHeightControlViolations(source: string, file: string): FixedHe
 
 describe("Fluid button helpers and static fixed-height guard", () => {
   it("maps every fluid size tier to min-h-*, balanced vertical padding, and leading-snug", () => {
-    expect(FLUID_BUTTON_BASE_CLASS).toBe("inline-flex items-center justify-center");
+    expect(FLUID_BUTTON_BASE_CLASS).toBe(
+      "turq-action-control inline-flex items-center justify-center",
+    );
     expect(FLUID_BUTTON_SIZE_CLASSES).toEqual({
       sm: "min-h-8 py-1.5 leading-snug",
       md: "min-h-9 py-1.5 leading-snug",
@@ -208,12 +210,15 @@ describe("Fluid button helpers and static fixed-height guard", () => {
     expect(fluidButtonSizeClassName("lg-to-xl-wallet")).toBe(
       "min-h-10 py-2 leading-snug @sm/wallet:min-h-11",
     );
-    expect(Object.keys(FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES)).toHaveLength(8);
+    expect(fluidButtonSizeClassName("lg-to-xl-dialog")).toBe(
+      "min-h-10 py-2 leading-snug @sm/dialog:min-h-11",
+    );
+    expect(Object.keys(FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES)).toHaveLength(9);
   });
 
   it("composes centered flex alignment and fluid height classes via fluidButtonClassName and FluidButton", () => {
     expect(fluidButtonClassName("xl", "w-full rounded-full bg-primary")).toBe(
-      "inline-flex items-center justify-center min-h-11 py-2 leading-snug w-full rounded-full bg-primary",
+      "turq-action-control inline-flex items-center justify-center min-h-11 py-2 leading-snug w-full rounded-full bg-primary",
     );
 
     const html = renderToStaticMarkup(
@@ -229,7 +234,7 @@ describe("Fluid button helpers and static fixed-height guard", () => {
     );
     expect(html).toContain('type="button"');
     expect(html).toContain('id="fluid-cta"');
-    expect(html).toContain("inline-flex items-center justify-center");
+    expect(html).toContain("turq-action-control inline-flex items-center justify-center");
     expect(html).toContain("min-h-9 py-1.5 leading-snug");
     expect(html).toContain(">Continue</button>");
   });

@@ -299,7 +299,9 @@ export function PortfolioView() {
             )}
           >
             <Droplets className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="whitespace-nowrap">{faucetBusy ? "Adding…" : "Free XLM"}</span>
+            <span className="min-w-0 whitespace-normal break-words text-center">
+              {faucetBusy ? "Adding…" : "Free XLM"}
+            </span>
           </button>
 
           <a
@@ -349,45 +351,48 @@ export function PortfolioView() {
               hasFocusableContent: balances.length > 0,
             })}
           >
-            <div className="divide-y divide-hairline">
+            <ul className="m-0 list-none divide-y divide-hairline p-0">
               {balances.map((entry) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <button
-                    key={entry.sac_address}
-                    type="button"
-                    data-testid={`balance-card-${entry.sac_address}`}
-                    onClick={() => setSelectedTokenSac(entry.sac_address)}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2 @sm/wallet:py-3.5"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
-                      <div
-                        aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
-                      >
-                        {meta.symbol.slice(0, 4)}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2 @sm/wallet:gap-2.5">
-                      <div className="text-right">
-                        <p
-                          data-testid={`balance-value-${entry.sac_address}`}
-                          className="text-sm font-semibold tabular-nums text-ink @sm/wallet:text-base"
+                  <li key={entry.sac_address}>
+                    <button
+                      type="button"
+                      data-testid={`balance-card-${entry.sac_address}`}
+                      onClick={() => setSelectedTokenSac(entry.sac_address)}
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl px-1.5 py-3 text-left transition-colors duration-150 hover:bg-well @sm/wallet:px-2 @sm/wallet:py-3.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3 @sm/wallet:gap-3.5">
+                        <div
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary-container text-caption font-semibold text-on-secondary-container @sm/wallet:h-10 @sm/wallet:w-10 @sm/wallet:text-xs"
                         >
-                          {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
-                        </p>
-                        <p className="text-caption text-muted @sm/wallet:text-xs">{meta.symbol}</p>
+                          {meta.symbol.slice(0, 4)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-ink">{meta.name}</p>
+                        </div>
                       </div>
-                      <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
-                    </div>
-                  </button>
+
+                      <div className="flex shrink-0 items-center gap-2 @sm/wallet:gap-2.5">
+                        <div className="text-right">
+                          <p
+                            data-testid={`balance-value-${entry.sac_address}`}
+                            className="text-sm font-semibold tabular-nums text-ink @sm/wallet:text-base"
+                          >
+                            {services.stroops.formatFriendlyAmount(entry.amount_stroops)}
+                          </p>
+                          <p className="text-caption text-muted @sm/wallet:text-xs">
+                            {meta.symbol}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                      </div>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </div>
 
           <div

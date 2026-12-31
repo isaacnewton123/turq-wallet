@@ -12,12 +12,18 @@
       "types": "./src/asset-manifest.d.ts",
       "default": "./src/asset-manifest.mjs"
     },
+    "./theme-bootstrap": {
+      "types": "./src/theme-bootstrap.d.ts",
+      "default": "./src/theme-bootstrap.mjs"
+    },
     "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
     "./context/wallet-context": "./src/context/wallet-context.tsx",
     "./address-pill": "./src/components/address-pill.tsx",
     "./agent-setup-card": "./src/components/agent-setup-card.tsx",
+    "./approval-review-shell": "./src/components/approval-review-shell.tsx",
+    "./assistant-policy-summary": "./src/components/assistant-policy-summary.tsx",
     "./brand-logo": "./src/components/brand-logo.tsx",
     "./compact-target": "./src/components/compact-target.tsx",
     "./copy-button": "./src/components/copy-button.tsx",
@@ -67,19 +73,16 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@turq/eslint-config": "workspace:*",
     "@types/node": "^20",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "eslint": "^9.39.5",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.15.1",
     "lucide-react": "^1.93.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
   }
 }

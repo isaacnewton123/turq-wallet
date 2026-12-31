@@ -18,7 +18,10 @@
  *    changes and depend on `rust-build-artifacts`.
  * 5. Ensures every path in `API_DOCS_PARITY_PATHS` (exported by
  *    `scripts/verify-api-docs-parity.mjs`) triggers `api-docs-parity` in both
- *    `.github/workflows/ci.yml` and `lefthook.yml`.
+ *    `.github/workflows/ci.yml` and `lefthook.yml`, and every path in
+ *    `SECURITY_DOCS_PARITY_PATHS` (exported by
+ *    `scripts/verify-security-docs-parity.mjs`) triggers `security-docs-parity`
+ *    in both `.github/workflows/ci.yml` and `lefthook.yml`.
  * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
  *
@@ -29,11 +32,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { API_DOCS_PARITY_PATHS } from "./verify-api-docs-parity.mjs";
+import { SECURITY_DOCS_PARITY_PATHS } from "./verify-security-docs-parity.mjs";
 
 const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const WORKSPACE_TO_CI_JOB = {
+  "packages/eslint-config": "shared-packages",
   "packages/wallet-core": "shared-packages",
   "packages/wallet-ui": "shared-packages",
   "apps/web": "web-wallet",
@@ -1214,6 +1219,49 @@ function verify() {
     }
   }
 
+  // 8b. Verify every path in SECURITY_DOCS_PARITY_PATHS triggers `security-docs-parity`
+  //     in both `.github/workflows/ci.yml` and `lefthook.yml`.
+  const securityDocsParityJob = workflow.jobs.get("security-docs-parity");
+  if (!securityDocsParityJob) {
+    errors.push(
+      "[security-docs-parity] Job 'security-docs-parity' does not exist in .github/workflows/ci.yml.",
+    );
+  } else {
+    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      const flags = classifyPath(probePath, workflow.changes.caseRules);
+      if (flags.length === 0) {
+        errors.push(
+          `[changes] Security docs parity path '${parityPath}' does not match any path filter in .github/workflows/ci.yml.`,
+        );
+      } else if (!flags.some((flag) => securityDocsParityJob.changeFlags.has(flag))) {
+        errors.push(
+          `[security-docs-parity] Parity-checked path '${parityPath}' matches '${flags.join(", ")}' in .github/workflows/ci.yml, which does not trigger job 'security-docs-parity'.`,
+        );
+      }
+    }
+  }
+
+  const lefthookSecurityDocsGlobs = parseLefthookCommandGlobs(
+    lefthookContent,
+    "security-docs-parity",
+  );
+  if (!lefthookSecurityDocsGlobs || lefthookSecurityDocsGlobs.length === 0) {
+    errors.push(
+      "[lefthook.yml] Pre-commit hook 'security-docs-parity' is missing or has an empty 'glob' list.",
+    );
+  } else {
+    const lefthookRegexes = lefthookSecurityDocsGlobs.map(lefthookGlobToRegExp);
+    for (const parityPath of SECURITY_DOCS_PARITY_PATHS) {
+      const probePath = toSamplePath(parityPath);
+      if (!lefthookRegexes.some((re) => re.test(probePath))) {
+        errors.push(
+          `[lefthook.yml] Pre-commit hook 'security-docs-parity' glob does not cover parity-checked path '${parityPath}'.`,
+        );
+      }
+    }
+  }
+
   // 9. Verify Swatinem/rust-cache shared-key parity between CI and release workflows.
   const ciRustBuildJob = workflow.jobs.get("rust-build-artifacts");
   const releaseBuildWasmLines = releaseJobBlocks.get("build-wasm");
@@ -1253,7 +1301,7 @@ function verify() {
   }
 
   console.log(
-    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
+    `CI path filter parity check passed (${workspaces.size} workspaces, ${scriptImports.length} cross-workspace script import checks, ${wasmBindingWorkspaces.length} Rust WASM binding checks, ${API_DOCS_PARITY_PATHS.length} api-docs-parity paths and ${SECURITY_DOCS_PARITY_PATHS.length} security-docs-parity paths verified in .github/workflows/ci.yml and lefthook.yml, ${workflow.changes.declaredOutputs.length} change outputs, rust-cache shared-key '${ciRustCacheKey}' verified).`,
   );
 }
 

@@ -12,7 +12,7 @@ import type {
 import { readStoredVault, writeStoredVault } from "../crypto/vault-db";
 import { deriveBootstrapFactoryId } from "../stellar-xdr";
 import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
-import { createCryptoWorkerHandler } from "../crypto/crypto.worker";
+import { createCryptoWorkerHandler, startCryptoWorker } from "../crypto/crypto.worker";
 import {
   WasmUnlockedSigner,
   wasm_export_mnemonic,
@@ -564,5 +564,181 @@ describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     // Once initialized, subsequent calls reuse the cached promise without re-invoking autoInitWasm
     await retryHandler({ id: "retry-3", type: "GET_STATUS" });
     expect(autoInitWasm).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("startCryptoWorker boot WASM prewarming", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("prewarms autoInitWasm immediately on boot and reuses the in-flight promise for the first RPC", async () => {
+    let resolveInit!: () => void;
+    const initPromise = new Promise<void>((resolve) => {
+      resolveInit = resolve;
+    });
+    const autoInitWasm = vi.fn<() => Promise<void>>(() => initPromise);
+
+    const posted: WorkerResponseMessage[] = [];
+    const fakeSelf: {
+      onmessage: ((event: MessageEvent) => void) | null;
+      postMessage: (msg: WorkerResponseMessage) => void;
+    } = {
+      onmessage: null,
+      postMessage: vi.fn((msg: WorkerResponseMessage) => {
+        posted.push(msg);
+      }),
+    };
+    vi.stubGlobal("self", fakeSelf);
+
+    startCryptoWorker({ autoInitWasm });
+
+    // autoInitWasm starts immediately at boot before any worker message arrives
+    expect(autoInitWasm).toHaveBeenCalledTimes(1);
+    expect(fakeSelf.onmessage).toBeTypeOf("function");
+
+    fakeSelf.onmessage?.({
+      data: { id: "boot-1", type: "GET_STATUS" },
+    } as MessageEvent);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // First RPC awaits the same in-flight promise without calling autoInitWasm again
+    expect(autoInitWasm).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveLength(0);
+
+    resolveInit();
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+
+    expect(autoInitWasm).toHaveBeenCalledTimes(1);
+    expect(posted[0]).toEqual({
+      id: "boot-1",
+      ok: true,
+      result: expect.objectContaining({ status: "no_vault" }),
+    });
+  });
+
+  it("swallows transient boot autoInitWasm rejection without unhandledRejection and retries cleanly on next RPC", async () => {
+    const unhandledRejections: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandledRejections.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandledRejection);
+
+    try {
+      const autoInitWasm = vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValueOnce(new Error("Transient boot WASM fetch failure"))
+        .mockResolvedValueOnce(undefined);
+
+      const posted: WorkerResponseMessage[] = [];
+      const fakeSelf: {
+        onmessage: ((event: MessageEvent) => void) | null;
+        postMessage: (msg: WorkerResponseMessage) => void;
+      } = {
+        onmessage: null,
+        postMessage: vi.fn((msg: WorkerResponseMessage) => {
+          posted.push(msg);
+        }),
+      };
+      vi.stubGlobal("self", fakeSelf);
+
+      startCryptoWorker({ autoInitWasm });
+      expect(autoInitWasm).toHaveBeenCalledTimes(1);
+
+      // Allow rejected boot promise to settle and verify no unhandledRejection fired
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandledRejections).toEqual([]);
+
+      // Next RPC retries autoInitWasm cleanly and succeeds
+      fakeSelf.onmessage?.({
+        data: { id: "boot-retry-1", type: "GET_STATUS" },
+      } as MessageEvent);
+      await vi.waitFor(() => expect(posted).toHaveLength(1));
+
+      expect(autoInitWasm).toHaveBeenCalledTimes(2);
+      expect(posted[0]).toEqual({
+        id: "boot-retry-1",
+        ok: true,
+        result: expect.objectContaining({ status: "no_vault" }),
+      });
+
+      // Subsequent RPC reuses the initialized promise
+      fakeSelf.onmessage?.({
+        data: { id: "boot-retry-2", type: "GET_STATUS" },
+      } as MessageEvent);
+      await vi.waitFor(() => expect(posted).toHaveLength(2));
+      expect(autoInitWasm).toHaveBeenCalledTimes(2);
+    } finally {
+      process.off("unhandledRejection", onUnhandledRejection);
+    }
+  });
+
+  it("overlaps boot WASM prewarming with background IPC delay instead of summing sequentially", async () => {
+    vi.useFakeTimers();
+    const WASM_DELAY_MS = 100;
+    const BG_IPC_DELAY_MS = 100;
+
+    const delayedWasmInit = () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, WASM_DELAY_MS);
+      });
+    const delayedBgIpc = () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, BG_IPC_DELAY_MS);
+      });
+
+    // Baseline: lazy handler only starts WASM after background IPC resolves and RPC arrives
+    const lazyHandler = createCryptoWorkerHandler({ autoInitWasm: delayedWasmInit });
+    const lazyStart = Date.now();
+    const lazyFlow = (async () => {
+      await delayedBgIpc();
+      await lazyHandler({ id: "lazy-1", type: "GET_STATUS" });
+    })();
+    await vi.advanceTimersByTimeAsync(WASM_DELAY_MS + BG_IPC_DELAY_MS);
+    await lazyFlow;
+    const lazyElapsed = Date.now() - lazyStart;
+
+    // Prewarmed: startCryptoWorker begins WASM init at boot while background IPC is in flight
+    const posted: WorkerResponseMessage[] = [];
+    const fakeSelf: {
+      onmessage: ((event: MessageEvent) => void) | null;
+      postMessage: (msg: WorkerResponseMessage) => void;
+    } = {
+      onmessage: null,
+      postMessage: vi.fn((msg: WorkerResponseMessage) => {
+        posted.push(msg);
+      }),
+    };
+    vi.stubGlobal("self", fakeSelf);
+
+    const prewarmStart = Date.now();
+    startCryptoWorker({ autoInitWasm: delayedWasmInit });
+    const prewarmFlow = (async () => {
+      await delayedBgIpc();
+      await new Promise<void>((resolve) => {
+        const origPost = fakeSelf.postMessage;
+        fakeSelf.postMessage = (msg: WorkerResponseMessage) => {
+          origPost(msg);
+          resolve();
+        };
+        fakeSelf.onmessage?.({
+          data: { id: "prewarm-1", type: "GET_STATUS" },
+        } as MessageEvent);
+      });
+    })();
+    await vi.advanceTimersByTimeAsync(Math.max(WASM_DELAY_MS, BG_IPC_DELAY_MS));
+    await prewarmFlow;
+    const prewarmElapsed = Date.now() - prewarmStart;
+
+    expect(lazyElapsed).toBe(WASM_DELAY_MS + BG_IPC_DELAY_MS);
+    expect(prewarmElapsed).toBe(Math.max(WASM_DELAY_MS, BG_IPC_DELAY_MS));
+    expect(prewarmElapsed).toBeLessThan(lazyElapsed);
+    expect(posted[0]).toEqual({
+      id: "prewarm-1",
+      ok: true,
+      result: expect.objectContaining({ status: "no_vault" }),
+    });
   });
 });

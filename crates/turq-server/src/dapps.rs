@@ -13,7 +13,11 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "turq-pulse".to_owned(),
             name: "TurqPulse".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Post-quantum XLM and USDC savings vault on Stellar Protocol 30.".to_owned(),
+            tagline: "Save XLM and USDC in a quantum-resistant savings vault.".to_owned(),
+            technical_details: Some(
+                "SEP-41 savings vault smart contract on Stellar Protocol 30 (CAP-0087) with post-quantum ML-DSA-65 authorization."
+                    .to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: pulse_contract_id.map(ToOwned::to_owned),
             live_on_testnet: pulse_contract_id.is_some(),
@@ -86,7 +90,11 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "native-xlm-sac".to_owned(),
             name: "Native XLM (SAC)".to_owned(),
             category: DappCategory::Payments,
-            tagline: "Stellar Asset Contract interface for native Lumens (XLM).".to_owned(),
+            tagline: "Send and receive native XLM on Stellar.".to_owned(),
+            technical_details: Some(
+                "SEP-41 Stellar Asset Contract (SAC) interface for native Lumens (XLM)."
+                    .to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: Some(NATIVE_XLM_SAC_TESTNET.to_owned()),
             live_on_testnet: true,
@@ -134,7 +142,11 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "circle-usdc-sac".to_owned(),
             name: "Circle USDC (SAC)".to_owned(),
             category: DappCategory::Payments,
-            tagline: "SEP-41 Stellar Asset Contract bridge for Testnet USDC.".to_owned(),
+            tagline: "Send and receive digital dollars (USDC) on Stellar Testnet.".to_owned(),
+            technical_details: Some(
+                "SEP-41 Stellar Asset Contract (SAC) interface for Testnet Circle USDC."
+                    .to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: Some(USDC_SAC_TESTNET.to_owned()),
             live_on_testnet: true,
@@ -153,7 +165,11 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "soroswap".to_owned(),
             name: "Soroswap".to_owned(),
             category: DappCategory::Defi,
-            tagline: "AMM and liquidity router on Soroban.".to_owned(),
+            tagline: "Swap tokens and provide liquidity on Stellar.".to_owned(),
+            technical_details: Some(
+                "Automated market maker (AMM) and liquidity router smart contracts on Soroban."
+                    .to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -166,7 +182,10 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "blend-protocol".to_owned(),
             name: "Blend Protocol".to_owned(),
             category: DappCategory::Defi,
-            tagline: "Isolated lending pools with backstop modules on Soroban.".to_owned(),
+            tagline: "Borrow and lend digital assets on Stellar.".to_owned(),
+            technical_details: Some(
+                "Isolated lending pools with backstop modules built on Soroban.".to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -179,7 +198,10 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "trustless-work".to_owned(),
             name: "Trustless Work".to_owned(),
             category: DappCategory::Payments,
-            tagline: "Milestone escrow contracts on Soroban.".to_owned(),
+            tagline: "Hold and release milestone payments with built-in escrow.".to_owned(),
+            technical_details: Some(
+                "Milestone escrow smart contracts deployed on Soroban.".to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -192,7 +214,10 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "reflector-network".to_owned(),
             name: "Reflector Network".to_owned(),
             category: DappCategory::Oracles,
-            tagline: "Price oracle feeds for Soroban contracts.".to_owned(),
+            tagline: "Live market prices for Stellar apps.".to_owned(),
+            technical_details: Some(
+                "Decentralized price oracle feeds for Soroban smart contracts.".to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -205,7 +230,11 @@ pub fn build_dapps_directory(pulse_contract_id: Option<&str>) -> Vec<DappEntry> 
             id: "stellar-x402-mpp".to_owned(),
             name: "Stellar x402 & MPP".to_owned(),
             category: DappCategory::Agentic,
-            tagline: "HTTP 402 and payment-channel settlement protocols on Stellar.".to_owned(),
+            tagline: "Pay-per-request web and AI assistant payments on Stellar.".to_owned(),
+            technical_details: Some(
+                "HTTP 402 and payment-channel settlement protocols (x402 and MPP) on Stellar."
+                    .to_owned(),
+            ),
             network: STELLAR_TESTNET_CAIP2.to_owned(),
             contract_id: None,
             live_on_testnet: false,
@@ -253,4 +282,74 @@ pub fn filter_dapps(
 pub fn is_verified_contract(pulse_contract_id: Option<&str>, contract_id: &str) -> bool {
     matches!(contract_id, NATIVE_XLM_SAC_TESTNET | USDC_SAC_TESTNET)
         || pulse_contract_id == Some(contract_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_taglines_use_plain_copy_and_preserve_protocol_metadata_in_technical_details() {
+        let entries = build_dapps_directory(Some("CPULSETEST123"));
+        assert!(!entries.is_empty());
+
+        let forbidden_tagline_terms = [
+            "Stellar Protocol 30",
+            "AMM",
+            "Soroban",
+            "backstop modules",
+            "HTTP 402",
+        ];
+
+        for entry in &entries {
+            for term in forbidden_tagline_terms {
+                assert!(
+                    !entry.tagline.contains(term),
+                    "entry '{}' tagline should not contain jargon '{}': {}",
+                    entry.id,
+                    term,
+                    entry.tagline
+                );
+            }
+            assert!(
+                entry
+                    .technical_details
+                    .as_deref()
+                    .is_some_and(|d| !d.trim().is_empty()),
+                "entry '{}' should expose technical_details metadata",
+                entry.id
+            );
+        }
+
+        let all_tech: String = entries
+            .iter()
+            .filter_map(|e| e.technical_details.as_deref())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for term in forbidden_tagline_terms {
+            assert!(
+                all_tech.contains(term),
+                "expected protocol term '{term}' to remain in technical_details metadata"
+            );
+        }
+    }
+
+    #[test]
+    fn dapp_entry_technical_details_is_optional_for_backward_compatibility() {
+        let mut entry = build_dapps_directory(None)
+            .into_iter()
+            .next()
+            .expect("directory is non-empty");
+        entry.technical_details = None;
+
+        let serialized = serde_json::to_value(&entry).expect("serialize DappEntry");
+        assert!(
+            serialized.get("technical_details").is_none(),
+            "technical_details should be omitted when None"
+        );
+
+        let roundtrip: DappEntry =
+            serde_json::from_value(serialized).expect("deserialize legacy DappEntry without field");
+        assert_eq!(roundtrip.technical_details, None);
+    }
 }

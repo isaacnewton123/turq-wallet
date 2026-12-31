@@ -1,5 +1,7 @@
 "use client";
 
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useId, useState } from "react";
 import type {
   DecodedSorobanAuthReviewEntry,
   DecodedSorobanInvocation,
@@ -16,6 +18,7 @@ import {
   isValidRecipientAddress,
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
+import { CopyButton } from "./copy-button";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
@@ -25,6 +28,17 @@ export interface PlainLanguageSorobanSummary {
   recipientAddress: string | null;
   tokenSymbol: string | null;
   additionalActionsCount: number;
+}
+
+export interface ApprovalBundledActionItem {
+  id: string;
+  actionLabel: string;
+  balanceImpactLabel: string | null;
+  recipientAddress: string | null;
+  isSelfCall: boolean;
+  depth: number;
+  authIndex?: number;
+  isPrimary?: boolean;
 }
 
 const KNOWN_TOKEN_SACS = new Set<string>([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET]);
@@ -127,7 +141,7 @@ function summarizeSingleInvocation(
         };
       }
 
-      const fallbackAmount = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const fallbackAmount = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (fallbackAmount) {
         const formatted = formatFriendlyAmount(fallbackAmount);
         return {
@@ -166,7 +180,7 @@ function summarizeSingleInvocation(
     }
 
     if (fnLower === "burn" || fnLower === "burn_from") {
-      const amountArg = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const amountArg = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (amountArg) {
         const formatted = formatFriendlyAmount(amountArg);
         return {
@@ -185,7 +199,7 @@ function summarizeSingleInvocation(
     }
 
     if (fnLower === "mint") {
-      const amountArg = [...args].reverse().find((a) => parseUnsignedStroopsArg(a) !== null);
+      const amountArg = args.findLast((a) => parseUnsignedStroopsArg(a) !== null);
       if (amountArg) {
         const formatted = formatFriendlyAmount(amountArg);
         return {
@@ -402,6 +416,138 @@ export function summarizeSorobanTxAuth(
   };
 }
 
+export function summarizeContractAction(params: {
+  contractId?: string | null;
+  method: string;
+  args?: string[];
+  walletCAddress?: string | null;
+}): PlainLanguageSorobanSummary {
+  const base = summarizeSingleInvocation(
+    {
+      kind: "contract_fn",
+      contractId: params.contractId ?? null,
+      functionName: params.method,
+      args: params.args ?? [],
+      argsTruncated: false,
+      subInvocations: [],
+      subInvocationsTruncated: false,
+    },
+    params.walletCAddress,
+  );
+  return {
+    ...base,
+    additionalActionsCount: 0,
+  };
+}
+
+function collectBundledInvocationItems(
+  invocation: DecodedSorobanInvocation,
+  options: {
+    walletCAddress?: string | null;
+    depth: number;
+    idPrefix: string;
+    authIndex?: number;
+    isPrimary?: boolean;
+  },
+  out: ApprovalBundledActionItem[],
+): void {
+  const summary = summarizeSingleInvocation(invocation, options.walletCAddress);
+  const isSelfCall = Boolean(
+    options.walletCAddress && invocation.contractId === options.walletCAddress,
+  );
+  out.push({
+    id: options.idPrefix,
+    actionLabel: summary.actionLabel,
+    balanceImpactLabel: summary.balanceImpactLabel,
+    recipientAddress: summary.recipientAddress,
+    isSelfCall,
+    depth: options.depth,
+    authIndex: options.authIndex,
+    isPrimary: options.isPrimary,
+  });
+  invocation.subInvocations.forEach((sub, idx) => {
+    collectBundledInvocationItems(
+      sub,
+      {
+        walletCAddress: options.walletCAddress,
+        depth: options.depth + 1,
+        idPrefix: `${options.idPrefix}-sub-${idx}`,
+        authIndex: options.authIndex,
+      },
+      out,
+    );
+  });
+}
+
+export function extractBundledActionsFromAuthPreimage(
+  inspected: InspectedSorobanAuthPreimage,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  collectBundledInvocationItems(
+    inspected.rootInvocation,
+    {
+      walletCAddress,
+      depth: 0,
+      idPrefix: "auth-root",
+      isPrimary: true,
+    },
+    items,
+  );
+  return items;
+}
+
+export function extractBundledActionsFromTransaction(
+  inspected: InspectedSorobanTransaction,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  collectBundledInvocationItems(
+    inspected.outerInvocation,
+    {
+      walletCAddress,
+      depth: 0,
+      idPrefix: "tx-outer",
+      isPrimary: true,
+    },
+    items,
+  );
+  inspected.authEntries.forEach((entry, idx) => {
+    collectBundledInvocationItems(
+      entry.rootInvocation,
+      {
+        walletCAddress,
+        depth: 1,
+        idPrefix: `tx-auth-${idx}`,
+        authIndex: idx + 1,
+      },
+      items,
+    );
+  });
+  return items;
+}
+
+export function extractBundledActionsFromTxAuth(
+  inspected: InspectedSorobanTxAuth,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  inspected.entries.forEach((entry, idx) => {
+    collectBundledInvocationItems(
+      entry.rootInvocation,
+      {
+        walletCAddress,
+        depth: 0,
+        idPrefix: `txauth-${entry.index}`,
+        authIndex: inspected.entries.length > 1 ? idx + 1 : undefined,
+        isPrimary: idx === 0,
+      },
+      items,
+    );
+  });
+  return items;
+}
+
 function RiskBannerList({
   warnings,
   containerTestId,
@@ -473,6 +619,89 @@ function NetworkStatusRow({
   );
 }
 
+function InspectableAddress({
+  value,
+  label,
+  head = 6,
+  tail = 5,
+  suffix,
+  className = "",
+  align = "end",
+}: {
+  value: string;
+  label: string;
+  head?: number;
+  tail?: number;
+  suffix?: string;
+  className?: string;
+  align?: "start" | "end";
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const truncated = truncateStrKey(value, head, tail);
+  const normalizedLabel = label.toLowerCase();
+
+  return (
+    <span
+      className={`inline-flex max-w-full flex-col ${
+        align === "end" ? "items-end" : "items-start"
+      } gap-1`}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+        aria-controls={expanded ? panelId : undefined}
+        translate="no"
+        className={`-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1 touch-target-24 font-mono underline decoration-hairline decoration-dotted underline-offset-2 transition-colors duration-150 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${className}`}
+      >
+        <span>
+          {truncated}
+          {suffix ?? ""}
+        </span>
+        {expanded ? (
+          <ChevronUp className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+        )}
+      </button>
+
+      {expanded && (
+        <span
+          id={panelId}
+          className={`flex w-full max-w-full flex-col gap-1.5 rounded-lg border border-hairline bg-card/80 px-2 py-1.5 ${
+            align === "end" ? "items-end text-right" : "items-start text-left"
+          }`}
+        >
+          <span
+            className="select-text break-all font-mono text-2xs font-normal text-ink"
+            translate="no"
+          >
+            {value}
+          </span>
+          <CopyButton
+            text={value}
+            label="Copy"
+            copiedLabel="Copied"
+            errorLabel="Copy failed"
+            srOnlyLabel={` ${normalizedLabel}`}
+            iconClassName="h-3 w-3 shrink-0"
+            idleIconClassName="text-muted"
+            copiedIconClassName="text-success"
+            errorIconClassName="text-danger"
+            errorClassName="border-danger/60 text-danger"
+            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-well px-2 py-0.5 touch-target-24 font-sans text-2xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
+            liveStatus={{
+              copiedMessage: `${label} copied.`,
+              errorMessage: `Could not copy ${normalizedLabel}. Select and copy it manually.`,
+            }}
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function InvocationTargetRows({
   invocation,
   walletCAddress,
@@ -498,10 +727,12 @@ function InvocationTargetRows({
         <ReviewRow
           label="Contract"
           value={
-            <span title={invocation.contractId}>
-              {truncateStrKey(invocation.contractId, 6, 5)}
-              {isSelfCall ? " (Your Smart Account)" : ""}
-            </span>
+            <InspectableAddress
+              value={invocation.contractId}
+              label="Contract address"
+              suffix={isSelfCall ? " (Your Smart Account)" : undefined}
+              className={isSelfCall ? "text-danger" : "text-ink"}
+            />
           }
           valueClassName={isSelfCall ? "text-danger" : "text-ink"}
           mono
@@ -533,7 +764,13 @@ function InvocationTargetRows({
       {showCreateContractDetails && invocation.createContractDetails?.deployerAddress && (
         <ReviewRow
           label="Deployer"
-          value={truncateStrKey(invocation.createContractDetails.deployerAddress, 6, 5)}
+          value={
+            <InspectableAddress
+              value={invocation.createContractDetails.deployerAddress}
+              label="Deployer address"
+              className="text-ink"
+            />
+          }
           mono
           compact={compact}
         />
@@ -542,7 +779,15 @@ function InvocationTargetRows({
       {showCreateContractDetails && invocation.createContractDetails?.wasmHashHex && (
         <ReviewRow
           label="WASM Hash"
-          value={truncateStrKey(invocation.createContractDetails.wasmHashHex, 8, 8)}
+          value={
+            <InspectableAddress
+              value={invocation.createContractDetails.wasmHashHex}
+              label="WASM hash"
+              head={8}
+              tail={8}
+              className="text-ink"
+            />
+          }
           mono
           compact={compact}
         />
@@ -696,14 +941,12 @@ function SubInvocationTree({
                 {inv.functionName}
               </span>
               {inv.contractId ? (
-                <span
-                  className={`font-mono text-2xs ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
-                  title={inv.contractId}
-                  translate="no"
-                >
-                  {truncateStrKey(inv.contractId, 6, 5)}
-                  {isSelfCall ? " (Your Smart Account)" : ""}
-                </span>
+                <InspectableAddress
+                  value={inv.contractId}
+                  label="Contract address"
+                  suffix={isSelfCall ? " (Your Smart Account)" : undefined}
+                  className={`text-2xs ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
+                />
               ) : (
                 <span className="font-mono text-2xs text-muted">{inv.kind}</span>
               )}
@@ -885,13 +1128,11 @@ export function SorobanTransactionReviewRows({
                       {entry.matchesWallet ? " · Your Smart Account" : ""}
                     </span>
                     {entry.credentialAddress ? (
-                      <span
-                        className={`font-mono ${entry.matchesWallet ? "text-primary" : "text-muted"}`}
-                        title={entry.credentialAddress}
-                        translate="no"
-                      >
-                        {truncateStrKey(entry.credentialAddress, 6, 5)}
-                      </span>
+                      <InspectableAddress
+                        value={entry.credentialAddress}
+                        label="Credential address"
+                        className={`text-2xs ${entry.matchesWallet ? "text-primary" : "text-muted"}`}
+                      />
                     ) : (
                       <span className="font-mono text-muted">{entry.credentialsType}</span>
                     )}
@@ -964,11 +1205,11 @@ function TxAuthEntryCard({
   walletCAddress?: string | null;
 }) {
   const { rootInvocation } = entry;
-  const signerLabel = entry.authorizingAddress
-    ? `${truncateStrKey(entry.authorizingAddress, 6, 5)}${entry.matchesWallet ? " (Your Smart Account)" : ""}`
-    : entry.credentialType === "sorobanCredentialsSourceAccount"
+  const plainSignerLabel =
+    entry.credentialType === "sorobanCredentialsSourceAccount"
       ? "Source Account"
       : "Unknown signer";
+  const authSuffix = `${entry.matchesWallet ? " (Your Smart Account)" : ""}${entry.usesDelegates ? " (Delegated)" : ""}`;
 
   return (
     <ReviewSummaryWell
@@ -989,11 +1230,21 @@ function TxAuthEntryCard({
         </dt>
         <dd
           className={`m-0 font-mono text-2xs ${entry.matchesWallet ? "font-semibold text-primary" : "text-muted"}`}
-          title={entry.authorizingAddress ?? undefined}
-          translate="no"
+          translate={entry.authorizingAddress ? undefined : "no"}
         >
-          {signerLabel}
-          {entry.usesDelegates ? " (Delegated)" : ""}
+          {entry.authorizingAddress ? (
+            <InspectableAddress
+              value={entry.authorizingAddress}
+              label="Authorizing address"
+              suffix={authSuffix || undefined}
+              className={`text-2xs ${entry.matchesWallet ? "font-semibold text-primary" : "text-muted"}`}
+            />
+          ) : (
+            <>
+              {plainSignerLabel}
+              {entry.usesDelegates ? " (Delegated)" : ""}
+            </>
+          )}
         </dd>
       </div>
 

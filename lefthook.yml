@@ -38,12 +38,16 @@ pre-commit:
       glob:
         - "scripts/*.{js,mjs}"
         - "scripts/**/*.{js,mjs}"
+        - "packages/eslint-config/*.{js,mjs}"
+        - "packages/eslint-config/**/*.{js,mjs}"
         - "eslint.config.mjs"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     scripts-test:
       glob:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
+        - "scripts/verify-bundle-guardrails.mjs"
+        - "scripts/verify-security-docs-parity.mjs"
         - "scripts/*.test.mjs"
       run: pnpm scripts:test
     workflow-lint:
@@ -57,6 +61,7 @@ pre-commit:
         - "lefthook.yml"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-api-docs-parity.mjs"
+        - "scripts/verify-security-docs-parity.mjs"
         - "apps/*/package.json"
         - "packages/*/package.json"
         - "apps/*/scripts/*.{js,mjs,cjs,ts,mts,cts}"
@@ -79,3 +84,16 @@ pre-commit:
         - "crates/turq-types/src/dapps.rs"
         - "crates/turq-types/src/audit.rs"
       run: node scripts/verify-api-docs-parity.mjs
+    security-docs-parity:
+      glob:
+        - "apps/extension/lib/session-seal.ts"
+        - "apps/extension/wxt.config.ts"
+        - "apps/pulse/src/lib/security-headers.ts"
+        - "apps/web/src/app/api/csp-report/route.ts"
+        - "packages/wallet-core/src/security-headers.ts"
+        - "apps/extension/README.md"
+        - "docs/cryptography.md"
+        - "docs/security-and-testing.md"
+        - "mintlify/post-quantum-security.mdx"
+        - "scripts/verify-security-docs-parity.mjs"
+      run: node scripts/verify-security-docs-parity.mjs

@@ -1,0 +1,372 @@
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
+import {
+  NATIVE_XLM_SAC_TESTNET,
+  STELLAR_TESTNET_PASSPHRASE,
+} from "@turq/wallet-core/stroops-format";
+import {
+  ApprovalReviewShell,
+  ApproveDetailView,
+  FullTxApprovalView,
+  PlatformAdapterProvider,
+  type ApprovalItemResponse,
+  type PlatformAdapter,
+  type PlatformApiClient,
+  type PlatformStellarXdr,
+} from "../../index";
+import {
+  FakeEvent,
+  serializeFakeNode,
+  setupFakeDom,
+  type FakeElement,
+} from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import {
+  TEST_RELAYER_G,
+  TEST_WALLET_C,
+  makeDangerRotateSignerTxXdr,
+  makeSorobanTxXdr,
+} from "../../testing/soroban-fixtures";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+
+const ALT_RECIPIENT_G = "GB3JDWCQMUWMJ3I3M4J4F4K4L4M4N4O4P4Q4R4S4T4U4V4W4X4Y4Z222";
+
+function createTestAdapter(overrides?: {
+  searchParams?: URLSearchParams;
+  api?: Partial<PlatformApiClient>;
+  loadStellarXdr?: () => Promise<PlatformStellarXdr>;
+  onPush?: (href: string) => void;
+}): PlatformAdapter {
+  return createMockPlatformAdapter({
+    navigation: {
+      pathname: "/approve",
+      searchParams: overrides?.searchParams,
+      fullPath: "/approve",
+      push: overrides?.onPush ?? vi.fn<(href: string) => void>(),
+      replace: vi.fn<(href: string) => void>(),
+    },
+    services: {
+      api: {
+        getApprovalItem: vi.fn(() => new Promise<ApprovalItemResponse>(() => {})),
+        ...overrides?.api,
+      },
+      loadStellarXdr: overrides?.loadStellarXdr ?? (async () => realStellarXdr),
+    },
+  });
+}
+
+function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {
+  return {
+    status: "unlocked",
+    identity: {
+      c_address: TEST_WALLET_C,
+      public_key_sha256_hex: "aa".repeat(32),
+      public_key_hex: "bb".repeat(32),
+      deploy_salt_hex: "cc".repeat(32),
+    },
+    approvals: [],
+    activity: [],
+    refreshWalletState: vi.fn(),
+    announceNotice: vi.fn(),
+    unlock: vi.fn(),
+    ...overrides,
+  };
+}
+
+function findByTestId(container: FakeElement, testId: string): FakeElement | undefined {
+  return container.findAll((el) => el.getAttribute("data-testid") === testId)[0];
+}
+
+function clickButton(button: FakeElement | null | undefined) {
+  if (!button) throw new Error("Expected button element to exist");
+  button.dispatchEvent(new FakeEvent("click", { bubbles: true }));
+}
+
+describe("ApprovalReviewShell unified review flows", () => {
+  let dom: ReturnType<typeof setupFakeDom>;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    dom = setupFakeDom();
+    root = createRoot(dom.container as unknown as Element);
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    dom.cleanup();
+  });
+
+  it("auto-expands native bundled actions details under risk banners when additionalActionsCount > 0 and keeps TechDetails collapsed", async () => {
+    const adapter = createTestAdapter();
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApprovalReviewShell
+              headerLabel="Turq Wallet"
+              title="Approve contract action"
+              review={{
+                actionLabel: "Claim reward",
+                verifiedRecipient: TEST_RELAYER_G,
+                unverifiedRecipient: ALT_RECIPIENT_G,
+                additionalActionsCount: 1,
+                bundledActions: [
+                  {
+                    id: "act-1",
+                    actionLabel: "Claim reward",
+                    balanceImpactLabel: null,
+                    recipientAddress: null,
+                    isSelfCall: false,
+                    depth: 0,
+                  },
+                  {
+                    id: "act-2",
+                    actionLabel: "Change wallet signer",
+                    balanceImpactLabel: null,
+                    recipientAddress: TEST_WALLET_C,
+                    isSelfCall: true,
+                    depth: 1,
+                  },
+                ],
+                riskWarnings: [
+                  {
+                    code: "NESTED_SUB_INVOCATIONS",
+                    severity: "warning",
+                    title: "Multiple bundled actions",
+                    description:
+                      "This authorization covers 2 contract calls. Review every nested action in the Bundled actions breakdown below.",
+                  },
+                ],
+              }}
+              techDetails={{
+                label: "Technical details",
+                testId: "shell-tech-details",
+                content: <div data-testid="raw-xdr-block">raw_snake_case_payload</div>,
+              }}
+              actions={{
+                confirmLabel: "Approve",
+                cancelLabel: "Decline",
+                onConfirm: () => {},
+                onCancel: () => {},
+              }}
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    const bundledDetails = findByTestId(dom.container, "approval-bundled-actions");
+    const techDetails = findByTestId(dom.container, "shell-tech-details");
+
+    expect(bundledDetails).toBeTruthy();
+    expect(bundledDetails?.tagName).toBe("DETAILS");
+    expect(bundledDetails?.getAttribute("open")).not.toBeNull();
+    expect(bundledDetails?.getAttribute("name")).toBeNull();
+    expect(techDetails).toBeTruthy();
+    expect(techDetails?.getAttribute("open")).toBeNull();
+
+    // Bundled actions appear directly after risk warnings and before TechDetails
+    const riskIdx = html.indexOf("approval-risk-banners");
+    const bundledIdx = html.indexOf('data-testid="approval-bundled-actions"');
+    const techIdx = html.indexOf('data-testid="shell-tech-details"');
+    expect(riskIdx).toBeGreaterThan(-1);
+    expect(bundledIdx).toBeGreaterThan(riskIdx);
+    expect(techIdx).toBeGreaterThan(bundledIdx);
+
+    // Verified vs unverified recipient rows are clearly separated
+    expect(html).toContain('data-testid="approval-verified-recipient"');
+    expect(html).toContain('data-testid="approval-unverified-recipient"');
+    expect(html).toContain("App-provided recipient (unverified)");
+  });
+
+  it("renders terminal state with cancelable popup auto-close and explicit footer actions", async () => {
+    vi.useFakeTimers();
+    const onCloseWindow = vi.fn();
+    const adapter = createTestAdapter();
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApprovalReviewShell
+              headerLabel="Turq Wallet"
+              title="Approve transaction"
+              review={{ actionLabel: "Send XLM" }}
+              terminalState={{
+                outcome: "approved",
+                title: "Approved and signed",
+                subtitle: "Response sent to TestApp.",
+                message: "Approved and signed.",
+                onCloseWindow,
+                autoCloseMs: 2500,
+                backToWalletHref: "/home",
+              }}
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const stayOpenBtn = findByTestId(dom.container, "approval-cancel-autoclose-btn");
+    expect(stayOpenBtn).toBeTruthy();
+    expect(findByTestId(dom.container, "approval-terminal-close-btn")).toBeTruthy();
+    expect(findByTestId(dom.container, "approval-terminal-back-link")).toBeTruthy();
+
+    // Cancel auto-close via Stay open
+    await act(async () => {
+      clickButton(stayOpenBtn);
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onCloseWindow).not.toHaveBeenCalled();
+
+    // Clicking Close window still invokes handler explicitly
+    const closeBtn = findByTestId(dom.container, "approval-terminal-close-btn");
+    await act(async () => {
+      clickButton(closeBtn);
+    });
+    expect(onCloseWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("FullTxApprovalView renders plain-language action label and recovers in-place via Retry check after simulation failure", async () => {
+    const unsignedXdr = makeSorobanTxXdr({
+      outerMethod: "transfer",
+    });
+
+    const runRecordingSimulation = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("RPC temporarily unavailable"))
+      .mockResolvedValueOnce({
+        assembledXdrB64: unsignedXdr,
+        authEntriesToSign: [],
+        authPayloadHashHex: "ab".repeat(32),
+        minResourceFeeStroops: "100000",
+      });
+
+    const adapter = createTestAdapter({
+      loadStellarXdr: async () => ({
+        ...realStellarXdr,
+        runRecordingSimulation,
+      }),
+    });
+    const closeApprovalModal = vi.fn();
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createTestWallet({
+              relayerGAddress: TEST_RELAYER_G,
+              modalTarget: {
+                mode: "user",
+                contractId: NATIVE_XLM_SAC_TESTNET,
+                method: "transfer",
+                args: [],
+                summary: "Send 12.5 XLM",
+                originLabel: "Turq Wallet",
+                balanceDeltaLabel: "-12.5 XLM",
+                resolve: () => {},
+              },
+              closeApprovalModal,
+            })}
+          >
+            <FullTxApprovalView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // First attempt failed -> Retry check is shown and modal did not close
+    const retryBtn = findByTestId(dom.container, "approval-retry-check-btn");
+    expect(retryBtn).toBeTruthy();
+    expect(closeApprovalModal).not.toHaveBeenCalled();
+
+    // Click Retry check -> second attempt succeeds
+    await act(async () => {
+      clickButton(retryBtn);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(runRecordingSimulation).toHaveBeenCalledTimes(2);
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    const techIdx = html.indexOf('data-testid="full-approval-tech-details"');
+    expect(techIdx).toBeGreaterThan(-1);
+    const aboveFold = html.slice(0, techIdx);
+    expect(aboveFold).toContain("Transfer XLM");
+    expect(aboveFold).not.toContain("transfer");
+    expect(findByTestId(dom.container, "approval-retry-check-btn")).toBeUndefined();
+  });
+
+  it("ApproveDetailView separates verified vs unverified recipients and auto-expands bundled actions", async () => {
+    const unsignedXdr = makeDangerRotateSignerTxXdr({ walletCAddress: TEST_WALLET_C });
+    const item: ApprovalItemResponse = {
+      approval_id: "appr-123",
+      c_address: TEST_WALLET_C,
+      token_id: "tok-1",
+      kind: "contract_call",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: NATIVE_XLM_SAC_TESTNET,
+      method: "claim_reward",
+      summary: "Claim staking reward",
+      recipient: ALT_RECIPIENT_G,
+      amount_stroops: "500000000",
+      args_json: [],
+      unsigned_xdr: unsignedXdr,
+      ml_dsa_pk_hex: "bb".repeat(32),
+      network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+      risk_flags: [],
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams({ id: "appr-123" }),
+      api: {
+        getApprovalItem: vi.fn().mockResolvedValue(item),
+      },
+    });
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApproveDetailView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    const bundled = findByTestId(dom.container, "approval-bundled-actions");
+    expect(bundled).toBeTruthy();
+    expect(bundled?.getAttribute("open")).not.toBeNull();
+    expect(html).toContain('data-testid="approval-detail-unverified-recipient"');
+    expect(html).toContain("approval-auth-risk-self_call_rotate_signer");
+  });
+});

@@ -1,11 +1,15 @@
 "use client";
 
-import { Bot, Check, ExternalLink, ShieldCheck } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { Bot, Check, ExternalLink, Link2, ShieldCheck } from "lucide-react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useOptionalPlatformNavigation } from "../context/platform-adapter";
+import { parsePairingInput, type ParsedPairingInput } from "../lib/agent-policy";
+import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
+import type { CopyStatus } from "../lib/use-copy-to-clipboard";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { FormField, focusFirstInvalidField, useFormErrors } from "./form-field";
 import { TechDetails } from "./tech-details";
-import type { CopyStatus } from "../lib/use-copy-to-clipboard";
 
 const DEFAULT_INSTRUCTIONS_HREF = "/agent-setup/prompt.md";
 
@@ -23,6 +27,9 @@ export interface AgentSetupCardProps {
   onCopy?: () => void;
   onCopySuccess?: () => void;
   onCopyError?: () => void;
+  showPairingInput?: boolean;
+  pairingInputId?: string;
+  onSubmitPairing?: (parsed: ParsedPairingInput) => void;
   pairingSlot?: ReactNode;
 }
 
@@ -40,10 +47,43 @@ export function AgentSetupCard({
   onCopy,
   onCopySuccess,
   onCopyError,
+  showPairingInput = true,
+  pairingInputId = "pairing-link-input",
+  onSubmitPairing,
   pairingSlot,
 }: AgentSetupCardProps) {
+  const navigation = useOptionalPlatformNavigation();
+  const [pairingInput, setPairingInput] = useState("");
+  const { errors, setError, clearError } = useFormErrors<"pairingInput">();
+  const pairingInputRef = useRef<HTMLInputElement>(null);
+
   const resolvedInstructionsHref =
     instructionsHref ?? (showInstructionsLink ? DEFAULT_INSTRUCTIONS_HREF : undefined);
+
+  const canRenderBuiltInPairing =
+    !pairingSlot && showPairingInput && (Boolean(onSubmitPairing) || Boolean(navigation));
+
+  const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const parsed = parsePairingInput(pairingInput);
+    if (!parsed) {
+      const message = "Paste a valid pairing link or session ID from your AI Assistant.";
+      setError("pairingInput", message);
+      focusFirstInvalidField(
+        ["pairingInput"],
+        { pairingInput: message },
+        { pairingInput: pairingInputRef },
+      );
+      return;
+    }
+    clearError("pairingInput");
+    if (onSubmitPairing) {
+      onSubmitPairing(parsed);
+    } else if (navigation) {
+      navigation.push(navigation.pairingHref(parsed.id, parsed.code || undefined));
+    }
+  };
+
   return (
     <div className="min-w-0 space-y-4">
       {title && (
@@ -110,7 +150,56 @@ export function AgentSetupCard({
           )}
         </div>
 
-        {pairingSlot}
+        {pairingSlot ??
+          (canRenderBuiltInPairing ? (
+            <form
+              aria-labelledby={headingId}
+              aria-label={headingId ? undefined : "Open assistant pairing link"}
+              onSubmit={handleOpenPairing}
+              noValidate
+              data-testid="agent-setup-pairing-form"
+              className="border-t border-hairline pt-3.5"
+            >
+              <FormField
+                id={pairingInputId}
+                label="Pairing link or session ID"
+                srOnlyLabel
+                error={errors.pairingInput}
+              >
+                {(fieldProps) => (
+                  <div className="flex flex-col gap-2 @sm/wallet:flex-row">
+                    <input
+                      {...fieldProps}
+                      {...NON_PROSE_INPUT_PROPS}
+                      ref={pairingInputRef}
+                      name="pairingInput"
+                      type="text"
+                      value={pairingInput}
+                      onChange={(e) => {
+                        setPairingInput(e.target.value);
+                        clearError("pairingInput");
+                      }}
+                      placeholder="Paste pairing link or session ID"
+                      enterKeyHint="go"
+                      className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
+                        errors.pairingInput ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className={fluidButtonClassName(
+                        "md",
+                        "shrink-0 gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink hover:bg-container-high",
+                      )}
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                      Review pairing
+                    </button>
+                  </div>
+                )}
+              </FormField>
+            </form>
+          ) : null)}
       </div>
 
       <ol className="space-y-2.5 rounded-2xl border border-hairline bg-well p-4 text-xs text-muted">

@@ -227,6 +227,41 @@
       box-shadow: none;
     }
 
+    :where(button, [role="button"], .turq-action-control):not(
+      [role="tab"],
+      [role="menuitem"],
+      [role="option"],
+      [aria-current="page"],
+      [aria-pressed="true"],
+      .turq-segment-active
+    ) {
+      background-color: ButtonFace;
+      color: ButtonText;
+      border: 1px solid ButtonBorder;
+    }
+
+    :where(button, [role="button"], .turq-action-control):not(
+        [role="tab"],
+        [role="menuitem"],
+        [role="option"],
+        [aria-current="page"],
+        [aria-pressed="true"],
+        .turq-segment-active,
+        :disabled,
+        [aria-disabled="true"]
+      ):is(:hover, :active) {
+      border-color: Highlight;
+    }
+
+    :where(button, [role="button"], .turq-action-control):not(
+        [role="tab"],
+        [role="menuitem"],
+        [role="option"]
+      ):is(:disabled, [aria-disabled="true"]) {
+      border-color: GrayText;
+      color: GrayText;
+    }
+
     [role="tab"][aria-selected="true"],
     [aria-current="page"],
     [aria-pressed="true"],

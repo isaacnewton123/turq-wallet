@@ -58,11 +58,22 @@ function isCryptoKey(value: unknown): value is CryptoKey {
   );
 }
 
-function openSessionKeyDb(): Promise<IDBDatabase> {
+type CachedSessionKeyState =
+  { status: "unknown" } | { status: "empty" } | { status: "present"; key: CryptoKey };
+
+function isClosedHandleError(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  return (err as { name?: unknown }).name === "InvalidStateError";
+}
+
+function openSessionKeyDb(onInvalidate?: () => void): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
     return Promise.reject(new Error("IndexedDB is unavailable for session key storage"));
   }
   return new Promise((resolve, reject) => {
+    let settled = false;
     const req = indexedDB.open(SESSION_KEY_DB_NAME, SESSION_KEY_DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -71,58 +82,148 @@ function openSessionKeyDb(): Promise<IDBDatabase> {
       }
     };
     req.onblocked = () => {
+      if (settled) return;
+      settled = true;
+      onInvalidate?.();
       reject(new Error("IndexedDB session key store upgrade is blocked."));
     };
     req.onsuccess = () => {
       const db = req.result;
+      if (settled) {
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors on already-closed handles
+        }
+        return;
+      }
+      settled = true;
       db.onversionchange = () => {
+        onInvalidate?.();
         db.close();
+      };
+      db.onclose = () => {
+        onInvalidate?.();
       };
       resolve(db);
     };
-    req.onerror = () =>
+    req.onerror = () => {
+      if (settled) return;
+      settled = true;
+      onInvalidate?.();
       reject(req.error ?? new Error("Failed opening IndexedDB session key store"));
+    };
   });
 }
 
 export function createIndexedDbSessionKeyStore(): SessionKeyStore {
+  let cacheState: CachedSessionKeyState = { status: "unknown" };
+  let mutationEpoch = 0;
+  let dbPromise: Promise<IDBDatabase> | null = null;
+
+  const clearDbPromise = (expected?: Promise<IDBDatabase>) => {
+    if (!expected || dbPromise === expected) {
+      dbPromise = null;
+    }
+  };
+
+  const getDb = (): Promise<IDBDatabase> => {
+    if (typeof indexedDB === "undefined") {
+      clearDbPromise();
+      return Promise.reject(new Error("IndexedDB is unavailable for session key storage"));
+    }
+    if (!dbPromise) {
+      const pending = openSessionKeyDb(() => clearDbPromise(pending));
+      dbPromise = pending;
+      void pending.catch(() => {
+        clearDbPromise(pending);
+      });
+    }
+    return dbPromise;
+  };
+
+  const runWithDb = async <T>(operation: (db: IDBDatabase) => Promise<T>): Promise<T> => {
+    let attempt = 0;
+    while (true) {
+      const currentPromise = getDb();
+      const db = await currentPromise;
+      try {
+        return await operation(db);
+      } catch (err) {
+        if (isClosedHandleError(err)) {
+          clearDbPromise(currentPromise);
+          try {
+            db.close();
+          } catch {
+            // Ignore close errors on already-closed handles
+          }
+          if (attempt === 0) {
+            attempt += 1;
+            continue;
+          }
+        }
+        throw err;
+      }
+    }
+  };
+
   return {
     async get(): Promise<CryptoKey | null> {
       if (typeof indexedDB === "undefined") {
         return null;
       }
-      const db = await openSessionKeyDb();
-      try {
-        return await new Promise<CryptoKey | null>((resolve, reject) => {
-          const tx = db.transaction(SESSION_KEY_STORE_NAME, "readonly");
-          const req = tx.objectStore(SESSION_KEY_STORE_NAME).get(SESSION_KEY_RECORD_ID);
-          req.onsuccess = () => {
-            resolve(isCryptoKey(req.result) ? req.result : null);
-          };
-          req.onerror = () =>
-            reject(req.error ?? new Error("Failed reading session key from IndexedDB"));
-          tx.onabort = () =>
-            reject(tx.error ?? new Error("Aborted reading session key from IndexedDB"));
-        });
-      } finally {
-        db.close();
+      if (cacheState.status === "present") {
+        return cacheState.key;
       }
+      if (cacheState.status === "empty") {
+        return null;
+      }
+      const readEpoch = mutationEpoch;
+      const result = await runWithDb(
+        (db) =>
+          new Promise<CryptoKey | null>((resolve, reject) => {
+            const tx = db.transaction(SESSION_KEY_STORE_NAME, "readonly");
+            const req = tx.objectStore(SESSION_KEY_STORE_NAME).get(SESSION_KEY_RECORD_ID);
+            req.onsuccess = () => {
+              resolve(isCryptoKey(req.result) ? req.result : null);
+            };
+            req.onerror = () =>
+              reject(req.error ?? new Error("Failed reading session key from IndexedDB"));
+            tx.onerror = () =>
+              reject(tx.error ?? new Error("Failed reading session key from IndexedDB"));
+            tx.onabort = () =>
+              reject(tx.error ?? new Error("Aborted reading session key from IndexedDB"));
+          }),
+      );
+      if (readEpoch === mutationEpoch) {
+        cacheState = result ? { status: "present", key: result } : { status: "empty" };
+      }
+      return result;
     },
 
     async set(key: CryptoKey): Promise<void> {
-      const db = await openSessionKeyDb();
+      const writeEpoch = ++mutationEpoch;
       try {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(SESSION_KEY_STORE_NAME, "readwrite");
-          tx.objectStore(SESSION_KEY_STORE_NAME).put(key, SESSION_KEY_RECORD_ID);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () =>
-            reject(tx.error ?? new Error("Failed writing session key to IndexedDB"));
-          tx.onabort = () =>
-            reject(tx.error ?? new Error("Aborted writing session key to IndexedDB"));
-        });
-      } finally {
-        db.close();
+        await runWithDb(
+          (db) =>
+            new Promise<void>((resolve, reject) => {
+              const tx = db.transaction(SESSION_KEY_STORE_NAME, "readwrite");
+              tx.objectStore(SESSION_KEY_STORE_NAME).put(key, SESSION_KEY_RECORD_ID);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () =>
+                reject(tx.error ?? new Error("Failed writing session key to IndexedDB"));
+              tx.onabort = () =>
+                reject(tx.error ?? new Error("Aborted writing session key to IndexedDB"));
+            }),
+        );
+        if (writeEpoch === mutationEpoch) {
+          cacheState = { status: "present", key };
+        }
+      } catch (err) {
+        if (writeEpoch === mutationEpoch) {
+          cacheState = { status: "unknown" };
+        }
+        throw err;
       }
     },
 
@@ -130,19 +231,31 @@ export function createIndexedDbSessionKeyStore(): SessionKeyStore {
       if (typeof indexedDB === "undefined") {
         return;
       }
-      const db = await openSessionKeyDb();
+      if (cacheState.status === "empty") {
+        return;
+      }
+      const clearEpoch = ++mutationEpoch;
       try {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(SESSION_KEY_STORE_NAME, "readwrite");
-          tx.objectStore(SESSION_KEY_STORE_NAME).delete(SESSION_KEY_RECORD_ID);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () =>
-            reject(tx.error ?? new Error("Failed clearing session key from IndexedDB"));
-          tx.onabort = () =>
-            reject(tx.error ?? new Error("Aborted clearing session key from IndexedDB"));
-        });
-      } finally {
-        db.close();
+        await runWithDb(
+          (db) =>
+            new Promise<void>((resolve, reject) => {
+              const tx = db.transaction(SESSION_KEY_STORE_NAME, "readwrite");
+              tx.objectStore(SESSION_KEY_STORE_NAME).delete(SESSION_KEY_RECORD_ID);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () =>
+                reject(tx.error ?? new Error("Failed clearing session key from IndexedDB"));
+              tx.onabort = () =>
+                reject(tx.error ?? new Error("Aborted clearing session key from IndexedDB"));
+            }),
+        );
+        if (clearEpoch === mutationEpoch) {
+          cacheState = { status: "empty" };
+        }
+      } catch (err) {
+        if (clearEpoch === mutationEpoch) {
+          cacheState = { status: "unknown" };
+        }
+        throw err;
       }
     },
   };
