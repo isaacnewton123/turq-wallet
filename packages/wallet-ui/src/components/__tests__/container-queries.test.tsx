@@ -21,7 +21,6 @@ import {
   TokenDetailSheet,
   UnlockScreen,
   WalletShell,
-  type PlatformAdapter,
   type WalletSurface,
 } from "../../index";
 import {
@@ -38,28 +37,13 @@ import {
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
 
-function makeAdapter(surface: WalletSurface, isCompact: boolean): PlatformAdapter {
-  return createMockPlatformAdapter({
-    navigation: {
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    surface: { surface, isCompact },
-    services: {
-      runtime: {
-        getWebAppUrl: () => "http://127.0.0.1:3000",
-      },
-    },
-  });
-}
-
 function renderInSurface(
   node: ReactNode,
   surface: WalletSurface = "web",
   isCompact = false,
   walletOverrides: WalletTestSlices = {},
 ): string {
-  const adapter = makeAdapter(surface, isCompact);
+  const adapter = createMockPlatformAdapter({ surface: { surface, isCompact } });
   const wallet = createWalletTestSlices({
     surface,
     isCompact,
@@ -156,25 +140,18 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
 
   it("uses @sm/wallet: and lg-to-xl-wallet across review primitives with zero viewport sm: utilities", () => {
     const reviewHtml = renderInSurface(
-      <ReviewCard
-        title="Approve transaction"
-        subtitle="Review details before signing."
-        accountAddress={TEST_C_ADDRESS}
-        onClose={vi.fn()}
-        footer={
-          <ReviewTwoButtonFooter
-            cancelLabel="Cancel"
-            onCancel={vi.fn()}
-            confirmLabel="Approve"
-            onConfirm={vi.fn()}
-          />
-        }
-      >
+      <ReviewCard title="Approve transaction" subtitle="Review details before signing.">
         <ReviewSummaryWell>
           <ReviewRow label="Action" value="transfer" mono />
         </ReviewSummaryWell>
         <ReviewWarningBox title="Heads up">Check recipient address.</ReviewWarningBox>
         <ReviewErrorBox title="Simulation failed">Insufficient balance.</ReviewErrorBox>
+        <ReviewTwoButtonFooter
+          cancelLabel="Cancel"
+          onCancel={vi.fn()}
+          confirmLabel="Approve"
+          onConfirm={vi.fn()}
+        />
       </ReviewCard>,
       "web",
     );

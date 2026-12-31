@@ -6,23 +6,26 @@ import {
   OnboardingStudio,
   PlatformAdapterProvider,
   RecoveryPhraseModal,
+  SettingsView,
   UnlockScreen,
-  createDefaultPlatformServices,
-  type PlatformAdapter,
-  type PlatformApiClient,
   type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
 } from "../../index";
 import {
   FakeElement,
   FakeEvent,
   findElement,
   findElements,
-  setupFakeDom,
+  setCheckboxChecked,
+  setInputValue,
   type FakeNode,
 } from "../../testing/dom-shim";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
+import { createMockPlatformAdapter, makeIdentity } from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const VALID_24_WORDS =
@@ -32,86 +35,31 @@ const REPLACEMENT_24_WORDS =
 const NEW_PK_HEX = "ab".repeat(1952);
 const NEW_PK_SHA256_HEX = "cd".repeat(32);
 
-const activeCleanups: Array<() => void> = [];
-let root: Root | null = null;
+let env: FakeDomMountEnv<Root> | null = null;
 
-function makeAdapter(overrides?: {
-  cryptoWorker?: Partial<PlatformCryptoWorker>;
-}): PlatformAdapter {
-  const services = createDefaultPlatformServices({
-    api: {
-      listDapps: vi.fn(async () => []),
-      listTokens: vi.fn(async () => []),
-      revokeToken: vi.fn(async (tokenId: string) => ({
-        token_id: tokenId,
-        revoked: true,
-        cancelled_approvals: 0,
-      })),
-      getPairingSession: vi.fn(),
-      approvePairing: vi.fn(),
-      rejectPairing: vi.fn(),
-    } as unknown as PlatformApiClient,
-    formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-    isApiError: (err): err is { message: string; status: number; code?: string } => {
-      void err;
-      return false;
-    },
-    cryptoWorker: {
-      generateMnemonic: vi.fn(async () => REPLACEMENT_24_WORDS),
-      validateMnemonic: vi.fn(async () => true),
-      previewIdentity: vi.fn(async () => ({
-        c_address: WALLET_C,
-        public_key_hex: NEW_PK_HEX,
-        public_key_sha256_hex: NEW_PK_SHA256_HEX,
-      })),
-      exportMnemonic: vi.fn(async () => VALID_24_WORDS),
-      rekeyVault: vi.fn(async () => ({
-        status: "unlocked" as const,
-        identity: {
-          c_address: WALLET_C,
-          public_key_hex: NEW_PK_HEX,
-          public_key_sha256_hex: NEW_PK_SHA256_HEX,
-        },
-      })),
-      signAdminProof: vi.fn(async () => ({
-        signatureHex: "cc".repeat(32),
-        timestamp: 1700000000,
-      })),
-      ...(overrides?.cryptoWorker ?? {}),
-    } as unknown as PlatformCryptoWorker,
-    runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-      getWebAppUrl: () => "https://app.turqwallet.xyz",
+function mountDom(): FakeDomMountEnv<Root> {
+  env = createFakeDomMount({ createRoot, act });
+  return env;
+}
+
+function createModalAdapter(cryptoWorkerOverrides?: Partial<PlatformCryptoWorker>) {
+  return createMockPlatformAdapter({
+    services: {
+      cryptoWorker: {
+        generateMnemonic: vi.fn(async () => REPLACEMENT_24_WORDS),
+        validateMnemonic: vi.fn(async () => true),
+        previewIdentity: vi.fn(async () =>
+          makeIdentity(WALLET_C, {
+            public_key_hex: NEW_PK_HEX,
+            public_key_sha256_hex: NEW_PK_SHA256_HEX,
+            deploy_salt_hex: "00".repeat(32),
+          }),
+        ),
+        exportMnemonic: vi.fn(async () => VALID_24_WORDS),
+        ...cryptoWorkerOverrides,
+      },
     },
   });
-
-  const Link = ({ href, children, ...rest }: PlatformLinkProps) =>
-    React.createElement("a", { href, ...rest }, children);
-  const Image = ({ src, alt, preload, ...rest }: PlatformImageProps) => {
-    void preload;
-    return React.createElement("img", { src, alt, ...rest });
-  };
-
-  return {
-    surface: { surface: "web", isCompact: false },
-    navigation: {
-      pathname: "/",
-      searchParams: new URLSearchParams(),
-      fullPath: "/",
-      params: {},
-      push: vi.fn(),
-      replace: vi.fn(),
-      Link,
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
-    },
-    assets: {
-      resolveAssetUrl: (path: string) => path,
-      Image,
-    },
-    services,
-  };
 }
 
 const MOCK_TX_RESPONSE = {
@@ -134,44 +82,14 @@ const MOCK_REKEY_SNAPSHOT = {
   wasmVersion: "0.1.0",
 };
 
-function makeWalletContext(overrides?: Partial<WalletTestSlices>): WalletTestSlices {
-  return {
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "11".repeat(1952),
-      public_key_sha256_hex: "22".repeat(32),
-      deploy_salt_hex: "00".repeat(32),
-    },
-    factoryContractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
-    requestTxApproval: vi.fn(async () => MOCK_TX_RESPONSE),
-    rekeyVault: vi.fn(async () => MOCK_REKEY_SNAPSHOT),
-    wipeVault: vi.fn(async () => {}),
-    refreshHealth: vi.fn(async () => null),
-    announceNotice: vi.fn(),
-    ...overrides,
-  };
-}
-
-function setInputValue(input: FakeElement, nextValue: string) {
-  input.value = nextValue;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) throw new Error("Missing React props on FakeElement");
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
-  )[reactPropsKey]?.onChange;
-  onChange?.({ target: { value: nextValue } });
-}
-
-function setCheckboxChecked(input: FakeElement, checked: boolean) {
-  input.checked = checked;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) throw new Error("Missing React props on FakeElement");
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { checked: boolean } }) => void }>
-  )[reactPropsKey]?.onChange;
-  onChange?.({ target: { checked } });
-}
+const BASE_WALLET_OVERRIDES: WalletTestSlices = {
+  identity: makeIdentity(WALLET_C, {
+    public_key_hex: "11".repeat(1952),
+    public_key_sha256_hex: "22".repeat(32),
+    deploy_salt_hex: "00".repeat(32),
+  }),
+  factoryContractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+};
 
 function findParentForm(el: FakeNode | null): FakeElement | null {
   let cur: FakeNode | null = el;
@@ -183,27 +101,20 @@ function findParentForm(el: FakeNode | null): FakeElement | null {
 
 afterEach(async () => {
   vi.useRealTimers();
-  if (root) {
-    await act(async () => {
-      root?.unmount();
-    });
-    root = null;
-  }
-  while (activeCleanups.length > 0) {
-    activeCleanups.pop()?.();
+  if (env) {
+    await env.cleanup();
+    env = null;
   }
 });
 
 describe("Modal safety flows & guided key rotation", () => {
   it("RecoveryPhraseModal renders 24 numbered words, privacy warning, CopyButton, and auto-hides on timeout and visibilitychange", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={10} />,
       );
     });
@@ -241,7 +152,7 @@ describe("Modal safety flows & guided key rotation", () => {
     // Re-render and test tab visibilitychange auto-hide
     onClose.mockClear();
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={60} />,
       );
     });
@@ -253,17 +164,19 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("KeyRotationModal guided flow requires backup confirmation, passes SIGNER_ROTATION, and re-keys local vault", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     const requestTxApproval = vi.fn(async () => MOCK_TX_RESPONSE);
     const rekeyVault = vi.fn(async () => MOCK_REKEY_SNAPSHOT);
-    const wallet = makeWalletContext({ requestTxApproval, rekeyVault });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      requestTxApproval,
+      rekeyVault,
+    });
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <KeyRotationModal open={true} onClose={onClose} />
@@ -315,21 +228,23 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("KeyRotationModal preserves replacement phrase and offers retry when local vault rekey fails after on-chain rotation", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     const requestTxApproval = vi.fn(async () => MOCK_TX_RESPONSE);
     const rekeyVault = vi
       .fn()
       .mockRejectedValueOnce(new Error("IndexedDB quota exceeded"))
       .mockResolvedValueOnce(MOCK_REKEY_SNAPSHOT);
-    const wallet = makeWalletContext({ requestTxApproval, rekeyVault });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      requestTxApproval,
+      rekeyVault,
+    });
 
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <KeyRotationModal open={true} onClose={onClose} />
@@ -389,15 +304,13 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("KeyRotationModal Advanced raw hex tab warns of local lockout before and after rotation", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     const requestTxApproval = vi.fn(async () => MOCK_TX_RESPONSE);
-    const wallet = makeWalletContext({ requestTxApproval });
+    const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, requestTxApproval });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <KeyRotationModal open={true} onClose={vi.fn()} />
@@ -453,15 +366,17 @@ describe("Modal safety flows & guided key rotation", () => {
   });
 
   it("UnlockScreen reset confirmation modal warns of permanent fund loss, focuses Cancel, and requires checkbox before wipeVault", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
-    const adapter = makeAdapter();
+    const dom = mountDom();
+    const adapter = createModalAdapter();
     const wipeVault = vi.fn(async () => {});
-    const wallet = makeWalletContext({ status: "locked", wipeVault });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "locked",
+      wipeVault,
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <UnlockScreen />
@@ -485,9 +400,17 @@ describe("Modal safety flows & guided key rotation", () => {
       (el) => el.getAttribute("data-testid") === "unlock-reset-modal",
     );
     expect(modal?.tagName).toBe("DIALOG");
+    expect(modal?.getAttribute("role")).toBeNull();
+    expect(modal?.getAttribute("aria-modal")).toBeNull();
     expect(modal?.textContent).toContain(
       "Without your 24-word recovery phrase, your funds will be permanently lost.",
     );
+    // UnlockScreen is locked, so it must NOT render the "View recovery phrase" shortcut
+    const viewRecoveryShortcut = findElement(
+      modal!,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("View recovery phrase"),
+    );
+    expect(viewRecoveryShortcut).toBeNull();
 
     const cancelBtn = findElement(
       modal!,
@@ -515,19 +438,230 @@ describe("Modal safety flows & guided key rotation", () => {
     expect(wipeVault).toHaveBeenCalledTimes(1);
   });
 
+  it("SettingsView Remove wallet opens shared ResetWalletModal, validates checkbox, resets state on close, and locks controls while wiping", async () => {
+    const dom = mountDom();
+    const adapter = createModalAdapter();
+    let resolveWipe: (() => void) | null = null;
+    const wipeVault = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWipe = resolve;
+        }),
+    );
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+      wipeVault,
+    });
+
+    await act(async () => {
+      dom.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <SettingsView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const removeBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove wallet"),
+    );
+    expect(removeBtn).not.toBeNull();
+    removeBtn?.focus();
+    await act(async () => {
+      removeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const modal = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "settings-reset-modal",
+    );
+    expect(modal?.tagName).toBe("DIALOG");
+    expect(modal?.getAttribute("role")).toBeNull();
+    expect(modal?.getAttribute("aria-modal")).toBeNull();
+    expect(modal?.getAttribute("closedby")).toBe("any");
+    expect(modal?.textContent).toContain(
+      "Without your 24-word recovery phrase, your funds will be permanently lost.",
+    );
+
+    const cancelBtn = findElement(
+      modal!,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Cancel",
+    );
+    expect(dom.doc.activeElement).toBe(cancelBtn);
+
+    // Submitting without checkbox blocks wipeVault, renders alert, and focuses checkbox
+    const ackCheckbox = findElement(
+      modal!,
+      (el) => el.tagName === "INPUT" && el.getAttribute("type") === "checkbox",
+    );
+    expect(ackCheckbox).not.toBeNull();
+    const form = findParentForm(ackCheckbox);
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+    });
+    expect(wipeVault).not.toHaveBeenCalled();
+    expect(dom.doc.activeElement).toBe(ackCheckbox);
+    const alertBanner = findElement(modal!, (el) => el.getAttribute("role") === "alert");
+    expect(alertBanner?.textContent).toContain("24-word recovery phrase");
+
+    // Check box, then close modal via Cancel -> returns focus to Remove wallet
+    await act(async () => {
+      setCheckboxChecked(ackCheckbox!, true);
+    });
+    await act(async () => {
+      cancelBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "settings-reset-modal"),
+    ).toBeNull();
+    expect(dom.doc.activeElement).toBe(removeBtn);
+
+    // Reopening resets checkbox and error state
+    await act(async () => {
+      removeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+    const reopenedModal = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "settings-reset-modal",
+    );
+    const reopenedCheckbox = findElement(
+      reopenedModal!,
+      (el) => el.tagName === "INPUT" && el.getAttribute("type") === "checkbox",
+    );
+    expect(reopenedCheckbox?.checked).toBe(false);
+    const reopenedAlert = findElement(reopenedModal!, (el) => el.getAttribute("role") === "alert");
+    expect(reopenedAlert?.textContent.trim()).toBe("");
+
+    // Check box and submit -> controls disabled and cancel blocked while wipeVault is pending
+    await act(async () => {
+      setCheckboxChecked(reopenedCheckbox!, true);
+    });
+    const reopenedForm = findParentForm(reopenedCheckbox);
+    await act(async () => {
+      reopenedForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(wipeVault).toHaveBeenCalledTimes(1);
+    expect(reopenedModal?.getAttribute("closedby")).toBe("none");
+
+    const busyConfirmBtn = findElement(
+      reopenedModal!,
+      (el) => el.getAttribute("data-testid") === "confirm-wipe-vault-btn",
+    );
+    const busyCancelBtn = findElement(
+      reopenedModal!,
+      (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Cancel",
+    );
+    const busyViewRecoveryBtn = findElement(
+      reopenedModal!,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("View recovery phrase"),
+    );
+    const busyCloseBtn = findElement(
+      reopenedModal!,
+      (el) => el.tagName === "BUTTON" && Boolean(el.getAttribute("aria-label")?.includes("Close")),
+    );
+    expect(busyConfirmBtn?.hasAttribute("disabled")).toBe(true);
+    expect(busyCancelBtn?.hasAttribute("disabled")).toBe(true);
+    expect(busyViewRecoveryBtn?.hasAttribute("disabled")).toBe(true);
+    expect(busyCloseBtn?.hasAttribute("disabled")).toBe(true);
+
+    // Native cancel event (Esc) is prevented while busy
+    const cancelEvent = new FakeEvent("cancel");
+    await act(async () => {
+      reopenedModal?.dispatchEvent(cancelEvent);
+    });
+    expect(cancelEvent.defaultPrevented).toBe(true);
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "settings-reset-modal"),
+    ).not.toBeNull();
+
+    // Resolving wipeVault closes the modal
+    await act(async () => {
+      resolveWipe?.();
+      await Promise.resolve();
+    });
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "settings-reset-modal"),
+    ).toBeNull();
+  });
+
+  it("SettingsView ResetWalletModal 'View recovery phrase' shortcut closes modal, scrolls to heading, and focuses password input", async () => {
+    const dom = mountDom();
+    const adapter = createModalAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "unlocked",
+    });
+
+    await act(async () => {
+      dom.root.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={wallet}>
+            <SettingsView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const heading = findElement(
+      dom.container,
+      (el) => el.id === "settings-recovery-phrase-heading",
+    );
+    expect(heading).not.toBeNull();
+    const scrollIntoView = vi.fn();
+    (heading as unknown as { scrollIntoView: typeof scrollIntoView }).scrollIntoView =
+      scrollIntoView;
+
+    const removeBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove wallet"),
+    );
+    removeBtn?.focus();
+    await act(async () => {
+      removeBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const modal = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "settings-reset-modal",
+    );
+    const viewRecoveryBtn = findElement(
+      modal!,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("View recovery phrase"),
+    );
+    expect(viewRecoveryBtn).not.toBeNull();
+
+    await act(async () => {
+      viewRecoveryBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "settings-reset-modal"),
+    ).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    const revealInput = findElement(dom.container, (el) => el.id === "reveal-passphrase");
+    expect(revealInput).not.toBeNull();
+    expect(dom.doc.activeElement).toBe(revealInput);
+  });
+
   it("OnboardingStudio validates 24-word phrase via validateMnemonic on step 2 even when factoryContractId is null", async () => {
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const validateMnemonic = vi
       .fn()
       .mockRejectedValueOnce(new Error("Invalid BIP-39 mnemonic checksum"))
       .mockResolvedValueOnce(true);
-    const adapter = makeAdapter({ cryptoWorker: { validateMnemonic } });
-    const wallet = makeWalletContext({ status: "no_vault", factoryContractId: null });
+    const adapter = createModalAdapter({ validateMnemonic });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "no_vault",
+      factoryContractId: null,
+    });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <OnboardingStudio />
