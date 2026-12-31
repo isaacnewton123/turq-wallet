@@ -3,8 +3,8 @@
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
 import { FullReviewScaffold } from "../full-approval-screen";
 import {
@@ -19,11 +19,14 @@ import { SorobanTxAuthReview } from "../soroban-auth-review";
 import { TechDetails } from "../tech-details";
 
 export function ApproveDetailView() {
-  const { navigation, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
   const approvalId =
     navigation.params?.approvalId?.trim() || navigation.searchParams.get("id")?.trim() || "";
   const Link = navigation.Link;
-  const { status, identity, approvals, refreshWalletState, announceNotice } = useWallet();
+  const { status, identity } = useWalletAuth();
+  const { approvals } = useWalletData();
+  const { refreshWalletState, announceNotice } = useWalletActions();
 
   const [item, setItem] = useState<ApprovalItemResponse | null>(null);
   const [loading, setLoading] = useState(true);

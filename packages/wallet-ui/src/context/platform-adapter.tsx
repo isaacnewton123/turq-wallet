@@ -527,6 +527,10 @@ export function useOptionalPlatformAdapter(): PlatformAdapter | null {
   return useContext(PlatformAdapterContext);
 }
 
+/**
+ * @deprecated Subscribe to `usePlatformServices` and/or `usePlatformNavigation` instead
+ * so service-only consumers do not re-render on route changes.
+ */
 export function usePlatformAdapter(): PlatformAdapter {
   const ctx = useContext(PlatformAdapterContext);
   if (!ctx) {

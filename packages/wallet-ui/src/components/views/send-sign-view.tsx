@@ -2,8 +2,8 @@
 
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -17,8 +17,11 @@ const AMOUNT_PRESETS = [
 ] as const;
 
 export function SendSignView() {
-  const { navigation, services } = usePlatformAdapter();
-  const { isCompact, identity, accountInfo, approvals, activity, requestTxApproval } = useWallet();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
+  const { isCompact, identity } = useWalletAuth();
+  const { accountInfo, approvals, activity } = useWalletData();
+  const { requestTxApproval } = useWalletActions();
 
   const initialAsset = navigation.searchParams.get("asset")?.trim() ?? "";
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);

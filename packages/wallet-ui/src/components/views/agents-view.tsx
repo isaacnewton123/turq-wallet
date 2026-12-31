@@ -13,9 +13,9 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import {
   getToggleButtonProps,
   getToggleGroupProps,
@@ -73,17 +73,12 @@ function parsePairingInput(raw: string): { id: string; code: string } | null {
 }
 
 export function AgentsView() {
-  const { navigation, extension, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { extension, services } = usePlatformServices();
   const Link = navigation.Link;
-  const {
-    isCompact,
-    identity,
-    accountInfo,
-    approvals,
-    openFreezeModal,
-    refreshWalletState,
-    announceNotice,
-  } = useWallet();
+  const { isCompact, identity } = useWalletAuth();
+  const { accountInfo, approvals } = useWalletData();
+  const { openFreezeModal, refreshWalletState, announceNotice } = useWalletActions();
 
   const rawTab = navigation.searchParams.get("tab");
   const activeTab: AgentsTab =
@@ -172,12 +167,19 @@ export function AgentsView() {
     };
   }, [announceNotice, cAddress, services]);
 
+  const pendingApprovals = useMemo(
+    () => approvals.filter((a) => a.status === "PENDING_APPROVAL"),
+    [approvals],
+  );
+  const historyApprovals = useMemo(
+    () => approvals.filter((a) => a.status !== "PENDING_APPROVAL"),
+    [approvals],
+  );
+  const activeTokensCount = useMemo(() => tokens.filter((t) => !t.revoked_at).length, [tokens]);
+
   if (!identity) return null;
 
   const isFrozen = accountInfo?.is_frozen ?? false;
-  const pendingApprovals = approvals.filter((a) => a.status === "PENDING_APPROVAL");
-  const historyApprovals = approvals.filter((a) => a.status !== "PENDING_APPROVAL");
-  const activeTokensCount = tokens.filter((t) => !t.revoked_at).length;
 
   const toggleScope = (scope: TokenScope) => {
     clearError("scopes");

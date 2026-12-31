@@ -11,8 +11,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { usePlatformAdapter, type PlatformStellarXdr } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import {
+  usePlatformNavigation,
+  usePlatformServices,
+  type PlatformStellarXdr,
+} from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
@@ -49,8 +53,10 @@ function tierSummary(tier: ExposureTier): { title: string; style: string } {
 }
 
 export function AuditView() {
-  const { navigation, services } = usePlatformAdapter();
-  const { isCompact, identity, relayerGAddress, refreshWalletState, announceNotice } = useWallet();
+  const navigation = usePlatformNavigation();
+  const { services } = usePlatformServices();
+  const { isCompact, identity, relayerGAddress } = useWalletAuth();
+  const { refreshWalletState, announceNotice } = useWalletActions();
 
   const stroopsToEditableUnits = useCallback(
     (stroops: string): string => {

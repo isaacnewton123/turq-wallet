@@ -3,7 +3,7 @@
 import { ArrowLeft, Check, CheckCircle2, Copy, KeyRound, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import type { PublicWalletIdentity } from "../types";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
@@ -16,17 +16,10 @@ type FlowMode = "create" | "import";
 
 export function OnboardingStudio() {
   const { extension, services } = usePlatformServices();
-  const {
-    surface,
-    isCompact,
-    identity,
-    factoryContractId,
-    onboardingCompletePending,
-    refreshHealth,
-    createOrRestoreAndDeploy,
-    finishOnboarding,
-    announceNotice,
-  } = useWallet();
+  const { surface, isCompact, identity, factoryContractId, onboardingCompletePending } =
+    useWalletAuth();
+  const { refreshHealth, createOrRestoreAndDeploy, finishOnboarding, announceNotice } =
+    useWalletActions();
 
   const onboardingDraft = extension?.onboardingDraft;
 
