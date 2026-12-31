@@ -305,9 +305,15 @@ export function AgentPairView() {
 
         {codeMismatch && (
           <ReviewWarningBox title="Confirmation code mismatch">
-            This link included code <code className="font-mono">{urlCode}</code>, which differs from{" "}
-            <code className="font-mono">{session.user_code}</code>. Only continue if you started
-            this pairing yourself.
+            This link included code{" "}
+            <code className="font-mono" translate="no">
+              {urlCode}
+            </code>
+            , which differs from{" "}
+            <code className="font-mono" translate="no">
+              {session.user_code}
+            </code>
+            . Only continue if you started this pairing yourself.
           </ReviewWarningBox>
         )}
 

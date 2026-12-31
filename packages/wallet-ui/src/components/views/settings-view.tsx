@@ -763,7 +763,7 @@ export function SettingsView() {
                   }}
                   className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                 >
-                  Stellar Testnet (api.turqwallet.xyz)
+                  Stellar Testnet (<span translate="no">api.turqwallet.xyz</span>)
                 </button>
                 <button
                   type="button"
@@ -774,7 +774,7 @@ export function SettingsView() {
                   }}
                   className="rounded-full bg-well px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                 >
-                  Local (127.0.0.1:4000)
+                  Local (<span translate="no">127.0.0.1:4000</span>)
                 </button>
               </div>
               <form
@@ -863,7 +863,10 @@ export function SettingsView() {
               <p className="wrap-anywhere">
                 Every transaction and approval is signed locally with FIPS 204 ML-DSA-65 and
                 verified on-chain through Protocol 30 CAP-0087 (
-                <code className="break-all font-mono">verify_sig_ml_dsa_65</code>).
+                <code className="break-all font-mono" translate="no">
+                  verify_sig_ml_dsa_65
+                </code>
+                ).
               </p>
             </div>
             <div className="min-w-0 space-y-1 rounded-2xl bg-card p-3.5 @sm/wallet:p-4">

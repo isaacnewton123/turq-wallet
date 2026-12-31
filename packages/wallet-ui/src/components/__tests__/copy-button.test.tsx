@@ -325,4 +325,60 @@ describe("CopyButton, AddressPill, and AuditView clipboard behavior", () => {
       "Could not copy the unsigned transfer. Open Advanced export below to copy it manually.",
     );
   });
+
+  it("CopyButton applies labelTranslate only to visible idle/copied label and leaves srOnlyLabel and errorLabel translatable", async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(
+        React.createElement(CopyButton, {
+          text: WALLET_C,
+          "data-testid": "translate-copy-btn",
+          label: "CAAA…D2KM",
+          copiedLabel: "CAAA…D2KM",
+          labelTranslate: "no",
+          errorLabel: "Copy failed",
+          srOnlyLabel: " Copy connected wallet address",
+        }),
+      );
+    });
+
+    const button = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "translate-copy-btn",
+    );
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("translate")).toBeNull();
+
+    const spansIdle = findElements(button!, (el) => el.tagName === "SPAN");
+    expect(spansIdle[0]?.textContent).toBe("CAAA…D2KM");
+    expect(spansIdle[0]?.getAttribute("translate")).toBe("no");
+    expect(spansIdle[1]?.textContent).toBe(" Copy connected wallet address");
+    expect(spansIdle[1]?.getAttribute("translate")).toBeNull();
+
+    // Copied state keeps translate="no" on the address label
+    await act(async () => {
+      button!.click();
+      await Promise.resolve();
+    });
+    const spansCopied = findElements(button!, (el) => el.tagName === "SPAN");
+    expect(spansCopied[0]?.textContent).toBe("CAAA…D2KM");
+    expect(spansCopied[0]?.getAttribute("translate")).toBe("no");
+    expect(spansCopied[1]?.getAttribute("translate")).toBeNull();
+
+    // Error state removes translate="no" so "Copy failed" remains translatable
+    await act(async () => {
+      button!.click();
+      await Promise.resolve();
+    });
+    const spansError = findElements(button!, (el) => el.tagName === "SPAN");
+    expect(spansError[0]?.textContent).toBe("Copy failed");
+    expect(spansError[0]?.getAttribute("translate")).toBeNull();
+    expect(spansError[1]?.getAttribute("translate")).toBeNull();
+  });
 });

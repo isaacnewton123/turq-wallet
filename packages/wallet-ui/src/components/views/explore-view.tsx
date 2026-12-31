@@ -296,7 +296,7 @@ export function ExploreView() {
                 <p className="leading-relaxed text-ink">{pulseEntry.technical_details}</p>
                 {pulseContractDisplayId && (
                   <p className="break-all font-mono text-xs text-muted">
-                    Contract: {pulseContractDisplayId}
+                    Contract: <span translate="no">{pulseContractDisplayId}</span>
                   </p>
                 )}
               </div>

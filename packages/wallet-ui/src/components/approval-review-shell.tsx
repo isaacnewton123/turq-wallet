@@ -1,13 +1,14 @@
 "use client";
 
 import type { SorobanAuthRiskWarning } from "@turq/wallet-core/stellar-xdr";
-import { friendlyRiskMeta, truncateStrKey } from "@turq/wallet-core/stroops-format";
+import { friendlyRiskMeta } from "@turq/wallet-core/stroops-format";
 import { CheckCircle2, ChevronDown, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
 import type { RiskFlag } from "../types";
 import { fluidButtonClassName } from "./fluid-button";
 import { FullReviewScaffold } from "./full-approval-screen";
+import { InspectableAddress } from "./inspectable-address";
 import {
   ReviewErrorBox,
   ReviewRow,
@@ -537,16 +538,15 @@ export function ApprovalReviewShell({
                         </div>
                       </div>
                       {item.recipientAddress && (
-                        <p className="mt-1 text-caption text-muted">
-                          Recipient:{" "}
-                          <code
-                            className="break-all font-mono text-ink"
-                            title={item.recipientAddress}
-                            translate="no"
-                          >
-                            {truncateStrKey(item.recipientAddress, 6, 5)}
-                          </code>
-                        </p>
+                        <div className="mt-1 flex flex-wrap items-start gap-1 text-caption text-muted">
+                          <span>Recipient:</span>
+                          <InspectableAddress
+                            value={item.recipientAddress}
+                            label="Recipient address"
+                            align="start"
+                            className="text-ink"
+                          />
+                        </div>
                       )}
                     </li>
                   ))}

@@ -500,6 +500,7 @@ export default function App() {
                   }
                   label={truncateAddress(account.cAddress, 4, 4)}
                   copiedLabel={truncateAddress(account.cAddress, 4, 4)}
+                  labelTranslate="no"
                   errorLabel="Copy failed"
                   srOnlyLabel=" Copy connected wallet address"
                   iconPosition="end"
@@ -524,7 +525,6 @@ export default function App() {
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="View account on StellarExpert"
-                    title="View account on StellarExpert"
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:text-ink"
                   >
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -533,7 +533,6 @@ export default function App() {
                     type="button"
                     onClick={() => void handleDisconnect()}
                     aria-label="Disconnect wallet"
-                    title="Disconnect wallet"
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors hover:bg-danger-container hover:text-on-danger-container"
                   >
                     <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -871,7 +870,9 @@ export default function App() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-ink">{cfg.name}</span>
-                    <span className="text-xs font-medium text-muted">{cfg.symbol}</span>
+                    <span className="text-xs font-medium text-muted" translate="no">
+                      {cfg.symbol}
+                    </span>
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2">
@@ -880,11 +881,16 @@ export default function App() {
                         data-testid={`pulse-vault-balance-${key}`}
                         className="font-mono text-lg font-semibold tabular-nums text-ink"
                       >
-                        {balanceDisplayMode === "ready" && vaultBal !== null
-                          ? `${formatBalanceDisplay(vaultBal)} ${cfg.symbol}`
-                          : balanceDisplayMode === "loading"
-                            ? "Loading…"
-                            : "—"}
+                        {balanceDisplayMode === "ready" && vaultBal !== null ? (
+                          <>
+                            {formatBalanceDisplay(vaultBal)}{" "}
+                            <span translate="no">{cfg.symbol}</span>
+                          </>
+                        ) : balanceDisplayMode === "loading" ? (
+                          "Loading…"
+                        ) : (
+                          "—"
+                        )}
                       </span>
                     </div>
                     <div className="flex items-baseline justify-between gap-2">
@@ -893,11 +899,16 @@ export default function App() {
                         data-testid={`pulse-wallet-balance-${key}`}
                         className="font-mono text-xs tabular-nums text-muted"
                       >
-                        {balanceDisplayMode === "ready" && walletBal !== null
-                          ? `${formatBalanceDisplay(walletBal)} ${cfg.symbol}`
-                          : balanceDisplayMode === "loading"
-                            ? "Loading…"
-                            : "—"}
+                        {balanceDisplayMode === "ready" && walletBal !== null ? (
+                          <>
+                            {formatBalanceDisplay(walletBal)}{" "}
+                            <span translate="no">{cfg.symbol}</span>
+                          </>
+                        ) : balanceDisplayMode === "loading" ? (
+                          "Loading…"
+                        ) : (
+                          "—"
+                        )}
                       </span>
                     </div>
                   </div>
@@ -934,15 +945,20 @@ export default function App() {
             <span className="font-mono text-xs text-muted">
               Available:{" "}
               <span data-testid="pulse-available-balance" className="text-ink">
-                {balanceDisplayMode === "disconnected"
-                  ? "Connect wallet"
-                  : balanceDisplayMode === "loading"
-                    ? "Loading…"
-                    : balanceDisplayMode === "unavailable"
-                      ? "Unavailable"
-                      : maxForAction !== null
-                        ? `${formatBalanceDisplay(maxForAction)} ${activeAsset.symbol}`
-                        : "Unavailable"}
+                {balanceDisplayMode === "disconnected" ? (
+                  "Connect wallet"
+                ) : balanceDisplayMode === "loading" ? (
+                  "Loading…"
+                ) : balanceDisplayMode === "unavailable" ? (
+                  "Unavailable"
+                ) : maxForAction !== null ? (
+                  <>
+                    {formatBalanceDisplay(maxForAction)}{" "}
+                    <span translate="no">{activeAsset.symbol}</span>
+                  </>
+                ) : (
+                  "Unavailable"
+                )}
               </span>
             </span>
           </div>

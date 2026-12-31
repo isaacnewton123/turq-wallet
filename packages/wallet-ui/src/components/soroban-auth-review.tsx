@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type {
   DecodedSorobanAuthReviewEntry,
   DecodedSorobanInvocation,
@@ -16,10 +15,9 @@ import {
   formatFriendlyAmount,
   friendlyAssetMeta,
   isValidRecipientAddress,
-  truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
 import { useLiveAnnouncer } from "../context/live-announcer";
-import { CopyButton } from "./copy-button";
+import { InspectableAddress } from "./inspectable-address";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
@@ -645,89 +643,6 @@ function NetworkStatusRow({
   );
 }
 
-function InspectableAddress({
-  value,
-  label,
-  head = 6,
-  tail = 5,
-  suffix,
-  className = "",
-  align = "end",
-}: {
-  value: string;
-  label: string;
-  head?: number;
-  tail?: number;
-  suffix?: string;
-  className?: string;
-  align?: "start" | "end";
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const panelId = useId();
-  const truncated = truncateStrKey(value, head, tail);
-  const normalizedLabel = label.toLowerCase();
-
-  return (
-    <span
-      className={`inline-flex max-w-full flex-col ${
-        align === "end" ? "items-end" : "items-start"
-      } gap-1`}
-    >
-      <button
-        type="button"
-        onClick={() => setExpanded((prev) => !prev)}
-        aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
-        translate="no"
-        className={`-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1 touch-target-24 font-mono underline decoration-hairline decoration-dotted underline-offset-2 transition-colors duration-150 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${className}`}
-      >
-        <span>
-          {truncated}
-          {suffix ?? ""}
-        </span>
-        {expanded ? (
-          <ChevronUp className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
-        ) : (
-          <ChevronDown className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
-        )}
-      </button>
-
-      {expanded && (
-        <span
-          id={panelId}
-          className={`flex w-full max-w-full flex-col gap-1.5 rounded-lg border border-hairline bg-card/80 px-2 py-1.5 ${
-            align === "end" ? "items-end text-right" : "items-start text-left"
-          }`}
-        >
-          <span
-            className="select-text break-all font-mono text-2xs font-normal text-ink"
-            translate="no"
-          >
-            {value}
-          </span>
-          <CopyButton
-            text={value}
-            label="Copy"
-            copiedLabel="Copied"
-            errorLabel="Copy failed"
-            srOnlyLabel={` ${normalizedLabel}`}
-            iconClassName="h-3 w-3 shrink-0"
-            idleIconClassName="text-muted"
-            copiedIconClassName="text-success"
-            errorIconClassName="text-danger"
-            errorClassName="border-danger/60 text-danger"
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-well px-2 py-0.5 touch-target-24 font-sans text-2xs font-medium text-ink transition-colors duration-150 hover:border-primary/40 hover:bg-container-high"
-            liveStatus={{
-              copiedMessage: `${label} copied.`,
-              errorMessage: `Could not copy ${normalizedLabel}. Select and copy it manually.`,
-            }}
-          />
-        </span>
-      )}
-    </span>
-  );
-}
-
 function InvocationTargetRows({
   invocation,
   walletCAddress,
@@ -866,7 +781,7 @@ function InvocationArgumentsRow({
               : "mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2 @sm/wallet:max-h-36 @sm/wallet:p-2.5")
           }
         >
-          <ol className="space-y-1 font-mono text-caption text-ink">
+          <ol className="space-y-1 font-mono text-caption text-ink" translate="no">
             {args.map((arg, idx) => (
               <li key={idx} className="wrap-anywhere">
                 <span className="text-muted">#{idx + 1}:</span> {arg}
@@ -974,11 +889,16 @@ function SubInvocationTree({
                   className={`text-2xs ${isSelfCall ? "font-semibold text-danger" : "text-muted"}`}
                 />
               ) : (
-                <span className="font-mono text-2xs text-muted">{inv.kind}</span>
+                <span className="font-mono text-2xs text-muted" translate="no">
+                  {inv.kind}
+                </span>
               )}
             </div>
             {inv.args.length > 0 && (
-              <ol className="mt-1 space-y-0.5 font-mono text-2xs text-muted @sm/wallet:mt-1.5">
+              <ol
+                className="mt-1 space-y-0.5 font-mono text-2xs text-muted @sm/wallet:mt-1.5"
+                translate="no"
+              >
                 {inv.args.map((arg, argIdx) => (
                   <li key={argIdx} className="wrap-anywhere">
                     <span className="text-muted">#{argIdx + 1}:</span>{" "}
@@ -1161,7 +1081,9 @@ export function SorobanTransactionReviewRows({
                         className={`text-2xs ${entry.matchesWallet ? "text-primary" : "text-muted"}`}
                       />
                     ) : (
-                      <span className="font-mono text-muted">{entry.credentialsType}</span>
+                      <span className="font-mono text-muted" translate="no">
+                        {entry.credentialsType}
+                      </span>
                     )}
                   </div>
                   <SubInvocationTree

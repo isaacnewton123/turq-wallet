@@ -366,7 +366,6 @@ export function OnboardingStudio() {
               type="button"
               onClick={() => void extension?.openFullTab?.("/")}
               aria-label="Open in full tab"
-              title="Open in full tab"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-well text-muted transition-colors duration-150 hover:bg-container-high hover:text-ink"
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />

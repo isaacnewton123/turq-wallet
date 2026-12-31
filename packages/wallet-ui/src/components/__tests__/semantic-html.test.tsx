@@ -5,12 +5,21 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AgentPairView,
+  AgentSetupCard,
   AgentsView,
   AuditView,
+  ExploreView,
+  InspectableAddress,
   OnboardingStudio,
   PlatformAdapterProvider,
   PortfolioView,
   SendSignView,
+  SettingsView,
+  SorobanAuthReviewRows,
+  SorobanTransactionReviewRows,
+  type ApprovalRecord,
+  type ClassicAuditReport,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
@@ -304,5 +313,455 @@ describe("Semantic HTML and control regression checks", () => {
 
     expect(html).toContain("Testnet");
     expect(html).not.toMatch(/<span[^>]*role="status"[^>]*>[\s\S]*?Testnet/);
+  });
+
+  it("exports InspectableAddress from @turq/wallet-ui index", () => {
+    const html = renderToStaticMarkup(
+      <InspectableAddress value={WALLET_C} label="Contract address" align="start" />,
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('translate="no"');
+    expect(html).not.toContain('title="');
+  });
+
+  it("renders pending approvals and scoped tokens as semantic <ul>/<li> lists with list-none m-0 p-0 in AgentsView", async () => {
+    const pendingApproval: ApprovalRecord = {
+      approval_id: "apr_pending_1",
+      c_address: WALLET_C,
+      token_id: "tok-1",
+      kind: "transfer",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      method: "transfer",
+      recipient: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
+      amount_stroops: "50000000",
+      args_json: {},
+      unsigned_xdr: "",
+      risk_flags: [],
+      summary: "Send 5 XLM to Alice",
+      tx_hash: null,
+      error_message: null,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+
+    const tokens: ScopedTokenSummary[] = Array.from({ length: 2 }, (_, idx) => ({
+      token_id: `tok-${idx + 1}`,
+      c_address: WALLET_C,
+      label: `Assistant ${idx + 1}`,
+      scopes: ["read:balances"],
+      per_tx_limit_stroops: "50000000",
+      daily_limit_stroops: "200000000",
+      daily_spent_or_pending_stroops: "50000000",
+      allowed_recipients: [],
+      allowed_contracts: [],
+      created_at: "2026-01-01T00:00:00Z",
+      expires_at: "2027-01-01T00:00:00Z",
+      revoked_at: null,
+    }));
+
+    const adapter = makeAdapter({
+      api: {
+        listTokens: vi.fn(async () => tokens),
+      },
+    });
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      approvals: [pendingApproval],
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AgentsView)),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const pendingList = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "pending-approvals-list",
+    );
+    expect(pendingList?.tagName).toBe("UL");
+    expect(pendingList?.className).toContain("list-none");
+    expect(pendingList?.className).toContain("m-0");
+    expect(pendingList?.className).toContain("p-0");
+    const pendingItem = findElement(
+      pendingList!,
+      (el) => el.getAttribute("data-testid") === "pending-approval-apr_pending_1",
+    );
+    expect(pendingItem?.tagName).toBe("LI");
+
+    const tokensList = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "scoped-tokens-list",
+    );
+    expect(tokensList?.tagName).toBe("UL");
+    expect(tokensList?.className).toContain("list-none");
+    expect(tokensList?.className).toContain("m-0");
+    expect(tokensList?.className).toContain("p-0");
+    const firstTokenItem = findElement(
+      tokensList!,
+      (el) => el.getAttribute("data-testid") === "token-row-tok-1",
+    );
+    const secondTokenItem = findElement(
+      tokensList!,
+      (el) => el.getAttribute("data-testid") === "token-row-tok-2",
+    );
+    expect(firstTokenItem?.tagName).toBe("LI");
+    expect(secondTokenItem?.tagName).toBe("LI");
+
+    const agentsSource = readFileSync(resolve(currentDir, "../views/agents-view.tsx"), "utf8");
+    expect(agentsSource).toMatch(
+      /<li[\s\S]*?data-testid=\{`token-row-\$\{tok\.token_id\}`\}[\s\S]*?turq-deferred-row[\s\S]*?--turq-row-intrinsic-height/,
+    );
+  });
+
+  it("renders classic account assets as semantic <ul>/<li> and marks technical values translate=no in AuditView", async () => {
+    const report: ClassicAuditReport = {
+      g_address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
+      network: "testnet",
+      quantum_vulnerable: true,
+      outbound_tx_count_sampled: 3,
+      exposure_tier: "EXPOSED_ACTIVE_ED25519",
+      master_key_weight: 1,
+      ed25519_signers_count: 1,
+      thresholds: { low: 1, med: 1, high: 1 },
+      xlm_balance_stroops: "500000000",
+      xlm_reserve_stroops: "150000000",
+      xlm_migratable_stroops: "350000000",
+      recommended_action: "Migrate soon",
+      assets: [
+        {
+          code: "USDC",
+          issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          sac_address: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          sac_deployed: true,
+          balance_stroops: "250000000",
+          migratable_stroops: "250000000",
+          trustline_authorized: true,
+          flags: {
+            auth_required: true,
+            auth_revocable: false,
+            auth_immutable: false,
+            auth_clawback_enabled: false,
+          },
+          blocking_reasons: ["AUTH_REQUIRED_ASSET"],
+        },
+      ],
+    };
+
+    const adapter = makeAdapter({
+      api: {
+        auditClassicAccount: vi.fn(async () => report),
+      },
+    });
+    const wallet = createWalletTestSlices({
+      ...DEFAULT_WALLET_OVERRIDES,
+      relayerGAddress: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AuditView)),
+      ),
+    );
+
+    const sampleSpans = findElements(container, (el) => el.getAttribute("translate") === "no");
+    expect(sampleSpans.some((el) => el.textContent.includes("GAAZ"))).toBe(true);
+    expect(sampleSpans.some((el) => el.textContent.includes("GBBD"))).toBe(true);
+
+    const gInput = findElement(container, (el) => el.id === "audit-g-input");
+    const form = findElement(container, (el) => el.tagName === "FORM");
+    act(() => {
+      setInputValue(gInput!, report.g_address);
+    });
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const assetRow = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "audit-asset-USDC",
+    );
+    expect(assetRow?.tagName).toBe("LI");
+    const assetList = assetRow?.parentNode as FakeElement | null;
+    expect(assetList?.tagName).toBe("UL");
+    expect(assetList?.className).toContain("list-none");
+    expect(assetList?.className).toContain("m-0");
+    expect(assetList?.className).toContain("p-0");
+
+    const noTranslateTexts = findElements(
+      container,
+      (el) => el.getAttribute("translate") === "no",
+    ).map((el) => el.textContent.trim());
+    expect(noTranslateTexts).toContain("EXPOSED_ACTIVE_ED25519");
+    expect(noTranslateTexts.some((t) => t.includes("AUTH_REQUIRED_ASSET"))).toBe(true);
+    expect(noTranslateTexts.filter((t) => t === "USDC").length).toBeGreaterThanOrEqual(2);
+    expect(noTranslateTexts.some((t) => t.startsWith("GBBD4") && t.endsWith("LFLA5"))).toBe(true);
+  });
+
+  it("hides decorative token symbol badges with aria-hidden=true in SendSignView", async () => {
+    const adapter = makeAdapter();
+    const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(SendSignView),
+        ),
+      ),
+    );
+
+    const xlmRow = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("XLM"),
+    );
+    expect(xlmRow).not.toBeNull();
+    const pickerBadge = findElement(
+      xlmRow!,
+      (el) =>
+        el.tagName === "SPAN" &&
+        el.className.includes("rounded-full") &&
+        el.textContent.trim() === "XLM",
+    );
+    expect(pickerBadge?.getAttribute("aria-hidden")).toBe("true");
+
+    await act(async () => {
+      xlmRow?.dispatchEvent(new FakeEvent("click"));
+      await Promise.resolve();
+    });
+
+    const stepForm = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "send-step-form",
+    );
+    const headerBadge = findElement(
+      stepForm!,
+      (el) =>
+        el.tagName === "SPAN" &&
+        el.className.includes("rounded-full") &&
+        el.textContent.trim() === "XLM",
+    );
+    expect(headerBadge?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("marks raw technical strings with translate=no in SorobanAuthReview, AgentPairView, ExploreView, AgentSetupCard, and SettingsView", async () => {
+    const sorobanAuthHtml = renderToStaticMarkup(
+      <dl>
+        <SorobanAuthReviewRows
+          inspected={{
+            preimageType: "envelopeTypeSorobanAuthorization",
+            payloadHex: "00".repeat(32),
+            networkIdHex: "11".repeat(32),
+            networkName: "Stellar Testnet",
+            expectedNetworkName: "Stellar Testnet",
+            networkMatchesExpected: true,
+            nonce: "777",
+            signatureExpirationLedger: 6999000,
+            authorizingAddress: WALLET_C,
+            totalInvocationCount: 2,
+            hasTruncatedValues: false,
+            rootInvocation: {
+              kind: "contract_fn",
+              contractId: WALLET_C,
+              functionName: "transfer",
+              args: ["10000000"],
+              argsTruncated: false,
+              subInvocations: [
+                {
+                  kind: "upload_contract_wasm",
+                  contractId: null,
+                  functionName: "upload",
+                  args: ["deadbeef"],
+                  argsTruncated: false,
+                  subInvocations: [],
+                  subInvocationsTruncated: false,
+                },
+              ],
+              subInvocationsTruncated: false,
+            },
+            risks: {
+              isHighRisk: false,
+              hasSelfCallDanger: false,
+              hasNetworkWarning: false,
+              warnings: [],
+            },
+          }}
+        />
+        <SorobanTransactionReviewRows
+          inspected={{
+            networkPassphrase: "Test SDF Network ; September 2015",
+            networkIdHex: "11".repeat(32),
+            networkName: "Stellar Testnet",
+            expectedNetworkName: "Stellar Testnet",
+            networkMatchesExpected: true,
+            totalInvocationCount: 1,
+            hasTruncatedValues: false,
+            outerInvocation: {
+              kind: "contract_fn",
+              contractId: WALLET_C,
+              functionName: "transfer",
+              args: ["42"],
+              argsTruncated: false,
+              subInvocations: [],
+              subInvocationsTruncated: false,
+            },
+            authEntries: [
+              {
+                credentialsType: "sorobanCredentialsSourceAccount",
+                credentialAddress: null,
+                nonce: null,
+                signatureExpirationLedger: null,
+                matchesWallet: false,
+                rootInvocation: {
+                  kind: "contract_fn",
+                  contractId: WALLET_C,
+                  functionName: "transfer",
+                  args: [],
+                  argsTruncated: false,
+                  subInvocations: [],
+                  subInvocationsTruncated: false,
+                },
+              },
+            ],
+            totalAuthEntryCount: 1,
+            matchingWalletAuthEntryCount: 0,
+            authEntriesTruncated: false,
+            risks: {
+              isHighRisk: false,
+              hasSelfCallDanger: false,
+              hasNetworkWarning: false,
+              warnings: [],
+            },
+          }}
+        />
+      </dl>,
+    );
+    expect(sorobanAuthHtml).toMatch(/<ol[^>]*translate="no"[^>]*>[\s\S]*?10000000/);
+    expect(sorobanAuthHtml).toMatch(/<span[^>]*translate="no"[^>]*>upload_contract_wasm<\/span>/);
+    expect(sorobanAuthHtml).toMatch(/<ol[^>]*translate="no"[^>]*>[\s\S]*?deadbeef/);
+    expect(sorobanAuthHtml).toMatch(
+      /<span[^>]*translate="no"[^>]*>sorobanCredentialsSourceAccount<\/span>/,
+    );
+
+    const setupCardHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={makeAdapter()}>
+        <AgentSetupCard headingId="setup-heading" promptText="Connect to Turq Wallet" />
+      </PlatformAdapterProvider>,
+    );
+    expect(setupCardHtml).toContain(
+      '<code class="font-mono text-ink" translate="no">/agent-setup/prompt.md</code>',
+    );
+    expect(setupCardHtml).toContain(
+      '<code class="font-mono text-ink" translate="no">pair_…</code>',
+    );
+
+    const exploreAdapter = makeAdapter({
+      api: {
+        listDapps: vi.fn(async () => [
+          {
+            id: "turq-pulse",
+            name: "TurqPulse",
+            tagline: "Post-quantum savings vault",
+            category: "defi" as const,
+            network: "testnet",
+            contract_id: "CPULSECONTRACT123456",
+            description: "Save XLM and USDC.",
+            technical_details: "Soroban savings vault contract.",
+            methods: [],
+            url: "https://pulse.turqwallet.xyz",
+            explorer_url: "https://stellar.expert/explorer/testnet/contract/CPULSECONTRACT123456",
+            live_on_testnet: true,
+            verified: true,
+          },
+        ]),
+      },
+    });
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: exploreAdapter },
+        React.createElement(
+          WalletTestProvider,
+          {
+            value: createWalletTestSlices({
+              ...DEFAULT_WALLET_OVERRIDES,
+              pulseContractId: "CPULSECONTRACT123456",
+            }),
+          },
+          React.createElement(ExploreView),
+        ),
+      ),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const pulseContractSpan = findElement(
+      container,
+      (el) =>
+        el.tagName === "SPAN" &&
+        el.getAttribute("translate") === "no" &&
+        el.textContent === "CPULSECONTRACT123456",
+    );
+    expect(pulseContractSpan).not.toBeNull();
+
+    const defaultEndpointConfig = {
+      apiUrl: "https://api.turqwallet.xyz",
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      webAppUrl: "https://app.turqwallet.xyz",
+    };
+    const settingsAdapter = createMockPlatformAdapter({
+      extension: {
+        endpoints: {
+          defaults: {
+            prodApiUrl: "https://api.turqwallet.xyz",
+            localApiUrl: "http://127.0.0.1:4000",
+            testnetRpcUrl: "https://soroban-testnet.stellar.org",
+          },
+          load: async () => defaultEndpointConfig,
+          save: async () => defaultEndpointConfig,
+          getCached: () => defaultEndpointConfig,
+          subscribeChanged: () => () => {},
+        },
+      },
+    });
+    const settingsHtml = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={settingsAdapter}>
+        <WalletTestProvider value={createWalletTestSlices(DEFAULT_WALLET_OVERRIDES)}>
+          <SettingsView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+    expect(settingsHtml).toContain('<span translate="no">api.turqwallet.xyz</span>');
+    expect(settingsHtml).toContain('<span translate="no">127.0.0.1:4000</span>');
+    expect(settingsHtml).toContain(
+      '<code class="break-all font-mono" translate="no">verify_sig_ml_dsa_65</code>',
+    );
+
+    const agentPairSource = readFileSync(
+      resolve(currentDir, "../views/agent-pair-view.tsx"),
+      "utf8",
+    );
+    expect(agentPairSource).toContain('<code className="font-mono" translate="no">');
+    expect(agentPairSource).toMatch(
+      /translate="no"[\s\S]*?\{urlCode\}[\s\S]*?translate="no"[\s\S]*?\{session\.user_code\}/,
+    );
+    expect(typeof AgentPairView).toBe("function");
   });
 });

@@ -476,7 +476,9 @@ export function AuditView() {
                 }}
                 className="rounded-full bg-card px-3 py-1 text-caption font-medium text-primary hover:bg-container-high"
               >
-                Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
+                Active Testnet sponsor (
+                <span translate="no">{services.stroops.truncateStrKey(relayerGAddress, 4, 4)}</span>
+                )
               </CompactTextButton>
             )}
             <CompactTextButton
@@ -487,7 +489,10 @@ export function AuditView() {
               className="rounded-full bg-card px-3 py-1 text-caption font-medium text-ink hover:bg-container-high"
             >
               USDC Issuer (
-              {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
+              <span translate="no">
+                {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)}
+              </span>
+              )
             </CompactTextButton>
           </div>
         </TechDetails>
@@ -555,7 +560,7 @@ export function AuditView() {
                 <dl className="m-0 grid grid-cols-1 gap-2.5 @sm/wallet:grid-cols-2 @sm/wallet:gap-3">
                   <div className="min-w-0">
                     <dt className="text-muted">Classification</dt>
-                    <dd className="m-0 mt-0.5 break-all font-mono text-ink">
+                    <dd className="m-0 mt-0.5 break-all font-mono text-ink" translate="no">
                       {report.exposure_tier}
                     </dd>
                   </div>
@@ -581,7 +586,7 @@ export function AuditView() {
                 {technicalRestrictionCodes.length > 0 && (
                   <div className="mt-2.5 border-t border-hairline pt-2.5 @sm/wallet:mt-3 @sm/wallet:pt-3">
                     <p className="text-muted">Restriction codes</p>
-                    <p className="mt-0.5 break-all font-mono text-ink">
+                    <p className="mt-0.5 break-all font-mono text-ink" translate="no">
                       {technicalRestrictionCodes
                         .map((entry) => `${entry.code}: ${entry.reasons.join(", ")}`)
                         .join(" · ")}
@@ -600,23 +605,28 @@ export function AuditView() {
               {report.assets.length === 0 ? (
                 <p className="text-xs text-muted">Only XLM is held on this classic account.</p>
               ) : (
-                <div className="divide-y divide-hairline">
+                <ul className="list-none m-0 p-0 divide-y divide-hairline">
                   {report.assets.map((asset) => (
-                    <div
+                    <li
                       key={`${asset.code}-${asset.issuer}`}
                       data-testid={`audit-asset-${asset.code}`}
                       className="space-y-2 py-3.5 text-xs first:pt-1 last:pb-1 @sm/wallet:space-y-2.5 @sm/wallet:py-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="text-sm font-semibold text-ink">{asset.code}</span>
-                          <span className="ml-2 text-muted" translate="no">
-                            Issued by {services.stroops.truncateStrKey(asset.issuer, 5, 5)}
+                          <span className="text-sm font-semibold text-ink" translate="no">
+                            {asset.code}
+                          </span>
+                          <span className="ml-2 text-muted">
+                            Issued by{" "}
+                            <span translate="no">
+                              {services.stroops.truncateStrKey(asset.issuer, 5, 5)}
+                            </span>
                           </span>
                         </div>
                         <span className="text-sm font-semibold tabular-nums text-ink">
                           {services.stroops.formatFriendlyAmount(asset.balance_stroops)}{" "}
-                          {asset.code}
+                          <span translate="no">{asset.code}</span>
                         </span>
                       </div>
 
@@ -655,9 +665,9 @@ export function AuditView() {
                           </div>
                         );
                       })()}
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </section>
           </div>

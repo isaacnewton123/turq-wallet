@@ -575,11 +575,11 @@ export function AgentsView() {
                   )}
                 </div>
               ) : (
-                <div className="space-y-3" data-testid="pending-approvals-list">
+                <ul className="list-none m-0 p-0 space-y-3" data-testid="pending-approvals-list">
                   {pendingApprovals.map((item) => {
                     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
                     return (
-                      <div
+                      <li
                         key={item.approval_id}
                         data-testid={`pending-approval-${item.approval_id}`}
                         className="min-w-0 space-y-3 overflow-clip rounded-2xl border border-caution/40 bg-well p-4"
@@ -622,10 +622,10 @@ export function AgentsView() {
                             ))}
                           </div>
                         )}
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               )}
             </section>
 
@@ -758,7 +758,10 @@ export function AgentsView() {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-hairline" data-testid="scoped-tokens-list">
+              <ul
+                className="list-none m-0 p-0 divide-y divide-hairline"
+                data-testid="scoped-tokens-list"
+              >
                 {visibleTokens.map((tok, idx) => {
                   const dailyMax = BigInt(tok.daily_limit_stroops || "0");
                   const dailyUsed = BigInt(tok.daily_spent_or_pending_stroops || "0");
@@ -770,7 +773,7 @@ export function AgentsView() {
                   const formattedExpiry = formatShortDate(tok.expires_at);
                   const formattedRevoked = formatShortDate(tok.revoked_at);
                   return (
-                    <div
+                    <li
                       key={tok.token_id}
                       data-testid={`token-row-${tok.token_id}`}
                       className={`space-y-2.5 py-4 text-xs first:pt-1 last:pb-1${
@@ -855,10 +858,10 @@ export function AgentsView() {
                           className="turq-meter block h-1.5 w-full"
                         />
                       </div>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
           </section>
         </div>
