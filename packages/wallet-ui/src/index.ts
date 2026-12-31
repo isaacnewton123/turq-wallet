@@ -57,6 +57,17 @@ export {
 } from "./components/agent-policy-fields";
 export { AgentSetupCard, type AgentSetupCardProps } from "./components/agent-setup-card";
 export {
+  ApprovalReviewShell,
+  useApprovalSimulation,
+  type ApprovalReviewModel,
+  type ApprovalReviewShellProps,
+  type ApprovalShellActions,
+  type ApprovalShellErrorBox,
+  type ApprovalShellStatusMessage,
+  type ApprovalSimulationState,
+  type ApprovalTerminalState,
+} from "./components/approval-review-shell";
+export {
   AssistantPolicySummary,
   type AssistantPolicySummaryProps,
 } from "./components/assistant-policy-summary";
@@ -165,10 +176,15 @@ export {
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,
   UnverifiedAppSummaryNote,
+  extractBundledActionsFromAuthPreimage,
+  extractBundledActionsFromTransaction,
+  extractBundledActionsFromTxAuth,
   formatNetworkStatus,
+  summarizeContractAction,
   summarizeSorobanAuthPreimage,
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
+  type ApprovalBundledActionItem,
   type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {

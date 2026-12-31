@@ -222,15 +222,15 @@ importers:
         specifier: ^19.2.4
         version: 19.3.1(react@19.3.1)
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.5
-        version: 9.39.5
       '@stellar/stellar-sdk':
         specifier: ^17.5.0
         version: 17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
       '@tailwindcss/vite':
         specifier: ^4.1.4
         version: 4.3.5(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
+      '@turq/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
       '@types/react':
         specifier: ^19.2.14
         version: 19.3.4
@@ -243,12 +243,6 @@ importers:
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
-      eslint-plugin-react-hooks:
-        specifier: ^7.1.1
-        version: 7.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
-      globals:
-        specifier: ^17.15.1
-        version: 17.15.1
       playwright-core:
         specifier: ^1.66.1
         version: 1.66.1
@@ -258,9 +252,6 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.79.0
-        version: 8.79.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
@@ -292,12 +283,12 @@ importers:
         specifier: ^19.2.4
         version: 19.3.1(react@19.3.1)
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.5
-        version: 9.39.5
       '@tailwindcss/vite':
         specifier: ^4.1.4
         version: 4.3.5(vite@6.4.6(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+      '@turq/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
       '@types/react':
         specifier: ^19.2.14
         version: 19.3.4
@@ -310,21 +301,12 @@ importers:
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
-      eslint-plugin-react-hooks:
-        specifier: ^7.1.1
-        version: 7.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
-      globals:
-        specifier: ^17.15.1
-        version: 17.15.1
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.79.0
-        version: 8.79.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vite:
         specifier: ^6.4.0
         version: 6.4.6(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
@@ -362,6 +344,9 @@ importers:
       '@tailwindcss/turbopack':
         specifier: 4.3.5
         version: 4.3.5
+      '@turq/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
       '@types/node':
         specifier: ^20
         version: 20.19.43
@@ -390,6 +375,27 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@20.19.43)(vite@8.4.6(@types/node@20.19.43)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/eslint-config:
+    dependencies:
+      '@eslint/js':
+        specifier: ^9.39.5
+        version: 9.39.5
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      eslint-plugin-react-hooks:
+        specifier: ^7.1.1
+        version: 7.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
+      globals:
+        specifier: ^17.15.1
+        version: 17.15.1
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.79.0
+        version: 8.79.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
+
   packages/wallet-core:
     dependencies:
       '@stellar/stellar-sdk':
@@ -399,9 +405,9 @@ importers:
         specifier: ^1.5.4
         version: 1.5.4
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.5
-        version: 9.39.5
+      '@turq/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
       '@types/node':
         specifier: ^20
         version: 20.19.43
@@ -411,15 +417,9 @@ importers:
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
-      globals:
-        specifier: ^17.15.1
-        version: 17.15.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.79.0
-        version: 8.79.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@20.19.43)(vite@8.4.6(@types/node@20.19.43)(jiti@2.7.0)(yaml@2.9.1))
@@ -430,12 +430,12 @@ importers:
         specifier: workspace:*
         version: link:../wallet-core
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.5
-        version: 9.39.5
       '@stellar/stellar-sdk':
         specifier: ^17.5.0
         version: 17.5.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      '@turq/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
       '@types/node':
         specifier: ^20
         version: 20.19.43
@@ -448,12 +448,6 @@ importers:
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
-      eslint-plugin-react-hooks:
-        specifier: ^7.1.1
-        version: 7.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
-      globals:
-        specifier: ^17.15.1
-        version: 17.15.1
       lucide-react:
         specifier: ^1.93.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -466,9 +460,6 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.79.0
-        version: 8.79.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@20.19.43)(vite@8.4.6(@types/node@20.19.43)(jiti@2.7.0)(yaml@2.9.1))

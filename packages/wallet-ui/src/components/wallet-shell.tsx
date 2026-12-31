@@ -307,7 +307,7 @@ export function WalletShell({
         <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
           <div
             className={`mx-auto flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3 ${
-              isCompact ? "h-14 px-3.5" : "h-16 max-w-[1040px] px-4 sm:px-6"
+              isCompact ? "min-h-14 px-3.5 py-1.5" : "min-h-16 max-w-[1040px] px-4 py-2 sm:px-6"
             }`}
           >
             <Link href="/" className="shrink-0">
@@ -367,7 +367,7 @@ export function WalletShell({
             surface === "popup" ? "" : "fixed inset-x-0 bottom-0 pb-[env(safe-area-inset-bottom)]"
           } ${isCompact ? "" : "md:hidden"}`}
         >
-          <div className="mx-auto grid h-14 max-w-md grid-cols-4 items-center px-1.5 sm:h-16 sm:px-2">
+          <div className="mx-auto grid min-h-14 max-w-md grid-cols-4 items-center px-1.5 py-1.5 sm:min-h-16 sm:px-2">
             {NAV_ITEMS.map((item) => {
               const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               const Icon = item.icon;

@@ -489,13 +489,13 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
     const links = inspectLinks(cardMatch?.[1] ?? "");
     expect(links).toHaveLength(2);
 
-    const [contractLink, openLink] = links;
-    expect(contractLink).toBeDefined();
+    const [detailsLink, openLink] = links;
+    expect(detailsLink).toBeDefined();
     expect(openLink).toBeDefined();
-    expect(contractLink?.ariaLabel).toBeNull();
-    expect(contractLink?.visibleLabel).toBe("Contract");
-    expect(contractLink?.accessibleName).toBe("Contract for TurqPulse on StellarExpert");
-    expect(contractLink?.accessibleName.startsWith(contractLink.visibleLabel)).toBe(true);
+    expect(detailsLink?.ariaLabel).toBeNull();
+    expect(detailsLink?.visibleLabel).toBe("Details");
+    expect(detailsLink?.accessibleName).toBe("Details for TurqPulse on StellarExpert");
+    expect(detailsLink?.accessibleName.startsWith(detailsLink.visibleLabel)).toBe(true);
 
     expect(openLink?.ariaLabel).toBeNull();
     expect(openLink?.visibleLabel).toBe("Open");
@@ -783,12 +783,7 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
       return blocks;
     };
 
-    const files = [
-      "../views/approve-detail-view.tsx",
-      "../full-approval-screen.tsx",
-      "../dapp-approval-review.tsx",
-      "../soroban-auth-review.tsx",
-    ];
+    const files = ["../approval-review-shell.tsx", "../soroban-auth-review.tsx"];
     for (const relPath of files) {
       const source = readFileSync(new URL(relPath, import.meta.url), "utf8");
       const childBlocks = extractSummaryWellChildren(source);

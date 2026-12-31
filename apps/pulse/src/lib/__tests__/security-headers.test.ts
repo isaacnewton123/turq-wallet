@@ -5,14 +5,7 @@ import themeInitSource from "../../../public/theme-init.js?raw";
 import vercelConfigRaw from "../../../vercel.json?raw";
 import viteConfig from "../../../vite.config";
 import { DEFAULT_API_URL, DEFAULT_RPC_URL } from "../constants";
-import {
-  PULSE_COOP_HEADER_VALUE,
-  PULSE_CORP_HEADER_VALUE,
-  PULSE_CSP_HEADER_VALUE,
-  PULSE_HSTS_HEADER_VALUE,
-  PULSE_PERMISSIONS_POLICY_VALUE,
-  PULSE_SECURITY_HEADERS,
-} from "../security-headers";
+import { PULSE_CSP_HEADER_VALUE, PULSE_SECURITY_HEADERS } from "../security-headers";
 
 function parseCspDirectives(csp: string): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -162,15 +155,11 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     expect(PULSE_SECURITY_HEADERS["X-Frame-Options"]).toBe("DENY");
     expect(PULSE_SECURITY_HEADERS["X-Content-Type-Options"]).toBe("nosniff");
     expect(PULSE_SECURITY_HEADERS["Referrer-Policy"]).toBe("no-referrer");
-    expect(PULSE_SECURITY_HEADERS["Permissions-Policy"]).toBe(PULSE_PERMISSIONS_POLICY_VALUE);
     expect(PULSE_SECURITY_HEADERS["Permissions-Policy"]).toBe(
       "camera=(), geolocation=(), microphone=()",
     );
-    expect(PULSE_SECURITY_HEADERS["Cross-Origin-Resource-Policy"]).toBe(PULSE_CORP_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Resource-Policy"]).toBe("same-origin");
-    expect(PULSE_SECURITY_HEADERS["Strict-Transport-Security"]).toBe(PULSE_HSTS_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Strict-Transport-Security"]).toBe("max-age=300");
-    expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).toBe(PULSE_COOP_HEADER_VALUE);
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).toBe("same-origin-allow-popups");
     expect(PULSE_SECURITY_HEADERS["Cross-Origin-Opener-Policy"]).not.toBe("same-origin");
   });

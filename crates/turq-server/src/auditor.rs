@@ -12,8 +12,8 @@ use serde::Deserialize;
 use stellar_xdr::ScVal;
 use turq_types::{
     classify_exposure_tier, compute_xlm_reserve_stroops, validate_g_address, AssetAuditEntry,
-    AssetFlags, ClassicAuditReport, ExposureTier, StroopAmount, ThresholdsSummary,
-    STELLAR_TESTNET_CAIP2,
+    AssetFlags, BlockingReasonDetail, ClassicAuditReport, ExposureTier, StroopAmount,
+    ThresholdsSummary, STELLAR_TESTNET_CAIP2, STROOPS_PER_UNIT,
 };
 
 use crate::{
@@ -256,6 +256,11 @@ impl ClassicAuditor {
                     StroopAmount::ZERO,
                     &[],
                 ),
+                recommended_action_plain: build_plain_recommendation(
+                    ExposureTier::Unfunded,
+                    StroopAmount::ZERO,
+                    &[],
+                ),
             });
         }
 
@@ -421,20 +426,41 @@ impl ClassicAuditor {
             };
 
             let mut blocking_reasons = Vec::new();
+            let mut blocking_reason_details = Vec::new();
             if !tl.trustline_authorized {
-                blocking_reasons.push("TRUSTLINE_FROZEN".to_owned());
+                push_blocking_reason(
+                    &mut blocking_reasons,
+                    &mut blocking_reason_details,
+                    "TRUSTLINE_FROZEN",
+                );
             }
             if flags.auth_clawback_enabled {
-                blocking_reasons.push("CLAWBACK_ENABLED".to_owned());
+                push_blocking_reason(
+                    &mut blocking_reasons,
+                    &mut blocking_reason_details,
+                    "CLAWBACK_ENABLED",
+                );
             }
             if flags.auth_required {
-                blocking_reasons.push("AUTH_REQUIRED".to_owned());
+                push_blocking_reason(
+                    &mut blocking_reasons,
+                    &mut blocking_reason_details,
+                    "AUTH_REQUIRED",
+                );
             }
             if tl.selling_liabilities.as_i128() > 0 {
-                blocking_reasons.push("LIABILITIES_LOCKED".to_owned());
+                push_blocking_reason(
+                    &mut blocking_reasons,
+                    &mut blocking_reason_details,
+                    "LIABILITIES_LOCKED",
+                );
             }
             if !sac_deployed {
-                blocking_reasons.push("SAC_NOT_DEPLOYED".to_owned());
+                push_blocking_reason(
+                    &mut blocking_reasons,
+                    &mut blocking_reason_details,
+                    "SAC_NOT_DEPLOYED",
+                );
             }
 
             let migratable_stroops = if !tl.trustline_authorized || flags.auth_required {
@@ -456,6 +482,7 @@ impl ClassicAuditor {
                 flags,
                 trustline_authorized: tl.trustline_authorized,
                 blocking_reasons,
+                blocking_reason_details,
             });
         }
 
@@ -467,6 +494,8 @@ impl ClassicAuditor {
 
         let recommended_action =
             build_recommendation(exposure_tier, xlm_migratable_stroops, &assets);
+        let recommended_action_plain =
+            build_plain_recommendation(exposure_tier, xlm_migratable_stroops, &assets);
 
         Ok(ClassicAuditReport {
             g_address: g_address.to_owned(),
@@ -482,6 +511,7 @@ impl ClassicAuditor {
             xlm_migratable_stroops,
             assets,
             recommended_action,
+            recommended_action_plain,
         })
     }
 
@@ -620,6 +650,123 @@ fn build_recommendation(
         }
         ExposureTier::Unfunded => {
             "INFO: Account is unfunded on ledger. Create and fund a Turq Smart Account (C...) directly instead of initializing an Ed25519 G... keypair.".to_owned()
+        }
+    }
+}
+
+fn push_blocking_reason(
+    codes: &mut Vec<String>,
+    details: &mut Vec<BlockingReasonDetail>,
+    code: &'static str,
+) {
+    codes.push(code.to_owned());
+    details.push(BlockingReasonDetail {
+        code: code.to_owned(),
+        message: blocking_reason_plain_message(code).to_owned(),
+    });
+}
+
+fn blocking_reason_plain_message(code: &str) -> &'static str {
+    match code {
+        "TRUSTLINE_FROZEN" => {
+            "This token balance is currently frozen by its issuer and cannot be moved."
+        }
+        "CLAWBACK_ENABLED" => {
+            "The issuer can reclaim this token, so review issuer rules before moving it."
+        }
+        "AUTH_REQUIRED" => {
+            "The issuer must approve your Turq wallet before you can move this token."
+        }
+        "LIABILITIES_LOCKED" => {
+            "Part of this balance is locked in open offers and cannot be moved until those offers are cancelled."
+        }
+        "SAC_NOT_DEPLOYED" => {
+            "This token is not yet set up for smart-wallet transfers on this network."
+        }
+        _ => "This token has a transfer restriction set by its issuer.",
+    }
+}
+
+fn format_whole_with_commas(whole: u128) -> String {
+    let digits = whole.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (idx, ch) in digits.chars().enumerate() {
+        if idx > 0 && (digits.len() - idx) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn format_friendly_xlm(amount: StroopAmount) -> String {
+    let sign = if amount.as_i128() < 0 { "-" } else { "" };
+    let abs = amount.as_i128().unsigned_abs();
+    let unit = STROOPS_PER_UNIT as u128;
+    let whole = format_whole_with_commas(abs / unit);
+    let frac = abs % unit;
+    if frac == 0 {
+        return format!("{sign}{whole}");
+    }
+    let frac_padded = format!("{frac:07}");
+    let frac_trimmed = frac_padded.trim_end_matches('0');
+    format!("{sign}{whole}.{frac_trimmed}")
+}
+
+fn build_plain_recommendation(
+    tier: ExposureTier,
+    xlm_migratable: StroopAmount,
+    assets: &[AssetAuditEntry],
+) -> String {
+    let has_regulated_blockers = assets.iter().any(|a| {
+        a.blocking_reasons
+            .iter()
+            .any(|r| r == "TRUSTLINE_FROZEN" || r == "AUTH_REQUIRED" || r == "CLAWBACK_ENABLED")
+    });
+    let has_xlm = xlm_migratable.as_i128() > 0;
+    let formatted_xlm = format_friendly_xlm(xlm_migratable);
+
+    match tier {
+        ExposureTier::ExposedActiveEd25519 => {
+            if has_regulated_blockers {
+                if has_xlm {
+                    format!(
+                        "This account's signing key is already visible on Stellar. Move {formatted_xlm} XLM to your Turq wallet soon, and review the issuer restrictions below before moving restricted tokens."
+                    )
+                } else {
+                    "This account's signing key is already visible on Stellar. Review the issuer restrictions below before moving any remaining tokens to your Turq wallet.".to_owned()
+                }
+            } else if has_xlm {
+                format!(
+                    "This account's signing key is already visible from past Stellar transactions. Move {formatted_xlm} XLM and any eligible tokens to your Turq wallet for stronger protection."
+                )
+            } else {
+                "This account's signing key is already visible from past Stellar transactions. Move any eligible tokens to your Turq wallet for stronger protection.".to_owned()
+            }
+        }
+        ExposureTier::ExposedMultisigEd25519 => {
+            if has_xlm {
+                format!(
+                    "This shared account uses classic signing keys that are visible on Stellar. Coordinate with the other signers to move {formatted_xlm} XLM to your Turq wallet."
+                )
+            } else {
+                "This shared account uses classic signing keys that are visible on Stellar. Coordinate with the other signers to move any eligible balances to your Turq wallet.".to_owned()
+            }
+        }
+        ExposureTier::DormantStrkeyPublic => {
+            if has_xlm {
+                format!(
+                    "This account has no recent outgoing transactions, so immediate risk is lower. You can move {formatted_xlm} XLM to your Turq wallet when ready."
+                )
+            } else {
+                "This account has no recent outgoing transactions, so immediate risk is lower. No XLM above the minimum reserve is available to move right now.".to_owned()
+            }
+        }
+        ExposureTier::LockedIssuerOrContractManaged => {
+            "Classic signing is disabled on this account, so no funds can be moved with a classic key.".to_owned()
+        }
+        ExposureTier::Unfunded => {
+            "This classic account has not been activated on Stellar yet. Fund your Turq wallet directly instead of activating an older account.".to_owned()
         }
     }
 }
