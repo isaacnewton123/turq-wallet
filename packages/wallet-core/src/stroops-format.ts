@@ -244,10 +244,6 @@ export function formatAddressPillActionText(labelPrefix = "Address"): string {
   return `Copy ${labelPrefix}`;
 }
 
-export function formatAccountMenuLabel(address: string): string {
-  return truncateStrKey(address, 4, 4);
-}
-
 export const STELLAR_LAB_TESTNET_IMPORT_URL =
   "https://lab.stellar.org/transaction/import?$=network$id=testnet&label=Testnet&horizonUrl=https:////horizon-testnet.stellar.org&rpcUrl=https:////soroban-testnet.stellar.org&passphrase=Test%20SDF%20Network%20/;%20September%202015;;";
 

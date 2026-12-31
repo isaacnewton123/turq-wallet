@@ -14,7 +14,6 @@ import {
   STELLAR_LAB_TESTNET_IMPORT_URL,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_ISSUER_TESTNET,
-  formatAccountMenuLabel,
   formatAddressPillActionText,
   formatAddressPillLabel,
   formatFriendlyAmount,
@@ -139,7 +138,6 @@ export interface PlatformExtensionAdapter {
   };
   openFullTab?: (routePath?: string) => Promise<void>;
   canOpenSidePanel?: () => boolean;
-  openSidePanel?: () => Promise<boolean>;
 }
 
 export type AdminSignFn = (
@@ -353,7 +351,6 @@ export interface PlatformStroopsHelpers {
   ACCOUNT_MENU_SR_LABEL: string;
   formatAddressPillLabel: (address: string) => string;
   formatAddressPillActionText: (labelPrefix?: string) => string;
-  formatAccountMenuLabel: (address: string) => string;
   isValidCAddress: (addr: string) => boolean;
   isValidGAddress: (addr: string) => boolean;
   isValidRecipientAddress: (addr: string) => boolean;
@@ -376,9 +373,6 @@ export interface PlatformServicesAdapter {
   };
   qr: {
     generateQrMatrix: (text: string) => Promise<QrMatrix>;
-  };
-  agentPrompt: {
-    buildOneLineAgentPrompt: (webOrigin: string) => string;
   };
   stroops: PlatformStroopsHelpers;
   toastQueue: {
@@ -431,7 +425,6 @@ export interface DefaultPlatformServicesDeps {
   isApiError: PlatformServicesAdapter["isApiError"];
   cryptoWorker: PlatformCryptoWorker;
   runtime: PlatformServicesAdapter["runtime"];
-  agentPrompt: PlatformServicesAdapter["agentPrompt"];
   loadStellarXdr?: PlatformServicesAdapter["loadStellarXdr"];
   qr?: PlatformServicesAdapter["qr"];
   stroops?: PlatformStroopsHelpers;
@@ -457,7 +450,6 @@ const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
   ACCOUNT_MENU_SR_LABEL,
   formatAddressPillLabel,
   formatAddressPillActionText,
-  formatAccountMenuLabel,
   isValidCAddress,
   isValidGAddress,
   isValidRecipientAddress,
@@ -495,7 +487,6 @@ export function createDefaultPlatformServices(
     loadStellarXdr: deps.loadStellarXdr ?? (() => import("@turq/wallet-core/stellar-xdr")),
     runtime: deps.runtime,
     qr: deps.qr ?? DEFAULT_QR_SERVICE,
-    agentPrompt: deps.agentPrompt,
     stroops: deps.stroops ?? DEFAULT_STROOPS_HELPERS,
     toastQueue: deps.toastQueue ?? DEFAULT_TOAST_QUEUE_SERVICE,
     walletRefresh: deps.walletRefresh ?? DEFAULT_WALLET_REFRESH_SERVICE,

@@ -332,6 +332,9 @@ pub struct ApprovalSummary {
     pub c_address: String,
     /// Originating public token ID (`tok_...`).
     pub token_id: String,
+    /// Human-readable label of the originating scoped token, if available.
+    #[serde(default)]
+    pub token_label: Option<String>,
     /// Action kind (`transfer` or `contract_call`).
     pub kind: ApprovalKind,
     /// Current lifecycle state.
@@ -369,6 +372,9 @@ pub struct ApprovalRecord {
     pub c_address: String,
     /// Originating public token ID (`tok_...`).
     pub token_id: String,
+    /// Human-readable label of the originating scoped token, if available.
+    #[serde(default)]
+    pub token_label: Option<String>,
     /// Action kind (`transfer` or `contract_call`).
     pub kind: ApprovalKind,
     /// Current lifecycle state.
@@ -614,10 +620,7 @@ impl OwnerPkLookupLeader {
             return;
         }
         self.active = false;
-        let mut map = self
-            .registry
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.registry);
         if map
             .get(&self.c_address)
             .is_some_and(|entry| entry.flight_id == self.flight_id)
@@ -651,7 +654,9 @@ pub struct TurqDb {
     in_flight_approvals: Arc<std::sync::Mutex<HashSet<String>>>,
     /// In-memory storage for approved `turq_tok_...` values awaiting single-use pickup.
     ephemeral_pairing_tokens: EphemeralTokenMap,
+    #[cfg(any(test, feature = "test-utils"))]
     policy_load_count: Arc<AtomicU64>,
+    #[cfg(any(test, feature = "test-utils"))]
     recipient_lookup_query_count: Arc<AtomicU64>,
 }
 
@@ -701,7 +706,9 @@ impl TurqDb {
             next_owner_pk_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight_approvals: Arc::new(std::sync::Mutex::new(HashSet::new())),
             ephemeral_pairing_tokens: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            #[cfg(any(test, feature = "test-utils"))]
             policy_load_count: Arc::new(AtomicU64::new(0)),
+            #[cfg(any(test, feature = "test-utils"))]
             recipient_lookup_query_count: Arc::new(AtomicU64::new(0)),
         };
         db.init_schema().await?;
@@ -709,18 +716,21 @@ impl TurqDb {
     }
 
     /// Exposes the underlying `SqlitePool` for read-only diagnostic/test assertions.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 
     /// Returns the total number of `load_policy_guardrails` SQLite snapshot loads performed.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn policy_load_count(&self) -> u64 {
         self.policy_load_count.load(Ordering::Relaxed)
     }
 
     /// Returns the total number of batched SQLite queries executed by `has_unknown_recipient`.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub fn recipient_lookup_query_count(&self) -> u64 {
         self.recipient_lookup_query_count.load(Ordering::Relaxed)
@@ -731,45 +741,37 @@ impl TurqDb {
         Ok(())
     }
 
-    /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
-    pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
-        let mut map = self
-            .wallet_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.entry(c_address.to_owned())
+    fn get_or_create_address_lock(
+        locks: &std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+        c_address: &str,
+    ) -> Arc<Mutex<()>> {
+        crate::lock_or_recover(locks)
+            .entry(c_address.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    /// Returns the dedicated async mutex serializing policy/budget decisions for `c_address`.
+    pub async fn wallet_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
+        Self::get_or_create_address_lock(&self.wallet_locks, c_address)
     }
 
     /// Returns the dedicated async mutex serializing SQLite `OwnerPk` key writes for `c_address`.
     /// Always acquired strictly inside `wallet_lock` when both are held, and never held across
     /// network/RPC `.await` calls.
     pub async fn pk_sync_lock(&self, c_address: &str) -> Arc<Mutex<()>> {
-        let mut map = self
-            .pk_sync_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.entry(c_address.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        Self::get_or_create_address_lock(&self.pk_sync_locks, c_address)
     }
 
     /// Returns the current monotonic SQLite `OwnerPk` write generation for `c_address`.
     #[must_use]
     pub fn pk_sync_generation(&self, c_address: &str) -> u64 {
-        let map = self
-            .pk_sync_generations
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let map = crate::lock_or_recover(&self.pk_sync_generations);
         map.get(c_address).copied().unwrap_or(0)
     }
 
     fn bump_pk_sync_generation(&self, c_address: &str) {
-        let mut map = self
-            .pk_sync_generations
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.pk_sync_generations);
         let entry = map.entry(c_address.to_owned()).or_insert(0);
         *entry = entry.wrapping_add(1);
     }
@@ -778,10 +780,7 @@ impl TurqDb {
     /// an already in-flight lookup so concurrent callers share a single Soroban RPC request.
     #[must_use]
     pub fn claim_or_join_owner_pk_lookup(&self, c_address: &str) -> OwnerPkLookupSlot {
-        let mut map = self
-            .in_flight_owner_pk
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::lock_or_recover(&self.in_flight_owner_pk);
         if let Some(entry) = map.get(c_address) {
             return OwnerPkLookupSlot::Follower(entry.rx.clone());
         }
@@ -1298,6 +1297,7 @@ impl TurqDb {
         token_id: &str,
         now: DateTime<Utc>,
     ) -> Result<PolicyGuardrails, McpErrorCode> {
+        #[cfg(any(test, feature = "test-utils"))]
         self.policy_load_count.fetch_add(1, Ordering::Relaxed);
         let row = sqlx::query(
             "SELECT t.c_address, t.scopes_json, t.per_tx_limit_stroop, t.daily_limit_stroop,
@@ -1389,6 +1389,7 @@ impl TurqDb {
         }
 
         for chunk in unique_recipients.chunks(SQLITE_IN_CHUNK_SIZE) {
+            #[cfg(any(test, feature = "test-utils"))]
             self.recipient_lookup_query_count
                 .fetch_add(1, Ordering::Relaxed);
 
@@ -1527,12 +1528,18 @@ impl TurqDb {
             &now_str,
         )
         .await?;
+        let token_label: Option<String> =
+            sqlx::query_scalar("SELECT label FROM scoped_tokens WHERE token_id = ?")
+                .bind(&params.token_id)
+                .fetch_optional(&mut *tx)
+                .await?;
         tx.commit().await?;
 
         Ok(ApprovalRecord {
             approval_id,
             c_address: params.c_address,
             token_id: params.token_id,
+            token_label,
             kind: params.kind,
             status: ApprovalStatus::PendingApproval,
             asset_or_contract: params.asset_or_contract,
@@ -1557,10 +1564,15 @@ impl TurqDb {
         approval_id: &str,
     ) -> Result<Option<ApprovalRecord>, AppError> {
         let now = Utc::now();
-        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
-            .bind(approval_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.approval_id = ?",
+        )
+        .bind(approval_id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         let Some(row) = row else {
             return Ok(None);
@@ -1590,10 +1602,15 @@ impl TurqDb {
         &self,
         approval_id: &str,
     ) -> Result<Option<ApprovalRecord>, AppError> {
-        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
-            .bind(approval_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.approval_id = ?",
+        )
+        .bind(approval_id)
+        .fetch_optional(&self.pool)
+        .await?;
         row.as_ref()
             .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
             .transpose()
@@ -1612,13 +1629,17 @@ impl TurqDb {
 
         let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
         qb.push(T::COLUMNS);
-        qb.push(" FROM approval_requests WHERE c_address = ");
+        qb.push(" FROM approval_requests ar");
+        if T::JOIN_SCOPED_TOKENS {
+            qb.push(" LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id");
+        }
+        qb.push(" WHERE ar.c_address = ");
         qb.push_bind(c_address);
         if let Some(status) = status_filter {
-            qb.push(" AND status = ");
+            qb.push(" AND ar.status = ");
             qb.push_bind(status.as_str());
         }
-        qb.push(" ORDER BY created_at DESC LIMIT ");
+        qb.push(" ORDER BY ar.created_at DESC LIMIT ");
         qb.push_bind(bounded_limit);
 
         let rows = qb.build().fetch_all(&self.pool).await?;
@@ -1844,9 +1865,11 @@ impl TurqDb {
     /// Returns all approval requests currently left in `SUBMITTING` state (used by startup recovery).
     pub async fn list_submitting_approvals(&self) -> Result<Vec<ApprovalRecord>, AppError> {
         let rows = sqlx::query(
-            "SELECT * FROM approval_requests
-             WHERE status = 'SUBMITTING'
-             ORDER BY updated_at ASC",
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.status = 'SUBMITTING'
+             ORDER BY ar.updated_at ASC",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -2523,6 +2546,14 @@ impl<'a> ApprovalRowReader<'a> {
         self.string("token_id")
     }
 
+    fn token_label(&self) -> Result<Option<String>, AppError> {
+        match self.0.try_get("token_label") {
+            Ok(label) => Ok(label),
+            Err(sqlx::Error::ColumnNotFound(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn kind(&self) -> Result<ApprovalKind, AppError> {
         let raw: String = self.0.try_get("kind")?;
         str_to_approval_kind(&raw)
@@ -2593,18 +2624,21 @@ impl<'a> ApprovalRowReader<'a> {
 
 trait ApprovalProjection: Sized {
     const COLUMNS: &'static str;
+    const JOIN_SCOPED_TOKENS: bool;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError>;
 }
 
 impl ApprovalProjection for ApprovalRecord {
-    const COLUMNS: &'static str = "*";
+    const COLUMNS: &'static str = "ar.*, st.label AS token_label";
+    const JOIN_SCOPED_TOKENS: bool = true;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {
             approval_id: reader.approval_id()?,
             c_address: reader.c_address()?,
             token_id: reader.token_id()?,
+            token_label: reader.token_label()?,
             kind: reader.kind()?,
             status: reader.status()?,
             asset_or_contract: reader.asset_or_contract()?,
@@ -2625,15 +2659,18 @@ impl ApprovalProjection for ApprovalRecord {
 }
 
 impl ApprovalProjection for ApprovalSummary {
-    const COLUMNS: &'static str = "approval_id, c_address, token_id, kind, status, \
-        asset_or_contract, method, recipient, amount_stroops, risk_flags_json, summary, \
-        tx_hash, error_message, expires_at, created_at, updated_at";
+    const COLUMNS: &'static str = "ar.approval_id, ar.c_address, ar.token_id, \
+        st.label AS token_label, ar.kind, ar.status, ar.asset_or_contract, ar.method, \
+        ar.recipient, ar.amount_stroops, ar.risk_flags_json, ar.summary, ar.tx_hash, \
+        ar.error_message, ar.expires_at, ar.created_at, ar.updated_at";
+    const JOIN_SCOPED_TOKENS: bool = true;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {
             approval_id: reader.approval_id()?,
             c_address: reader.c_address()?,
             token_id: reader.token_id()?,
+            token_label: reader.token_label()?,
             kind: reader.kind()?,
             status: reader.status()?,
             asset_or_contract: reader.asset_or_contract()?,
@@ -2652,8 +2689,10 @@ impl ApprovalProjection for ApprovalSummary {
 }
 
 impl ApprovalProjection for ApprovalActivityRow {
-    const COLUMNS: &'static str = "approval_id, kind, status, asset_or_contract, method, \
-        recipient, amount_stroops, summary, tx_hash, created_at, updated_at";
+    const COLUMNS: &'static str = "ar.approval_id, ar.kind, ar.status, ar.asset_or_contract, \
+        ar.method, ar.recipient, ar.amount_stroops, ar.summary, ar.tx_hash, ar.created_at, \
+        ar.updated_at";
+    const JOIN_SCOPED_TOKENS: bool = false;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {

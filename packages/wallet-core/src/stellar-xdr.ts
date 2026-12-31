@@ -578,8 +578,6 @@ export interface SorobanAuthRiskWarning {
   technicalDetails?: SorobanRiskWarningTechnicalDetails;
 }
 
-export type SorobanRiskWarning = SorobanAuthRiskWarning;
-
 export interface SorobanAuthRiskAssessment {
   isHighRisk: boolean;
   hasSelfCallDanger: boolean;

@@ -188,7 +188,6 @@ export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   InspectableAddress,
   SorobanAuthReviewRows,
-  SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
   SorobanTxAuthRiskBanners,

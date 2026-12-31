@@ -8,7 +8,6 @@ import {
 } from "@turq/wallet-ui/context/platform-adapter";
 import { useMemo } from "react";
 import { ExtLink, useExtensionRouter } from "@/context/router-context";
-import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import {
@@ -17,7 +16,6 @@ import {
   disconnectAllSites,
   disconnectSite,
   getConnectedSites,
-  openExtensionSidePanel,
   openWalletInFullTab,
   readOnboardingDraft,
   saveOnboardingDraft,
@@ -92,9 +90,6 @@ const EXTENSION_SERVICES: PlatformAdapter["services"] = createDefaultPlatformSer
     getTurqApiBaseUrl,
     getWebAppUrl,
   },
-  agentPrompt: {
-    buildOneLineAgentPrompt,
-  },
 });
 
 const EXTENSION_ASSETS: PlatformAdapter["assets"] = {
@@ -137,7 +132,6 @@ const EXTENSION_BRIDGE: NonNullable<PlatformAdapter["extension"]> = {
   },
   openFullTab: openWalletInFullTab,
   canOpenSidePanel,
-  openSidePanel: openExtensionSidePanel,
 };
 
 export function ExtensionPlatformProvider({

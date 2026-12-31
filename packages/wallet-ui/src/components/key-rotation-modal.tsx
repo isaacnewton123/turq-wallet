@@ -1,15 +1,15 @@
 "use client";
 
 import { AlertTriangle, KeyRound, RefreshCw, ShieldAlert, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { useRovingTablist } from "../lib/a11y-controls";
 import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactCheckbox } from "./compact-target";
-import { CopyButton } from "./copy-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "./form-field";
+import { RecoveryPhraseGrid } from "./recovery-phrase-grid";
 import { SegmentedControl } from "./segmented-control";
 import { StatusBanner } from "./status-banner";
 
@@ -99,11 +99,6 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
       active = false;
     };
   }, [services]);
-
-  const replacementWords = useMemo(
-    () => (replacementMnemonic ? replacementMnemonic.trim().split(/\s+/).filter(Boolean) : []),
-    [replacementMnemonic],
-  );
 
   const handleClose = useCallback(() => {
     if (submitting || awaitingApproval) return;
@@ -301,39 +296,14 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
             </div>
           </div>
 
-          <div className="flex justify-end">
-            <CopyButton
-              text={replacementMnemonic}
-              label="Copy new phrase"
-              copiedLabel="Copied"
-              errorLabel="Copy failed"
-              iconClassName="h-3.5 w-3.5"
-              onCopySuccess={() =>
-                announceNotice("success", "Replacement recovery phrase copied.", {
-                  durationMs: 2400,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-            />
-          </div>
-
-          <ol
-            data-testid="rekey-recovery-mnemonic-grid"
-            className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 sm:grid-cols-3 md:grid-cols-4"
-          >
-            {replacementWords.map((word, idx) => (
-              <li
-                key={`${idx}-${word}`}
-                className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption sm:gap-1.5 sm:px-2.5 sm:py-2 sm:text-xs"
-                translate="no"
-              >
-                <span aria-hidden="true" className="shrink-0 text-2xs text-muted sm:text-caption">
-                  {idx + 1}.
-                </span>
-                <span className="min-w-0 truncate font-medium text-ink">{word}</span>
-              </li>
-            ))}
-          </ol>
+          <RecoveryPhraseGrid
+            mnemonic={replacementMnemonic}
+            testId="rekey-recovery-mnemonic-grid"
+            copyLabel="Copy new phrase"
+            copiedNotice="Replacement recovery phrase copied."
+            announceNotice={announceNotice}
+            responsiveMode="viewport"
+          />
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
@@ -426,67 +396,27 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2">
-                <CopyButton
-                  text={replacementMnemonic}
-                  label="Copy phrase"
-                  copiedLabel="Copied"
-                  errorLabel="Copy failed"
-                  iconClassName="h-3.5 w-3.5"
-                  idleIconClassName="text-muted"
-                  copiedIconClassName="text-success"
-                  errorIconClassName="text-danger"
-                  errorClassName="text-danger"
-                  onCopySuccess={() =>
-                    announceNotice("success", "Replacement recovery phrase copied.", {
-                      durationMs: 2400,
-                    })
-                  }
-                  onCopyError={() =>
-                    announceNotice(
-                      "error",
-                      "Could not copy recovery phrase. Write down or select the words manually.",
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                />
-                <button
-                  type="button"
-                  onClick={() => void loadReplacementMnemonic()}
-                  disabled={generating || submitting}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                  New phrase
-                </button>
-              </div>
-
-              {generating ? (
-                <p className="rounded-2xl bg-well p-4 text-center text-xs text-muted">
-                  Generating a fresh 24-word replacement phrase…
-                </p>
-              ) : (
-                <ol
-                  data-testid="guided-rotation-mnemonic-grid"
-                  className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 sm:grid-cols-3 md:grid-cols-4"
-                >
-                  {replacementWords.map((word, idx) => (
-                    <li
-                      key={`${idx}-${word}`}
-                      className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption sm:gap-1.5 sm:px-2.5 sm:py-2 sm:text-xs"
-                      translate="no"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-2xs text-muted sm:text-caption"
-                      >
-                        {idx + 1}.
-                      </span>
-                      <span className="min-w-0 truncate font-medium text-ink">{word}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
+              <RecoveryPhraseGrid
+                mnemonic={replacementMnemonic}
+                testId="guided-rotation-mnemonic-grid"
+                copyLabel="Copy phrase"
+                copiedNotice="Replacement recovery phrase copied."
+                announceNotice={announceNotice}
+                loading={generating}
+                loadingMessage="Generating a fresh 24-word replacement phrase…"
+                responsiveMode="viewport"
+                trailingActions={
+                  <button
+                    type="button"
+                    onClick={() => void loadReplacementMnemonic()}
+                    disabled={generating || submitting}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                    New phrase
+                  </button>
+                }
+              />
 
               <StatusBanner
                 tone="alert"
