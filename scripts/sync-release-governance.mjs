@@ -3,8 +3,10 @@
  * Repo-as-code GitHub release governance verifier and synchronizer.
  *
  * Manages and verifies the `release` deployment environment (required reviewers
- * and `v*` custom tag deployment policy) and the `v*` tag immutability ruleset
- * (`deletion` and `non_fast_forward`) declared in `.github/release-governance.json`.
+ * and `v*` custom tag deployment policy), the `v*` tag immutability ruleset
+ * (`deletion` and `non_fast_forward`), and the `main` branch ruleset
+ * (`deletion`, `non_fast_forward`, `pull_request`, `required_status_checks`,
+ * and `merge_queue`) declared in `.github/release-governance.json`.
  *
  * Uses only Node.js built-in modules and global `fetch` (no runtime dependencies).
  *
@@ -30,7 +32,7 @@ export function printHelp() {
 
 Modes (mutually exclusive, one required):
   --check                   Read-only verification against live GitHub repository settings.
-  --apply                   Idempotently create or update the release environment and v* tag ruleset.
+  --apply                   Idempotently create or update the release environment, v* tag ruleset, and main branch ruleset.
 
 Options:
   --repo <owner/repo>       Target repository (defaults to GH_REPO / GITHUB_REPOSITORY / policy repository).
@@ -106,9 +108,146 @@ export function parseArgs(argv) {
   };
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function deepEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    return a.every((item, idx) => deepEqual(item, b[idx]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every(
+      (key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]),
+    );
+  }
+  return false;
+}
+
+function normalizePolicyRule(rule) {
+  if (typeof rule === "string") {
+    return { type: rule, parameters: undefined };
+  }
+  return {
+    type: rule.type,
+    parameters: rule.parameters,
+  };
+}
+
+function serializeRulesetRule(rule) {
+  const normalized = normalizePolicyRule(rule);
+  if (normalized.parameters === undefined) {
+    return { type: normalized.type };
+  }
+  return {
+    type: normalized.type,
+    parameters: normalized.parameters,
+  };
+}
+
 function assertNonEmptyString(value, fieldName) {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`Policy field "${fieldName}" must be a non-empty string.`);
+  }
+}
+
+function validateRulesetPolicy(ruleset, fieldName, expectedTarget) {
+  if (!isPlainObject(ruleset)) {
+    throw new Error(`Policy field "${fieldName}" must be an object.`);
+  }
+  assertNonEmptyString(ruleset.name, `${fieldName}.name`);
+  if (ruleset.target !== expectedTarget) {
+    throw new Error(`Policy field "${fieldName}.target" must be "${expectedTarget}".`);
+  }
+  if (!["active", "evaluate", "disabled"].includes(ruleset.enforcement)) {
+    throw new Error(
+      `Policy field "${fieldName}.enforcement" must be "active", "evaluate", or "disabled".`,
+    );
+  }
+  if (!Array.isArray(ruleset.include) || ruleset.include.length === 0) {
+    throw new Error(`Policy field "${fieldName}.include" must be a non-empty array.`);
+  }
+  for (let i = 0; i < ruleset.include.length; i += 1) {
+    assertNonEmptyString(ruleset.include[i], `${fieldName}.include[${i}]`);
+  }
+  if (!Array.isArray(ruleset.exclude)) {
+    throw new Error(`Policy field "${fieldName}.exclude" must be an array.`);
+  }
+  for (let i = 0; i < ruleset.exclude.length; i += 1) {
+    assertNonEmptyString(ruleset.exclude[i], `${fieldName}.exclude[${i}]`);
+  }
+  if (!Array.isArray(ruleset.rules) || ruleset.rules.length === 0) {
+    throw new Error(`Policy field "${fieldName}.rules" must be a non-empty array.`);
+  }
+
+  const seenRuleTypes = new Set();
+  for (let i = 0; i < ruleset.rules.length; i += 1) {
+    const rule = ruleset.rules[i];
+    let ruleType;
+    if (typeof rule === "string") {
+      assertNonEmptyString(rule, `${fieldName}.rules[${i}]`);
+      ruleType = rule;
+    } else if (isPlainObject(rule)) {
+      assertNonEmptyString(rule.type, `${fieldName}.rules[${i}].type`);
+      ruleType = rule.type;
+      if (rule.parameters !== undefined && !isPlainObject(rule.parameters)) {
+        throw new Error(`Policy field "${fieldName}.rules[${i}].parameters" must be an object.`);
+      }
+      if (ruleType === "required_status_checks" && rule.parameters !== undefined) {
+        const checks = rule.parameters.required_status_checks;
+        if (!Array.isArray(checks) || checks.length === 0) {
+          throw new Error(
+            `Policy field "${fieldName}.rules[${i}].parameters.required_status_checks" must be a non-empty array.`,
+          );
+        }
+        for (let j = 0; j < checks.length; j += 1) {
+          const entry = checks[j];
+          if (!isPlainObject(entry)) {
+            throw new Error(
+              `Policy field "${fieldName}.rules[${i}].parameters.required_status_checks[${j}]" must be an object.`,
+            );
+          }
+          assertNonEmptyString(
+            entry.context,
+            `${fieldName}.rules[${i}].parameters.required_status_checks[${j}].context`,
+          );
+          if (
+            entry.integration_id !== undefined &&
+            entry.integration_id !== null &&
+            (!Number.isInteger(entry.integration_id) || entry.integration_id <= 0)
+          ) {
+            throw new Error(
+              `Policy field "${fieldName}.rules[${i}].parameters.required_status_checks[${j}].integration_id" must be a positive integer when provided.`,
+            );
+          }
+        }
+      }
+    } else {
+      throw new Error(
+        `Policy field "${fieldName}.rules[${i}]" must be a non-empty string or a rule object with "type".`,
+      );
+    }
+
+    if (seenRuleTypes.has(ruleType)) {
+      throw new Error(`Policy field "${fieldName}.rules" contains duplicate rule "${ruleType}".`);
+    }
+    seenRuleTypes.add(ruleType);
+  }
+
+  if (!Array.isArray(ruleset.bypassActors)) {
+    throw new Error(`Policy field "${fieldName}.bypassActors" must be an array.`);
+  }
+  for (let i = 0; i < ruleset.bypassActors.length; i += 1) {
+    const actor = ruleset.bypassActors[i];
+    if (!isPlainObject(actor)) {
+      throw new Error(`Policy field "${fieldName}.bypassActors[${i}]" must be an object.`);
+    }
+    assertNonEmptyString(actor.actor_type, `${fieldName}.bypassActors[${i}].actor_type`);
   }
 }
 
@@ -201,40 +340,8 @@ export function validatePolicy(policy) {
     );
   }
 
-  const ruleset = policy.tagRuleset;
-  if (!ruleset || typeof ruleset !== "object" || Array.isArray(ruleset)) {
-    throw new Error(`Policy field "tagRuleset" must be an object.`);
-  }
-  assertNonEmptyString(ruleset.name, "tagRuleset.name");
-  if (ruleset.target !== "tag") {
-    throw new Error(`Policy field "tagRuleset.target" must be "tag".`);
-  }
-  if (!["active", "evaluate", "disabled"].includes(ruleset.enforcement)) {
-    throw new Error(
-      `Policy field "tagRuleset.enforcement" must be "active", "evaluate", or "disabled".`,
-    );
-  }
-  if (!Array.isArray(ruleset.include) || ruleset.include.length === 0) {
-    throw new Error(`Policy field "tagRuleset.include" must be a non-empty array.`);
-  }
-  for (let i = 0; i < ruleset.include.length; i += 1) {
-    assertNonEmptyString(ruleset.include[i], `tagRuleset.include[${i}]`);
-  }
-  if (!Array.isArray(ruleset.exclude)) {
-    throw new Error(`Policy field "tagRuleset.exclude" must be an array.`);
-  }
-  for (let i = 0; i < ruleset.exclude.length; i += 1) {
-    assertNonEmptyString(ruleset.exclude[i], `tagRuleset.exclude[${i}]`);
-  }
-  if (!Array.isArray(ruleset.rules) || ruleset.rules.length === 0) {
-    throw new Error(`Policy field "tagRuleset.rules" must be a non-empty array.`);
-  }
-  for (let i = 0; i < ruleset.rules.length; i += 1) {
-    assertNonEmptyString(ruleset.rules[i], `tagRuleset.rules[${i}]`);
-  }
-  if (!Array.isArray(ruleset.bypassActors)) {
-    throw new Error(`Policy field "tagRuleset.bypassActors" must be an array.`);
-  }
+  validateRulesetPolicy(policy.tagRuleset, "tagRuleset", "tag");
+  validateRulesetPolicy(policy.branchRuleset, "branchRuleset", "branch");
 
   return policy;
 }
@@ -379,6 +486,178 @@ function normalizeBypassActorKey(actor) {
   return `${actor.actor_type}:${actor.actor_id ?? "null"}:${actor.bypass_mode ?? "always"}`;
 }
 
+async function checkRuleset({ client, owner, name, rulesets, expectedRuleset, label, findings }) {
+  const matchingSummary = rulesets.find(
+    (rs) => rs.target === expectedRuleset.target && rs.name === expectedRuleset.name,
+  );
+
+  if (!matchingSummary) {
+    const ruleNames = expectedRuleset.rules.map((rule) => normalizePolicyRule(rule).type);
+    findings.push(
+      `${label} "${expectedRuleset.name}" does not exist (expected ${expectedRuleset.enforcement} ruleset for ${expectedRuleset.include.join(", ")} with rules: ${ruleNames.join(", ")}).`,
+    );
+    return;
+  }
+
+  const detailRes = await client.request(
+    "GET",
+    `/repos/${owner}/${name}/rulesets/${matchingSummary.id}`,
+  );
+  const ruleset = detailRes.data;
+
+  if (ruleset.enforcement !== expectedRuleset.enforcement) {
+    findings.push(
+      `${label} "${expectedRuleset.name}" enforcement is "${ruleset.enforcement}" (expected "${expectedRuleset.enforcement}").`,
+    );
+  }
+
+  const actualInclude = Array.isArray(ruleset.conditions?.ref_name?.include)
+    ? ruleset.conditions.ref_name.include
+    : [];
+  const expectedIncludeSet = new Set(expectedRuleset.include);
+  for (const pattern of expectedRuleset.include) {
+    if (!actualInclude.includes(pattern)) {
+      findings.push(`${label} "${expectedRuleset.name}" is missing include pattern "${pattern}".`);
+    }
+  }
+  for (const pattern of actualInclude) {
+    if (!expectedIncludeSet.has(pattern)) {
+      findings.push(
+        `${label} "${expectedRuleset.name}" has unexpected include pattern "${pattern}".`,
+      );
+    }
+  }
+
+  const actualExclude = Array.isArray(ruleset.conditions?.ref_name?.exclude)
+    ? ruleset.conditions.ref_name.exclude
+    : [];
+  const expectedExcludeSet = new Set(expectedRuleset.exclude);
+  for (const pattern of expectedRuleset.exclude) {
+    if (!actualExclude.includes(pattern)) {
+      findings.push(`${label} "${expectedRuleset.name}" is missing exclude pattern "${pattern}".`);
+    }
+  }
+  for (const pattern of actualExclude) {
+    if (!expectedExcludeSet.has(pattern)) {
+      findings.push(
+        `${label} "${expectedRuleset.name}" has unexpected exclude pattern "${pattern}".`,
+      );
+    }
+  }
+
+  const actualRules = Array.isArray(ruleset.rules) ? ruleset.rules : [];
+  for (const rawExpectedRule of expectedRuleset.rules) {
+    const expectedRule = normalizePolicyRule(rawExpectedRule);
+    const actualRule = actualRules.find((rule) => rule.type === expectedRule.type);
+    if (!actualRule) {
+      findings.push(
+        `${label} "${expectedRuleset.name}" is missing required rule "${expectedRule.type}".`,
+      );
+      continue;
+    }
+
+    if (expectedRule.parameters !== undefined) {
+      if (!isPlainObject(actualRule.parameters)) {
+        findings.push(
+          `${label} "${expectedRuleset.name}" rule "${expectedRule.type}" is missing expected parameters.`,
+        );
+        continue;
+      }
+
+      for (const [paramKey, expectedValue] of Object.entries(expectedRule.parameters)) {
+        const actualValue = actualRule.parameters[paramKey];
+        if (
+          expectedRule.type === "required_status_checks" &&
+          paramKey === "required_status_checks"
+        ) {
+          const actualChecks = Array.isArray(actualValue) ? actualValue : [];
+          for (const expectedCheck of expectedValue) {
+            const matched = actualChecks.some((actualCheck) => {
+              if (!isPlainObject(actualCheck) || actualCheck.context !== expectedCheck.context) {
+                return false;
+              }
+              if (
+                expectedCheck.integration_id !== undefined &&
+                actualCheck.integration_id !== expectedCheck.integration_id
+              ) {
+                return false;
+              }
+              return true;
+            });
+            if (!matched) {
+              findings.push(
+                `${label} "${expectedRuleset.name}" rule "required_status_checks" is missing required status check "${expectedCheck.context}".`,
+              );
+            }
+          }
+          continue;
+        }
+
+        if (!deepEqual(actualValue, expectedValue)) {
+          findings.push(
+            `${label} "${expectedRuleset.name}" rule "${expectedRule.type}" parameter "${paramKey}" is ${JSON.stringify(actualValue)} (expected ${JSON.stringify(expectedValue)}).`,
+          );
+        }
+      }
+    }
+  }
+
+  const actualBypass = Array.isArray(ruleset.bypass_actors) ? ruleset.bypass_actors : [];
+  const expectedBypassKeys = new Set(expectedRuleset.bypassActors.map(normalizeBypassActorKey));
+  const actualBypassKeys = new Set(actualBypass.map(normalizeBypassActorKey));
+  for (const actor of expectedRuleset.bypassActors) {
+    if (!actualBypassKeys.has(normalizeBypassActorKey(actor))) {
+      findings.push(
+        `${label} "${expectedRuleset.name}" is missing expected bypass actor ${normalizeBypassActorKey(actor)}.`,
+      );
+    }
+  }
+  for (const actor of actualBypass) {
+    if (!expectedBypassKeys.has(normalizeBypassActorKey(actor))) {
+      findings.push(
+        `${label} "${expectedRuleset.name}" has unexpected bypass actor ${normalizeBypassActorKey(actor)}.`,
+      );
+    }
+  }
+}
+
+async function applyRuleset({ client, owner, name, rulesets, expectedRuleset, label, actions }) {
+  const existingRuleset = rulesets.find(
+    (rs) => rs.target === expectedRuleset.target && rs.name === expectedRuleset.name,
+  );
+
+  const rulesetPayload = {
+    name: expectedRuleset.name,
+    target: expectedRuleset.target,
+    enforcement: expectedRuleset.enforcement,
+    conditions: {
+      ref_name: {
+        include: expectedRuleset.include,
+        exclude: expectedRuleset.exclude,
+      },
+    },
+    rules: expectedRuleset.rules.map(serializeRulesetRule),
+    bypass_actors: expectedRuleset.bypassActors,
+  };
+
+  if (existingRuleset) {
+    await client.request("PUT", `/repos/${owner}/${name}/rulesets/${existingRuleset.id}`, {
+      body: rulesetPayload,
+    });
+    actions.push(
+      `Updated ${label} "${expectedRuleset.name}" (id=${existingRuleset.id}) for ${expectedRuleset.include.join(", ")}.`,
+    );
+  } else {
+    const createdRes = await client.request("POST", `/repos/${owner}/${name}/rulesets`, {
+      body: rulesetPayload,
+    });
+    const createdId = createdRes.data?.id;
+    actions.push(
+      `Created ${label} "${expectedRuleset.name}"${createdId ? ` (id=${createdId})` : ""} for ${expectedRuleset.include.join(", ")}.`,
+    );
+  }
+}
+
 export async function checkReleaseGovernance({ client, repo, policy }) {
   const { owner, name } = splitRepo(repo);
   const envName = policy.environment.name;
@@ -512,97 +791,39 @@ export async function checkReleaseGovernance({ client, repo, policy }) {
     }
   }
 
-  // 3. Verify v* tag ruleset
+  // 3. Verify v* tag ruleset and main branch ruleset
   const rulesetsRes = await client.request(
     "GET",
     `/repos/${owner}/${name}/rulesets?includes_parents=false`,
   );
   const rulesets = Array.isArray(rulesetsRes.data) ? rulesetsRes.data : [];
-  const matchingSummary = rulesets.find(
-    (rs) => rs.target === policy.tagRuleset.target && rs.name === policy.tagRuleset.name,
-  );
 
-  if (!matchingSummary) {
-    findings.push(
-      `Tag ruleset "${policy.tagRuleset.name}" does not exist (expected active ruleset for ${policy.tagRuleset.include.join(", ")} with rules: ${policy.tagRuleset.rules.join(", ")}).`,
-    );
-  } else {
-    const detailRes = await client.request(
-      "GET",
-      `/repos/${owner}/${name}/rulesets/${matchingSummary.id}`,
-    );
-    const ruleset = detailRes.data;
+  await checkRuleset({
+    client,
+    owner,
+    name,
+    rulesets,
+    expectedRuleset: policy.tagRuleset,
+    label: "Tag ruleset",
+    findings,
+  });
 
-    if (ruleset.enforcement !== policy.tagRuleset.enforcement) {
-      findings.push(
-        `Tag ruleset "${policy.tagRuleset.name}" enforcement is "${ruleset.enforcement}" (expected "${policy.tagRuleset.enforcement}").`,
-      );
-    }
-
-    const actualInclude = Array.isArray(ruleset.conditions?.ref_name?.include)
-      ? ruleset.conditions.ref_name.include
-      : [];
-    for (const pattern of policy.tagRuleset.include) {
-      if (!actualInclude.includes(pattern)) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" is missing include pattern "${pattern}".`,
-        );
-      }
-    }
-
-    const actualExclude = Array.isArray(ruleset.conditions?.ref_name?.exclude)
-      ? ruleset.conditions.ref_name.exclude
-      : [];
-    const expectedExcludeSet = new Set(policy.tagRuleset.exclude);
-    for (const pattern of policy.tagRuleset.exclude) {
-      if (!actualExclude.includes(pattern)) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" is missing exclude pattern "${pattern}".`,
-        );
-      }
-    }
-    for (const pattern of actualExclude) {
-      if (!expectedExcludeSet.has(pattern)) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" has unexpected exclude pattern "${pattern}".`,
-        );
-      }
-    }
-
-    const actualRules = Array.isArray(ruleset.rules) ? ruleset.rules : [];
-    const actualRuleTypes = new Set(actualRules.map((rule) => rule.type));
-    for (const ruleType of policy.tagRuleset.rules) {
-      if (!actualRuleTypes.has(ruleType)) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" is missing required rule "${ruleType}".`,
-        );
-      }
-    }
-
-    const actualBypass = Array.isArray(ruleset.bypass_actors) ? ruleset.bypass_actors : [];
-    const expectedBypassKeys = new Set(policy.tagRuleset.bypassActors.map(normalizeBypassActorKey));
-    const actualBypassKeys = new Set(actualBypass.map(normalizeBypassActorKey));
-    for (const actor of policy.tagRuleset.bypassActors) {
-      if (!actualBypassKeys.has(normalizeBypassActorKey(actor))) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" is missing expected bypass actor ${normalizeBypassActorKey(actor)}.`,
-        );
-      }
-    }
-    for (const actor of actualBypass) {
-      if (!expectedBypassKeys.has(normalizeBypassActorKey(actor))) {
-        findings.push(
-          `Tag ruleset "${policy.tagRuleset.name}" has unexpected bypass actor ${normalizeBypassActorKey(actor)}.`,
-        );
-      }
-    }
-  }
+  await checkRuleset({
+    client,
+    owner,
+    name,
+    rulesets,
+    expectedRuleset: policy.branchRuleset,
+    label: "Branch ruleset",
+    findings,
+  });
 
   return {
     ok: findings.length === 0,
     repo,
     environment: envName,
     ruleset: policy.tagRuleset.name,
+    branchRuleset: policy.branchRuleset.name,
     findings,
   };
 }
@@ -701,46 +922,32 @@ export async function applyReleaseGovernance({ client, repo, policy }) {
     }
   }
 
-  // 3. Create or update v* tag ruleset
+  // 3. Create or update v* tag ruleset and main branch ruleset
   const rulesetsRes = await client.request(
     "GET",
     `/repos/${owner}/${name}/rulesets?includes_parents=false`,
   );
   const rulesets = Array.isArray(rulesetsRes.data) ? rulesetsRes.data : [];
-  const existingRuleset = rulesets.find(
-    (rs) => rs.target === policy.tagRuleset.target && rs.name === policy.tagRuleset.name,
-  );
 
-  const rulesetPayload = {
-    name: policy.tagRuleset.name,
-    target: policy.tagRuleset.target,
-    enforcement: policy.tagRuleset.enforcement,
-    conditions: {
-      ref_name: {
-        include: policy.tagRuleset.include,
-        exclude: policy.tagRuleset.exclude,
-      },
-    },
-    rules: policy.tagRuleset.rules.map((type) => ({ type })),
-    bypass_actors: policy.tagRuleset.bypassActors,
-  };
+  await applyRuleset({
+    client,
+    owner,
+    name,
+    rulesets,
+    expectedRuleset: policy.tagRuleset,
+    label: "tag ruleset",
+    actions,
+  });
 
-  if (existingRuleset) {
-    await client.request("PUT", `/repos/${owner}/${name}/rulesets/${existingRuleset.id}`, {
-      body: rulesetPayload,
-    });
-    actions.push(
-      `Updated tag ruleset "${policy.tagRuleset.name}" (id=${existingRuleset.id}) for ${policy.tagRuleset.include.join(", ")}.`,
-    );
-  } else {
-    const createdRes = await client.request("POST", `/repos/${owner}/${name}/rulesets`, {
-      body: rulesetPayload,
-    });
-    const createdId = createdRes.data?.id;
-    actions.push(
-      `Created tag ruleset "${policy.tagRuleset.name}"${createdId ? ` (id=${createdId})` : ""} for ${policy.tagRuleset.include.join(", ")}.`,
-    );
-  }
+  await applyRuleset({
+    client,
+    owner,
+    name,
+    rulesets,
+    expectedRuleset: policy.branchRuleset,
+    label: "branch ruleset",
+    actions,
+  });
 
   // 4. Verify live state matches policy after applying
   const verification = await checkReleaseGovernance({ client, repo, policy });
@@ -749,6 +956,7 @@ export async function applyReleaseGovernance({ client, repo, policy }) {
     repo,
     environment: envName,
     ruleset: policy.tagRuleset.name,
+    branchRuleset: policy.branchRuleset.name,
     actions,
     findings: verification.findings,
   };
@@ -784,7 +992,7 @@ export async function main(argv = process.argv.slice(2)) {
       console.log(JSON.stringify(result, null, 2));
     } else if (result.ok) {
       console.log(
-        `OK: Release governance settings for ${repo} match ${path.relative(REPO_ROOT, options.policyPath) || options.policyPath} (environment="${result.environment}", ruleset="${result.ruleset}").`,
+        `OK: Release governance settings for ${repo} match ${path.relative(REPO_ROOT, options.policyPath) || options.policyPath} (environment="${result.environment}", tagRuleset="${result.ruleset}", branchRuleset="${result.branchRuleset}").`,
       );
     } else {
       console.error(`ERROR: Release governance drift detected for ${repo}:`);

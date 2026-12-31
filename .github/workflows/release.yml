@@ -109,7 +109,7 @@ jobs:
             fi
             echo "Dry-run mode: verifying GitHub release governance settings with RELEASE_GOVERNANCE_TOKEN"
           elif [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
-            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment and v* tag ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
+            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment, v* tag ruleset, and main branch ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
             exit 1
           fi
 

@@ -223,6 +223,53 @@ describe("release governance policy and CLI parsing", () => {
     assert.deepEqual(policy.environment.deploymentBranchPolicy.tagPatterns, ["v*"]);
     assert.deepEqual(policy.tagRuleset.include, ["refs/tags/v*"]);
     assert.deepEqual(policy.tagRuleset.rules, ["deletion", "non_fast_forward"]);
+    assert.equal(policy.branchRuleset.name, "Protect main branch");
+    assert.equal(policy.branchRuleset.target, "branch");
+    assert.equal(policy.branchRuleset.enforcement, "active");
+    assert.deepEqual(policy.branchRuleset.include, ["~DEFAULT_BRANCH"]);
+    assert.deepEqual(
+      policy.branchRuleset.rules.map((rule) => (typeof rule === "string" ? rule : rule.type)),
+      ["deletion", "non_fast_forward", "pull_request", "required_status_checks", "merge_queue"],
+    );
+    const statusChecksRule = policy.branchRuleset.rules.find(
+      (rule) => typeof rule === "object" && rule.type === "required_status_checks",
+    );
+    assert.deepEqual(statusChecksRule.parameters.required_status_checks, [
+      { context: "CI Status" },
+    ]);
+  });
+
+  it("validates branchRuleset schema including parameterized and parameterless rules", () => {
+    const base = loadPolicy(POLICY_PATH);
+
+    const missingBranch = structuredClone(base);
+    delete missingBranch.branchRuleset;
+    assert.throws(() => validatePolicy(missingBranch), /"branchRuleset" must be an object/);
+
+    const wrongTarget = structuredClone(base);
+    wrongTarget.branchRuleset.target = "tag";
+    assert.throws(() => validatePolicy(wrongTarget), /"branchRuleset\.target" must be "branch"/);
+
+    const badParams = structuredClone(base);
+    badParams.branchRuleset.rules.push({ type: "linear_history", parameters: ["invalid"] });
+    assert.throws(
+      () => validatePolicy(badParams),
+      /branchRuleset\.rules\[\d+\]\.parameters" must be an object/,
+    );
+
+    const emptyChecks = structuredClone(base);
+    const checksRule = emptyChecks.branchRuleset.rules.find(
+      (rule) => typeof rule === "object" && rule.type === "required_status_checks",
+    );
+    checksRule.parameters.required_status_checks = [];
+    assert.throws(
+      () => validatePolicy(emptyChecks),
+      /required_status_checks" must be a non-empty array/,
+    );
+
+    const duplicateRule = structuredClone(base);
+    duplicateRule.branchRuleset.rules.push({ type: "deletion" });
+    assert.throws(() => validatePolicy(duplicateRule), /contains duplicate rule "deletion"/);
   });
 
   it("supports explicit reviewer user IDs in policy validation", () => {
@@ -263,6 +310,11 @@ describe("sync-release-governance against mock GitHub API", () => {
           f.includes('Tag ruleset "Protect release tags (v*)" does not exist'),
         ),
       );
+      assert.ok(
+        initialCheck.findings.some((f) =>
+          f.includes('Branch ruleset "Protect main branch" does not exist'),
+        ),
+      );
 
       const applied = await applyReleaseGovernance({
         client,
@@ -280,14 +332,24 @@ describe("sync-release-governance against mock GitHub API", () => {
       assert.equal(postCheck.ok, true);
       assert.deepEqual(postCheck.findings, []);
 
-      // Re-running apply is idempotent and keeps exactly one ruleset and one tag policy
+      // Re-running apply is idempotent and keeps exactly two rulesets (tag + branch) and one tag policy
       const reapplied = await applyReleaseGovernance({
         client,
         repo: policy.repository,
         policy,
       });
       assert.equal(reapplied.ok, true);
-      assert.equal(mock.state.rulesets.length, 1);
+      assert.equal(mock.state.rulesets.length, 2);
+      assert.ok(
+        mock.state.rulesets.some(
+          (rs) => rs.target === "tag" && rs.name === "Protect release tags (v*)",
+        ),
+      );
+      assert.ok(
+        mock.state.rulesets.some(
+          (rs) => rs.target === "branch" && rs.name === "Protect main branch",
+        ),
+      );
       assert.equal(mock.state.deploymentPolicies.release.length, 1);
       assert.deepEqual(mock.state.deploymentPolicies.release[0].name, "v*");
       assert.deepEqual(mock.state.deploymentPolicies.release[0].type, "tag");
@@ -365,12 +427,201 @@ describe("sync-release-governance against mock GitHub API", () => {
       });
       assert.equal(applied.ok, true);
       assert.deepEqual(applied.findings, []);
-      assert.equal(mock.state.rulesets.length, 1);
-      assert.equal(mock.state.rulesets[0].id, 77);
-      assert.equal(mock.state.rulesets[0].enforcement, "active");
+      assert.equal(mock.state.rulesets.length, 2);
+      const tagRuleset = mock.state.rulesets.find((rs) => rs.target === "tag");
+      assert.equal(tagRuleset.id, 77);
+      assert.equal(tagRuleset.enforcement, "active");
+      const branchRuleset = mock.state.rulesets.find((rs) => rs.target === "branch");
+      assert.equal(branchRuleset.name, "Protect main branch");
+      assert.equal(branchRuleset.enforcement, "active");
       assert.equal(mock.state.deploymentPolicies.release.length, 1);
       assert.equal(mock.state.deploymentPolicies.release[0].name, "v*");
       assert.equal(mock.state.deploymentPolicies.release[0].type, "tag");
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects and remediates branchRuleset drift including missing CI Status, missing merge_queue, and drifted parameters", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const mock = createMockGitHubServer({
+      rulesets: [
+        {
+          id: 88,
+          name: "Protect main branch",
+          target: "branch",
+          enforcement: "evaluate",
+          conditions: {
+            ref_name: {
+              include: ["refs/heads/develop"],
+              exclude: ["refs/heads/main"],
+            },
+          },
+          rules: [
+            { type: "deletion" },
+            {
+              type: "pull_request",
+              parameters: {
+                required_approving_review_count: 2,
+                dismiss_stale_reviews_on_push: false,
+                require_code_owner_review: false,
+                require_last_push_approval: false,
+                required_review_thread_resolution: false,
+              },
+            },
+            {
+              type: "required_status_checks",
+              parameters: {
+                strict_required_status_checks_policy: true,
+                do_not_enforce_on_create: false,
+                required_status_checks: [{ context: "Some Other Check", integration_id: null }],
+              },
+            },
+          ],
+          bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }],
+        },
+      ],
+    });
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+
+      const driftCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(driftCheck.ok, false);
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes('Branch ruleset "Protect main branch" enforcement is "evaluate"'),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
+            'Branch ruleset "Protect main branch" is missing include pattern "~DEFAULT_BRANCH"',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
+            'Branch ruleset "Protect main branch" has unexpected include pattern "refs/heads/develop"',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
+            'Branch ruleset "Protect main branch" has unexpected exclude pattern "refs/heads/main"',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
+            'Branch ruleset "Protect main branch" is missing required rule "non_fast_forward"',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes('Branch ruleset "Protect main branch" is missing required rule "merge_queue"'),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes('rule "required_status_checks" is missing required status check "CI Status"'),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes(
+            'rule "pull_request" parameter "required_approving_review_count" is 2 (expected 0)',
+          ),
+        ),
+      );
+      assert.ok(
+        driftCheck.findings.some((f) =>
+          f.includes('Branch ruleset "Protect main branch" has unexpected bypass actor'),
+        ),
+      );
+
+      const applied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(applied.ok, true);
+      assert.deepEqual(applied.findings, []);
+
+      // Simulate extra server-default fields returned by GitHub API (e.g. integration_id: null, allowed_merge_methods)
+      const branchRuleset = mock.state.rulesets.find((rs) => rs.id === 88);
+      assert.ok(branchRuleset);
+      const prRule = branchRuleset.rules.find((r) => r.type === "pull_request");
+      prRule.parameters.allowed_merge_methods = ["merge", "squash", "rebase"];
+      const checksRule = branchRuleset.rules.find((r) => r.type === "required_status_checks");
+      checksRule.parameters.required_status_checks = [
+        { context: "CI Status", integration_id: null },
+      ];
+
+      const postCheck = await checkReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(postCheck.ok, true);
+      assert.deepEqual(postCheck.findings, []);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("preserves unrelated environments (e.g. staging - mintlify) and unrelated rulesets during apply", async () => {
+    const policy = loadPolicy(POLICY_PATH);
+    const unrelatedEnv = {
+      name: "staging - mintlify",
+      protection_rules: [],
+      deployment_branch_policy: null,
+    };
+    const unrelatedRuleset = {
+      id: 55,
+      name: "Custom docs ruleset",
+      target: "branch",
+      enforcement: "active",
+      conditions: {
+        ref_name: {
+          include: ["refs/heads/docs/*"],
+          exclude: [],
+        },
+      },
+      rules: [{ type: "deletion" }],
+      bypass_actors: [],
+    };
+    const mock = createMockGitHubServer({
+      environments: {
+        "staging - mintlify": unrelatedEnv,
+      },
+      rulesets: [unrelatedRuleset],
+    });
+    const apiBaseUrl = await mock.listen();
+
+    try {
+      const client = createGitHubClient({ apiBaseUrl, token: "test-token" });
+      const applied = await applyReleaseGovernance({
+        client,
+        repo: policy.repository,
+        policy,
+      });
+      assert.equal(applied.ok, true);
+      assert.deepEqual(mock.state.environments["staging - mintlify"], unrelatedEnv);
+      assert.equal(mock.state.rulesets.length, 3);
+      assert.deepEqual(
+        mock.state.rulesets.find((rs) => rs.id === 55),
+        unrelatedRuleset,
+      );
     } finally {
       await mock.close();
     }

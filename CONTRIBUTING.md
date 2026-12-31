@@ -93,16 +93,22 @@ CI triggers and Merge Queue notes:
 - `.github/workflows/ci.yml` runs on `push` (to `main`), `pull_request`, `merge_group`, and `workflow_dispatch`, and always reports the `CI Status` aggregator check (`ci-status`).
 - `merge_group` runs diff `github.event.merge_group.base_sha` against `HEAD` (falling back to full CI if the base commit is unavailable) in an isolated concurrency group so GitHub Merge Queue can validate queued PRs against the latest `main` before merging.
 - `workflow_dispatch` lets maintainers run the full CI matrix on demand on any branch via GitHub Actions or `gh workflow run ci.yml` without pushing an empty commit.
-- Repository rulesets on `main` using **Merge Queue** should require the `CI Status` check (enabled only after `.github/workflows/ci.yml` with `merge_group:` is merged on `main`).
+- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, the `CI Status` required status check, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment and `v*` tag ruleset.
 
-For release governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
+For release and `main` branch governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
 
 ```bash
 pnpm release:governance:check # read-only audit against live GitHub settings (uses gh auth token or RELEASE_GOVERNANCE_TOKEN with Administration: read)
-pnpm release:governance:apply # idempotently create/update the release environment and v* tag ruleset (requires admin gh session or Administration: write)
+pnpm release:governance:apply # idempotently create/update the release environment, v* tag ruleset, and main branch ruleset (requires admin gh session or Administration: write)
 ```
 
-In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using a repository secret named `RELEASE_GOVERNANCE_TOKEN` scoped only to `Administration: read` (`workflow_dispatch` dry-runs skip with a warning when that secret is unset).
+Admin bootstrap runbook (one-time setup or drift recovery):
+
+1. Authenticate with an admin `gh` CLI session (`gh auth status`) and run `pnpm release:governance:apply` followed by `pnpm release:governance:check` (unrelated environments such as `staging - mintlify` and unrelated rulesets are left untouched).
+2. Create a fine-grained GitHub Personal Access Token scoped **only** to `isaacnewton123/turq-wallet` with **Administration: Read-only** (never grant `Administration: write` to GitHub Actions or store write-scoped admin tokens as repository secrets) and store it as the `RELEASE_GOVERNANCE_TOKEN` repository Actions secret (`gh secret set RELEASE_GOVERNANCE_TOKEN --repo isaacnewton123/turq-wallet`).
+3. Verify end-to-end CI parity without pushing a tag by triggering a manual dry-run (`gh workflow run release.yml -f dry_run=true`).
+
+In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using `RELEASE_GOVERNANCE_TOKEN` (`Administration: read` only); `workflow_dispatch` dry-runs also run this check when `RELEASE_GOVERNANCE_TOKEN` is configured (or skip with a warning when unset).
 
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) and `api_docs_parity`-scoped files (`docs/mcp-protocol.md`, `apps/extension/package.json`):
 
