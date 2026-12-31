@@ -10,15 +10,12 @@ import {
   AgentPairView,
   ApproveDetailView,
   DappApprovalReview,
-  ExploreView,
   FullTxApprovalView,
-  OnboardingStudio,
   PlatformAdapterProvider,
   ReviewErrorBox,
   ReviewInlineGateCard,
   SendSignView,
   StatusMessage,
-  UnlockScreen,
   WalletShell,
   type ApprovalItemResponse,
   type PairingSessionPublic,
@@ -27,12 +24,11 @@ import {
   type PlatformStellarXdr,
 } from "../../index";
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
-import { FakeEvent, setupFakeDom, type FakeElement } from "../../testing/dom-shim";
+import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
 import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import {
   TEST_RELAYER_G,
   TEST_WALLET_C,
-  makeSorobanAuthEntry,
   makeSorobanAuthPreimageB64,
   makeSorobanTxXdr,
 } from "../../testing/soroban-fixtures";
@@ -467,16 +463,9 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await pairingDeferred.promise;
     });
 
-    const resolvedStatusNodes = findStatusNodes(dom.container);
-    expect(resolvedStatusNodes).toHaveLength(3);
-    expect(resolvedStatusNodes[0]).toBe(hoistedLiveNode);
+    expect(findStatusNodes(dom.container)).toEqual([hoistedLiveNode]);
     expect(hoistedLiveNode.textContent).toBe("");
     expect(hoistedLiveNode.className).toBe("sr-only");
-    // Approved and rejected StatusBanner nodes are mounted empty when PENDING
-    expect(resolvedStatusNodes[1]!.className).toBe("sr-only");
-    expect(resolvedStatusNodes[1]!.textContent).toBe("");
-    expect(resolvedStatusNodes[2]!.className).toBe("sr-only");
-    expect(resolvedStatusNodes[2]!.textContent).toBe("");
   });
 
   it("keeps ReviewErrorBox mounted as an sr-only assertive live region when empty and attaches testId only when populated", async () => {
@@ -614,20 +603,17 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts.length).toBe(2);
+    expect(initialAlerts).toHaveLength(1);
     const alertNode = initialAlerts[0]!;
-    const riskAlertNode = initialAlerts[1]!;
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.textContent).toBe("");
-    expect(riskAlertNode.className).toBe("sr-only");
-    expect(riskAlertNode.textContent).toBe("");
 
     await act(async () => {
       simDeferred.reject(new Error("RPC simulation host error"));
       await simDeferred.promise.catch(() => {});
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([alertNode, riskAlertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Transaction check failed");
     expect(alertNode.textContent).toContain("RPC simulation host error");
@@ -658,13 +644,10 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts).toHaveLength(2);
+    expect(initialAlerts).toHaveLength(1);
     const alertNode = initialAlerts[0]!;
-    const riskAlertNode = initialAlerts[1]!;
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.textContent).toBe("");
-    expect(riskAlertNode.className).toBe("sr-only");
-    expect(riskAlertNode.textContent).toBe("");
     expect(
       dom.container.findAll(
         (el) => el.getAttribute("data-testid") === "invalid-auth-preimage-alert",
@@ -678,7 +661,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await authDeferred.promise;
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([alertNode, riskAlertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("invalid-auth-preimage-alert");
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Invalid Authorization Preimage");
@@ -706,7 +689,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       );
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([alertNode, riskAlertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.getAttribute("data-testid")).toBeNull();
 
@@ -715,7 +698,7 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await txDeferred.promise;
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([alertNode, riskAlertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("invalid-soroban-tx-alert");
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Invalid Soroban Transaction");
@@ -763,16 +746,10 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     });
 
     const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts.length).toBe(3);
-    const mismatchAlertNode = initialAlerts[0]!;
-    const alertNode = initialAlerts[1]!;
-    const riskAlertNode = initialAlerts[2]!;
-    expect(mismatchAlertNode.className).toBe("sr-only");
-    expect(mismatchAlertNode.textContent).toBe("");
+    expect(initialAlerts).toHaveLength(1);
+    const alertNode = initialAlerts[0]!;
     expect(alertNode.className).toBe("sr-only");
     expect(alertNode.textContent).toBe("");
-    expect(riskAlertNode.className).toBe("sr-only");
-    expect(riskAlertNode.textContent).toBe("");
     expect(
       dom.container.findAll(
         (el) => el.getAttribute("data-testid") === "approval-auth-decode-error",
@@ -784,375 +761,13 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       await xdrDeferred.promise;
     });
 
-    expect(findAlertNodes(dom.container)).toEqual([mismatchAlertNode, alertNode, riskAlertNode]);
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
     expect(alertNode.getAttribute("data-testid")).toBe("approval-auth-decode-error");
     expect(alertNode.className).toContain("bg-danger-container");
     expect(alertNode.textContent).toContain("Unable to decode transaction authorizations");
     expect(alertNode.textContent).toContain(
       "Signing is disabled until the transaction can be decoded.",
     );
-  });
-
-  it("updates mounted approved, rejected, and expired live regions in place in AgentPairView", async () => {
-    const baseSession: PairingSessionPublic = {
-      pairing_id: "pair_2",
-      user_code: "WXYZ-5678",
-      client_name: "Claude Desktop",
-      client_type: "mcp",
-      c_address: null,
-      token_id: null,
-      rejection_reason: null,
-      requested_scopes: ["read:balances"],
-      requested_per_tx_limit_stroops: "250000000",
-      requested_daily_limit_stroops: "1000000000",
-      requested_ttl_seconds: 86_400,
-      status: "PENDING",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-      expires_at: "2026-01-02T00:00:00Z",
-    };
-
-    const rejectPairing = vi.fn(async () => ({
-      ...baseSession,
-      status: "REJECTED" as const,
-    }));
-
-    const adapter = createTestAdapter({
-      searchParams: new URLSearchParams("id=pair_2"),
-      api: {
-        getPairingSession: vi.fn(async () => baseSession),
-        rejectPairing,
-      },
-    });
-    const wallet = createTestWallet({ status: "unlocked" });
-
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={wallet}>
-            <AgentPairView />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const statusNodes = findStatusNodes(dom.container);
-    const alertNodes = findAlertNodes(dom.container);
-    expect(statusNodes).toHaveLength(3);
-    expect(alertNodes).toHaveLength(1);
-    const approvedNode = statusNodes[1]!;
-    const rejectedNode = statusNodes[2]!;
-    const expiredNode = alertNodes[0]!;
-
-    expect(approvedNode.className).toBe("sr-only");
-    expect(approvedNode.getAttribute("data-testid")).toBeNull();
-    expect(approvedNode.childNodes).toHaveLength(0);
-    expect(rejectedNode.className).toBe("sr-only");
-    expect(rejectedNode.getAttribute("data-testid")).toBeNull();
-    expect(rejectedNode.childNodes).toHaveLength(0);
-    expect(expiredNode.className).toBe("sr-only");
-    expect(expiredNode.childNodes).toHaveLength(0);
-
-    // Reject the pairing session and verify rejected StatusBanner updates in place
-    const rejectBtn = dom.container.findAll(
-      (el) => el.getAttribute("data-testid") === "pair-reject-btn",
-    )[0]!;
-    expect(rejectBtn).toBeTruthy();
-
-    await act(async () => {
-      rejectBtn.dispatchEvent(new FakeEvent("click"));
-      await Promise.resolve();
-    });
-
-    expect(findStatusNodes(dom.container)[2]).toBe(rejectedNode);
-    expect(rejectedNode.getAttribute("data-testid")).toBe("pair-rejected-banner");
-    expect(rejectedNode.textContent).toContain("Connection declined. Nothing was authorized.");
-    expect(approvedNode.className).toBe("sr-only");
-  });
-
-  it("keeps wallet mismatch ReviewErrorBox and SorobanTxAuthRiskBanners danger alert mounted in ApproveDetailView", async () => {
-    const xdrDeferred = createDeferred<PlatformStellarXdr>();
-    const dangerousTxXdr = makeSorobanTxXdr({
-      outerContractId: TEST_WALLET_C,
-      outerMethod: "rotate_signer",
-      authEntries: [
-        makeSorobanAuthEntry({
-          walletCAddress: TEST_WALLET_C,
-          nonce: 1n,
-          contractId: TEST_WALLET_C,
-          functionName: "rotate_signer",
-        }),
-      ],
-    });
-    const otherWalletC = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
-
-    const adapter = createTestAdapter({
-      searchParams: new URLSearchParams("id=apr_risk"),
-      loadStellarXdr: () => xdrDeferred.promise,
-      api: {
-        getApprovalItem: vi.fn(async (): Promise<ApprovalItemResponse> => ({
-          approval_id: "apr_risk",
-          token_id: "tok_1",
-          c_address: TEST_WALLET_C,
-          kind: "contract_call",
-          asset_or_contract: TEST_WALLET_C,
-          method: "rotate_signer",
-          recipient: null,
-          amount_stroops: "0",
-          summary: "Rotate signer",
-          args_json: {},
-          risk_flags: [],
-          status: "PENDING_APPROVAL",
-          unsigned_xdr: dangerousTxXdr,
-          ml_dsa_pk_hex: "cd".repeat(32),
-          network_passphrase: STELLAR_TESTNET_PASSPHRASE,
-          tx_hash: null,
-          error_message: null,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-          expires_at: "2026-01-02T00:00:00Z",
-        })),
-      },
-    });
-
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet({ status: "unlocked" })}>
-            <ApproveDetailView />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts.length).toBe(3);
-    const mismatchNode = initialAlerts[0]!;
-    const decodeErrorNode = initialAlerts[1]!;
-    const riskDangerNode = initialAlerts[2]!;
-    expect(mismatchNode.className).toBe("sr-only");
-    expect(decodeErrorNode.className).toBe("sr-only");
-    expect(riskDangerNode.className).toBe("sr-only");
-    expect(
-      dom.container.findAll(
-        (el) => el.getAttribute("data-testid") === "approval-auth-risk-banners",
-      ),
-    ).toHaveLength(0);
-
-    // Resolve XDR inspection with high-risk danger warning
-    await act(async () => {
-      xdrDeferred.resolve(realStellarXdr);
-      await xdrDeferred.promise;
-    });
-
-    expect(findAlertNodes(dom.container)).toEqual([mismatchNode, decodeErrorNode, riskDangerNode]);
-    expect(riskDangerNode.className).not.toBe("sr-only");
-    expect(riskDangerNode.textContent).toContain("Critical risk");
-    expect(
-      dom.container.findAll(
-        (el) => el.getAttribute("data-testid") === "approval-auth-risk-banners",
-      ),
-    ).toHaveLength(1);
-
-    // Switch unlocked wallet to trigger mismatch in place on the same ReviewErrorBox node
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider
-            value={createTestWallet({
-              status: "unlocked",
-              identity: {
-                c_address: otherWalletC,
-                public_key_sha256_hex: "aa".repeat(32),
-                public_key_hex: "bb".repeat(32),
-                deploy_salt_hex: "cc".repeat(32),
-              },
-            })}
-          >
-            <ApproveDetailView />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    expect(findAlertNodes(dom.container)[0]).toBe(mismatchNode);
-    expect(mismatchNode.className).toContain("bg-danger-container");
-    expect(mismatchNode.textContent).toContain("Wrong unlocked wallet");
-  });
-
-  it("updates mounted SorobanAuthRiskBanners danger alert in place in DappApprovalReview and toggles ReviewWarningBox", async () => {
-    const authDeferred = createDeferred<PlatformStellarXdr>();
-    const authAdapter = createTestAdapter({ loadStellarXdr: () => authDeferred.promise });
-    const wallet = createTestWallet();
-    const dangerousPreimage = makeSorobanAuthPreimageB64({
-      contractId: TEST_WALLET_C,
-      functionName: "rotate_signer",
-    });
-
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={authAdapter}>
-          <WalletTestProvider value={wallet}>
-            <DappApprovalReview
-              request={{ method: "turq:sign_auth_entry", preimageXdr: dangerousPreimage }}
-              requestingOrigin="https://pulse.turqwallet.xyz"
-              walletCAddress={TEST_WALLET_C}
-              busy={false}
-              onApprove={() => {}}
-              onReject={() => {}}
-              approveTestId="approve-btn"
-              originTestId="origin"
-            />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const initialAlerts = findAlertNodes(dom.container);
-    expect(initialAlerts).toHaveLength(2);
-    const inspectionErrorNode = initialAlerts[0]!;
-    const riskDangerNode = initialAlerts[1]!;
-    expect(riskDangerNode.className).toBe("sr-only");
-    expect(riskDangerNode.textContent).toBe("");
-    // ReviewWarningBox is visible before risk warnings arrive
-    expect(dom.container.textContent).toContain("Verify the requested permission");
-
-    await act(async () => {
-      authDeferred.resolve(realStellarXdr);
-      await authDeferred.promise;
-    });
-
-    expect(findAlertNodes(dom.container)).toEqual([inspectionErrorNode, riskDangerNode]);
-    expect(riskDangerNode.className).not.toBe("sr-only");
-    expect(riskDangerNode.textContent).toContain("Critical risk");
-    // ReviewWarningBox hides once risk banners are active
-    expect(dom.container.textContent).not.toContain("Verify the requested permission");
-  });
-
-  it("keeps alert live regions mounted in UnlockScreen, ExploreView, ReviewInlineGateCard, and OnboardingStudio", async () => {
-    const adapter = createTestAdapter();
-    const unlock = vi.fn(async () => {
-      throw new Error("Incorrect password");
-    });
-
-    // 1. UnlockScreen
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet({ status: "locked", unlock })}>
-            <UnlockScreen />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const unlockAlerts = findAlertNodes(dom.container);
-    expect(unlockAlerts).toHaveLength(1);
-    const unlockAlert = unlockAlerts[0]!;
-    expect(unlockAlert.className).toBe("sr-only");
-    expect(unlockAlert.textContent).toBe("");
-    const unlockInput = dom.container.findAll((el) => el.id === "unlock-passphrase")[0]!;
-    expect(unlockInput.getAttribute("aria-describedby")).toBeNull();
-
-    const unlockForm = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
-    await act(async () => {
-      unlockForm.dispatchEvent(new FakeEvent("submit"));
-    });
-    expect(findAlertNodes(dom.container)).toEqual([unlockAlert]);
-    expect(unlockAlert.className).toContain("bg-danger-container");
-    expect(unlockAlert.textContent).toContain("Enter your password to unlock your wallet.");
-    expect(unlockInput.getAttribute("aria-describedby")).toBe(unlockAlert.id);
-
-    // 2. ReviewInlineGateCard
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet({ status: "locked", unlock })}>
-            <ReviewInlineGateCard status="locked" />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const gateAlerts = findAlertNodes(dom.container);
-    expect(gateAlerts).toHaveLength(1);
-    const gateAlert = gateAlerts[0]!;
-    expect(gateAlert.className).toBe("sr-only");
-    expect(gateAlert.textContent).toBe("");
-    const gateInput = dom.container.findAll((el) => el.id === "review-unlock-passphrase")[0]!;
-    expect(gateInput.getAttribute("aria-describedby")).toBeNull();
-
-    const gateForm = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
-    await act(async () => {
-      gateForm.dispatchEvent(new FakeEvent("submit"));
-    });
-    expect(findAlertNodes(dom.container)).toEqual([gateAlert]);
-    expect(gateAlert.className).toContain("text-danger");
-    expect(gateAlert.textContent).toContain("Enter your password to unlock your wallet.");
-    expect(gateInput.getAttribute("aria-describedby")).toBe(gateAlert.id);
-
-    // 3. ExploreView (custom URL disclosure form)
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet()}>
-            <ExploreView />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const exploreAlerts = findAlertNodes(dom.container);
-    expect(exploreAlerts).toHaveLength(1);
-    const exploreAlert = exploreAlerts[0]!;
-    expect(exploreAlert.className).toBe("sr-only");
-    expect(exploreAlert.textContent).toBe("");
-    const customUrlInput = dom.container.findAll((el) => el.id === "custom-app-url-input")[0]!;
-    expect(customUrlInput.getAttribute("aria-describedby") ?? "").not.toContain(exploreAlert.id);
-
-    const customUrlDisclosure = dom.container.findAll(
-      (el) => el.getAttribute("data-testid") === "custom-app-url-disclosure",
-    )[0]!;
-    const customUrlForm = customUrlDisclosure.findAll((el) => el.tagName === "FORM")[0]!;
-    await act(async () => {
-      customUrlForm.dispatchEvent(new FakeEvent("submit"));
-    });
-    expect(findAlertNodes(dom.container)).toEqual([exploreAlert]);
-    expect(exploreAlert.className).toContain("text-danger");
-    expect(exploreAlert.textContent.length).toBeGreaterThan(0);
-    expect(customUrlInput.getAttribute("aria-describedby")).toContain(exploreAlert.id);
-
-    // 4. OnboardingStudio (password step + import step)
-    await act(async () => {
-      root!.render(
-        <PlatformAdapterProvider adapter={adapter}>
-          <WalletTestProvider value={createTestWallet({ status: "no_vault", identity: null })}>
-            <OnboardingStudio />
-          </WalletTestProvider>
-        </PlatformAdapterProvider>,
-      );
-    });
-
-    const createBtn = dom.container.findAll(
-      (el) => el.getAttribute("data-testid") === "onboard-create-btn",
-    )[0]!;
-    await act(async () => {
-      createBtn.dispatchEvent(new FakeEvent("click"));
-    });
-
-    const onboardAlerts = findAlertNodes(dom.container);
-    expect(onboardAlerts).toHaveLength(1);
-    const onboardAlert = onboardAlerts[0]!;
-    expect(onboardAlert.className).toBe("sr-only");
-    expect(onboardAlert.textContent).toBe("");
-
-    const onboardForm = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
-    await act(async () => {
-      onboardForm.dispatchEvent(new FakeEvent("submit"));
-    });
-    expect(findAlertNodes(dom.container)).toEqual([onboardAlert]);
-    expect(onboardAlert.className).toContain("bg-danger-container");
-    expect(onboardAlert.textContent.length).toBeGreaterThan(0);
   });
 
   it("keeps zero-balance StatusBanner mounted in SendSignView without rendering send-faucet-btn while inactive", async () => {

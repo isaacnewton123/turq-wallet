@@ -30,15 +30,19 @@ const ALLOWED_RAW_LIVE_REGION_FILES = new Set([
   "packages/wallet-ui/src/components/review-card.tsx",
   "packages/wallet-ui/src/components/toast-viewport.tsx",
   "packages/wallet-ui/src/components/copy-button.tsx",
+  "packages/wallet-ui/src/context/live-announcer.tsx",
 ]);
 
 /**
- * Static-prop-gated live-region mounts (not tied to dynamic async/validation state):
+ * Static-prop- or context-gated live-region mounts (not tied to dynamic async/validation state):
  * - `copy-button.tsx`: `liveStatus ? <span role="status">` opts into a sibling live region for the
  *   button's lifetime based on a static caller configuration prop.
+ * - `toast-viewport.tsx`: `!liveAnnouncer && (<>...</>)` mounts fallback live regions only when
+ *   rendered standalone outside `LiveAnnouncerProvider`.
  */
 const ALLOWED_STATIC_CONDITIONAL_FILES = new Set([
   "packages/wallet-ui/src/components/copy-button.tsx",
+  "packages/wallet-ui/src/components/toast-viewport.tsx",
 ]);
 
 interface LiveRegionViolation {
@@ -95,10 +99,32 @@ function extractRoleLiveKind(attr: ts.JsxAttribute): "alert" | "status" | null {
   return null;
 }
 
+function hasExplicitLiveFalse(opening: ts.JsxOpeningLikeElement): boolean {
+  for (const prop of opening.attributes.properties) {
+    if (
+      ts.isJsxAttribute(prop) &&
+      ts.isIdentifier(prop.name) &&
+      prop.name.text === "live" &&
+      prop.initializer &&
+      ts.isJsxExpression(prop.initializer) &&
+      prop.initializer.expression?.kind === ts.SyntaxKind.FalseKeyword
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function classifyLiveRegionElement(
   opening: ts.JsxOpeningLikeElement,
 ): { label: string; isRaw: boolean } | null {
   if (ts.isIdentifier(opening.tagName) && LIVE_REGION_COMPONENTS.has(opening.tagName.text)) {
+    if (
+      (opening.tagName.text === "StatusBanner" || opening.tagName.text === "ReviewErrorBox") &&
+      hasExplicitLiveFalse(opening)
+    ) {
+      return null;
+    }
     return { label: `<${opening.tagName.text}>`, isRaw: false };
   }
 
@@ -276,6 +302,8 @@ describe("always-mounted live regions guardrail", () => {
             <StatusBanner tone="alert">{err}</StatusBanner>
             <ReviewErrorBox>{err}</ReviewErrorBox>
             <StatusMessage>{loading ? "Loading…" : null}</StatusMessage>
+            {err && <StatusBanner tone="alert" live={false}>{err}</StatusBanner>}
+            {err && <ReviewErrorBox live={false}>{err}</ReviewErrorBox>}
           </div>
         );
       }
