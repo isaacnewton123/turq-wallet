@@ -105,4 +105,60 @@ describe("TurqConnectView persistent StatusMessage", () => {
     expect(liveNode.className).toContain("text-caution");
     expect(mockAnnounceNotice).not.toHaveBeenCalled();
   });
+
+  it("keeps blocked-callback and parse-error ReviewErrorBox containers persistently mounted across state transitions", async () => {
+    await act(async () => {
+      root!.render(<TurqConnectView defaultMode="sign" />);
+    });
+
+    const initialAlerts = dom.container.findAll(
+      (el) =>
+        el.getAttribute("role") === "alert" &&
+        el.getAttribute("aria-live") === "assertive" &&
+        el.getAttribute("aria-atomic") === "true",
+    );
+    // 2 ReviewErrorBox nodes in beforeReview + 2 alerts inside DappApprovalReview
+    expect(initialAlerts.length).toBeGreaterThanOrEqual(2);
+    const blockedCallbackNode = initialAlerts[0]!;
+    const parseErrorNode = initialAlerts[1]!;
+
+    expect(blockedCallbackNode.className).toBe("sr-only");
+    expect(blockedCallbackNode.getAttribute("data-testid")).toBeNull();
+    expect(blockedCallbackNode.textContent).toBe("");
+    expect(blockedCallbackNode.childNodes).toHaveLength(0);
+    expect(parseErrorNode.className).toBe("sr-only");
+    expect(parseErrorNode.textContent).toBe("");
+    expect(parseErrorNode.childNodes).toHaveLength(0);
+
+    // Update searchParams to include an unsafe javascript: callback URL
+    const requestPayload = Buffer.from(
+      JSON.stringify({
+        method: "turq:sign_message",
+        appName: "TurqPulse",
+        origin: "https://pulse.turqwallet.xyz",
+        message: "Sign in to TurqPulse",
+      }),
+    ).toString("base64url");
+    mockedSearchParams = new URLSearchParams({
+      request: requestPayload,
+      callback: "javascript:alert(1)",
+    });
+
+    await act(async () => {
+      root!.render(<TurqConnectView defaultMode="sign" />);
+    });
+
+    const afterBlockedAlerts = dom.container.findAll(
+      (el) =>
+        el.getAttribute("role") === "alert" &&
+        el.getAttribute("aria-live") === "assertive" &&
+        el.getAttribute("aria-atomic") === "true",
+    );
+    expect(afterBlockedAlerts[0]).toBe(blockedCallbackNode);
+    expect(afterBlockedAlerts[1]).toBe(parseErrorNode);
+    expect(blockedCallbackNode.getAttribute("data-testid")).toBe("blocked-callback-alert");
+    expect(blockedCallbackNode.className).toContain("bg-danger-container");
+    expect(blockedCallbackNode.textContent).toContain("Unsafe Return Link Blocked");
+    expect(parseErrorNode.className).toBe("sr-only");
+  });
 });

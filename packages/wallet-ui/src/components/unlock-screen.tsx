@@ -11,6 +11,7 @@ import { BrandLogo } from "./brand-logo";
 import { CompactCheckbox, CompactTextButton } from "./compact-target";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
+import { StatusBanner } from "./status-banner";
 import { ThemeToggle } from "./theme-toggle";
 
 export function UnlockScreen() {
@@ -262,11 +263,13 @@ export function UnlockScreen() {
                 I have my 24-word recovery phrase and understand my funds will be permanently lost
                 without it.
               </CompactCheckbox>
-              {resetAckError && (
-                <p id={resetAckErrorId} role="alert" className="text-xs font-medium text-danger">
-                  {resetAckError}
-                </p>
-              )}
+              <StatusBanner
+                tone="alert"
+                id={resetAckErrorId}
+                className="text-xs font-medium text-danger"
+              >
+                {resetAckError}
+              </StatusBanner>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
