@@ -190,6 +190,7 @@ export {
 } from "./components/status-banner";
 export {
   StatusMessage,
+  type StatusMessageFocusTarget,
   type StatusMessagePoliteness,
   type StatusMessageProps,
 } from "./components/status-message";
