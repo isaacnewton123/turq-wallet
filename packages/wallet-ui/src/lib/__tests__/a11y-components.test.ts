@@ -3,20 +3,15 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix } from "@turq/wallet-core/qr";
-import * as stroops from "@turq/wallet-core/stroops-format";
 import { ReceiveModal } from "../../components/receive-modal";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { AgentsView } from "../../components/views/agents-view";
 import { ExploreView } from "../../components/views/explore-view";
 import { SendSignView } from "../../components/views/send-sign-view";
 import { SettingsView } from "../../components/views/settings-view";
-import {
-  PlatformAdapterProvider,
-  type PlatformAdapter,
-  type PlatformImageProps,
-  type PlatformLinkProps,
-} from "../../context/platform-adapter";
+import { PlatformAdapterProvider } from "../../context/platform-adapter";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
@@ -38,27 +33,17 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-const mockAdapter = {
+const mockAdapter = createMockPlatformAdapter({
   navigation: {
     pathname: "/settings",
-    searchParams: new URLSearchParams(),
     fullPath: "/settings",
-    params: {},
     push: vi.fn(),
     replace: vi.fn(),
-    Link: ({ href, children, ...rest }: PlatformLinkProps) =>
-      React.createElement("a", { href, ...rest }, children),
     approvalHref: (id: string) => `/approve?id=${id}`,
     pairingHref: (id: string) => `/agent/pair?id=${id}`,
   },
-  surface: { surface: "web", isCompact: false },
-  assets: {
-    resolveAssetUrl: (p: string) => p,
-    Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
-  },
   services: {
     qr: { generateQrMatrix },
-    stroops,
     api: {
       listDapps: vi.fn().mockResolvedValue([]),
       listTokens: vi.fn().mockResolvedValue([]),
@@ -66,17 +51,11 @@ const mockAdapter = {
     agentPrompt: {
       buildOneLineAgentPrompt: () => "connect turq",
     },
-    cryptoWorker: {
-      signAdminProof: vi.fn().mockResolvedValue({}),
-    },
-    formatActionableError: (err: unknown) => String(err),
     runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
       getWebAppUrl: () => "http://127.0.0.1:3000",
     },
   },
-} as unknown as PlatformAdapter;
+});
 
 const mockWallet = {
   surface: "web",
@@ -205,33 +184,44 @@ describe("wallet-ui accessibility semantics", () => {
     const { container } = dom;
     const root = createRoot(container as unknown as Element);
 
-    const agentsAdapter = {
-      ...mockAdapter,
+    const agentsAdapter = createMockPlatformAdapter({
       navigation: {
-        ...mockAdapter.navigation,
         pathname: "/agents",
         searchParams: new URLSearchParams("tab=connected"),
         fullPath: "/agents?tab=connected",
+        push: vi.fn(),
+        replace: vi.fn(),
+        approvalHref: (id: string) => `/approve?id=${id}`,
+        pairingHref: (id: string) => `/agent/pair?id=${id}`,
       },
       services: {
-        ...mockAdapter.services,
+        qr: { generateQrMatrix },
         api: {
-          ...mockAdapter.services.api,
           listTokens: vi.fn().mockResolvedValue([
             {
               token_id: "tok_1",
+              c_address: TEST_C_ADDRESS,
               label: "Claude Desktop",
               scopes: ["read:balances"],
               per_tx_limit_stroops: "250000000",
               daily_limit_stroops: "1000000000",
               daily_spent_or_pending_stroops: "350000000",
+              allowed_recipients: [],
+              allowed_contracts: [],
               expires_at: "2027-01-01T00:00:00Z",
               revoked_at: null,
+              created_at: "2026-01-01T00:00:00Z",
             },
           ]),
         },
+        agentPrompt: {
+          buildOneLineAgentPrompt: () => "connect turq",
+        },
+        runtime: {
+          getWebAppUrl: () => "http://127.0.0.1:3000",
+        },
       },
-    } as unknown as PlatformAdapter;
+    });
 
     try {
       await act(async () => {

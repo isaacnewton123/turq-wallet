@@ -1,74 +1,12 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  PlatformAdapterProvider,
-  SettingsView,
-  createDefaultPlatformServices,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
-} from "../../index";
+import { PlatformAdapterProvider, SettingsView } from "../../index";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-function makeAdapter(): PlatformAdapter {
-  const services = createDefaultPlatformServices({
-    api: {} as unknown as PlatformApiClient,
-    formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-    isApiError: (err): err is { message: string; status: number; code?: string } => {
-      void err;
-      return false;
-    },
-    cryptoWorker: {} as unknown as PlatformCryptoWorker,
-    runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-      getWebAppUrl: () => "https://app.turqwallet.xyz",
-    },
-    agentPrompt: {
-      buildOneLineAgentPrompt: (origin) => origin,
-    },
-  });
-
-  const Link = ({ href, children, ...rest }: PlatformLinkProps) =>
-    React.createElement("a", { href, ...rest }, children);
-  const Image = ({ src, alt, preload, ...rest }: PlatformImageProps) => {
-    void preload;
-    return React.createElement("img", { src, alt, ...rest });
-  };
-
-  return {
-    surface: { surface: "sidepanel", isCompact: false },
-    navigation: {
-      pathname: "/settings",
-      searchParams: new URLSearchParams("section=sites"),
-      fullPath: "/settings?section=sites",
-      params: {},
-      push: vi.fn(),
-      replace: vi.fn(),
-      Link,
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
-    },
-    assets: {
-      Image,
-      resolveAssetUrl: (path: string) => path,
-    },
-    extension: {
-      connectedSites: {
-        list: vi.fn(async () => []),
-        disconnect: vi.fn(async () => []),
-        disconnectAll: vi.fn(async () => {}),
-      },
-    },
-    services,
-  };
-}
 
 function makeWalletContext(): WalletTestSlices {
   return {
@@ -118,7 +56,23 @@ describe("SettingsView connected-sites scroll guard and timer cleanup", () => {
     cleanupDom = dom.cleanup;
 
     const root: Root = createRoot(dom.container as unknown as Element);
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter({
+      surface: { surface: "sidepanel", isCompact: false },
+      navigation: {
+        pathname: "/settings",
+        searchParams: new URLSearchParams("section=sites"),
+        fullPath: "/settings?section=sites",
+        push: vi.fn(),
+        replace: vi.fn(),
+      },
+      extension: {
+        connectedSites: {
+          list: vi.fn(async () => []),
+          disconnect: vi.fn(async () => []),
+          disconnectAll: vi.fn(async () => {}),
+        },
+      },
+    });
     const wallet = makeWalletContext();
 
     await act(async () => {
