@@ -28,6 +28,21 @@ export {
 } from "./context/platform-adapter";
 
 export {
+  LiveAnnouncerContext,
+  LiveAnnouncerProvider,
+  QUEUE_ANNOUNCE_DELAY_MS,
+  createLiveAnnouncer,
+  useLiveAnnouncer,
+  useOptionalLiveAnnouncer,
+  type CreateLiveAnnouncerOptions,
+  type LiveAnnouncer,
+  type LiveAnnouncerContextValue,
+  type LiveAnnouncerProviderProps,
+  type LiveRegionPoliteness,
+  type LiveRegionTargets,
+} from "./context/live-announcer";
+
+export {
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
@@ -80,7 +95,6 @@ export {
 } from "./components/brand-logo";
 export {
   COMPACT_TEXT_LINK_CLASS,
-  CompactActionLink,
   CompactCheckbox,
   CompactIconButton,
   CompactTextButton,
@@ -118,10 +132,8 @@ export {
   FLUID_BUTTON_BASE_CLASS,
   FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
   FLUID_BUTTON_SIZE_CLASSES,
-  FluidButton,
   fluidButtonClassName,
   fluidButtonSizeClassName,
-  type FluidButtonProps,
   type FluidButtonResponsiveSize,
   type FluidButtonSize,
 } from "./components/fluid-button";
@@ -132,9 +144,15 @@ export {
   FullTxApprovalView,
   type FullReviewGateScaffoldProps,
 } from "./components/full-approval-screen";
+export { KeyRotationModal, type KeyRotationModalProps } from "./components/key-rotation-modal";
 export { OnboardingStudio } from "./components/onboarding-studio";
 export { PasswordInput, type PasswordInputProps } from "./components/password-input";
 export { ReceiveModal } from "./components/receive-modal";
+export {
+  DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS,
+  RecoveryPhraseModal,
+  type RecoveryPhraseModalProps,
+} from "./components/recovery-phrase-modal";
 export {
   ReviewCard,
   ReviewErrorBox,
@@ -144,11 +162,7 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
-export {
-  ScrollableRegion,
-  type ScrollableRegionElement,
-  type ScrollableRegionProps,
-} from "./components/scrollable-region";
+export { ScrollableRegion, type ScrollableRegionProps } from "./components/scrollable-region";
 export {
   SEGMENTED_ITEM_ACTIVE_CLASS,
   SEGMENTED_ITEM_BASE_CLASS,
@@ -312,7 +326,7 @@ export {
   type UseFocusTransitionResult,
 } from "./lib/use-focus-transition";
 
-export { NON_PROSE_INPUT_PROPS, type NonProseInputProps } from "./lib/non-prose-input";
+export { NON_PROSE_INPUT_PROPS } from "./lib/non-prose-input";
 
 export {
   DEFAULT_POPOVER_GAP_PX,

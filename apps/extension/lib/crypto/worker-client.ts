@@ -102,6 +102,35 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
     return snap;
   }
 
+  override async rekeyVault(
+    mnemonicPhrase: string,
+    passphrase?: string,
+  ): Promise<VaultStatusSnapshot> {
+    const bg = await getBackgroundSession();
+    bg.signingSeed?.fill(0);
+    const effectivePassphrase = passphrase ?? bg.passphrase ?? undefined;
+    const res = await this.call<VaultStatusWithSeed>({
+      type: "REKEY_VAULT",
+      mnemonicPhrase,
+      passphrase: effectivePassphrase,
+      includeSigningSeed: true,
+    });
+    const { signingSeed, ...snap } = res;
+    try {
+      const seedMeta =
+        signingSeed && snap.identity?.public_key_hex
+          ? { signingSeed, publicKeyHex: snap.identity.public_key_hex }
+          : undefined;
+      await Promise.all([
+        mirrorPublicIdentity(snap.identity),
+        setBackgroundUnlockedSession(effectivePassphrase ?? "", snap.autoLockMinutes, seedMeta),
+      ]);
+    } finally {
+      signingSeed?.fill(0);
+    }
+    return snap;
+  }
+
   override async unlockVault(passphrase: string): Promise<VaultStatusSnapshot> {
     const unlockPromise = this.call<VaultStatusWithSeed>({
       type: "UNLOCK_VAULT",

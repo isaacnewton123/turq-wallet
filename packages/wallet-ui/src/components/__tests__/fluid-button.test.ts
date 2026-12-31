@@ -1,13 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   FLUID_BUTTON_BASE_CLASS,
   FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES,
   FLUID_BUTTON_SIZE_CLASSES,
-  FluidButton,
   fluidButtonClassName,
   fluidButtonSizeClassName,
 } from "../../primitives";
@@ -20,10 +17,8 @@ const BUTTON_OR_LINK_TAGS = new Set([
   "Link",
   "LinkComponent",
   "CopyButton",
-  "FluidButton",
   "CompactTextButton",
   "CompactTextLink",
-  "CompactActionLink",
 ]);
 
 interface FixedHeightViolation {
@@ -216,27 +211,13 @@ describe("Fluid button helpers and static fixed-height guard", () => {
     expect(Object.keys(FLUID_BUTTON_RESPONSIVE_SIZE_CLASSES)).toHaveLength(9);
   });
 
-  it("composes centered flex alignment and fluid height classes via fluidButtonClassName and FluidButton", () => {
+  it("composes centered flex alignment and fluid height classes via fluidButtonClassName", () => {
     expect(fluidButtonClassName("xl", "w-full rounded-full bg-primary")).toBe(
       "turq-action-control inline-flex items-center justify-center min-h-11 py-2 leading-snug w-full rounded-full bg-primary",
     );
-
-    const html = renderToStaticMarkup(
-      createElement(
-        FluidButton,
-        {
-          size: "md",
-          id: "fluid-cta",
-          className: "rounded-full bg-primary px-4 text-xs font-semibold text-on-primary",
-        },
-        "Continue",
-      ),
+    expect(fluidButtonClassName("md")).toBe(
+      "turq-action-control inline-flex items-center justify-center min-h-9 py-1.5 leading-snug",
     );
-    expect(html).toContain('type="button"');
-    expect(html).toContain('id="fluid-cta"');
-    expect(html).toContain("turq-action-control inline-flex items-center justify-center");
-    expect(html).toContain("min-h-9 py-1.5 leading-snug");
-    expect(html).toContain(">Continue</button>");
   });
 
   it("includes fluid-button.tsx in apps/pulse Tailwind @source directives", () => {

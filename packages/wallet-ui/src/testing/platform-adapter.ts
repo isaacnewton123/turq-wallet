@@ -329,9 +329,11 @@ function createDefaultMockCryptoWorker(
     onAutoLock: () => () => {},
     getStatus: async () => defaultSnapshot,
     generateMnemonic: async () => `${"abandon ".repeat(23)}art`,
+    validateMnemonic: async () => true,
     previewIdentity: async (_mnemonic, factoryCAddress) =>
       makeIdentity(MOCK_C_ADDRESS, { factory_contract_id: factoryCAddress }),
     createOrImportVault: async () => defaultSnapshot,
+    rekeyVault: async () => defaultSnapshot,
     unlockVault: async () => defaultSnapshot,
     lockVault: async () => ({ ...defaultSnapshot, status: "locked" }),
     setAutoLockMinutes: async (minutes: number) => ({

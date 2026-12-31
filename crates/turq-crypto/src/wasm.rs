@@ -171,6 +171,47 @@ impl WasmUnlockedSigner {
         })
     }
 
+    /// Re-keys an existing `C...` Smart Account with a replacement 24-word BIP-39 phrase,
+    /// encrypting the new vault bound to `c_address` and returning vault metadata and an unlocked signer.
+    #[wasm_bindgen]
+    pub fn import_for_account(
+        mnemonic_phrase: &str,
+        passphrase: &str,
+        c_address: &str,
+    ) -> Result<WasmImportedVault, JsValue> {
+        let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
+        let seed = MlDsaSeed::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+        let keypair = TurqKeypair::from_seed(&seed);
+        let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
+            &mnemonic,
+            &keypair,
+            passphrase,
+            c_address,
+            VaultParams::default(),
+        )
+        .map_err(to_js_error)?;
+        let vault_json =
+            serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let metadata = ImportedVaultMetadata {
+            identity: PublicIdentityResult::from_keypair(&keypair, c_address.to_owned()),
+            vault_json,
+        };
+        let metadata_json =
+            serde_json::to_string(&metadata).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let signer = Self {
+            inner: Some(UnlockedSignerState {
+                keypair,
+                c_address: c_address.to_owned(),
+                seed: Some(seed),
+                pending_c_address: None,
+            }),
+        };
+        Ok(WasmImportedVault {
+            metadata_json,
+            signer: Some(signer),
+        })
+    }
+
     /// Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
     #[wasm_bindgen]
     pub fn unlock(vault_json: &str, passphrase: &str) -> Result<WasmUnlockedSigner, JsValue> {
@@ -388,6 +429,13 @@ pub fn turq_crypto_version() -> String {
 pub fn wasm_generate_mnemonic() -> Result<String, JsValue> {
     let mnemonic = SecretMnemonic::generate_24_words().map_err(to_js_error)?;
     Ok(mnemonic.phrase().to_owned())
+}
+
+/// Validates a 24-word English BIP-39 mnemonic phrase (wordlist and checksum) without deriving keys.
+#[wasm_bindgen]
+pub fn wasm_validate_mnemonic(mnemonic_phrase: &str) -> Result<(), JsValue> {
+    let _mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
+    Ok(())
 }
 
 /// Derives the deterministic ML-DSA-65 public identity and `C...` Smart Account address from 24 words.
