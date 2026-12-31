@@ -8,18 +8,13 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import {
-  HEALTH_CHECK_TIMEOUT_MS,
-  TX_BROADCAST_TIMEOUT_MS,
-  fetchWithTimeout,
-} from "@turq/wallet-core/fetch-with-timeout";
+import { TX_BROADCAST_TIMEOUT_MS, fetchWithTimeout } from "@turq/wallet-core/fetch-with-timeout";
 import {
   applySimulationToEnvelope,
   createRpcServer,
   simulateRawRpc,
 } from "@turq/wallet-core/stellar-xdr";
 import {
-  DEFAULT_PULSE_CONTRACT_ID,
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
   USDC_SAC_TESTNET,
@@ -27,14 +22,6 @@ import {
   getTurqApiUrl,
   stellarExpertTxUrl,
 } from "./constants";
-
-export interface PulseHealthInfo {
-  pulseContractId: string;
-  relayerAddress: string;
-  latestLedger: number | null;
-  protocolVersion: number | null;
-  rpcHealthy: boolean;
-}
 
 export interface PulseBalances {
   walletXlmStroops: bigint;
@@ -52,33 +39,6 @@ export interface SponsorResult {
 
 function createPulseRpcServer(): rpc.Server {
   return createRpcServer(getStellarRpcUrl());
-}
-
-export async function fetchPulseHealth(): Promise<PulseHealthInfo> {
-  const res = await fetchWithTimeout(`${getTurqApiUrl()}/api/v1/health`, {
-    cache: "no-store",
-    timeoutMs: HEALTH_CHECK_TIMEOUT_MS,
-  });
-  if (!res.ok) {
-    throw new Error(`Could not reach Turq relayer (${res.status}).`);
-  }
-  const data = (await res.json()) as {
-    rpc_healthy?: boolean;
-    protocol_version?: number | null;
-    latest_ledger?: number | null;
-    relayer_address?: string;
-    pulse_contract_id?: string | null;
-  };
-  if (!data.relayer_address) {
-    throw new Error("Relayer address missing from health response.");
-  }
-  return {
-    pulseContractId: data.pulse_contract_id || DEFAULT_PULSE_CONTRACT_ID,
-    relayerAddress: data.relayer_address,
-    latestLedger: data.latest_ledger ?? null,
-    protocolVersion: data.protocol_version ?? null,
-    rpcHealthy: Boolean(data.rpc_healthy),
-  };
 }
 
 function toBigIntValue(val: unknown): bigint {
