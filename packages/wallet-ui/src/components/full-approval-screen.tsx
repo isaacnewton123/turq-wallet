@@ -18,7 +18,7 @@ import { useStickyFooterScrollPadding } from "../lib/use-scroll-padding";
 import type { AnnounceNoticeOptions, PublicWalletIdentity, RiskFlag, ToastKind } from "../types";
 import { ApprovalReviewShell, useApprovalSimulation } from "./approval-review-shell";
 import { BrandLogo } from "./brand-logo";
-import { ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
+import { ReviewInlineGateCard, ReviewTwoButtonFooter, ReviewWarningBox } from "./review-card";
 import {
   extractBundledActionsFromTransaction,
   summarizeContractAction,
@@ -223,6 +223,46 @@ export function FullReviewScaffold({
         </footer>
       )}
     </div>
+  );
+}
+
+export interface FullReviewGateScaffoldProps {
+  status: "loading" | "no_vault" | "locked" | "unlocked";
+  headerLabel: string;
+  noVaultSubtitle: string;
+  lockedSubtitle: string;
+  noVaultTitle?: string;
+  loadingTitle?: string;
+  lockedTitle?: string;
+  loadingText?: string;
+  compact?: boolean;
+}
+
+export function FullReviewGateScaffold({
+  status,
+  headerLabel,
+  noVaultSubtitle,
+  lockedSubtitle,
+  noVaultTitle = "Set up your wallet first",
+  loadingTitle = "Loading request…",
+  lockedTitle = "Unlock your wallet",
+  loadingText,
+  compact,
+}: FullReviewGateScaffoldProps) {
+  const title =
+    status === "no_vault" ? noVaultTitle : status === "loading" ? loadingTitle : lockedTitle;
+  const subtitle =
+    status === "no_vault" ? noVaultSubtitle : status === "loading" ? undefined : lockedSubtitle;
+
+  return (
+    <FullReviewScaffold
+      headerLabel={headerLabel}
+      title={title}
+      subtitle={subtitle}
+      compact={compact}
+    >
+      <ReviewInlineGateCard status={status} embedded loadingText={loadingText} compact={compact} />
+    </FullReviewScaffold>
   );
 }
 
