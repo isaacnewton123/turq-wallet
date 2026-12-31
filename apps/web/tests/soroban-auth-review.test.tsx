@@ -132,4 +132,65 @@ describe("TurqConnectView turq:sign_transaction review & fail-closed checks", ()
     );
     expect(html).not.toContain("window.postMessage");
   });
+
+  it("sends postMessage immediately on decline and keeps a readable terminal view without abrupt cutoff", async () => {
+    mockedSearchParams = new URLSearchParams({
+      request: encodeRequestParam({
+        method: "turq:connect",
+        origin: "https://app.example",
+        appName: "SampleApp",
+        requestId: "req-connect-1",
+      }),
+    });
+
+    const postMessage = vi.fn();
+    const closeSpy = vi.fn();
+    const { FakeEvent, setupFakeDom, serializeFakeNode } =
+      await import("@turq/wallet-ui/testing/dom-shim");
+    const dom = setupFakeDom();
+    const root = createRoot(dom.container as unknown as Element);
+
+    const prevOpener = (globalThis.window as { opener?: unknown }).opener;
+    const prevClose = (globalThis.window as { close?: unknown }).close;
+    Object.assign(globalThis.window, {
+      opener: { postMessage },
+      close: closeSpy,
+    });
+
+    try {
+      await act(async () => {
+        root.render(<TurqConnectView defaultMode="connect" />);
+      });
+
+      const rejectBtn = dom.container.findAll(
+        (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Reject",
+      )[0];
+      expect(rejectBtn).toBeTruthy();
+
+      postMessage.mockClear();
+      await act(async () => {
+        rejectBtn?.dispatchEvent(new FakeEvent("click", { bubbles: true }));
+      });
+
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.objectContaining({ code: 4001 }),
+        }),
+        "https://app.example",
+      );
+      expect(closeSpy).not.toHaveBeenCalled();
+
+      const html = dom.container.childNodes.map(serializeFakeNode).join("");
+      expect(html).toContain("turq-connect-rejected");
+      expect(html).toContain("approval-terminal-close-btn");
+      expect(html).toContain("approval-cancel-autoclose-btn");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      Object.assign(globalThis.window, { opener: prevOpener, close: prevClose });
+      dom.cleanup();
+    }
+  });
 });

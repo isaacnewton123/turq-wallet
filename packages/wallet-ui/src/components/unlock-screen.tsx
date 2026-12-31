@@ -72,7 +72,7 @@ export function UnlockScreen() {
         surface === "popup" ? "h-[600px] overflow-y-auto turq-scroll" : "min-h-dvh"
       }`}
     >
-      <header className="mx-auto flex h-14 w-full max-w-[1040px] shrink-0 items-center justify-between px-4 sm:h-16 sm:px-6">
+      <header className="mx-auto flex min-h-14 w-full max-w-[1040px] shrink-0 items-center justify-between px-4 py-1.5 sm:min-h-16 sm:px-6 sm:py-2">
         <BrandLogo size={isCompact ? 24 : 26} />
         <div className="flex items-center gap-2">
           {showOpenFullView && (
