@@ -155,10 +155,16 @@ function createHarnessAdapter(options?: {
 
   const toastsRecorded: Array<{ kind: string; text: string }> = [];
 
-  const getHealth = vi.fn(async (baseUrl?: string) => {
-    void baseUrl;
-    return makeHealth(30);
-  });
+  const getHealth = vi.fn(
+    async (
+      baseUrl?: string,
+      healthOptions?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+    ) => {
+      void baseUrl;
+      void healthOptions;
+      return makeHealth(30);
+    },
+  );
   const getAccount = vi.fn(async (cAddress: string, signal?: AbortSignal) => {
     void signal;
     return makeAccount(cAddress, true);
@@ -1003,7 +1009,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     });
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000");
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000", {
+      priority: "low",
+    });
     expect(harness.toastsRecorded).toEqual([
       {
         kind: "success",
@@ -1049,7 +1057,9 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     });
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz");
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      priority: "low",
+    });
   });
 
   it("sends exactly 1 /api/v1/health call on handleSaveEndpoints with delayed storage.onChanged", async () => {
@@ -1119,6 +1129,83 @@ describe("wallet UI fetch parallelization and deduplication", () => {
     });
 
     expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
-    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz");
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      priority: "low",
+    });
+  });
+
+  it("passes priority: 'low' on background startup and endpoint-change health checks but not on interactive refresh or endpoint save", async () => {
+    const harness = createHarnessAdapter({
+      surface: "popup",
+      withEndpoints: true,
+      initialApiUrl: "https://api.turqwallet.xyz",
+      emitSubscribeOnSave: "after",
+    });
+    let latestWallet: WalletActionsContextValue | null = null;
+    function Capture() {
+      latestWallet = useWalletActions();
+      return null;
+    }
+
+    await act(async () => {
+      env!.root.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: harness.adapter },
+          React.createElement(
+            WalletProvider,
+            null,
+            React.createElement(Capture),
+            React.createElement(SettingsView),
+          ),
+        ),
+      );
+    });
+
+    // Startup background health check uses low priority
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith(undefined, { priority: "low" });
+
+    // Interactive refreshWalletState keeps default priority (no options arg)
+    harness.mocks.getHealth.mockClear();
+    await act(async () => {
+      await latestWallet!.refreshWalletState();
+    });
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith();
+
+    // Interactive endpoint save keeps default priority (no options arg)
+    harness.mocks.getHealth.mockClear();
+    const localPresetBtn = env!.container.findAll(
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("127.0.0.1:4000"),
+    )[0];
+    expect(localPresetBtn).toBeDefined();
+    await act(async () => {
+      localPresetBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+    });
+    const endpointForm = env!.container.findAll(
+      (el) =>
+        el.tagName === "FORM" && el.findAll((child) => child.id === "settings-api-url").length > 0,
+    )[0];
+    expect(endpointForm).toBeDefined();
+    await act(async () => {
+      endpointForm!.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("http://127.0.0.1:4000");
+
+    // Background cross-tab endpoint update uses low priority
+    harness.mocks.getHealth.mockClear();
+    await act(async () => {
+      harness.emitCrossTabEndpoints({
+        apiUrl: "https://staging.turqwallet.xyz",
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        webAppUrl: "https://app.turqwallet.xyz",
+      });
+    });
+    expect(harness.mocks.getHealth).toHaveBeenCalledTimes(1);
+    expect(harness.mocks.getHealth).toHaveBeenCalledWith("https://staging.turqwallet.xyz", {
+      priority: "low",
+    });
   });
 });

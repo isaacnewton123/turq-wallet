@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const baseCss = readFileSync(resolve(currentDir, "../../styles/base.css"), "utf8");
 const a11yCss = readFileSync(resolve(currentDir, "../../styles/a11y.css"), "utf8");
 const settingsViewTsx = readFileSync(

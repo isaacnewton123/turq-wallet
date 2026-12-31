@@ -3,7 +3,6 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startTurqServer } from "../../../scripts/turq-server-harness.mjs";
 import {
@@ -11,9 +10,7 @@ import {
   startMockStellarTestnet,
 } from "../../web/scripts/mock-stellar-testnet.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const EXT_ROOT = path.resolve(__dirname, "..");
+const EXT_ROOT = path.resolve(import.meta.dirname, "..");
 const OUTPUT_DIR = path.join(EXT_ROOT, ".output");
 const CHROME_EXT_DIR = path.join(OUTPUT_DIR, "chrome-mv3");
 const VAULT_PASSWORD = process.env.TURQ_TEST_VAULT_PASSWORD ?? "QuantumVault#2026";
@@ -229,7 +226,7 @@ async function main() {
     await popup.getByRole("button", { name: "Continue" }).click();
 
     await popup.getByTestId("mnemonic-grid").waitFor({ state: "visible", timeout: 20_000 });
-    const wordCount = await popup.getByTestId("mnemonic-grid").locator("> div").count();
+    const wordCount = await popup.getByTestId("mnemonic-grid").locator("> li").count();
     assert.equal(wordCount, 24, `Expected 24 mnemonic words, got ${wordCount}`);
 
     await popup.locator("#confirm-mnemonic-backup").check();

@@ -9,6 +9,15 @@ icon: "wrench"
 
 **Turq MCP** exposes 8 structured tools over **Streamable HTTP** (`https://api.turqwallet.xyz/mcp`) and **Stdio** (`turq-server --mcp-stdio`). All monetary values use integer **stroops** (`1 XLM = 10,000,000` stroops) serialized as base-10 integer strings to eliminate floating-point loss.
 
+## Streamable HTTP `/mcp` transport limits
+
+Hosted and self-hosted Streamable HTTP `/mcp` endpoints enforce transport guards before tool execution:
+
+- **Hourly request limits:** `600/h` per IP (`TURQ_MCP_IP_HOURLY_LIMIT`) and `3000/h` global (`TURQ_MCP_GLOBAL_HOURLY_LIMIT`). Exceeding either returns HTTP `429 RATE_LIMITED` with a `Retry-After` header.
+- **Request body cap:** `256 KiB` maximum `POST /mcp` payload size (`MCP_MAX_REQUEST_BODY_BYTES`); oversized payloads return HTTP `413 Payload Too Large`.
+- **Concurrent session caps & idle timeout:** `32` concurrent sessions per scoped token (`TURQ_MCP_MAX_SESSIONS_PER_TOKEN`, HTTP `429 RATE_LIMITED` with `Retry-After`) and `128` globally (`TURQ_MCP_MAX_SESSIONS_GLOBAL`, HTTP `503 MCP_SESSION_CAPACITY_EXCEEDED` with `Retry-After`). Idle sessions expire after `60s` (`TURQ_MCP_SESSION_KEEP_ALIVE_SECS`, clamped to `>= 1s`), and uninitialized sessions time out after `init_timeout = keep_alive.min(30s)`.
+- **`mcp-session-id` ownership, revocation teardown & `DELETE /mcp`:** Each `mcp-session-id` is isolated to its creating `turq_tok_...` token (cross-token reuse returns HTTP `401 UNAUTHORIZED`). If a token is revoked or expires, presenting its owned `mcp-session-id` automatically closes the session and returns HTTP `401` (`TOKEN_REVOKED` or `TOKEN_EXPIRED`). Send `DELETE /mcp` with `mcp-session-id` when disconnecting to immediately release your session slot.
+
 ## Tool catalog
 
 | Tool | Mode | Required scope | Summary |
@@ -224,8 +233,11 @@ Returns recent queued proposals, owner approvals, rejections, and settled Testne
 
 | Error code | Meaning |
 | :--- | :--- |
-| `UNAUTHORIZED` | Missing or unrecognized `Authorization: Bearer turq_tok_...` token |
-| `TOKEN_REVOKED` / `TOKEN_EXPIRED` | Scoped agent token was revoked or exceeded its expiration timestamp |
+| `UNAUTHORIZED` | HTTP `401`: Missing or unrecognized `Authorization: Bearer turq_tok_...` token, or cross-token reuse of another token's `mcp-session-id` |
+| `TOKEN_REVOKED` / `TOKEN_EXPIRED` | HTTP `401`: Scoped agent token was revoked or exceeded its expiration timestamp (automatically closes any owned `/mcp` session) |
+| `RATE_LIMITED` | HTTP `429`: Per-IP (`600/h`) or global (`3000/h`) `/mcp` request limit or per-token concurrent session cap (`32`) exceeded; respect `Retry-After` and close idle sessions with `DELETE /mcp` |
+| `MCP_SESSION_CAPACITY_EXCEEDED` | HTTP `503`: Global concurrent `/mcp` session cap (`128`) reached; wait for `Retry-After` seconds before opening a new session |
+| HTTP `413 Payload Too Large` | `POST /mcp` request body exceeded the `256 KiB` transport limit; shrink payload size before retrying |
 | `WALLET_FROZEN` | Emergency pause is active; all proposals are blocked |
 | `INSUFFICIENT_SCOPE` | Token lacks the permission scope required by the invoked tool |
 | `POLICY_LIMIT_EXCEEDED` | Amount exceeds `per_tx_limit_stroops` or remaining `daily_limit_stroops` |

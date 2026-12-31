@@ -265,55 +265,57 @@ export function AuditView() {
       </div>
 
       <section className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void runAudit(gAddressInput);
-          }}
-          noValidate
-          className="space-y-3"
-        >
-          <FormField
-            id="audit-g-input"
-            label="Classic Stellar address"
-            error={errors.gAddress}
+        <search aria-label="Check classic Stellar account">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runAudit(gAddressInput);
+            }}
+            noValidate
             className="space-y-3"
           >
-            {(fieldProps) => (
-              <div className="flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:flex-wrap">
-                <input
-                  {...fieldProps}
-                  {...NON_PROSE_INPUT_PROPS}
-                  ref={gAddressRef}
-                  name="gAddress"
-                  type="text"
-                  value={gAddressInput}
-                  onChange={(e) => {
-                    setGAddressInput(e.target.value);
-                    clearError("gAddress");
-                  }}
-                  placeholder="Paste your classic Stellar address"
-                  enterKeyHint="search"
-                  required
-                  className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:flex-1 @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
-                    errors.gAddress ? "border-danger" : "border-input-border"
-                  }`}
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className={fluidButtonClassName(
-                    "lg-to-xl-wallet",
-                    "gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:px-6 @sm/wallet:text-sm",
-                  )}
-                >
-                  <Search className="h-4 w-4" aria-hidden="true" />
-                  {loading ? "Checking…" : "Check account"}
-                </button>
-              </div>
-            )}
-          </FormField>
-        </form>
+            <FormField
+              id="audit-g-input"
+              label="Classic Stellar address"
+              error={errors.gAddress}
+              className="space-y-3"
+            >
+              {(fieldProps) => (
+                <div className="flex flex-col gap-2.5 @sm/wallet:flex-row @sm/wallet:flex-wrap">
+                  <input
+                    {...fieldProps}
+                    {...NON_PROSE_INPUT_PROPS}
+                    ref={gAddressRef}
+                    name="gAddress"
+                    type="text"
+                    value={gAddressInput}
+                    onChange={(e) => {
+                      setGAddressInput(e.target.value);
+                      clearError("gAddress");
+                    }}
+                    placeholder="Paste your classic Stellar address"
+                    enterKeyHint="search"
+                    required
+                    className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:flex-1 @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
+                      errors.gAddress ? "border-danger" : "border-input-border"
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className={fluidButtonClassName(
+                      "lg-to-xl-wallet",
+                      "gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:px-6 @sm/wallet:text-sm",
+                    )}
+                  >
+                    <Search className="h-4 w-4" aria-hidden="true" />
+                    {loading ? "Checking…" : "Check account"}
+                  </button>
+                </div>
+              )}
+            </FormField>
+          </form>
+        </search>
 
         <TechDetails label="Sample Testnet accounts" testId="audit-sample-accounts-details">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -678,6 +680,7 @@ export function AuditView() {
                       </div>
                       <ScrollableRegion
                         as="pre"
+                        code
                         label="Migration CLI command"
                         data-testid="migration-cli-command"
                         className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
@@ -702,6 +705,7 @@ export function AuditView() {
                       </div>
                       <ScrollableRegion
                         as="pre"
+                        code
                         label="Migration transaction payload XDR"
                         data-testid="migration-unsigned-xdr"
                         className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-muted"

@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, Check, ExternalLink, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
 import { TechDetails } from "./tech-details";
@@ -14,6 +14,7 @@ export interface AgentSetupCardProps {
   promptTestId?: string;
   copyButtonTestId?: string;
   headingId?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
   title?: string;
   subtitle?: string;
   showInstructionsLink?: boolean;
@@ -30,6 +31,7 @@ export function AgentSetupCard({
   promptTestId = "agent-setup-prompt",
   copyButtonTestId,
   headingId,
+  headingRef,
   title,
   subtitle,
   showInstructionsLink = false,
@@ -50,7 +52,11 @@ export function AgentSetupCard({
             <Bot className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h2 id={headingId} className="text-base font-semibold text-ink @sm/wallet:text-lg">
+            <h2
+              ref={headingRef}
+              id={headingId}
+              className="text-base font-semibold text-ink @sm/wallet:text-lg"
+            >
               {title}
             </h2>
             {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
