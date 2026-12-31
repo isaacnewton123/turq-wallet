@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { CopyButton } from "@turq/wallet-ui/primitives";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -93,34 +94,76 @@ describe("TurqPulse accessibility semantics", () => {
   it("appends sr-only copy context after the visible connected address and preserves the polite live region", () => {
     const testIdIdx = appSource.indexOf('data-testid="pulse-connected-address"');
     expect(testIdIdx).toBeGreaterThan(-1);
-    const buttonStart = appSource.lastIndexOf("<button", testIdIdx);
-    const buttonEnd = appSource.indexOf("</button>", testIdIdx);
-    expect(buttonStart).toBeGreaterThan(-1);
-    expect(buttonEnd).toBeGreaterThan(buttonStart);
+    const copyBtnStart = appSource.lastIndexOf("<CopyButton", testIdIdx);
+    const copyBtnEnd = appSource.indexOf("<a", testIdIdx);
+    expect(copyBtnStart).toBeGreaterThan(-1);
+    expect(copyBtnEnd).toBeGreaterThan(copyBtnStart);
 
-    const buttonMarkup = appSource.slice(buttonStart, buttonEnd + "</button>".length);
-    const openingTagEnd = buttonMarkup.indexOf('className="');
-    const classAttrEnd = buttonMarkup.indexOf(">", openingTagEnd);
-    const buttonAttrs = buttonMarkup.slice(0, classAttrEnd);
-    const buttonBody = buttonMarkup.slice(classAttrEnd + 1);
-
-    // No overriding aria-label; visible truncated address precedes leading-space sr-only copy context
-    expect(buttonAttrs).not.toContain("aria-label=");
-    expect(buttonBody).toContain("<span>{truncateAddress(account.cAddress, 4, 4)}</span>");
-    expect(buttonBody).toContain(
-      '<span className="sr-only">{" Copy connected wallet address"}</span>',
+    const copyBtnSource = appSource.slice(copyBtnStart, copyBtnEnd);
+    expect(copyBtnSource).not.toContain("aria-label=");
+    expect(copyBtnSource).toContain("label={truncateAddress(account.cAddress, 4, 4)}");
+    expect(copyBtnSource).toContain('srOnlyLabel=" Copy connected wallet address"');
+    expect(copyBtnSource).toContain('copiedMessage: "Connected wallet address copied"');
+    expect(copyBtnSource).toContain(
+      'errorMessage: "Could not copy connected wallet address. Copy it manually."',
     );
-    expect(buttonBody.indexOf("truncateAddress(account.cAddress, 4, 4)")).toBeLessThan(
-      buttonBody.indexOf('className="sr-only"'),
+    expect(copyBtnSource).toContain('testId: "pulse-copy-status"');
+
+    // Render CopyButton with the same props to verify accessible markup and external live region
+    const idleHtml = renderToStaticMarkup(
+      React.createElement(CopyButton, {
+        text: "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z",
+        "data-testid": "pulse-connected-address",
+        label: "CC7F…CB2Z",
+        copiedLabel: "CC7F…CB2Z",
+        errorLabel: "Copy failed",
+        srOnlyLabel: " Copy connected wallet address",
+        iconPosition: "end",
+        liveStatus: {
+          copiedMessage: "Connected wallet address copied",
+          errorMessage: "Could not copy connected wallet address. Copy it manually.",
+          testId: "pulse-copy-status",
+        },
+      }),
     );
 
-    // Polite status live region remains intact
-    expect(appSource).toContain('role="status"');
-    expect(appSource).toContain('aria-live="polite"');
-    expect(appSource).toContain('aria-atomic="true"');
-    expect(appSource).toContain('data-testid="pulse-copy-status"');
-    expect(appSource).toContain('className="sr-only"');
-    expect(appSource).toContain("Connected wallet address copied");
+    const buttonMatch = idleHtml.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/);
+    expect(buttonMatch).not.toBeNull();
+    const buttonAttrs = buttonMatch?.[1] ?? "";
+    const buttonInner = buttonMatch?.[2] ?? "";
+    expect(buttonAttrs).not.toMatch(/\baria-label=/);
+    expect(buttonInner).not.toContain("aria-live=");
+
+    const visibleLabel = extractText(buttonInner, { includeSrOnly: false });
+    const accessibleName = extractText(buttonInner, { includeSrOnly: true });
+    expect(visibleLabel).toBe("CC7F…CB2Z");
+    expect(accessibleName).toBe("CC7F…CB2Z Copy connected wallet address");
+    expect(accessibleName.startsWith(visibleLabel)).toBe(true);
+
+    // Sibling polite live region is outside <button> and updates for copied and error states
+    const afterButton = idleHtml.slice((buttonMatch?.index ?? 0) + (buttonMatch?.[0].length ?? 0));
+    expect(afterButton).toContain('role="status"');
+    expect(afterButton).toContain('aria-live="polite"');
+    expect(afterButton).toContain('aria-atomic="true"');
+    expect(afterButton).toContain('data-testid="pulse-copy-status"');
+    expect(afterButton).toContain('class="sr-only"');
+
+    const errorHtml = renderToStaticMarkup(
+      React.createElement(CopyButton, {
+        status: "error",
+        "data-testid": "pulse-connected-address",
+        label: "CC7F…CB2Z",
+        errorLabel: "Copy failed",
+        srOnlyLabel: " Copy connected wallet address",
+        liveStatus: {
+          copiedMessage: "Connected wallet address copied",
+          errorMessage: "Could not copy connected wallet address. Copy it manually.",
+          testId: "pulse-copy-status",
+        },
+      }),
+    );
+    expect(errorHtml).toContain("Copy failed");
+    expect(errorHtml).toContain("Could not copy connected wallet address. Copy it manually.");
   });
 
   it("renders Confirmed transactions as a semantic list with distinct, WCAG 2.5.3-compliant StellarExpert links", () => {

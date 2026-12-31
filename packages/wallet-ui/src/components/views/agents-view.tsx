@@ -3,8 +3,6 @@
 import {
   AlertTriangle,
   Bot,
-  Check,
-  Copy,
   ExternalLink,
   KeyRound,
   Link2,
@@ -21,7 +19,9 @@ import {
   getToggleGroupProps,
   useRovingTablist,
 } from "../../lib/a11y-controls";
+import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import { CopyButton } from "../copy-button";
 import {
   FieldsetGroup,
   FormField,
@@ -111,8 +111,30 @@ export function AgentsView() {
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
   const [createBusy, setCreateBusy] = useState(false);
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("http");
+  const copyState = useCopyToClipboard<"one_line_prompt" | "raw_token" | "snippet">({
+    onSuccess: (tag) => {
+      announceNotice(
+        "success",
+        tag === "raw_token"
+          ? "Connection key copied."
+          : tag === "one_line_prompt"
+            ? "One-line AI setup prompt copied."
+            : "Configuration snippet copied.",
+        { durationMs: 2400 },
+      );
+    },
+    onError: (_error, tag) => {
+      announceNotice(
+        "error",
+        tag === "raw_token"
+          ? "Could not copy connection key. Select and copy it manually."
+          : tag === "one_line_prompt"
+            ? "Could not copy setup prompt. Select and copy it manually."
+            : "Could not copy configuration snippet. Select and copy it manually.",
+      );
+    },
+  });
 
   const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "pairingInput" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
@@ -187,25 +209,6 @@ export function AgentsView() {
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
-  };
-
-  const handleCopy = async (text: string, tag: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(tag);
-      setTimeout(() => setCopiedKey(null), 1800);
-      announceNotice(
-        "success",
-        tag === "raw_token"
-          ? "Connection key copied."
-          : tag === "one_line_prompt"
-            ? "One-line AI setup prompt copied."
-            : "Configuration snippet copied.",
-        { durationMs: 2400 },
-      );
-    } catch {
-      // Ignore clipboard failure
-    }
   };
 
   const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -742,19 +745,16 @@ export function AgentsView() {
                     >
                       {oneLinePrompt}
                     </code>
-                    <button
-                      type="button"
+                    <CopyButton
                       data-testid="copy-agent-setup-prompt-btn"
-                      onClick={() => void handleCopy(oneLinePrompt, "one_line_prompt")}
+                      status={copyState.getStatus("one_line_prompt")}
+                      onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
+                      label="Copy prompt"
+                      copiedLabel="Copied prompt"
+                      errorLabel="Copy failed"
+                      iconClassName="h-3.5 w-3.5"
                       className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-                    >
-                      {copiedKey === "one_line_prompt" ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {copiedKey === "one_line_prompt" ? "Copied prompt" : "Copy prompt"}
-                    </button>
+                    />
                   </div>
 
                   {extension && (
@@ -1000,18 +1000,15 @@ export function AgentsView() {
                             disconnect it anytime under Connected.
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(issuedToken.raw_token, "raw_token")}
+                        <CopyButton
+                          status={copyState.getStatus("raw_token")}
+                          onCopy={() => copyState.copy(issuedToken.raw_token, "raw_token")}
+                          label="Copy key"
+                          copiedLabel="Copied key"
+                          errorLabel="Copy failed"
+                          iconClassName="h-3.5 w-3.5"
                           className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
-                        >
-                          {copiedKey === "raw_token" ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          {copiedKey === "raw_token" ? "Copied key" : "Copy key"}
-                        </button>
+                        />
                       </div>
 
                       <code
@@ -1050,10 +1047,10 @@ export function AgentsView() {
                               </button>
                             ))}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopy(
+                          <CopyButton
+                            status={copyState.getStatus("snippet")}
+                            onCopy={() =>
+                              copyState.copy(
                                 snippetTab === "http"
                                   ? httpConfigJson
                                   : snippetTab === "stdio"
@@ -1062,15 +1059,15 @@ export function AgentsView() {
                                 "snippet",
                               )
                             }
+                            label="Copy snippet"
+                            copiedLabel="Copied snippet"
+                            errorLabel="Copy failed"
+                            iconClassName="h-3 w-3"
+                            copiedIconClassName="text-success"
+                            errorIconClassName="text-danger"
+                            errorClassName="text-danger"
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3 py-1 text-[11px] font-semibold text-ink"
-                          >
-                            {copiedKey === "snippet" ? (
-                              <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            Copy snippet
-                          </button>
+                          />
                         </div>
                         <ScrollableRegion
                           as="pre"
