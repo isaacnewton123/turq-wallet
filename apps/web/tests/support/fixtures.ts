@@ -70,7 +70,7 @@ export async function createWallet(
   await screen.getByTestId("portfolio-xlm-balance").waitFor();
 
   if (fund) {
-    await screen.getByRole("button", "Get Testnet XLM").tap();
+    await screen.getByRole("button", "Get free test XLM").tap();
     await screen
       .getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)
       .filter({ hasText: /^100\.00$/ })

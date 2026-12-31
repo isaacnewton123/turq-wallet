@@ -17,7 +17,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
   }) => {
     await createWallet(app, screen, { fund: false });
 
-    await screen.getByRole("button", "Get Testnet XLM").tap();
+    await screen.getByRole("button", "Get free test XLM").tap();
 
     const faucetToast = screen
       .getByTestId("toast-success")

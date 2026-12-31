@@ -397,26 +397,25 @@ export function DappApprovalReview({
 
       {request && (
         <>
-          {authPreimageError ? (
-            <ReviewErrorBox
-              title="Invalid Authorization Preimage"
-              testId="invalid-auth-preimage-alert"
-            >
-              {authPreimageError}
-            </ReviewErrorBox>
-          ) : txInspectionError ? (
-            <ReviewErrorBox title="Invalid Soroban Transaction" testId="invalid-soroban-tx-alert">
-              {txInspectionError}
-            </ReviewErrorBox>
-          ) : !hideWarningBanner ? (
-            inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
+          <ReviewErrorBox
+            title={
+              authPreimageError ? "Invalid Authorization Preimage" : "Invalid Soroban Transaction"
+            }
+            testId={authPreimageError ? "invalid-auth-preimage-alert" : "invalid-soroban-tx-alert"}
+          >
+            {authPreimageError ?? txInspectionError ?? null}
+          </ReviewErrorBox>
+
+          {!authPreimageError &&
+            !txInspectionError &&
+            !hideWarningBanner &&
+            (inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
               <SorobanAuthRiskBanners inspected={inspectedAuth} />
             ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
               <SorobanAuthRiskBanners inspected={inspectedTx} />
             ) : (
               <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
-            )
-          ) : null}
+            ))}
 
           {isSorobanInspectionMethod && (
             <StatusMessage
@@ -524,6 +523,7 @@ export function DappApprovalReview({
                   <p className="text-ink">Preimage XDR (base64):</p>
                   <ScrollableRegion
                     as="pre"
+                    code
                     label="Preimage XDR"
                     data-testid="soroban-auth-raw-xdr"
                     className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
@@ -554,6 +554,7 @@ export function DappApprovalReview({
               {request.unsignedXdr && (
                 <ScrollableRegion
                   as="pre"
+                  code
                   label="Unsigned transaction XDR"
                   className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                 >

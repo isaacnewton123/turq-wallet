@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StatusMessage } from "@turq/wallet-ui/primitives";
 import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+import { getWebWalletUrl } from "../constants";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -106,7 +107,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     vi.restoreAllMocks();
   });
 
-  it("imports StatusMessage from @turq/wallet-ui/primitives, announces tx steps and sr-only completion, and clears on failure or disconnect", async () => {
+  it("imports StatusMessage from @turq/wallet-ui/primitives, announces tx steps and visible completion banner with Dismiss, and clears on dismiss, failure, or disconnect", async () => {
     expect(typeof StatusMessage).toBe("function");
 
     const buildDeferred = createDeferred<string>();
@@ -181,7 +182,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     });
     expect(liveNode.textContent).toBe("Submitting to Stellar Testnet…");
 
-    // Completed: announces polite completion inside sr-only on the exact same DOM node.
+    // Completed: announces polite completion visibly with a Dismiss control on the exact same DOM node.
     await act(async () => {
       submitDeferred.resolve({ txHash: "a".repeat(64) });
       await submitDeferred.promise;
@@ -189,9 +190,18 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(
       dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-tx-step-status")[0],
     ).toBe(liveNode);
-    expect(liveNode.textContent).toBe(
+    expect(liveNode.textContent).toContain(
       "Transaction confirmed: Deposit 1.00 XLM into TurqPulse vault.",
     );
+    expect(liveNode.textContent).toContain("Dismiss");
+    expect(liveNode.className).not.toBe("sr-only");
+
+    // Clicking Dismiss returns the live region to empty sr-only on the same DOM node.
+    const completionDismissBtn = liveNode.findAll((el) => el.tagName === "BUTTON")[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(completionDismissBtn).onClick();
+    });
+    expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
 
     // Submit button is re-enabled after txStep returns to null.
@@ -200,7 +210,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     )[0]!;
     expect(submitBtn.disabled).toBe(false);
 
-    // A subsequent failed submission clears the prior completion notice and reports via pulse-action-error.
+    // A subsequent failed submission clears the prior completion notice and reports mapped error via pulse-action-error.
     mockBuildSimulatedCallXdr.mockRejectedValueOnce(new Error("Simulation rejected"));
     await act(async () => {
       getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
@@ -217,7 +227,13 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     const actionErrorNode = dom.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-action-error",
     )[0]!;
-    expect(actionErrorNode.textContent).toContain("Simulation rejected");
+    expect(actionErrorNode.textContent).toContain(
+      "Could not prepare this transaction on Stellar Testnet. Check your balance and try again.",
+    );
+    const actionErrorDetails = actionErrorNode.findAll((el) => el.tagName === "DETAILS")[0];
+    expect(actionErrorDetails).toBeTruthy();
+    expect(actionErrorDetails?.getAttribute("open")).toBeNull();
+    expect(actionErrorDetails?.textContent).toContain("Simulation rejected");
 
     // Disconnecting also clears any completion notice back to empty sr-only.
     mockBuildSimulatedCallXdr.mockResolvedValueOnce("UNSIGNED_XDR_2");
@@ -228,9 +244,10 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
         preventDefault: () => {},
       });
     });
-    expect(liveNode.textContent).toBe(
+    expect(liveNode.textContent).toContain(
       "Transaction confirmed: Deposit 1.00 XLM into TurqPulse vault.",
     );
+    expect(liveNode.className).not.toBe("sr-only");
 
     const disconnectBtn = dom.container.findAll(
       (el) => el.getAttribute("aria-label") === "Disconnect wallet",
@@ -245,7 +262,7 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(liveNode.className).toBe("sr-only");
   });
 
-  it("keeps pulse-health-error persistently mounted as an assertive alert live region", async () => {
+  it("keeps pulse-health-error persistently mounted as an assertive alert live region with mapped plain message and collapsed technical details", async () => {
     const healthDeferred = createDeferred<{ pulseContractId: string; relayerAddress: string }>();
     mockFetchPulseHealth.mockImplementationOnce(() => healthDeferred.promise);
 
@@ -276,7 +293,14 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(
       dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-health-error")[0],
     ).toBe(healthNode);
-    expect(healthNode.textContent).toBe("Relayer health endpoint offline");
+    expect(healthNode.textContent).toContain(
+      "Could not connect to the TurqPulse service right now. Please try again in a moment.",
+    );
+    expect(healthNode.textContent).toContain("Try again");
+    const healthDetails = healthNode.findAll((el) => el.tagName === "DETAILS")[0];
+    expect(healthDetails).toBeTruthy();
+    expect(healthDetails?.getAttribute("open")).toBeNull();
+    expect(healthDetails?.textContent).toContain("Relayer health endpoint offline");
     expect(healthNode.className).not.toBe("sr-only");
   });
 
@@ -351,8 +375,25 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     await act(async () => {
       getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
     });
+    expect(actionErrorNode.textContent).toContain(
+      "Loading your balances timed out. Try refreshing again.",
+    );
     expect(actionErrorNode.textContent).toContain("RPC balance timeout");
     expect(actionErrorNode.className).not.toBe("sr-only");
+
+    // Inline balance error panel also renders with a Try again button and hides silent zero balances.
+    const balanceErrorNode = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-balance-error",
+    )[0];
+    expect(balanceErrorNode).toBeTruthy();
+    expect(balanceErrorNode?.textContent).toContain(
+      "Loading your balances timed out. Try refreshing again.",
+    );
+    expect(balanceErrorNode?.textContent).toContain("Try again");
+    const vaultXlmNode = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm",
+    )[0]!;
+    expect(vaultXlmNode.textContent).toBe("—");
 
     const secondRefreshDeferred = createDeferred<{
       walletXlmStroops: bigint;
@@ -380,7 +421,85 @@ describe("TurqPulse persistent StatusMessage live regions", () => {
     expect(
       dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error")[0],
     ).toBe(actionErrorNode);
+    expect(actionErrorNode.textContent).toContain(
+      "Loading your balances timed out. Try refreshing again.",
+    );
     expect(actionErrorNode.textContent).toContain("RPC balance timeout");
     expect(actionErrorNode.className).not.toBe("sr-only");
+  });
+
+  it("shows separated In vault and In wallet rows, zero-balance Testnet funding link, and collapsed footer technical details", async () => {
+    mockFetchPulseHealth.mockResolvedValueOnce({
+      pulseContractId: PULSE_CONTRACT,
+      relayerAddress: RELAYER_G,
+      latestLedger: 6500123,
+    } as { pulseContractId: string; relayerAddress: string });
+    mockFetchAllBalances.mockResolvedValueOnce({
+      walletXlmStroops: 0n,
+      walletUsdcStroops: 0n,
+      vaultXlmStroops: 25_000_000n,
+      vaultUsdcStroops: 0n,
+    });
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    // Disconnected state disables amount input and prompts to connect.
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
+    expect(amountInput.disabled).toBe(true);
+    const disconnectedPrompt = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-disconnected-prompt",
+    )[0];
+    expect(disconnectedPrompt?.textContent).toContain("Connect Turq Wallet");
+
+    // Technical metadata is collapsed inside footer <details> and absent from primary UI.
+    const techDetails = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-technical-details",
+    )[0]!;
+    expect(techDetails.tagName).toBe("DETAILS");
+    expect(techDetails.getAttribute("open")).toBeNull();
+    expect(techDetails.textContent).toContain("ML-DSA-65");
+    expect(techDetails.textContent).toContain("Protocol 30");
+    expect(techDetails.textContent).toContain("#6500123");
+
+    const mainEl = dom.container.findAll((el) => el.tagName === "MAIN")[0]!;
+    expect(mainEl.textContent).not.toContain("Smart Account");
+    expect(mainEl.textContent).not.toContain("ML-DSA-65");
+    expect(mainEl.textContent).not.toContain("Protocol 30");
+
+    // Connect wallet with 0 XLM wallet balance and 2.50 XLM vault balance.
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    expect(amountInput.disabled).toBe(false);
+    const xlmCard = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-asset-xlm",
+    )[0]!;
+    expect(xlmCard.textContent).toContain("In vault");
+    expect(xlmCard.textContent).toContain("In wallet");
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-vault-balance-xlm")[0]
+        ?.textContent,
+    ).toBe("2.50 XLM");
+    expect(
+      dom.container.findAll(
+        (el) => el.getAttribute("data-testid") === "pulse-wallet-balance-xlm",
+      )[0]?.textContent,
+    ).toBe("0.00 XLM");
+
+    // Zero-balance helper links directly to Turq Web Wallet.
+    const zeroHelper = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-zero-balance-helper",
+    )[0];
+    expect(zeroHelper).toBeTruthy();
+    const fundingLink = zeroHelper?.findAll((el) => el.tagName === "A")[0];
+    expect(fundingLink?.getAttribute("href")).toBe(getWebWalletUrl());
   });
 });

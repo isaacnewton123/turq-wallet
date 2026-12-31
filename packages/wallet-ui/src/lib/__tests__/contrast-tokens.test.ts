@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   contrastRatio,
@@ -10,7 +9,7 @@ import {
   requireToken,
 } from "../../test-utils/css-contrast";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const sharedBaseCssPath = resolve(currentDir, "../../styles/base.css");
 
 describe("shared wallet-ui CSS theme token WCAG 2.2 AA contrast", () => {

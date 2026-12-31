@@ -166,51 +166,53 @@ function ShellStatusBanners() {
   const { openFreezeModal } = useWalletActions();
   const isFrozen = accountInfo?.is_frozen ?? false;
 
-  if (!isFrozen && pendingCount <= 0) return null;
-
   return (
     <>
-      {isFrozen && (
-        <StatusBanner
-          tone="alert"
-          className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:gap-3 @md/wallet:px-5 @md/wallet:py-3.5"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2 @md/wallet:gap-2.5">
-            <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 font-semibold wrap-anywhere">
-              Wallet paused. Outgoing transfers and AI assistants are disabled.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={openFreezeModal}
-            className="shrink-0 self-start rounded-full bg-danger px-3.5 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 @md/wallet:self-auto @md/wallet:px-4"
-          >
-            Unpause wallet
-          </button>
-        </StatusBanner>
-      )}
+      <StatusBanner
+        tone="alert"
+        className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-danger/30 bg-danger-container px-4 py-3 text-xs text-on-danger-container @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:gap-3 @md/wallet:px-5 @md/wallet:py-3.5"
+      >
+        {isFrozen ? (
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-2 @md/wallet:gap-2.5">
+              <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 font-semibold wrap-anywhere">
+                Wallet paused. Outgoing transfers and AI assistants are disabled.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={openFreezeModal}
+              className="shrink-0 self-start rounded-full bg-danger px-3.5 py-1.5 font-semibold text-on-danger transition-opacity duration-150 hover:opacity-90 @md/wallet:self-auto @md/wallet:px-4"
+            >
+              Unpause wallet
+            </button>
+          </>
+        ) : null}
+      </StatusBanner>
 
-      {pendingCount > 0 && (
-        <StatusBanner
-          tone="status"
-          className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:gap-3 @md/wallet:px-5 @md/wallet:py-3.5"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-caution @md/wallet:gap-2.5">
-            <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 font-semibold wrap-anywhere">
-              {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
-              confirmation
-            </span>
-          </div>
-          <Link
-            href="/agents"
-            className="shrink-0 self-start rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @md/wallet:self-auto @md/wallet:px-4"
-          >
-            Review
-          </Link>
-        </StatusBanner>
-      )}
+      <StatusBanner
+        tone="status"
+        className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-caution/30 bg-card px-4 py-3 text-xs @md/wallet:flex-row @md/wallet:items-center @md/wallet:justify-between @md/wallet:gap-3 @md/wallet:px-5 @md/wallet:py-3.5"
+      >
+        {pendingCount > 0 ? (
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-caution @md/wallet:gap-2.5">
+              <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 font-semibold wrap-anywhere">
+                {pendingCount} AI assistant request{pendingCount === 1 ? "" : "s"} waiting for your
+                confirmation
+              </span>
+            </div>
+            <Link
+              href="/agents"
+              className="shrink-0 self-start rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @md/wallet:self-auto @md/wallet:px-4"
+            >
+              Review
+            </Link>
+          </>
+        ) : null}
+      </StatusBanner>
     </>
   );
 }

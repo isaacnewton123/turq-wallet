@@ -83,6 +83,55 @@ describe("TurqPulse disconnected mount lazy SDK guardrail", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/v1/health");
+    expect(fetchMock.mock.calls[0]?.[1]?.priority).toBe("low");
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(pulseChainLoaded).not.toHaveBeenCalled();
+  });
+
+  it("aborts the startup health fetch cleanly on unmount without surfacing an error", async () => {
+    dom = setupFakeDom({
+      windowOverrides: {
+        location: { origin: "https://pulse.turqwallet.xyz", hostname: "pulse.turqwallet.xyz" },
+        matchMedia: () => ({
+          matches: false,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        CSS: { supports: () => false },
+      },
+    });
+    const { container } = dom;
+
+    let capturedSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      capturedSignal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    await act(async () => {
+      root = createRoot(container as unknown as HTMLElement);
+      root.render(React.createElement(App));
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.priority).toBe("low");
+    expect(capturedSignal).toBeInstanceOf(AbortSignal);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      root?.unmount();
+      root = null;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
     expect(pulseChainLoaded).not.toHaveBeenCalled();
   });
 });

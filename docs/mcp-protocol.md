@@ -17,10 +17,10 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
 
 ## 2. Transports & Authentication
 
-| Transport           | Endpoint / Invocation                                                          | Authentication                               | Primary Use Case                                                               |
-| :------------------ | :----------------------------------------------------------------------------- | :------------------------------------------- | :----------------------------------------------------------------------------- |
-| **Streamable HTTP** | `POST/GET https://api.turqwallet.xyz/mcp` (local: `http://127.0.0.1:4000/mcp`) | `Authorization: Bearer turq_tok_<secret>`    | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
-| **Stdio**           | `turq-server --mcp-stdio`                                                      | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout.      |
+| Transport           | Endpoint / Invocation                                                                 | Authentication                               | Primary Use Case                                                               |
+| :------------------ | :------------------------------------------------------------------------------------ | :------------------------------------------- | :----------------------------------------------------------------------------- |
+| **Streamable HTTP** | `POST/GET/DELETE https://api.turqwallet.xyz/mcp` (local: `http://127.0.0.1:4000/mcp`) | `Authorization: Bearer turq_tok_<secret>`    | Desktop clients, web agents, `turq-agent-demo`, and live SSE approval updates. |
+| **Stdio**           | `turq-server --mcp-stdio`                                                             | `TURQ_AGENT_TOKEN=turq_tok_<secret>` env var | Local MCP clients that manage child processes directly over stdin/stdout.      |
 
 ### Scoped Agent Token Format & Storage
 
@@ -35,8 +35,19 @@ Turq MCP is implemented in Rust inside `crates/turq-server` using the official *
   - `propose:transfer`
   - `propose:contract_call`
 - **Instant Kill Switches:**
-  - **Revoke Token:** Sets `revoked_at` on `scoped_tokens`; subsequent MCP calls immediately fail with `TOKEN_REVOKED`.
+  - **Revoke Token:** Sets `revoked_at` on `scoped_tokens`; subsequent MCP calls immediately fail with `TOKEN_REVOKED` (and on Streamable HTTP `/mcp`, automatically close any owned `mcp-session-id`).
   - **Emergency Pause:** Sets `is_frozen = 1` on `wallets` (and can be paired with on-chain `TurqAccount.set_frozen(true)`). Immediately blocks all MCP proposals (`WALLET_FROZEN`) and transitions any active `PENDING_APPROVAL` items for that wallet to `CANCELLED_BY_FREEZE`.
+
+### Streamable HTTP `/mcp` Transport Hardening
+
+All Streamable HTTP requests to `/mcp` pass through `mcp_http_guard_middleware`, `RequestBodyLimitLayer`, `DefaultBodyLimit`, and `BoundedSessionManager` before reaching `rmcp`'s `StreamableHttpService`:
+
+- **Rate Limiting (`RateLimiter::check_mcp`):** Enforces per-IP (`TURQ_MCP_IP_HOURLY_LIMIT`, default `600/h`) and global (`TURQ_MCP_GLOBAL_HOURLY_LIMIT`, default `3000/h`) sliding-window hourly limits. Exceeding either ceiling returns HTTP `429 Too Many Requests` with error code `RATE_LIMITED` and a `Retry-After` header (seconds).
+- **Request Body Cap (`MCP_MAX_REQUEST_BODY_BYTES`):** Enforces a `256 KiB` (`262,144` bytes) maximum HTTP `POST` body size via `RequestBodyLimitLayer`, `DefaultBodyLimit`, and `StreamableHttpServerConfig::with_max_request_body_bytes`. Payloads exceeding `256 KiB` are rejected with HTTP `413 Payload Too Large`.
+- **Concurrent Session Caps (`BoundedSessionManager` / `McpSessionTracker`):** Caps concurrent sessions at `32` per scoped agent token (`TURQ_MCP_MAX_SESSIONS_PER_TOKEN=32`) and `128` globally across all tokens (`TURQ_MCP_MAX_SESSIONS_GLOBAL=128`). Exceeding the per-token cap returns HTTP `429 Too Many Requests` (`RATE_LIMITED`) with `Retry-After`; exceeding the global cap returns HTTP `503 Service Unavailable` (`MCP_SESSION_CAPACITY_EXCEEDED`) with `Retry-After`.
+- **Idle Keep-Alive & Initialization Timeout:** Idle sessions expire after `keep_alive` (`TURQ_MCP_SESSION_KEEP_ALIVE_SECS`, default `60s`, clamped to at least `1s`), and uninitialized sessions time out after `init_timeout = keep_alive.min(30s)`.
+- **HTTP-Layer Auth, `mcp-session-id` Ownership & Teardown:** Missing, malformed, or unrecognized `Authorization: Bearer turq_tok_...` headers are rejected with HTTP `401 Unauthorized` (`UNAUTHORIZED`) before session creation. Each created `mcp-session-id` is bound to its owning `token_id`; presenting another token's `mcp-session-id` fails with HTTP `401` (`UNAUTHORIZED`). Presenting an owned `mcp-session-id` with a revoked or expired token automatically closes the session and returns HTTP `401` (`TOKEN_REVOKED` or `TOKEN_EXPIRED`).
+- **Explicit Session Cleanup (`DELETE /mcp`):** Clients should send `DELETE /mcp` with their `Authorization` and `mcp-session-id` headers when shutting down to immediately close the session and release its global and per-token slots.
 
 ---
 
@@ -216,20 +227,22 @@ stateDiagram-v2
 
 ### Standard MCP Error Codes
 
-| Code                        | Meaning & Agent Recovery Action                                                                                                                                                                                              |
-| :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UNAUTHORIZED`              | Missing/malformed `turq_tok_...` bearer token. Prompt user to verify MCP configuration.                                                                                                                                      |
-| `TOKEN_REVOKED`             | User revoked this agent token. Stop immediately and inform the user.                                                                                                                                                         |
-| `TOKEN_EXPIRED`             | Token TTL elapsed. Request a fresh token from Turq Wallet.                                                                                                                                                                   |
-| `INSUFFICIENT_SCOPE`        | Token lacks the required scope (e.g., `propose:contract_call`).                                                                                                                                                              |
-| `WALLET_FROZEN`             | Emergency Pause is active. All proposals are blocked until the owner unpauses.                                                                                                                                               |
-| `POLICY_LIMIT_EXCEEDED`     | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs.                                                                                                                          |
-| `RECIPIENT_NOT_ALLOWLISTED` | Transfer recipient or extracted top-level/nested SEP-41 recipient/spender (`transfer`, `transfer_muxed`, `approve`, `transfer_from`, normalized to canonical `G...`/`C...`) is missing from configured `allowed_recipients`. |
-| `CONTRACT_NOT_ALLOWLISTED`  | Target `asset_sac`, `contract_id`, or nested contract is missing from `allowed_contracts`, mismatches the requested `asset_sac`, or targets the bound `wallet_c_address` (self-call).                                        |
-| `SIMULATION_FAILED`         | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic).                                                                                                                                                |
-| `ADMIN_PROOF_REPLAYED`      | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window.                                                                                                                                   |
-| `INVALID_INPUT`             | Malformed address, argument type, or request parameter.                                                                                                                                                                      |
-| `NOT_FOUND`                 | Unknown `approval_id` or unowned resource.                                                                                                                                                                                   |
+| Code                            | Meaning & Agent Recovery Action                                                                                                                                                                                              |
+| :------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNAUTHORIZED`                  | HTTP `401`: Missing/malformed `turq_tok_...` bearer token, or cross-token reuse of another token's `mcp-session-id`. Prompt user to verify MCP configuration and never share session IDs across tokens.                      |
+| `TOKEN_REVOKED`                 | HTTP `401`: User revoked this agent token (automatically closes any owned `/mcp` session). Stop immediately and inform the user.                                                                                             |
+| `TOKEN_EXPIRED`                 | HTTP `401`: Token TTL elapsed (automatically closes any owned `/mcp` session). Request a fresh token from Turq Wallet.                                                                                                       |
+| `RATE_LIMITED`                  | HTTP `429`: Per-IP (`600/h`) or global (`3000/h`) `/mcp` hourly request limit or per-token concurrent session cap (`32`) exceeded. Wait for the `Retry-After` header duration and close idle sessions via `DELETE /mcp`.     |
+| `MCP_SESSION_CAPACITY_EXCEEDED` | HTTP `503`: Global concurrent `/mcp` session cap (`128`) reached. Wait for the `Retry-After` header duration before opening a new session.                                                                                   |
+| `INSUFFICIENT_SCOPE`            | Token lacks the required scope (e.g., `propose:contract_call`).                                                                                                                                                              |
+| `WALLET_FROZEN`                 | Emergency Pause is active. All proposals are blocked until the owner unpauses.                                                                                                                                               |
+| `POLICY_LIMIT_EXCEEDED`         | Exceeds `per_tx_limit_stroops` or rolling `daily_limit_stroops`. Do **not** split into smaller txs.                                                                                                                          |
+| `RECIPIENT_NOT_ALLOWLISTED`     | Transfer recipient or extracted top-level/nested SEP-41 recipient/spender (`transfer`, `transfer_muxed`, `approve`, `transfer_from`, normalized to canonical `G...`/`C...`) is missing from configured `allowed_recipients`. |
+| `CONTRACT_NOT_ALLOWLISTED`      | Target `asset_sac`, `contract_id`, or nested contract is missing from `allowed_contracts`, mismatches the requested `asset_sac`, or targets the bound `wallet_c_address` (self-call).                                        |
+| `SIMULATION_FAILED`             | Stellar RPC Recording Mode simulation failed (includes RPC error diagnostic).                                                                                                                                                |
+| `ADMIN_PROOF_REPLAYED`          | Duplicate `(c_address, nonce)` administrative proof detected inside the 60s replay window.                                                                                                                                   |
+| `INVALID_INPUT`                 | Malformed address, argument type, or request parameter.                                                                                                                                                                      |
+| `NOT_FOUND`                     | Unknown `approval_id` or unowned resource.                                                                                                                                                                                   |
 
 ---
 
