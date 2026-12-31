@@ -15,11 +15,11 @@ import {
   FakeEvent,
   findElement,
   findElements,
+  setCheckboxChecked,
   setInputValue,
-  setupFakeDom,
-  type FakeDomEnv,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import {
   WalletTestProvider,
@@ -66,16 +66,6 @@ function makeAdapter(cryptoWorkerOverrides?: Partial<PlatformCryptoWorker>): Pla
   });
 }
 
-function setCheckboxChecked(input: FakeElement, checked: boolean) {
-  input.checked = checked;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  if (!reactPropsKey) throw new Error("Missing React props on FakeElement");
-  const onChange = (
-    input as unknown as Record<string, { onChange?: (e: { target: { checked: boolean } }) => void }>
-  )[reactPropsKey]?.onChange;
-  onChange?.({ target: { checked } });
-}
-
 function findParentForm(el: FakeNode | null): FakeElement | null {
   let cur: FakeNode | null = el;
   while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
@@ -96,21 +86,14 @@ function findCopyStatusRegion(rootEl: FakeElement): FakeElement | null {
 }
 
 describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
-  let dom: FakeDomEnv;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    dom = setupFakeDom();
+    dom = createFakeDomMount({ createRoot, act });
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+    await dom.cleanup();
     vi.unstubAllGlobals();
   });
 
@@ -159,10 +142,8 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
   }
 
   it("normalizes whitespace, supports viewport and container responsive modes, and handles loading state", async () => {
-    root = createRoot(dom.container as unknown as Element);
-
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseGrid
           mnemonic={PADDED_24_WORDS}
           testId="custom-grid"
@@ -204,7 +185,7 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
 
     // Empty / whitespace-only mnemonic renders 0 items
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseGrid mnemonic={"   \n\t  "} testId="empty-grid" responsiveMode="viewport" />,
       );
     });
@@ -220,7 +201,7 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
 
     // Loading state replaces grid with message while keeping action slots
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseGrid
           mnemonic=""
           testId="loading-grid"
@@ -249,9 +230,8 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const announceNotice = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal
           mnemonic={VALID_24_WORDS}
           onClose={vi.fn()}
@@ -290,9 +270,8 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
     const adapter = makeAdapter();
     const wallet = createWalletTestSlices({ announceNotice });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <KeyRotationModal open={true} onClose={vi.fn()} />
@@ -335,9 +314,8 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       rekeyVault,
     });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <KeyRotationModal open={true} onClose={vi.fn()} />
@@ -392,9 +370,8 @@ describe("RecoveryPhraseGrid and unified backup copy wiring", () => {
       announceNotice,
     });
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <OnboardingStudio />

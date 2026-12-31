@@ -10,6 +10,8 @@ import {
   extractReusableWorkflowCall,
   getConditionalCiJobs,
   parseCiWorkflow,
+  parseLefthookCommand,
+  validateLefthookWorkflowLint,
   verifyContributorDocsParity,
   verifyRustArtifactsCacheKey,
 } from "./verify-ci-path-filters.mjs";
@@ -165,6 +167,97 @@ jobs:
     const workflow = parseCiWorkflow(ciContent);
     const result = discoverWasmPackOutputWorkspaces(workflow, TEST_WORKSPACES, REPO_ROOT);
     assert.deepEqual(result, ["packages/wallet-core"]);
+  });
+});
+
+describe("validateLefthookWorkflowLint", () => {
+  const SAMPLE_WORKFLOW_PATHS = [".github/workflows/ci.yml", ".github/workflows/sample.yaml"];
+  const SAMPLE_ACTION_PATHS = [
+    ".github/actions/setup-node-pnpm/action.yml",
+    ".github/actions/rust-artifacts-manifest.txt",
+  ];
+
+  it("passes for the repository lefthook.yml", () => {
+    const lefthookContent = fs.readFileSync(path.join(REPO_ROOT, "lefthook.yml"), "utf8");
+    const parsed = parseLefthookCommand(lefthookContent, "workflow-lint");
+    assert.deepEqual(parsed, {
+      globs: [".github/workflows/*.{yml,yaml}", ".github/actions/**"],
+      run: "actionlint",
+    });
+    const errors = validateLefthookWorkflowLint(
+      lefthookContent,
+      SAMPLE_WORKFLOW_PATHS,
+      SAMPLE_ACTION_PATHS,
+    );
+    assert.deepEqual(errors, []);
+  });
+
+  it("rejects missing .github/actions/** coverage", () => {
+    const lefthookYaml = `pre-commit:
+  commands:
+    workflow-lint:
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: actionlint
+`;
+    const errors = validateLefthookWorkflowLint(
+      lefthookYaml,
+      SAMPLE_WORKFLOW_PATHS,
+      SAMPLE_ACTION_PATHS,
+    );
+    assert.equal(errors.length, SAMPLE_ACTION_PATHS.length);
+    for (const actionPath of SAMPLE_ACTION_PATHS) {
+      assert.ok(
+        errors.some((err) => err.includes(actionPath)),
+        `Expected error mentioning '${actionPath}', got: ${errors.join("; ")}`,
+      );
+    }
+  });
+
+  it("rejects {staged_files} in workflow-lint run command", () => {
+    const lefthookYaml = `pre-commit:
+  commands:
+    workflow-lint:
+      glob:
+        - ".github/workflows/*.{yml,yaml}"
+        - ".github/actions/**"
+      run: actionlint {staged_files}
+`;
+    const errors = validateLefthookWorkflowLint(
+      lefthookYaml,
+      SAMPLE_WORKFLOW_PATHS,
+      SAMPLE_ACTION_PATHS,
+    );
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /\{staged_files\}/);
+  });
+
+  it("rejects missing workflow coverage or missing workflow-lint hook", () => {
+    const actionsOnlyYaml = `pre-commit:
+  commands:
+    workflow-lint:
+      glob: ".github/actions/**"
+      run: actionlint
+`;
+    const actionsOnlyErrors = validateLefthookWorkflowLint(
+      actionsOnlyYaml,
+      SAMPLE_WORKFLOW_PATHS,
+      SAMPLE_ACTION_PATHS,
+    );
+    assert.equal(actionsOnlyErrors.length, SAMPLE_WORKFLOW_PATHS.length);
+
+    const missingHookYaml = `pre-commit:
+  commands:
+    rust-fmt:
+      glob: "*.rs"
+      run: cargo fmt --all -- --check
+`;
+    const missingHookErrors = validateLefthookWorkflowLint(
+      missingHookYaml,
+      SAMPLE_WORKFLOW_PATHS,
+      SAMPLE_ACTION_PATHS,
+    );
+    assert.equal(missingHookErrors.length, 1);
+    assert.match(missingHookErrors[0], /'workflow-lint' is missing/);
   });
 });
 

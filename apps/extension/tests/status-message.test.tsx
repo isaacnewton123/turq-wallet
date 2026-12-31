@@ -617,7 +617,7 @@ describe("StatusMessage", () => {
     expect(liveNode.getAttribute("role")).toBe("status");
     expect(liveNode.getAttribute("aria-live")).toBe("polite");
     expect(liveNode.getAttribute("aria-atomic")).toBe("true");
-    expect(liveNode.textContent).toBe("Decoding transaction authorizations…");
+    expect(liveNode.textContent).toBe("Checking transaction details…");
     expect(liveNode.className).toBe(
       "rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted",
     );

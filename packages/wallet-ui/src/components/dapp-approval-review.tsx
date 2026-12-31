@@ -81,7 +81,6 @@ export interface DappApprovalReviewProps {
   terminalState?: ApprovalTerminalState | null;
   rejectedStatusTestId?: string;
   beforeReview?: React.ReactNode;
-  afterReview?: React.ReactNode;
 }
 
 export function getDappReviewCopy(
@@ -102,7 +101,7 @@ export function getDappReviewCopy(
     case "turq:sign_auth_entry":
       return {
         headerLabel: "Authorization Request",
-        title: "Approve app action",
+        title: `Approve action for ${appLabel}`,
         subtitle: `${requestingOrigin} wants your approval to run an action with your wallet`,
         warningTitle: "Verify the requested permission",
         warningBody: "Approving lets this app complete the requested action using your wallet.",
@@ -350,7 +349,6 @@ export function DappApprovalReview({
   terminalState = null,
   rejectedStatusTestId,
   beforeReview,
-  afterReview,
 }: DappApprovalReviewProps) {
   const copy = getDappReviewCopy(request, requestingOrigin);
   const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
@@ -399,7 +397,6 @@ export function DappApprovalReview({
       terminalState={terminalState}
       rejectedStatusTestId={rejectedStatusTestId}
       beforeReview={beforeReview}
-      afterReview={afterReview}
       actions={
         request && showFooter
           ? {
@@ -431,7 +428,11 @@ export function DappApprovalReview({
               title: authPreimageError
                 ? "Could not read approval request"
                 : "Could not read transaction request",
-              message: authPreimageError ?? txInspectionError ?? null,
+              message: authPreimageError
+                ? "We could not verify what this approval request does. Signing is disabled until the request can be read. Open View Details below to inspect the parser error."
+                : txInspectionError
+                  ? "We could not verify what this transaction does. Signing is disabled until the request can be read. Open View Details below to inspect the parser error."
+                  : null,
               testId: authPreimageError
                 ? "invalid-auth-preimage-alert"
                 : "invalid-soroban-tx-alert",
@@ -568,6 +569,15 @@ export function DappApprovalReview({
                   )}
                   <div className="min-w-0 space-y-1.5 border-t border-hairline pt-2 @sm/wallet:space-y-2">
                     <TechDetailsList layout="inline" className="space-y-1.5 @sm/wallet:space-y-2">
+                      {(authPreimageError || txInspectionError) && (
+                        <TechDetailsRow
+                          label="Parser error"
+                          value={authPreimageError ?? txInspectionError ?? ""}
+                          code
+                          breakAll
+                          testId="dapp-inspection-error-detail"
+                        />
+                      )}
                       <TechDetailsRow label="Method" value={request.method} code breakAll />
                       <TechDetailsRow label="Signature" value="CAP-0087, ML-DSA-65" code />
                       {inspectedAuth && (

@@ -158,6 +158,7 @@ export {
   RecoveryPhraseModal,
   type RecoveryPhraseModalProps,
 } from "./components/recovery-phrase-modal";
+export { ResetWalletModal, type ResetWalletModalProps } from "./components/reset-wallet-modal";
 export {
   ReviewCard,
   ReviewErrorBox,
@@ -191,6 +192,7 @@ export {
 } from "./components/segmented-control";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
+  InspectableAddress,
   SorobanAuthReviewRows,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
@@ -205,6 +207,7 @@ export {
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
   type ApprovalBundledActionItem,
+  type InspectableAddressProps,
   type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {

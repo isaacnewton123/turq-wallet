@@ -526,6 +526,31 @@ export function setInputValue(input: FakeElement | null, nextValue: string): voi
   onChange?.({ target: { value: nextValue } });
 }
 
+export function setCheckboxChecked(checkbox: FakeElement | null, checked: boolean): void {
+  if (!checkbox) {
+    throw new Error("setCheckboxChecked: checkbox element is null");
+  }
+  checkbox.checked = checked;
+  const reactPropsKey = Object.keys(checkbox).find((key) => key.startsWith("__reactProps$"));
+  if (!reactPropsKey) {
+    throw new Error("setCheckboxChecked: missing __reactProps$ handler on checkbox element");
+  }
+  const onChange = (
+    checkbox as unknown as Record<
+      string,
+      { onChange?: (e: { target: { checked: boolean } }) => void }
+    >
+  )[reactPropsKey]?.onChange;
+  onChange?.({ target: { checked } });
+}
+
+export function toggleCheckbox(checkbox: FakeElement | null): void {
+  if (!checkbox) {
+    throw new Error("toggleCheckbox: checkbox element is null");
+  }
+  setCheckboxChecked(checkbox, !checkbox.checked);
+}
+
 export function serializeFakeNode(node: FakeNode): string {
   if (node instanceof FakeText) {
     return node.textContent;

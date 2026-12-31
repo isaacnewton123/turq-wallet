@@ -8,12 +8,17 @@ import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
-import { ApprovalReviewShell } from "../approval-review-shell";
+import {
+  ApprovalReviewShell,
+  isZeroValueContractCall,
+  resolveAssistantRequesterLabel,
+} from "../approval-review-shell";
 import { fluidButtonClassName } from "../fluid-button";
 import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-screen";
 import { ReviewErrorBox } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import {
+  InspectableAddress,
   SorobanTxAuthReview,
   extractBundledActionsFromTxAuth,
   summarizeSorobanTxAuth,
@@ -305,6 +310,12 @@ export function ApproveDetailView() {
     const addressMismatch = item.c_address !== identity.c_address;
     const isPending = item.status === "PENDING_APPROVAL";
     const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+    const assistantLabel = resolveAssistantRequesterLabel(
+      item.token_label,
+      item.token_id,
+      matchingApproval?.token_label,
+    );
+    const hideZeroAmountHero = isZeroValueContractCall(item.kind, item.amount_stroops);
     const inspectedTxAuth =
       inspectedAuthState &&
       inspectedAuthState.xdr === item.unsigned_xdr &&
@@ -374,38 +385,51 @@ export function ApproveDetailView() {
         beforeReview={
           addressMismatch ? (
             <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
-              This request belongs to{" "}
-              <code className="break-all font-mono" translate="no">
-                {item.c_address}
-              </code>
-              , while your current unlocked wallet is{" "}
-              <code className="break-all font-mono" translate="no">
-                {identity.c_address}
-              </code>
-              .
+              <span>This request belongs to </span>
+              <InspectableAddress
+                value={item.c_address}
+                label="Requested wallet address"
+                align="start"
+                className="text-inherit"
+              />
+              <span>, while your current unlocked wallet is </span>
+              <InspectableAddress
+                value={identity.c_address}
+                label="Unlocked wallet address"
+                align="start"
+                className="text-inherit"
+              />
+              <span>.</span>
             </ReviewErrorBox>
           ) : null
         }
         errorBox={{
-          title: "Unable to decode transaction authorizations",
+          title: "Could not read transaction details",
           testId: "approval-auth-decode-error",
           message:
             inspectedTxAuth && !inspectedTxAuth.ok
-              ? `${inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.`
+              ? "We could not verify what this transaction does. Signing is disabled until the request can be read. Open Technical details below to inspect the parser error."
               : null,
         }}
         statusMessage={{
           testId: "approval-auth-loading",
           className:
             "rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted",
-          text: inspectingAuth ? "Decoding transaction authorizations…" : null,
+          text: inspectingAuth ? "Checking transaction details…" : null,
         }}
         review={{
-          hero: {
-            label: "Requested amount",
-            value: `${services.stroops.formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`,
-            valueClassName:
-              "mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl",
+          hero: hideZeroAmountHero
+            ? null
+            : {
+                label: "Requested amount",
+                value: `${services.stroops.formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`,
+                valueClassName:
+                  "mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl",
+              },
+          origin: {
+            label: "AI Assistant",
+            value: assistantLabel,
+            testId: "approval-detail-origin",
           },
           summaryHeader: (
             <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
@@ -415,6 +439,8 @@ export function ApproveDetailView() {
           actionLabel: plainSummary?.actionLabel ?? null,
           actionLabelText: "Verified action",
           actionTestId: "approval-detail-verified-action",
+          balanceImpactLabel: plainSummary?.balanceImpactLabel ?? null,
+          balanceImpactTestId: "approval-detail-balance-impact",
           verifiedRecipient: plainSummary?.recipientAddress ?? null,
           verifiedRecipientTestId: "approval-detail-verified-recipient",
           unverifiedRecipient: item.recipient ?? null,
@@ -449,6 +475,15 @@ export function ApproveDetailView() {
               )}
               <div className="min-w-0 space-y-2">
                 <TechDetailsList layout="inline">
+                  {inspectedTxAuth && !inspectedTxAuth.ok && (
+                    <TechDetailsRow
+                      label="Parser error"
+                      value={inspectedTxAuth.error}
+                      code
+                      breakAll
+                      testId="approval-auth-decode-error-detail"
+                    />
+                  )}
                   <TechDetailsRow label="Request ID" value={item.approval_id} code breakAll />
                   <TechDetailsRow
                     label="Contract / Method"

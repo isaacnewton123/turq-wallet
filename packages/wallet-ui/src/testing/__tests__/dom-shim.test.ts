@@ -5,8 +5,10 @@ import {
   FakeShadowRoot,
   findElement,
   findElements,
+  setCheckboxChecked,
   setInputValue,
   setupFakeDom,
+  toggleCheckbox,
 } from "../dom-shim";
 
 describe("shared Node DOM test shim", () => {
@@ -108,6 +110,31 @@ describe("shared Node DOM test shim", () => {
       setInputValue(input, "hello");
       expect(input.value).toBe("hello");
       expect(seen).toEqual(["hello"]);
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  it("updates checkbox state and dispatches __reactProps$ onChange in setCheckboxChecked and toggleCheckbox", () => {
+    const dom = setupFakeDom();
+    try {
+      const checkbox = dom.doc.createElement("input");
+      expect(() => setCheckboxChecked(null, true)).toThrow(/checkbox element is null/);
+      expect(() => setCheckboxChecked(checkbox, true)).toThrow(/missing __reactProps\$/);
+      expect(() => toggleCheckbox(null)).toThrow(/checkbox element is null/);
+
+      const seen: boolean[] = [];
+      (checkbox as unknown as Record<string, unknown>).__reactProps$test = {
+        onChange: (ev: { target: { checked: boolean } }) => seen.push(ev.target.checked),
+      };
+
+      setCheckboxChecked(checkbox, true);
+      expect(checkbox.checked).toBe(true);
+      toggleCheckbox(checkbox);
+      expect(checkbox.checked).toBe(false);
+      toggleCheckbox(checkbox);
+      expect(checkbox.checked).toBe(true);
+      expect(seen).toEqual([true, false, true]);
     } finally {
       dom.cleanup();
     }
