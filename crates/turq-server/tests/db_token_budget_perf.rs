@@ -3,88 +3,19 @@
 //! `UPDATE ... RETURNING *` cancellation reads in `revoke_token` and
 //! `set_wallet_frozen`.
 
+mod common;
+
 use std::time::Instant;
 
 use chrono::{TimeDelta, Utc};
-use sqlx::Row;
+use common::db_fixtures::{
+    explain_query_plan, insert_approval, seed_token, seed_wallet, ApprovalRowSeed, TokenSeed,
+    OTHER_WALLET, TEST_WALLET,
+};
 use turq_server::db::{format_rfc3339, TurqDb};
 use turq_types::{ApprovalStatus, StroopAmount};
 
-const TEST_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
-const OTHER_WALLET: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-async fn seed_wallet(db: &TurqDb, c_address: &str) {
-    db.upsert_wallet(c_address, "aa".repeat(1952).as_str())
-        .await
-        .expect("upsert wallet");
-}
-
-async fn seed_token(db: &TurqDb, c_address: &str, token_id: &str, created_at: &str) {
-    let expires_at = format_rfc3339(Utc::now() + TimeDelta::days(30));
-    sqlx::query(
-        "INSERT INTO scoped_tokens (
-            token_id, c_address, label, token_hash, scopes_json,
-            per_tx_limit_stroop, daily_limit_stroop, allowed_recipients,
-            allowed_contracts, expires_at, revoked_at, created_at
-         ) VALUES (?, ?, ?, ?, '[\"propose:transfer\",\"read:policy\"]',
-                   '100000000000000000000000000000', '100000000000000000000000000000',
-                   '[]', '[]', ?, NULL, ?)",
-    )
-    .bind(token_id)
-    .bind(c_address)
-    .bind(format!("Token {token_id}"))
-    .bind(format!("hash_{token_id}"))
-    .bind(&expires_at)
-    .bind(created_at)
-    .execute(db.pool())
-    .await
-    .expect("insert scoped_token");
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn insert_approval(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    approval_id: &str,
-    c_address: &str,
-    token_id: &str,
-    status: &str,
-    amount_stroops: &str,
-    created_at: &str,
-    expires_at: &str,
-) {
-    sqlx::query(
-        "INSERT INTO approval_requests (
-            approval_id, c_address, token_id, kind, status, asset_or_contract,
-            method, recipient, amount_stroops, args_json, unsigned_xdr,
-            risk_flags_json, summary, tx_hash, error_message,
-            expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, 'transfer', ?, 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
-                   'transfer', 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
-                   ?, '{}', 'AAAA', '[]', 'test approval', NULL, NULL, ?, ?, ?)",
-    )
-    .bind(approval_id)
-    .bind(c_address)
-    .bind(token_id)
-    .bind(status)
-    .bind(amount_stroops)
-    .bind(expires_at)
-    .bind(created_at)
-    .bind(created_at)
-    .execute(&mut **tx)
-    .await
-    .expect("insert approval_request");
-}
-
-async fn explain_query_plan(db: &TurqDb, sql: &str) -> Vec<String> {
-    let explain_sql = format!("EXPLAIN QUERY PLAN {sql}");
-    let rows = sqlx::query(&explain_sql)
-        .fetch_all(db.pool())
-        .await
-        .expect("EXPLAIN QUERY PLAN");
-    rows.into_iter()
-        .map(|row| row.try_get::<String, _>("detail").expect("detail column"))
-        .collect()
-}
+const BUDGET_SCOPES: &str = r#"["propose:transfer","read:policy"]"#;
 
 #[tokio::test]
 async fn explain_query_plan_uses_covering_index_without_table_scans() {
@@ -236,47 +167,68 @@ async fn list_tokens_for_wallet_matches_compute_rolling_24h_used_across_edge_cas
     let inside_24h = format_rfc3339(now - TimeDelta::hours(23) - TimeDelta::minutes(59));
     let outside_24h = format_rfc3339(now - TimeDelta::hours(24) - TimeDelta::seconds(5));
 
-    seed_token(&db, TEST_WALLET, "tok_empty", &now_str).await;
-    seed_token(&db, TEST_WALLET, "tok_multi_status", &now_str).await;
-    seed_token(&db, TEST_WALLET, "tok_boundary", &now_str).await;
-    seed_token(&db, TEST_WALLET, "tok_large_i128", &now_str).await;
-    seed_token(&db, OTHER_WALLET, "tok_other_wallet", &now_str).await;
+    for (wallet, token_id) in [
+        (TEST_WALLET, "tok_empty"),
+        (TEST_WALLET, "tok_multi_status"),
+        (TEST_WALLET, "tok_boundary"),
+        (TEST_WALLET, "tok_large_i128"),
+        (OTHER_WALLET, "tok_other_wallet"),
+    ] {
+        seed_token(
+            &db,
+            &TokenSeed {
+                scopes_json: BUDGET_SCOPES,
+                created_at: Some(&now_str),
+                ..TokenSeed::new(wallet, token_id)
+            },
+        )
+        .await;
+    }
 
     let mut tx = db.pool().begin().await.expect("begin tx");
 
     // tok_multi_status: only PENDING_APPROVAL (unexpired) + APPROVED_SETTLED count.
     insert_approval(
-        &mut tx,
-        "appr_ms_1",
-        TEST_WALLET,
-        "tok_multi_status",
-        "PENDING_APPROVAL",
-        "125",
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_ms_1",
+            c_address: TEST_WALLET,
+            token_id: "tok_multi_status",
+            status: "PENDING_APPROVAL",
+            amount_stroops: "125",
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
     insert_approval(
-        &mut tx,
-        "appr_ms_2",
-        TEST_WALLET,
-        "tok_multi_status",
-        "APPROVED_SETTLED",
-        "375",
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_ms_2",
+            c_address: TEST_WALLET,
+            token_id: "tok_multi_status",
+            status: "APPROVED_SETTLED",
+            amount_stroops: "375",
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
     // Stale pending approval should be auto-expired by expire_stale_approvals_for_wallet before summing.
     insert_approval(
-        &mut tx,
-        "appr_ms_stale",
-        TEST_WALLET,
-        "tok_multi_status",
-        "PENDING_APPROVAL",
-        "999",
-        &now_str,
-        &past_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_ms_stale",
+            c_address: TEST_WALLET,
+            token_id: "tok_multi_status",
+            status: "PENDING_APPROVAL",
+            amount_stroops: "999",
+            created_at: &now_str,
+            expires_at: &past_exp,
+            ..Default::default()
+        },
     )
     .await;
     for (idx, status) in [
@@ -288,79 +240,100 @@ async fn list_tokens_for_wallet_matches_compute_rolling_24h_used_across_edge_cas
     .iter()
     .enumerate()
     {
+        let approval_id = format!("appr_ms_ignored_{idx}");
         insert_approval(
-            &mut tx,
-            &format!("appr_ms_ignored_{idx}"),
-            TEST_WALLET,
-            "tok_multi_status",
-            status,
-            "5000",
-            &now_str,
-            &future_exp,
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: "tok_multi_status",
+                status,
+                amount_stroops: "5000",
+                created_at: &now_str,
+                expires_at: &future_exp,
+                ..Default::default()
+            },
         )
         .await;
     }
 
     // tok_boundary: inside 24h counts, outside 24h does not.
     insert_approval(
-        &mut tx,
-        "appr_bnd_in",
-        TEST_WALLET,
-        "tok_boundary",
-        "APPROVED_SETTLED",
-        "4200",
-        &inside_24h,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_bnd_in",
+            c_address: TEST_WALLET,
+            token_id: "tok_boundary",
+            status: "APPROVED_SETTLED",
+            amount_stroops: "4200",
+            created_at: &inside_24h,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
     insert_approval(
-        &mut tx,
-        "appr_bnd_out",
-        TEST_WALLET,
-        "tok_boundary",
-        "APPROVED_SETTLED",
-        "8800",
-        &outside_24h,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_bnd_out",
+            c_address: TEST_WALLET,
+            token_id: "tok_boundary",
+            status: "APPROVED_SETTLED",
+            amount_stroops: "8800",
+            created_at: &outside_24h,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
 
     // tok_large_i128: values exceeding i64::MAX (9_223_372_036_854_775_807) that would overflow SQLite SUM().
     let big_a: i128 = 10_000_000_000_000_000_000_000_000_001; // 10^28 + 1
     let big_b: i128 = 20_000_000_000_000_000_000_000_000_002; // 2*10^28 + 2
+    let big_a_str = big_a.to_string();
+    let big_b_str = big_b.to_string();
     insert_approval(
-        &mut tx,
-        "appr_big_1",
-        TEST_WALLET,
-        "tok_large_i128",
-        "PENDING_APPROVAL",
-        &big_a.to_string(),
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_big_1",
+            c_address: TEST_WALLET,
+            token_id: "tok_large_i128",
+            status: "PENDING_APPROVAL",
+            amount_stroops: &big_a_str,
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
     insert_approval(
-        &mut tx,
-        "appr_big_2",
-        TEST_WALLET,
-        "tok_large_i128",
-        "APPROVED_SETTLED",
-        &big_b.to_string(),
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_big_2",
+            c_address: TEST_WALLET,
+            token_id: "tok_large_i128",
+            status: "APPROVED_SETTLED",
+            amount_stroops: &big_b_str,
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
 
     // Other wallet's approval must not leak into TEST_WALLET totals.
     insert_approval(
-        &mut tx,
-        "appr_other",
-        OTHER_WALLET,
-        "tok_other_wallet",
-        "APPROVED_SETTLED",
-        "777777",
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_other",
+            c_address: OTHER_WALLET,
+            token_id: "tok_other_wallet",
+            status: "APPROVED_SETTLED",
+            amount_stroops: "777777",
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
 
@@ -405,44 +378,64 @@ async fn revoke_token_and_set_wallet_frozen_return_batched_cancelled_approvals()
     let now_str = format_rfc3339(now);
     let future_exp = format_rfc3339(now + TimeDelta::hours(6));
 
-    seed_token(&db, TEST_WALLET, "tok_revoke", &now_str).await;
-    seed_token(&db, TEST_WALLET, "tok_freeze", &now_str).await;
+    for token_id in ["tok_revoke", "tok_freeze"] {
+        seed_token(
+            &db,
+            &TokenSeed {
+                scopes_json: BUDGET_SCOPES,
+                created_at: Some(&now_str),
+                ..TokenSeed::new(TEST_WALLET, token_id)
+            },
+        )
+        .await;
+    }
 
     let mut tx = db.pool().begin().await.expect("begin tx");
     for i in 0..5 {
+        let approval_id = format!("appr_rev_{i}");
         insert_approval(
-            &mut tx,
-            &format!("appr_rev_{i}"),
-            TEST_WALLET,
-            "tok_revoke",
-            "PENDING_APPROVAL",
-            "100",
-            &now_str,
-            &future_exp,
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: "tok_revoke",
+                status: "PENDING_APPROVAL",
+                amount_stroops: "100",
+                created_at: &now_str,
+                expires_at: &future_exp,
+                ..Default::default()
+            },
         )
         .await;
     }
     insert_approval(
-        &mut tx,
-        "appr_rev_settled",
-        TEST_WALLET,
-        "tok_revoke",
-        "APPROVED_SETTLED",
-        "100",
-        &now_str,
-        &future_exp,
+        &mut *tx,
+        &ApprovalRowSeed {
+            approval_id: "appr_rev_settled",
+            c_address: TEST_WALLET,
+            token_id: "tok_revoke",
+            status: "APPROVED_SETTLED",
+            amount_stroops: "100",
+            created_at: &now_str,
+            expires_at: &future_exp,
+            ..Default::default()
+        },
     )
     .await;
     for i in 0..4 {
+        let approval_id = format!("appr_frz_{i}");
         insert_approval(
-            &mut tx,
-            &format!("appr_frz_{i}"),
-            TEST_WALLET,
-            "tok_freeze",
-            "PENDING_APPROVAL",
-            "200",
-            &now_str,
-            &future_exp,
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: "tok_freeze",
+                status: "PENDING_APPROVAL",
+                amount_stroops: "200",
+                created_at: &now_str,
+                expires_at: &future_exp,
+                ..Default::default()
+            },
         )
         .await;
     }
@@ -525,7 +518,16 @@ async fn benchmark_list_tokens_for_wallet_20_tokens_20000_approvals() {
     let num_approvals = 20_000usize;
 
     for t in 0..num_tokens {
-        seed_token(&db, TEST_WALLET, &format!("tok_{t:02}"), &now_str).await;
+        let token_id = format!("tok_{t:02}");
+        seed_token(
+            &db,
+            &TokenSeed {
+                scopes_json: BUDGET_SCOPES,
+                created_at: Some(&now_str),
+                ..TokenSeed::new(TEST_WALLET, &token_id)
+            },
+        )
+        .await;
     }
 
     let mut tx = db.pool().begin().await.expect("begin seed tx");
@@ -541,15 +543,19 @@ async fn benchmark_list_tokens_for_wallet_20_tokens_20000_approvals() {
         } else {
             ("REJECTED", old_ts.as_str())
         };
+        let approval_id = format!("appr_{i:05}");
         insert_approval(
-            &mut tx,
-            &format!("appr_{i:05}"),
-            TEST_WALLET,
-            &token_id,
-            status,
-            "1000000",
-            created_at,
-            &future_exp,
+            &mut *tx,
+            &ApprovalRowSeed {
+                approval_id: &approval_id,
+                c_address: TEST_WALLET,
+                token_id: &token_id,
+                status,
+                amount_stroops: "1000000",
+                created_at,
+                expires_at: &future_exp,
+                ..Default::default()
+            },
         )
         .await;
     }

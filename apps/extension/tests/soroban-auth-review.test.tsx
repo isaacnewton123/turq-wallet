@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Account, Address, Networks, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { SorobanTransactionReviewRows } from "@turq/wallet-ui";
+import { serializeFakeNode, setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 import { ConfirmDappView } from "@/components/views/confirm-dapp-view";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -89,176 +90,12 @@ function makeSorobanTxXdr(params: {
 }
 
 async function renderAsyncClientMarkup(element: React.ReactElement): Promise<string> {
-  class FakeNode {
-    nodeType: number;
-    nodeName: string;
-    parentNode: FakeNode | null = null;
-    childNodes: FakeNode[] = [];
-    ownerDocument: FakeDocument;
-    constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-      this.nodeType = nodeType;
-      this.nodeName = nodeName;
-      this.ownerDocument = ownerDocument;
-    }
-    get firstChild(): FakeNode | null {
-      return this.childNodes[0] ?? null;
-    }
-    get lastChild(): FakeNode | null {
-      return this.childNodes[this.childNodes.length - 1] ?? null;
-    }
-    get nextSibling(): FakeNode | null {
-      if (!this.parentNode) return null;
-      const idx = this.parentNode.childNodes.indexOf(this);
-      return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-    }
-    appendChild<T extends FakeNode>(child: T): T {
-      if (child.parentNode) child.parentNode.removeChild(child);
-      child.parentNode = this;
-      this.childNodes.push(child);
-      return child;
-    }
-    removeChild<T extends FakeNode>(child: T): T {
-      const idx = this.childNodes.indexOf(child);
-      if (idx >= 0) {
-        this.childNodes.splice(idx, 1);
-        child.parentNode = null;
-      }
-      return child;
-    }
-    insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-      if (!refNode) return this.appendChild(newNode);
-      if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-      const idx = this.childNodes.indexOf(refNode);
-      if (idx < 0) return this.appendChild(newNode);
-      newNode.parentNode = this;
-      this.childNodes.splice(idx, 0, newNode);
-      return newNode;
-    }
-    addEventListener() {}
-    removeEventListener() {}
-    get textContent(): string {
-      return this.childNodes.map((c) => c.textContent).join("");
-    }
-    set textContent(val: string) {
-      for (const child of [...this.childNodes]) child.parentNode = null;
-      this.childNodes = [];
-      if (val) this.appendChild(new FakeText(val, this.ownerDocument));
-    }
-  }
-  class FakeText extends FakeNode {
-    private _text: string;
-    constructor(text: string, ownerDocument: FakeDocument) {
-      super(3, "#text", ownerDocument);
-      this._text = String(text);
-    }
-    get nodeValue(): string {
-      return this._text;
-    }
-    set nodeValue(val: string) {
-      this._text = String(val);
-    }
-    override get textContent(): string {
-      return this._text;
-    }
-    override set textContent(val: string) {
-      this._text = String(val);
-    }
-  }
-  class FakeElement extends FakeNode {
-    tagName: string;
-    attributes = new Map<string, string>();
-    style: Record<string, string> = {};
-    disabled = false;
-    constructor(tagName: string, ownerDocument: FakeDocument) {
-      super(1, tagName.toUpperCase(), ownerDocument);
-      this.tagName = tagName.toUpperCase();
-    }
-    setAttribute(name: string, value: string) {
-      this.attributes.set(name, String(value));
-      if (name === "disabled") this.disabled = true;
-    }
-    getAttribute(name: string): string | null {
-      return this.attributes.get(name) ?? null;
-    }
-    removeAttribute(name: string) {
-      this.attributes.delete(name);
-      if (name === "disabled") this.disabled = false;
-    }
-    hasAttribute(name: string): boolean {
-      return this.attributes.has(name);
-    }
-    get className(): string {
-      return this.attributes.get("class") ?? "";
-    }
-    set className(val: string) {
-      this.attributes.set("class", val);
-    }
-  }
-  class FakeIFrameElement extends FakeElement {}
-  class FakeShadowRoot extends FakeNode {}
-  class FakeDocument extends FakeNode {
-    body: FakeElement;
-    documentElement: FakeElement;
-    defaultView: unknown = null;
-    activeElement: FakeElement | null = null;
-    constructor() {
-      super(9, "#document", null as unknown as FakeDocument);
-      this.ownerDocument = this;
-      this.documentElement = new FakeElement("html", this);
-      this.body = new FakeElement("body", this);
-      this.documentElement.appendChild(this.body);
-      this.appendChild(this.documentElement);
-    }
-    createElement(tagName: string): FakeElement {
-      return new FakeElement(tagName, this);
-    }
-    createElementNS(_ns: string, tagName: string): FakeElement {
-      return new FakeElement(tagName, this);
-    }
-    createTextNode(text: string): FakeText {
-      return new FakeText(text, this);
-    }
-    createComment(text: string): FakeText {
-      return new FakeText(text, this);
-    }
-  }
-  const serialize = (node: FakeNode): string => {
-    if (node instanceof FakeText) return node.textContent;
-    if (node instanceof FakeElement) {
-      const tag = node.tagName.toLowerCase();
-      const attrs = [...node.attributes.entries()].map(([k, v]) => `${k}="${v}"`).join(" ");
-      const open = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
-      return `${open}${node.childNodes.map(serialize).join("")}</${tag}>`;
-    }
-    return node.childNodes.map(serialize).join("");
-  };
-
-  const doc = new FakeDocument();
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
-  const win = {
-    document: doc,
-    location: { search: "" },
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: FakeIFrameElement,
-    ShadowRoot: FakeShadowRoot,
-    Element: FakeElement,
-    Node: FakeNode,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  doc.defaultView = win;
-
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("window", win);
-  vi.stubGlobal("document", doc);
-  vi.stubGlobal("Element", FakeElement);
-  vi.stubGlobal("HTMLElement", FakeElement);
-  vi.stubGlobal("HTMLIFrameElement", FakeIFrameElement);
-  vi.stubGlobal("ShadowRoot", FakeShadowRoot);
-  vi.stubGlobal("Node", FakeNode);
-
-  const root = createRoot(container as unknown as HTMLElement);
+  const dom = setupFakeDom({
+    windowOverrides: {
+      location: { search: "" },
+    },
+  });
+  const root = createRoot(dom.container as unknown as HTMLElement);
   try {
     await act(async () => {
       root.render(element);
@@ -267,12 +104,12 @@ async function renderAsyncClientMarkup(element: React.ReactElement): Promise<str
       await Promise.resolve();
       await Promise.resolve();
     });
-    return container.childNodes.map(serialize).join("");
+    return dom.container.childNodes.map(serializeFakeNode).join("");
   } finally {
     await act(async () => {
       root.unmount();
     });
-    vi.unstubAllGlobals();
+    dom.cleanup();
   }
 }
 

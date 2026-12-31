@@ -74,7 +74,7 @@ pnpm verify:bundles # defaults to --target all; requires fresh builds for web, e
 For GitHub Actions workflow and tooling (`.github/workflows/`, `lefthook.yml`) changes:
 
 ```bash
-actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
+actionlint -shellcheck "$(command -v shellcheck)"
 ```
 
 For Mintlify documentation (`mintlify/`) changes:

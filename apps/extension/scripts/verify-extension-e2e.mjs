@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import {
   NATIVE_XLM_SAC_TESTNET,
   startMockStellarTestnet,
@@ -108,33 +108,6 @@ function verifyAllManifests() {
     "firefox-mv2 sidebar_action.default_panel should be sidepanel.html",
   );
   console.log("  ✓ firefox-mv2/manifest.json OK");
-}
-
-function resolvePlaywrightCore() {
-  const require = createRequire(import.meta.url);
-  try {
-    return require("playwright-core");
-  } catch {
-    // Fallback to apps/web pnpm store when playwright-core is not installed in apps/extension
-  }
-
-  const pnpmDir = path.join(REPO_ROOT, "apps", "web", "node_modules", ".pnpm");
-  assert.ok(
-    fs.existsSync(pnpmDir),
-    `Could not resolve playwright-core from apps/extension and missing pnpm store dir: ${pnpmDir}`,
-  );
-  const candidates = fs
-    .readdirSync(pnpmDir)
-    .filter((name) => name.startsWith("playwright-core@"))
-    .sort()
-    .reverse();
-  for (const dir of candidates) {
-    const entry = path.join(pnpmDir, dir, "node_modules", "playwright-core", "index.js");
-    if (fs.existsSync(entry)) {
-      return require(entry);
-    }
-  }
-  throw new Error(`Could not locate playwright-core in apps/extension or inside ${pnpmDir}`);
 }
 
 function findFullChromiumExecutable() {
@@ -246,7 +219,6 @@ async function main() {
     assert.equal(build.status, 0, "Failed building turq-server binary");
   }
 
-  const { chromium } = resolvePlaywrightCore();
   const executablePath = findFullChromiumExecutable();
   console.log(`[2/6] Using Chromium: ${executablePath}`);
 
