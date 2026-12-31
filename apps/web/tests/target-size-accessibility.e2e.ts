@@ -223,6 +223,7 @@ describe("WCAG 2.2 SC 2.5.8 target size accessibility", { tags: ["a11y", "target
     await browser.setViewport({ width: 1280, height: 800 });
     await navigateToUpgrade(screen);
     await screen.getByRole("button", "Check account").waitFor();
+    await screen.getByText("Sample Testnet accounts").tap();
     await screen.getByRole("button", /USDC Issuer/i).waitFor();
 
     for (const viewport of VIEWPORTS) {

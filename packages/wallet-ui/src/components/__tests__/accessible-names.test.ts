@@ -744,8 +744,8 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
     expect(pairDlMatch?.[1]).toMatch(/\bm-0\b/);
     const pairDlInner = pairDlMatch?.[2] ?? "";
     expect(getDirectChildTags(pairDlInner)).toEqual(["div", "div", "div"]);
-    expect(pairDlInner).toContain('<dt className="text-muted">Daily Limit</dt>');
-    expect(pairDlInner).toContain('<dt className="text-muted">Per-request Limit</dt>');
+    expect(pairDlInner).toContain('<dt className="text-muted">Daily limit</dt>');
+    expect(pairDlInner).toContain('<dt className="text-muted">Max per request</dt>');
     expect(pairDlInner).toContain('<dt className="text-muted">Network</dt>');
     expect(pairDlInner).toMatch(/<dd\b[^>]*\bm-0\b/);
   });

@@ -13,6 +13,7 @@
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
     "./context/wallet-context": "./src/context/wallet-context.tsx",
     "./address-pill": "./src/components/address-pill.tsx",
+    "./agent-setup-card": "./src/components/agent-setup-card.tsx",
     "./brand-logo": "./src/components/brand-logo.tsx",
     "./compact-target": "./src/components/compact-target.tsx",
     "./copy-button": "./src/components/copy-button.tsx",

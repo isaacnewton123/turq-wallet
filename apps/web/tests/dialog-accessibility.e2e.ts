@@ -1,5 +1,13 @@
+import { Keypair } from "@stellar/stellar-sdk";
 import { NATIVE_XLM_SAC_TESTNET } from "../scripts/mock-stellar-testnet.mjs";
-import { createWallet, describe, expect, test } from "./support/fixtures";
+import {
+  createWallet,
+  describe,
+  expect,
+  navigatePrimary,
+  openAccountMenu,
+  test,
+} from "./support/fixtures";
 
 describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () => {
   test("ReceiveModal opens as native modal dialog, supports keyboard navigation, drag-safe backdrop dismiss, copy toast, and focus restoration", async ({
@@ -274,6 +282,207 @@ describe("accessible dialog focus lifecycle", { tags: ["a11y", "dialogs"] }, () 
     expect(restoredFallback).toEqual({
       tag: "H1",
       testId: "portfolio-xlm-balance",
+    });
+  });
+
+  test("FullPauseApprovalView hands off focus across Settings, AccountMenu, unmounted status banner, and 380x600 viewport", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen, { fund: false });
+
+    // 1. Settings -> Pause wallet -> Cancel and Escape restore focus to trigger button
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-settings-link").tap();
+    await expect(screen.getByRole("heading", "Settings & Security")).toBeVisible();
+
+    const pauseBtn = screen.getByRole("button", "Pause wallet");
+    await pauseBtn.tap();
+
+    const pauseOverlay = screen.getByTestId("full-pause-screen");
+    await expect(pauseOverlay).toBeVisible();
+
+    const openState = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
+      const active = document.activeElement;
+      return {
+        activeTag: active?.tagName ?? "",
+        activeText: active?.textContent?.trim() ?? "",
+        insideOverlay: Boolean(overlay && active && overlay.contains(active)),
+      };
+    });
+    expect(openState).toEqual({
+      activeTag: "H1",
+      activeText: "Pause wallet activity",
+      insideOverlay: true,
+    });
+
+    // Tab and Shift+Tab remain inside FullReviewScaffold without reaching hidden background controls
+    await browser.keyboard.press("Tab");
+    const tabInsideOverlay = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
+      return {
+        activeTag: document.activeElement?.tagName ?? "",
+        insideOverlay: Boolean(overlay?.contains(document.activeElement)),
+      };
+    });
+    expect(tabInsideOverlay.insideOverlay).toBe(true);
+    expect(tabInsideOverlay.activeTag).not.toBe("BODY");
+
+    await browser.keyboard.press("Shift+Tab");
+    const shiftTabInsideOverlay = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
+      return Boolean(overlay?.contains(document.activeElement));
+    });
+    expect(shiftTabInsideOverlay).toBe(true);
+
+    // Cancel restores focus to Pause wallet button
+    await pauseOverlay.getByRole("button", "Cancel").tap();
+    await expect(pauseOverlay).not.toBeVisible();
+
+    const afterCancel = await browser.evaluate(() => ({
+      activeTag: document.activeElement?.tagName ?? "",
+      activeText: document.activeElement?.textContent?.trim() ?? "",
+    }));
+    expect(afterCancel).toEqual({
+      activeTag: "BUTTON",
+      activeText: "Pause wallet",
+    });
+
+    // Re-open and dismiss with Escape -> restores focus to Pause wallet button
+    await pauseBtn.tap();
+    await expect(pauseOverlay).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await expect(pauseOverlay).not.toBeVisible();
+
+    const afterEscape = await browser.evaluate(() => ({
+      activeTag: document.activeElement?.tagName ?? "",
+      activeText: document.activeElement?.textContent?.trim() ?? "",
+    }));
+    expect(afterEscape).toEqual({
+      activeTag: "BUTTON",
+      activeText: "Pause wallet",
+    });
+
+    // 2. AccountMenu -> Emergency pause -> Escape restores focus to account-menu-trigger
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-emergency-pause").tap();
+    await expect(pauseOverlay).toBeVisible();
+
+    const fromMenuOpen = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
+      return {
+        activeTag: document.activeElement?.tagName ?? "",
+        insideOverlay: Boolean(overlay?.contains(document.activeElement)),
+      };
+    });
+    expect(fromMenuOpen).toEqual({ activeTag: "H1", insideOverlay: true });
+
+    await browser.keyboard.press("Escape");
+    await expect(pauseOverlay).not.toBeVisible();
+    const afterMenuEscape = await browser.evaluate(
+      () => document.activeElement?.getAttribute("data-testid") ?? "",
+    );
+    expect(afterMenuEscape).toBe("account-menu-trigger");
+
+    // 3. Pause wallet, then unpause from ShellStatusBanners (trigger unmounts) -> falls back to main h1
+    await pauseBtn.tap();
+    await expect(pauseOverlay).toBeVisible();
+    // Uncheck on-chain sync to pause/unpause cleanly without needing funded XLM balance
+    await pauseOverlay.getByLabel("Also enforce this pause directly", { exact: false }).uncheck();
+    await screen.getByTestId("pause-confirm-btn").tap();
+    await expect(pauseOverlay).not.toBeVisible();
+
+    await navigatePrimary(screen, "Wallet");
+    const bannerUnpauseBtn = screen.getByRole("alert").getByRole("button", "Unpause wallet");
+    await expect(bannerUnpauseBtn).toBeVisible();
+    await bannerUnpauseBtn.tap();
+    await expect(pauseOverlay).toBeVisible();
+    await pauseOverlay.getByLabel("Also enforce this pause directly", { exact: false }).uncheck();
+    await screen.getByTestId("pause-confirm-btn").tap();
+    await expect(pauseOverlay).not.toBeVisible();
+
+    const unmountedFallback = await browser.evaluate(() => ({
+      activeTag: document.activeElement?.tagName ?? "",
+      testId: document.activeElement?.getAttribute("data-testid") ?? "",
+    }));
+    expect(unmountedFallback).toEqual({
+      activeTag: "H1",
+      testId: "portfolio-xlm-balance",
+    });
+
+    // 4. Compact 380x600 popup viewport check: 0 focus drops to BODY
+    await browser.setViewport({ width: 380, height: 600 });
+    await openAccountMenu(screen);
+    await screen.getByTestId("menu-emergency-pause").tap();
+    await expect(pauseOverlay).toBeVisible();
+
+    const compactOpen = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-pause-screen"]');
+      return {
+        activeTag: document.activeElement?.tagName ?? "",
+        insideOverlay: Boolean(overlay?.contains(document.activeElement)),
+      };
+    });
+    expect(compactOpen).toEqual({ activeTag: "H1", insideOverlay: true });
+
+    await browser.keyboard.press("Escape");
+    await expect(pauseOverlay).not.toBeVisible();
+    const compactAfterEscape = await browser.evaluate(() => ({
+      activeTag: document.activeElement?.tagName ?? "",
+      testId: document.activeElement?.getAttribute("data-testid") ?? "",
+    }));
+    expect(compactAfterEscape).toEqual({
+      activeTag: "BUTTON",
+      testId: "account-menu-trigger",
+    });
+  });
+
+  test("FullTxApprovalView focuses overlay on first lazy-loaded mount and restores focus to Review transfer on Escape", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await createWallet(app, screen, { fund: true });
+    const destG = Keypair.random().publicKey();
+
+    await navigatePrimary(screen, "Send");
+    await screen.getByTestId(`select-token-${NATIVE_XLM_SAC_TESTNET}`).tap();
+    await screen.getByTestId("send-step-form").waitFor();
+
+    await screen.getByLabel("Recipient address").fill(destG);
+    await screen.getByLabel("Amount (XLM)").fill("5");
+    await screen.getByRole("button", "Review transfer").tap();
+
+    const txOverlay = screen.getByTestId("full-approval-screen");
+    await expect(txOverlay).toBeVisible();
+
+    const txOpenState = await browser.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>('[data-testid="full-approval-screen"]');
+      const active = document.activeElement;
+      return {
+        activeTag: active?.tagName ?? "",
+        activeText: active?.textContent?.trim() ?? "",
+        insideOverlay: Boolean(overlay && active && overlay.contains(active)),
+      };
+    });
+    expect(txOpenState).toEqual({
+      activeTag: "H1",
+      activeText: "Confirm transaction",
+      insideOverlay: true,
+    });
+
+    await browser.keyboard.press("Escape");
+    await expect(txOverlay).not.toBeVisible();
+
+    const restoredSendBtn = await browser.evaluate(() => ({
+      activeTag: document.activeElement?.tagName ?? "",
+      activeText: document.activeElement?.textContent?.trim() ?? "",
+    }));
+    expect(restoredSendBtn).toEqual({
+      activeTag: "BUTTON",
+      activeText: "Review transfer",
     });
   });
 });

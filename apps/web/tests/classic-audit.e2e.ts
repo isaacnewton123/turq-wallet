@@ -8,7 +8,7 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
     await createWallet(app, screen);
     await navigateToUpgrade(screen);
 
-    const addressInput = screen.getByLabel("Classic Stellar address (G…)");
+    const addressInput = screen.getByLabel("Classic Stellar address");
     await addressInput.fill("not-a-g-address");
     await screen.getByRole("button", "Check account").tap();
 
@@ -28,7 +28,7 @@ describe("classic account quantum audit", { tags: ["audit"] }, () => {
     await createWallet(app, screen);
     await navigateToUpgrade(screen);
 
-    await screen.getByLabel("Classic Stellar address (G…)").fill(services.turq.exposedClassicG);
+    await screen.getByLabel("Classic Stellar address").fill(services.turq.exposedClassicG);
     await screen.getByRole("button", "Check account").tap();
     await screen.getByTestId("audit-report-panel").waitFor();
     await screen.getByText("Account security details", { exact: false }).tap();

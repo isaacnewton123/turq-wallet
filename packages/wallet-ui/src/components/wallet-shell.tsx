@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertOctagon, Bot, Compass, Home, QrCode, Send } from "lucide-react";
-import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { usePlatformNavigation } from "../context/platform-adapter";
 import {
   useWalletActions,
@@ -9,6 +9,7 @@ import {
   useWalletData,
   useWalletUi,
 } from "../context/wallet-context";
+import { restoreFocus } from "../lib/dialog-focus";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { SegmentedControl } from "./segmented-control";
@@ -77,9 +78,27 @@ function FullActionHidingContainer({
   children: ReactNode;
 }) {
   const { modalTarget, freezeModalOpen } = useWalletUi();
+  const { consumeFullActionTrigger } = useWalletActions();
   const showingFullAction = modalTarget?.mode === "user" || freezeModalOpen;
+  const wasShowingFullActionRef = useRef(showingFullAction);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const wasShowing = wasShowingFullActionRef.current;
+    wasShowingFullActionRef.current = showingFullAction;
+    if (!wasShowing || showingFullAction) return;
+
+    const doc =
+      containerRef.current?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    const trigger = consumeFullActionTrigger?.() ?? null;
+    if (!doc) return;
+
+    restoreFocus(trigger, doc);
+  }, [consumeFullActionTrigger, showingFullAction]);
+
   return (
     <div
+      ref={containerRef}
       hidden={showingFullAction}
       aria-hidden={showingFullAction || undefined}
       className={className}
