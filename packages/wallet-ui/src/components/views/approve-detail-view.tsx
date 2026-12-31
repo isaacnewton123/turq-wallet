@@ -145,6 +145,16 @@ export function ApproveDetailView() {
 
     try {
       const stellarXdr = await services.loadStellarXdr();
+      const networkPassphrase =
+        item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE;
+      const inspection = stellarXdr.inspectSorobanTransactionAuthXdr(item.unsigned_xdr, {
+        walletCAddress: identity.c_address,
+        networkPassphrase,
+        expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+      });
+      if (!inspection.ok) {
+        throw new Error(inspection.error);
+      }
       const rpcUrl = services.runtime.getStellarRpcUrl();
       const expirationLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
 
@@ -152,7 +162,7 @@ export function ApproveDetailView() {
         rpcUrl,
         assembledXdrB64: item.unsigned_xdr,
         walletCAddress: identity.c_address,
-        networkPassphrase: item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        networkPassphrase,
         expirationLedger,
         signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
       });
