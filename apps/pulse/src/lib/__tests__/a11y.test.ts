@@ -152,4 +152,38 @@ describe("TurqPulse accessibility semantics", () => {
       anchorBody.indexOf('<span className="sr-only"> for {item.label}</span>'),
     );
   });
+
+  it("renders vault summary rows as a semantic description list without direct <p> children", () => {
+    const html = renderToStaticMarkup(React.createElement(App));
+    const dlMatch = html.match(/<dl\b([^>]*)>([\s\S]*?)<\/dl>/);
+    expect(dlMatch).not.toBeNull();
+
+    const dlAttrs = dlMatch?.[1] ?? "";
+    const dlInner = dlMatch?.[2] ?? "";
+    expect(dlAttrs).toMatch(/\bm-0\b/);
+
+    // Verify only grouped <div> children sit directly inside <dl> (no direct <p>)
+    const tokenRegex = /<\/?([a-zA-Z0-9-]+)(?:\s+[^<>]*)?\/?>/g;
+    const directChildren: string[] = [];
+    let depth = 0;
+    for (const match of dlInner.matchAll(tokenRegex)) {
+      const full = match[0];
+      const tag = (match[1] ?? "").toLowerCase();
+      if (full.startsWith("</")) {
+        depth = Math.max(0, depth - 1);
+      } else {
+        if (depth === 0) directChildren.push(tag);
+        if (!full.endsWith("/>")) depth += 1;
+      }
+    }
+    expect(directChildren).toEqual(["div", "div"]);
+    expect(directChildren).not.toContain("p");
+
+    expect(dlInner).toContain('<dt class="text-muted">Network fee</dt>');
+    expect(dlInner).toContain(
+      '<dd class="m-0 font-semibold text-success">Free (Sponsored on Testnet)</dd>',
+    );
+    expect(dlInner).toContain('<dt class="text-muted">Authorization</dt>');
+    expect(dlInner).toContain('<dd class="m-0 font-mono text-ink">ML-DSA-65</dd>');
+  });
 });
