@@ -415,18 +415,6 @@ export function AgentPairView() {
         <TechDetails label="Connection details">
           <dl className="m-0 space-y-1.5 @sm/wallet:space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted">Daily limit</dt>
-              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
-                {dailyXlm || "0"} XLM
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted">Max per request</dt>
-              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
-                {perTxXlm || "0"} XLM
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
               <dt className="text-muted">Network</dt>
               <dd className="m-0 font-medium text-ink">Stellar Testnet</dd>
             </div>

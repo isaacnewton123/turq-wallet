@@ -11,7 +11,13 @@ import {
   type PlatformAdapter,
   type WalletActivityItem,
 } from "../../index";
-import { FakeEvent, findElement, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
+import {
+  FakeEvent,
+  findElement,
+  findElements,
+  setupFakeDom,
+  type FakeDomEnv,
+} from "../../testing/dom-shim";
 import {
   createMockPlatformAdapter,
   makeAccountInfo,
@@ -334,6 +340,157 @@ describe("PortfolioView activation split, plain copy, and controls", () => {
     expect(labelClasses).toContain("text-center");
     expect(labelClasses).not.toContain("truncate");
     expect(labelClasses).not.toContain("whitespace-nowrap");
+  });
+
+  it("renders Wallet default source, Review links for pending approvals with approval_id, and unwrapped summaries", () => {
+    const longSummary =
+      "Transfer 12.5 XLM to a long Stellar smart account recipient for recurring savings deposit";
+    const activity: WalletActivityItem[] = [
+      {
+        id: "act-pending-with-id",
+        kind: "transfer",
+        summary: longSummary,
+        status: "PENDING_APPROVAL",
+        direction: "out",
+        source: "ai_assistant",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "125000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: null,
+        ledger: null,
+        approval_id: "apr_pending_1",
+        on_chain: false,
+        created_at: "2026-01-02T10:00:00Z",
+      },
+      {
+        id: "act-pending-null-id",
+        kind: "transfer",
+        summary: "Pending transfer without approval id",
+        status: "PENDING_APPROVAL",
+        direction: "out",
+        source: "on_chain",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "50000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: null,
+        ledger: null,
+        approval_id: null,
+        on_chain: false,
+        created_at: "2026-01-02T09:00:00Z",
+      },
+    ];
+
+    const html = renderHtml(React.createElement(PortfolioView), { activity });
+
+    // Default source label uses Wallet instead of On-chain.
+    expect(html).toContain(">Wallet<");
+    expect(html).not.toContain(">On-chain<");
+
+    // Pending approval with approval_id gets a Review link with sr-only context; null approval_id does not.
+    expect(html).toContain('href="/approve/apr_pending_1"');
+    expect(html).toContain(`Review<span class="sr-only"> for ${longSummary}</span>`);
+    expect(html).not.toContain(
+      'Review<span class="sr-only"> for Pending transfer without approval id</span>',
+    );
+
+    // Activity summary uses break-words and omits truncate.
+    expect(html).toMatch(new RegExp(`<p class="[^"]*break-words[^"]*">${longSummary}</p>`));
+    expect(html).not.toMatch(new RegExp(`<p class="[^"]*truncate[^"]*">${longSummary}</p>`));
+
+    // Activity tabpanel omits tabIndex="0" because the pending Review link is focusable.
+    const activityPanelMatch = html.match(/<div\b[^>]*id="[^"]*-panel-activity"[^>]*>/);
+    expect(activityPanelMatch).not.toBeNull();
+    expect(activityPanelMatch?.[0]).not.toContain('tabindex="0"');
+  });
+
+  it("shows total Activity count in the tab label and paginates past 20 rows with Show more", async () => {
+    const activity: WalletActivityItem[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `act-${i + 1}`,
+      kind: "transfer",
+      summary: `Activity item ${i + 1}`,
+      status: "APPROVED_SETTLED",
+      direction: "out",
+      source: "on_chain",
+      asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+      amount_stroops: "10000000",
+      symbol: "XLM",
+      contract_id: null,
+      method: null,
+      counterparty: null,
+      tx_hash: null,
+      ledger: i + 1,
+      approval_id: null,
+      on_chain: true,
+      created_at: "2026-01-01T00:00:00Z",
+    }));
+
+    dom = setupFakeDom();
+    root = createRoot(dom.container as unknown as Element);
+
+    await act(async () => {
+      root?.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: makeAdapter() },
+          React.createElement(
+            WalletTestProvider,
+            { value: createWalletTestSlices({ ...DEFAULT_WALLET_OVERRIDES, activity }) },
+            React.createElement(PortfolioView),
+          ),
+        ),
+      );
+    });
+
+    const activityTab = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tab" && el.id.endsWith("-tab-activity"),
+    );
+    expect(activityTab?.textContent).toBe("Activity (25)");
+
+    // Activate the Activity tab to verify tabpanel focusability with Show more present.
+    await act(async () => {
+      activityTab?.click();
+    });
+
+    // Initially renders 20 rows and a Show more button with remaining count.
+    expect(
+      findElements(dom.container, (el) => el.getAttribute("data-testid") === "activity-row").length,
+    ).toBe(20);
+
+    const activityPanel = findElement(
+      dom.container,
+      (el) => el.getAttribute("role") === "tabpanel" && el.id.endsWith("-panel-activity"),
+    );
+    expect(activityPanel).not.toBeNull();
+    expect(activityPanel?.getAttribute("tabindex")).toBeNull();
+
+    const showMoreBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "activity-show-more-btn",
+    );
+    expect(showMoreBtn).not.toBeNull();
+    expect(showMoreBtn?.textContent).toContain("Show more");
+    expect(showMoreBtn?.textContent).toContain("5");
+
+    await act(async () => {
+      showMoreBtn?.click();
+    });
+
+    expect(
+      findElements(dom.container, (el) => el.getAttribute("data-testid") === "activity-row").length,
+    ).toBe(25);
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "activity-show-more-btn",
+      ),
+    ).toBeNull();
   });
 });
 
