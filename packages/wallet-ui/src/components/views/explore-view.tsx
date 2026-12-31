@@ -3,6 +3,7 @@
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
@@ -18,6 +19,7 @@ export function ExploreView() {
   const { services } = usePlatformServices();
   const { identity, pulseContractId } = useWalletAuth();
   const { announceNotice } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);
@@ -86,7 +88,9 @@ export function ExploreView() {
             e.preventDefault();
             const raw = searchQuery.trim();
             if (!raw) {
-              setSearchError("Enter an app name or website URL to open.");
+              const msg = "Enter an app name or website URL to open.";
+              setSearchError(msg);
+              announceLive("assertive", msg);
               searchInputRef.current?.focus();
               return;
             }
@@ -98,7 +102,7 @@ export function ExploreView() {
               if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
                 const msg = "Only http:// or https:// app URLs can be opened.";
                 setSearchError(msg);
-                announceNotice("error", msg);
+                announceLive("assertive", msg);
                 searchInputRef.current?.focus();
                 return;
               }
@@ -107,7 +111,7 @@ export function ExploreView() {
             } catch {
               const msg = "Enter a valid domain or URL (for example, pulse.turqwallet.xyz).";
               setSearchError(msg);
-              announceNotice("error", msg);
+              announceLive("assertive", msg);
               searchInputRef.current?.focus();
             }
           }}
@@ -154,7 +158,7 @@ export function ExploreView() {
             </button>
           </div>
           {searchError && (
-            <p id={searchErrorId} role="alert" className="mt-2 px-1 text-xs text-danger">
+            <p id={searchErrorId} className="mt-2 px-1 text-xs text-danger">
               {searchError}
             </p>
           )}

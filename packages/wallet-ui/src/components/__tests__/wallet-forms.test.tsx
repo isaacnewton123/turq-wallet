@@ -301,8 +301,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("Enter your password to unlock your wallet.");
+    const errorId = input?.getAttribute("aria-describedby");
+    expect(errorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === errorId);
+    expect(inlineError?.textContent).toContain("Enter your password to unlock your wallet.");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(input?.focused).toBe(true);
     expect(input?.getAttribute("aria-invalid")).toBe("true");
   });
@@ -521,8 +524,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("24-word recovery phrase");
+    const backupErrorId = checkbox?.getAttribute("aria-describedby");
+    expect(backupErrorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === backupErrorId);
+    expect(inlineError?.textContent).toContain("24-word recovery phrase");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(checkbox?.focused).toBe(true);
   });
 
@@ -998,8 +1004,11 @@ describe("Wallet form hardening", () => {
       form?.dispatchEvent(new FakeEvent("submit"));
     });
 
-    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
-    expect(alert?.textContent).toContain("Enter an app name or website URL");
+    const searchErrorId = input?.getAttribute("aria-describedby");
+    expect(searchErrorId).toBeTruthy();
+    const inlineError = findElement(container, (el) => el.id === searchErrorId);
+    expect(inlineError?.textContent).toContain("Enter an app name or website URL");
+    expect(inlineError?.getAttribute("role")).toBeNull();
     expect(input?.focused).toBe(true);
     expect(input?.getAttribute("aria-invalid")).toBe("true");
   });

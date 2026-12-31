@@ -16,6 +16,8 @@ import {
   isValidRecipientAddress,
   truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
+import { useEffect, useRef } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 
@@ -413,6 +415,30 @@ function RiskBannerList({
   itemTestIdPrefix: string;
   compact?: boolean;
 }) {
+  const { announceLive } = useLiveAnnouncer();
+  const lastAnnouncedDangerKeyRef = useRef<string | null>(null);
+  const dangerWarnings = warnings.filter((warning) => warning.severity === "danger");
+  const dangerKey =
+    dangerWarnings.length > 0
+      ? dangerWarnings
+          .map((warning) => `${warning.code}:${warning.title}:${warning.description}`)
+          .join("|")
+      : null;
+  const dangerAnnouncement =
+    dangerWarnings.length > 0
+      ? dangerWarnings.map((warning) => `${warning.title}. ${warning.description}`).join(" ")
+      : "";
+
+  useEffect(() => {
+    if (!dangerKey || !dangerAnnouncement) {
+      lastAnnouncedDangerKeyRef.current = null;
+      return;
+    }
+    if (lastAnnouncedDangerKeyRef.current === dangerKey) return;
+    lastAnnouncedDangerKeyRef.current = dangerKey;
+    announceLive("assertive", dangerAnnouncement);
+  }, [announceLive, dangerAnnouncement, dangerKey]);
+
   if (warnings.length === 0) {
     return null;
   }
@@ -428,6 +454,7 @@ function RiskBannerList({
             key={`${warning.code}-${warning.title}`}
             title={warning.title}
             compact={compact}
+            live={false}
             testId={`${itemTestIdPrefix}-${warning.code.toLowerCase()}`}
           >
             {warning.description}

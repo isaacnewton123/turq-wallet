@@ -4,6 +4,7 @@ import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
@@ -36,6 +37,7 @@ export function ApproveDetailView() {
   const { status, identity } = useWalletAuth();
   const { approvals } = useWalletData();
   const { refreshWalletState, announceNotice } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
 
   const [item, setItem] = useState<ApprovalItemResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,6 +54,7 @@ export function ApproveDetailView() {
     status: ApprovalItemResponse["status"];
     updatedAt: string;
   } | null>(null);
+  const lastAnnouncedMismatchKeyRef = useRef<string | null>(null);
 
   const activeCAddress = identity?.c_address ?? null;
   const matchingApproval = approvalId
@@ -98,7 +101,9 @@ export function ApproveDetailView() {
       })
       .catch((err) => {
         if (controller.signal.aborted || isAbortError(err)) return;
-        setLoadError(services.formatActionableError(err));
+        const message = services.formatActionableError(err);
+        setLoadError(message);
+        announceLive("assertive", message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -106,7 +111,15 @@ export function ApproveDetailView() {
     return () => {
       controller.abort();
     };
-  }, [approvalId, activeCAddress, matchingStatus, matchingUpdatedAt, services, status]);
+  }, [
+    approvalId,
+    activeCAddress,
+    announceLive,
+    matchingStatus,
+    matchingUpdatedAt,
+    services,
+    status,
+  ]);
 
   useEffect(() => {
     if (!item || !identity) return;
@@ -142,6 +155,24 @@ export function ApproveDetailView() {
   const isUnlocked = status === "unlocked" && Boolean(identity);
   const effectiveLoading = isUnlocked && Boolean(approvalId) && loading;
   const effectiveLoadError = approvalId ? loadError : "Missing approval request ID.";
+
+  const mismatchKey =
+    isUnlocked && identity && item && item.c_address !== identity.c_address
+      ? `${item.approval_id}:${item.c_address}:${identity.c_address}`
+      : null;
+
+  useEffect(() => {
+    if (!mismatchKey || !item || !identity) {
+      lastAnnouncedMismatchKeyRef.current = null;
+      return;
+    }
+    if (lastAnnouncedMismatchKeyRef.current === mismatchKey) return;
+    lastAnnouncedMismatchKeyRef.current = mismatchKey;
+    announceLive(
+      "assertive",
+      `Wrong unlocked wallet. This request belongs to ${item.c_address}, while your current unlocked wallet is ${identity.c_address}.`,
+    );
+  }, [announceLive, identity, item, mismatchKey]);
 
   let view: ReactNode;
 
@@ -202,7 +233,9 @@ export function ApproveDetailView() {
           </Link>
         }
       >
-        <ReviewErrorBox>{effectiveLoadError ?? "Approval request not found."}</ReviewErrorBox>
+        <ReviewErrorBox live={false}>
+          {effectiveLoadError ?? "Approval request not found."}
+        </ReviewErrorBox>
       </FullReviewScaffold>
     );
   } else {
@@ -353,7 +386,7 @@ export function ApproveDetailView() {
         }
       >
         {addressMismatch && (
-          <ReviewErrorBox title="Wrong unlocked wallet">
+          <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
             This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
             while your current unlocked wallet is{" "}
             <code className="break-all font-mono">{identity.c_address}</code>.

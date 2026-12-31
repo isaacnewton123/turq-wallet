@@ -2,6 +2,7 @@
 
 import { ArrowLeft, CheckCircle2, KeyRound, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../lib/non-prose-input";
@@ -35,6 +36,7 @@ export function OnboardingStudio() {
     useWalletAuth();
   const { refreshHealth, createOrRestoreAndDeploy, finishOnboarding, announceNotice } =
     useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
 
   const onboardingDraft = extension?.onboardingDraft;
 
@@ -110,7 +112,11 @@ export function OnboardingStudio() {
         const phrase = await services.cryptoWorker.generateMnemonic();
         if (active) setGeneratedMnemonic(phrase);
       } catch (err) {
-        if (active) setErrorMsg(services.formatActionableError(err));
+        if (active) {
+          const message = services.formatActionableError(err);
+          setErrorMsg(message);
+          announceLive("assertive", message);
+        }
       } finally {
         if (active) setDraftHydrated(true);
       }
@@ -119,7 +125,7 @@ export function OnboardingStudio() {
     return () => {
       active = false;
     };
-  }, [onboardingDraft, refreshHealth, services]);
+  }, [announceLive, onboardingDraft, refreshHealth, services]);
 
   useEffect(() => {
     if (!onboardingDraft || !draftHydrated || effectiveStep === 4) return;
@@ -147,7 +153,9 @@ export function OnboardingStudio() {
       const phrase = await services.cryptoWorker.generateMnemonic();
       setGeneratedMnemonic(phrase);
     } catch (err) {
-      setErrorMsg(services.formatActionableError(err));
+      const message = services.formatActionableError(err);
+      setErrorMsg(message);
+      announceLive("assertive", message);
     }
   };
 
@@ -212,14 +220,18 @@ export function OnboardingStudio() {
     setErrorMsg(null);
     setErrorTarget(null);
     if (passphrase.length < 8) {
-      setErrorMsg("Choose a password with at least 8 characters.");
+      const message = "Choose a password with at least 8 characters.";
+      setErrorMsg(message);
       setErrorTarget("password");
+      announceLive("assertive", message);
       passwordRef.current?.focus();
       return;
     }
     if (passphrase !== confirmPassphrase) {
-      setErrorMsg("Your passwords do not match yet.");
+      const message = "Your passwords do not match yet.";
+      setErrorMsg(message);
       setErrorTarget("confirm");
+      announceLive("assertive", message);
       confirmPasswordRef.current?.focus();
       return;
     }
@@ -236,14 +248,17 @@ export function OnboardingStudio() {
     setErrorMsg(null);
     setErrorTarget(null);
     if (importWordCount !== 24) {
-      setErrorMsg(formatRecoveryWordCountError(importWordCount));
+      const message = formatRecoveryWordCountError(importWordCount);
+      setErrorMsg(message);
       setErrorTarget("restore");
+      announceLive("assertive", message);
       restoreTextareaRef.current?.focus();
       return;
     }
     if (previewError) {
       setErrorMsg(previewError);
       setErrorTarget("restore");
+      announceLive("assertive", previewError);
       restoreTextareaRef.current?.focus();
       return;
     }
@@ -257,19 +272,25 @@ export function OnboardingStudio() {
     setErrorTarget(null);
 
     if (flow === "create" && !backedUp) {
-      setErrorMsg("Confirm you saved your 24-word recovery phrase before creating your wallet.");
+      const message = "Confirm you saved your 24-word recovery phrase before creating your wallet.";
+      setErrorMsg(message);
       setErrorTarget("backup");
+      announceLive("assertive", message);
       backupCheckboxRef.current?.focus();
       return;
     }
     const wordCount = activeMnemonic.split(/\s+/).filter(Boolean).length;
     if (wordCount !== 24) {
-      setErrorMsg(formatRecoveryWordCountError(wordCount));
+      const message = formatRecoveryWordCountError(wordCount);
+      setErrorMsg(message);
+      announceLive("assertive", message);
       return;
     }
     if (passphrase.length < 8 || passphrase !== confirmPassphrase) {
-      setErrorMsg("Check your password before continuing.");
+      const message = "Check your password before continuing.";
+      setErrorMsg(message);
       setErrorTarget("password");
+      announceLive("assertive", message);
       passwordRef.current?.focus();
       return;
     }
@@ -286,7 +307,9 @@ export function OnboardingStudio() {
       setStep(4);
     } catch (err) {
       disarmStepFocus();
-      setErrorMsg(services.formatActionableError(err));
+      const message = services.formatActionableError(err);
+      setErrorMsg(message);
+      announceLive("assertive", message);
     } finally {
       setBusy(false);
     }
@@ -511,7 +534,6 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     id={passwordErrorId}
-                    role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}
@@ -648,7 +670,6 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     id={backupErrorId}
-                    role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}
@@ -748,7 +769,6 @@ export function OnboardingStudio() {
                 {errorMsg && (
                   <div
                     id={importErrorId}
-                    role="alert"
                     className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container @sm/wallet:p-3.5"
                   >
                     {errorMsg}

@@ -2,6 +2,7 @@
 
 import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
@@ -202,20 +203,26 @@ export function ReviewErrorBox({
   title,
   children,
   compact = false,
+  live = true,
   testId,
 }: {
   title?: string;
   children?: ReactNode;
   compact?: boolean;
+  live?: boolean;
   testId?: string;
 }) {
   const hasVisibleContent = !isEmptyStatusContent(children);
 
+  if (!live && !hasVisibleContent) {
+    return null;
+  }
+
   return (
     <div
-      role="alert"
-      aria-live="assertive"
-      aria-atomic="true"
+      role={live ? "alert" : undefined}
+      aria-live={live ? "assertive" : undefined}
+      aria-atomic={live ? "true" : undefined}
       data-testid={hasVisibleContent ? testId : undefined}
       className={
         hasVisibleContent
@@ -316,6 +323,7 @@ export function ReviewInlineGateCard({
   const { extension, services } = usePlatformServices();
   const LinkComponent = navigation.Link;
   const { unlock } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -326,7 +334,9 @@ export function ReviewInlineGateCard({
     e.preventDefault();
     if (busy) return;
     if (!passphrase) {
-      setError("Enter your password to unlock your wallet.");
+      const message = "Enter your password to unlock your wallet.";
+      setError(message);
+      announceLive("assertive", message);
       passphraseRef.current?.focus();
       return;
     }
@@ -336,7 +346,9 @@ export function ReviewInlineGateCard({
       await unlock(passphrase);
       setPassphrase("");
     } catch (err) {
-      setError(services.formatActionableError(err));
+      const message = services.formatActionableError(err);
+      setError(message);
+      announceLive("assertive", message);
       passphraseRef.current?.focus();
     } finally {
       setBusy(false);
@@ -416,7 +428,7 @@ export function ReviewInlineGateCard({
             />
           </div>
           {error && (
-            <p id={errorId} role="alert" className="text-xs text-danger">
+            <p id={errorId} className="text-xs text-danger">
               {error}
             </p>
           )}

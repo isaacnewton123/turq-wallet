@@ -2,6 +2,7 @@
 
 import { KeyRound, Maximize2, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { useLiveAnnouncer } from "../context/live-announcer";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { useFocusTransition } from "../lib/use-focus-transition";
@@ -16,6 +17,7 @@ export function UnlockScreen() {
   const { extension, services } = usePlatformServices();
   const { surface, isCompact, identity } = useWalletAuth();
   const { unlock, wipeVault } = useWalletActions();
+  const { announceLive } = useLiveAnnouncer();
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -36,7 +38,9 @@ export function UnlockScreen() {
     e.preventDefault();
     if (busy) return;
     if (!passphrase) {
-      setErrorMsg("Enter your password to unlock your wallet.");
+      const message = "Enter your password to unlock your wallet.";
+      setErrorMsg(message);
+      announceLive("assertive", message);
       passphraseRef.current?.focus();
       return;
     }
@@ -46,7 +50,9 @@ export function UnlockScreen() {
       await unlock(passphrase);
       setPassphrase("");
     } catch (err) {
-      setErrorMsg(services.formatActionableError(err));
+      const message = services.formatActionableError(err);
+      setErrorMsg(message);
+      announceLive("assertive", message);
       passphraseRef.current?.focus();
     } finally {
       setBusy(false);
@@ -144,7 +150,6 @@ export function UnlockScreen() {
             {errorMsg && (
               <div
                 id={errorId}
-                role="alert"
                 className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere @sm/wallet:p-3.5"
               >
                 {errorMsg}
