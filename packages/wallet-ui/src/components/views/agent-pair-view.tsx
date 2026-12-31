@@ -514,7 +514,7 @@ export function AgentPairView() {
                       type="checkbox"
                       checked={scopes.includes(item.scope)}
                       onChange={() => toggleScope(item.scope)}
-                      className="h-3 w-3 accent-[var(--primary)]"
+                      className="h-3 w-3"
                     />
                     {item.label}
                   </label>

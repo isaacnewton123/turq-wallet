@@ -2,6 +2,7 @@
 
 :root {
   color-scheme: light dark;
+  accent-color: var(--primary);
   --surface: light-dark(#f5f7fa, #0b0f14);
   --surface-card: light-dark(#ffffff, #11161d);
   --surface-well: light-dark(#edf1f6, #171e27);
@@ -109,6 +110,11 @@ body {
   color: var(--on-surface);
   overflow-x: clip;
   -webkit-tap-highlight-color: rgba(56, 189, 248, 0.18);
+}
+
+::selection {
+  background-color: var(--primary);
+  color: var(--on-primary);
 }
 
 .surface-sheet {
