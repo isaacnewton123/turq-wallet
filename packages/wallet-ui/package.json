@@ -12,6 +12,10 @@
       "types": "./src/asset-manifest.d.ts",
       "default": "./src/asset-manifest.mjs"
     },
+    "./theme-bootstrap": {
+      "types": "./src/theme-bootstrap.d.ts",
+      "default": "./src/theme-bootstrap.mjs"
+    },
     "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
