@@ -14,7 +14,6 @@ import {
   CopyButton,
   SegmentedControl,
   SkipLink,
-  StatusBanner,
   StatusMessage,
   bindPopoverFallbackPositioning,
   getToggleButtonProps,
@@ -147,6 +146,7 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [txStep, setTxStep] = useState<string | null>(null);
+  const [txCompletionMessage, setTxCompletionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
   const actionErrorId = useId();
@@ -155,6 +155,7 @@ export default function App() {
   const pulseContractId = health?.pulseContractId || DEFAULT_PULSE_CONTRACT_ID;
 
   const loadHealth = useCallback(async () => {
+    setHealthError(null);
     try {
       const info = await fetchPulseHealth();
       setHealth(info);
@@ -207,6 +208,7 @@ export default function App() {
         setAccount(null);
         setWalletMode(null);
         setBalances(ZERO_BALANCES);
+        setTxCompletionMessage(null);
       } else {
         setAccount((prev) => (prev ? { ...prev, cAddress: obj.cAddress! } : prev));
       }
@@ -215,6 +217,7 @@ export default function App() {
       setAccount(null);
       setWalletMode(null);
       setBalances(ZERO_BALANCES);
+      setTxCompletionMessage(null);
     };
 
     const attach = () => {
@@ -237,6 +240,7 @@ export default function App() {
       const activeHealth = infoOverride ?? health;
       if (!targetAddr || !activeHealth) return;
       setRefreshing(true);
+      setActionError(null);
       try {
         const { fetchAllBalances } = await loadPulseChain();
         const nextBalances = await fetchAllBalances({
@@ -308,6 +312,7 @@ export default function App() {
     setBalances(ZERO_BALANCES);
     setActionError(null);
     setTxStep(null);
+    setTxCompletionMessage(null);
   };
 
   const activeAsset = VAULT_ASSETS[vaultAsset];
@@ -335,6 +340,7 @@ export default function App() {
       return;
     }
     setActionError(null);
+    setTxCompletionMessage(null);
     let stroops: bigint;
     try {
       stroops = parseUnits7ToStroops(amountInput);
@@ -401,10 +407,12 @@ export default function App() {
         ...prev.slice(0, 7),
       ]);
       setTxStep(null);
+      setTxCompletionMessage(`Transaction confirmed: ${summary}.`);
       setAmountInput("");
       await refreshBalances(account.cAddress, info);
     } catch (err) {
       setTxStep(null);
+      setTxCompletionMessage(null);
       setActionError(err instanceof Error ? err.message : "Transaction failed.");
     }
   };
@@ -580,46 +588,58 @@ export default function App() {
           </p>
         </div>
 
-        {healthError && (
-          <StatusBanner
-            tone="alert"
-            className="flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{healthError}</span>
-          </StatusBanner>
-        )}
+        <StatusMessage
+          politeness="assertive"
+          data-testid="pulse-health-error"
+          className="flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+        >
+          {healthError ? (
+            <>
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{healthError}</span>
+            </>
+          ) : null}
+        </StatusMessage>
 
         <StatusMessage
           data-testid="pulse-tx-step-status"
-          className="flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
+          className={
+            txStep
+              ? "flex items-center gap-2.5 rounded-2xl border border-primary/35 bg-secondary-container px-4 py-3 text-xs font-semibold text-on-secondary-container"
+              : "sr-only"
+          }
         >
           {txStep ? (
             <>
               <RefreshCw className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
               <span>{txStep}</span>
             </>
-          ) : null}
+          ) : (
+            txCompletionMessage
+          )}
         </StatusMessage>
 
-        {actionError && (
-          <div
-            id={actionErrorId}
-            role="alert"
-            className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
-          >
-            <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="break-words">{actionError}</span>
-            </div>
-            <CompactTextButton
-              onClick={() => setActionError(null)}
-              className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
-            >
-              Dismiss
-            </CompactTextButton>
-          </div>
-        )}
+        <StatusMessage
+          id={actionErrorId}
+          politeness="assertive"
+          data-testid="pulse-action-error"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-container px-4 py-3 text-xs text-on-danger-container"
+        >
+          {actionError ? (
+            <>
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="break-words">{actionError}</span>
+              </div>
+              <CompactTextButton
+                onClick={() => setActionError(null)}
+                className="-my-1 shrink-0 rounded-md px-1 font-semibold underline"
+              >
+                Dismiss
+              </CompactTextButton>
+            </>
+          ) : null}
+        </StatusMessage>
 
         <section className="pulse-sheet space-y-3 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">

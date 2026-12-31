@@ -1,8 +1,10 @@
 @import "tailwindcss";
 @source "../../../packages/wallet-ui/src/components/compact-target.tsx";
+@source "../../../packages/wallet-ui/src/components/copy-button.tsx";
 @source "../../../packages/wallet-ui/src/components/segmented-control.tsx";
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
+@source "../../../packages/wallet-ui/src/components/status-message.tsx";
 @import "@turq/wallet-ui/styles/a11y.css";
 
 @font-face {

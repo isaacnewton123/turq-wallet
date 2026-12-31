@@ -202,6 +202,57 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(PrimitiveStatusMessage).toBe(StatusMessage);
   });
 
+  it("renders role='alert' and aria-live='assertive' when politeness='assertive' while keeping the container persistently mounted", async () => {
+    await act(async () => {
+      root!.render(
+        <StatusMessage politeness="assertive" data-testid="assertive-status" className="alert-box">
+          {null}
+        </StatusMessage>,
+      );
+    });
+
+    const node = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "assertive-status",
+    )[0]!;
+    expect(node).toBeTruthy();
+    expect(node.getAttribute("role")).toBe("alert");
+    expect(node.getAttribute("aria-live")).toBe("assertive");
+    expect(node.getAttribute("aria-atomic")).toBe("true");
+    expect(node.className).toBe("sr-only");
+    expect(node.textContent).toBe("");
+
+    await act(async () => {
+      root!.render(
+        <StatusMessage politeness="assertive" data-testid="assertive-status" className="alert-box">
+          Relayer unavailable
+        </StatusMessage>,
+      );
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "assertive-status")[0],
+    ).toBe(node);
+    expect(node.getAttribute("role")).toBe("alert");
+    expect(node.getAttribute("aria-live")).toBe("assertive");
+    expect(node.getAttribute("aria-atomic")).toBe("true");
+    expect(node.className).toBe("alert-box");
+    expect(node.textContent).toBe("Relayer unavailable");
+
+    await act(async () => {
+      root!.render(
+        <StatusMessage politeness="assertive" data-testid="assertive-status" className="alert-box">
+          {null}
+        </StatusMessage>,
+      );
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "assertive-status")[0],
+    ).toBe(node);
+    expect(node.className).toBe("sr-only");
+    expect(node.textContent).toBe("");
+  });
+
   it("keeps StatusMessage persistently mounted and updates confirmLabel during turq:sign_transaction and turq:sign_auth_entry inspection", async () => {
     const txDeferred = createDeferred<PlatformStellarXdr>();
     const txAdapter = createTestAdapter({ loadStellarXdr: () => txDeferred.promise });

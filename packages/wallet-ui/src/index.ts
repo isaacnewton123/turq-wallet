@@ -142,7 +142,11 @@ export {
   type StatusBannerProps,
   type StatusBannerTone,
 } from "./components/status-banner";
-export { StatusMessage, type StatusMessageProps } from "./components/status-message";
+export {
+  StatusMessage,
+  type StatusMessagePoliteness,
+  type StatusMessageProps,
+} from "./components/status-message";
 export { TechDetails } from "./components/tech-details";
 export {
   ThemeToggle,
