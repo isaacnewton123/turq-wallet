@@ -139,6 +139,7 @@ export interface DappEntry {
   name: string;
   category: "defi" | "payments" | "oracles" | "rwa" | "agentic";
   tagline: string;
+  technical_details?: string | null;
   network: string;
   contract_id: string | null;
   live_on_testnet: boolean;
