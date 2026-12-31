@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, Check, Copy, ExternalLink, Send, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, ExternalLink, Send, X } from "lucide-react";
+import { useMemo } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletData } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactActionLink } from "./compact-target";
+import { CopyButton } from "./copy-button";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -36,7 +37,6 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
   const { stroops } = services;
   const { activity } = useWalletData();
   const { openReceiveModal, announceNotice } = useWalletActions();
-  const [copiedContract, setCopiedContract] = useState(false);
 
   const meta = stroops.friendlyAssetMeta(token.sac_address, token.asset);
 
@@ -44,17 +44,6 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
     () => activity.filter((item) => item.asset_sac === token.sac_address).slice(0, 5),
     [activity, token.sac_address],
   );
-
-  const handleCopyContract = async () => {
-    try {
-      await navigator.clipboard.writeText(token.sac_address);
-      setCopiedContract(true);
-      setTimeout(() => setCopiedContract(false), 1800);
-      announceNotice("success", "Token contract address copied.", { durationMs: 2400 });
-    } catch {
-      // Clipboard API can fail in restricted browser contexts.
-    }
-  };
 
   return (
     <AccessibleDialog
@@ -182,22 +171,32 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-muted">Token contract</span>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
+            <CopyButton
+              text={token.sac_address}
               data-testid="token-detail-copy-contract"
-              onClick={() => void handleCopyContract()}
+              label="Copy"
+              copiedLabel="Copied"
+              errorLabel="Copy failed"
+              iconClassName="h-3 w-3"
+              idleIconClassName="text-muted"
+              copiedIconClassName="text-success"
+              errorIconClassName="text-danger"
+              errorClassName="text-danger"
+              onCopySuccess={() =>
+                announceNotice("success", "Token contract address copied.", { durationMs: 2400 })
+              }
+              onCopyError={() =>
+                announceNotice(
+                  "error",
+                  "Could not copy token contract address. Select and copy it manually.",
+                )
+              }
+              liveStatus={{
+                copiedMessage: "Token contract address copied.",
+                errorMessage: "Could not copy token contract address. Select and copy it manually.",
+              }}
               className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-            >
-              {copiedContract ? (
-                <Check className="h-3 w-3 text-success" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
-              )}
-              {copiedContract ? "Copied" : "Copy"}
-            </button>
-            <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-              {copiedContract ? "Token contract address copied." : ""}
-            </span>
+            />
             <a
               href={stroops.stellarExpertContractUrl(token.sac_address)}
               target="_blank"

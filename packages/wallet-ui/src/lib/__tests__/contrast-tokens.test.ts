@@ -30,16 +30,18 @@ describe("shared wallet-ui CSS theme token WCAG 2.2 AA contrast", () => {
     "--error",
   ] as const;
 
-  it("declares color-scheme: light dark, :has() meta overrides, and 27 light-dark() tokens without html.dark", () => {
+  it("declares color-scheme: light dark, :has() meta overrides, and 28 light-dark() tokens without html.dark", () => {
     expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
     expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
     expect(css).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
     expect(css).not.toMatch(/\bhtml\.dark\b/);
-    expect(pairCount).toBe(27);
+    expect(pairCount).toBe(28);
   });
 
-  it("maps --input-border to Tailwind --color-input-border", () => {
+  it("maps --input-border and --border-tab-active to Tailwind theme colors", () => {
     expect(theme["--color-input-border"]).toBe("var(--input-border)");
+    expect(theme["--color-tab-active-border"]).toBe("var(--border-tab-active)");
+    expect(css).toContain(".turq-segment-active");
   });
 
   for (const [mode, tokens] of [
@@ -89,6 +91,31 @@ describe("shared wallet-ui CSS theme token WCAG 2.2 AA contrast", () => {
             `${mode} --input-border (${borderHex}) on ${bg} (${bgHex}) = ${ratio.toFixed(2)}:1`,
           ).toBeGreaterThanOrEqual(3.0);
         }
+      });
+
+      it("meets >= 5.1:1 for --border-tab-active and >= 13.0:1 for active segment text", () => {
+        const activeBorder = requireToken(tokens, "--border-tab-active");
+        const activeFill = requireToken(tokens, "--surface-tab-active");
+        const ink = requireToken(tokens, "--on-surface");
+
+        for (const surface of [
+          "--surface-well",
+          "--surface-card",
+          "--surface-tab-active",
+        ] as const) {
+          const surfaceHex = requireToken(tokens, surface);
+          const ratio = contrastRatio(activeBorder, surfaceHex);
+          expect(
+            ratio,
+            `${mode} --border-tab-active (${activeBorder}) vs ${surface} (${surfaceHex}) = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(5.1);
+        }
+
+        const textRatio = contrastRatio(ink, activeFill);
+        expect(
+          textRatio,
+          `${mode} --on-surface (${ink}) on --surface-tab-active (${activeFill}) = ${textRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(13.0);
       });
     });
   }

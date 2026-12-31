@@ -11,6 +11,7 @@ import {
 } from "../context/wallet-context";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
+import { SegmentedControl } from "./segmented-control";
 import { StatusBanner } from "./status-banner";
 import { UnlockScreen } from "./unlock-screen";
 
@@ -269,31 +270,29 @@ export function WalletShell({
             </Link>
 
             {!isCompact && (
-              <nav
-                aria-label="Primary wallet navigation"
-                className="hidden items-center gap-0.5 rounded-full border border-hairline bg-well p-1 lg:flex"
-              >
-                {NAV_ITEMS.map((item) => {
+              <SegmentedControl
+                variant="nav"
+                ariaLabel="Primary wallet navigation"
+                LinkComponent={Link}
+                className="hidden gap-0.5 rounded-full p-1 lg:flex"
+                itemClassName="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-1.5 text-[0.8125rem] font-semibold ease-out"
+                items={NAV_ITEMS.map((item) => {
                   const active =
                     item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      data-tour={item.tourId}
-                      aria-current={active ? "page" : undefined}
-                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150 ease-out ${
-                        active
-                          ? "bg-tab-active font-semibold text-ink"
-                          : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {item.href === "/agents" && <NavPendingBadge variant="desktop" />}
-                    </Link>
-                  );
+                  return {
+                    key: item.href,
+                    href: item.href,
+                    dataTour: item.tourId,
+                    active,
+                    label: (
+                      <>
+                        <span>{item.label}</span>
+                        {item.href === "/agents" && <NavPendingBadge variant="desktop" />}
+                      </>
+                    ),
+                  };
                 })}
-              </nav>
+              />
             )}
 
             <div className="flex min-w-0 items-center gap-1.5">

@@ -3,8 +3,6 @@
 import {
   AlertTriangle,
   ArrowRightLeft,
-  Check,
-  Copy,
   ExternalLink,
   RefreshCw,
   Search,
@@ -17,8 +15,10 @@ import {
   type PlatformStellarXdr,
 } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
+import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
+import { CopyButton } from "../copy-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
@@ -81,8 +81,34 @@ export function AuditView() {
   );
   const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
   const tokenGroupName = useId();
-  const [copiedXdr, setCopiedXdr] = useState(false);
-  const [copiedCli, setCopiedCli] = useState(false);
+  const exportCopy = useCopyToClipboard<"cli" | "xdr">({
+    onSuccess: (which) => {
+      announceNotice(
+        "success",
+        which === "xdr" ? "Transaction payload copied." : "CLI command copied.",
+        { durationMs: 2400 },
+      );
+    },
+    onError: (_error, which) => {
+      announceNotice(
+        "error",
+        which === "xdr"
+          ? "Could not copy transaction payload. Select and copy it manually."
+          : "Could not copy CLI command. Select and copy it manually.",
+      );
+    },
+  });
+  const migrationCopy = useCopyToClipboard({
+    onSuccess: () => {
+      announceNotice("success", "Unsigned XDR copied. Paste it in Stellar Lab to sign.");
+    },
+    onError: () => {
+      announceNotice(
+        "error",
+        "Could not copy unsigned XDR. Open Advanced export below to copy it manually.",
+      );
+    },
+  });
   const { errors, setError, clearError } = useFormErrors<"gAddress">();
   const gAddressRef = useRef<HTMLInputElement>(null);
 
@@ -176,23 +202,6 @@ export function AuditView() {
   }, [identity, migrationUnitsInput, report, selectedAssetSac, services, stellarXdrMod]);
 
   if (!identity) return null;
-
-  const copyText = async (text: string, which: "xdr" | "cli") => {
-    try {
-      await navigator.clipboard.writeText(text);
-      if (which === "xdr") {
-        setCopiedXdr(true);
-        setTimeout(() => setCopiedXdr(false), 1800);
-        announceNotice("success", "Transaction payload copied.", { durationMs: 2400 });
-      } else {
-        setCopiedCli(true);
-        setTimeout(() => setCopiedCli(false), 1800);
-        announceNotice("success", "CLI command copied.", { durationMs: 2400 });
-      }
-    } catch {
-      // Clipboard API can fail in restricted browser contexts.
-    }
-  };
 
   return (
     <div
@@ -349,34 +358,36 @@ export function AuditView() {
               </div>
 
               <TechDetails label="Account security details" testId="audit-tech-details">
-                <div
-                  className={`grid grid-cols-1 gap-2.5 ${
+                <dl
+                  className={`m-0 grid grid-cols-1 gap-2.5 ${
                     isCompact ? "" : "sm:grid-cols-2 sm:gap-3"
                   }`}
                 >
                   <div className="min-w-0">
-                    <span className="text-muted">Classification</span>
-                    <p className="mt-0.5 break-all font-mono text-ink">{report.exposure_tier}</p>
+                    <dt className="text-muted">Classification</dt>
+                    <dd className="m-0 mt-0.5 break-all font-mono text-ink">
+                      {report.exposure_tier}
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Master key weight</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Master key weight</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.master_key_weight}
-                    </p>
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Ed25519 signers</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Ed25519 signers</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.ed25519_signers_count}
-                    </p>
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Thresholds (L/M/H)</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Thresholds (L/M/H)</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.thresholds.low}/{report.thresholds.med}/{report.thresholds.high}
-                    </p>
+                    </dd>
                   </div>
-                </div>
+                </dl>
               </TechDetails>
             </section>
 
@@ -563,18 +574,12 @@ export function AuditView() {
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard
-                        ?.writeText(migrationPlan.unsignedXdrB64)
-                        .catch(() => {});
-                      announceNotice(
-                        "success",
-                        "Unsigned XDR copied. Paste it in Stellar Lab to sign.",
-                      );
                       window.open(
                         services.stroops.STELLAR_LAB_TESTNET_IMPORT_URL,
                         "_blank",
                         "noopener,noreferrer",
                       );
+                      void migrationCopy.copy(migrationPlan.unsignedXdrB64);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                   >
@@ -596,17 +601,17 @@ export function AuditView() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Command-line export</span>
-                        <CompactTextButton
-                          onClick={() => void copyText(migrationPlan.cliCommand, "cli")}
-                          className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary hover:bg-container-high"
-                        >
-                          {copiedCli ? (
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {copiedCli ? "Copied" : "Copy command"}
-                        </CompactTextButton>
+                        <CopyButton
+                          status={exportCopy.getStatus("cli")}
+                          onCopy={() => exportCopy.copy(migrationPlan.cliCommand, "cli")}
+                          label="Copy command"
+                          copiedLabel="Copied"
+                          errorLabel="Copy failed"
+                          iconClassName="h-3 w-3"
+                          errorIconClassName="text-danger"
+                          errorClassName="text-danger"
+                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                        />
                       </div>
                       <ScrollableRegion
                         as="pre"
@@ -620,17 +625,17 @@ export function AuditView() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">Transaction payload</span>
-                        <CompactTextButton
-                          onClick={() => void copyText(migrationPlan.unsignedXdrB64, "xdr")}
-                          className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary hover:bg-container-high"
-                        >
-                          {copiedXdr ? (
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {copiedXdr ? "Copied" : "Copy payload"}
-                        </CompactTextButton>
+                        <CopyButton
+                          status={exportCopy.getStatus("xdr")}
+                          onCopy={() => exportCopy.copy(migrationPlan.unsignedXdrB64, "xdr")}
+                          label="Copy payload"
+                          copiedLabel="Copied"
+                          errorLabel="Copy failed"
+                          iconClassName="h-3 w-3"
+                          errorIconClassName="text-danger"
+                          errorClassName="text-danger"
+                          className="inline-flex items-center justify-center touch-target-24 gap-1 rounded-full bg-card px-2.5 py-0.5 text-caption font-medium text-primary transition-colors duration-150 hover:bg-container-high"
+                        />
                       </div>
                       <ScrollableRegion
                         as="pre"

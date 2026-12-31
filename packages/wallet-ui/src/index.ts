@@ -65,6 +65,11 @@ export {
   type CompactCheckboxProps,
 } from "./components/compact-target";
 export {
+  CopyButton,
+  type CopyButtonLiveStatus,
+  type CopyButtonProps,
+} from "./components/copy-button";
+export {
   DappApprovalReview,
   executeDappApproval,
   getDappReviewCopy,
@@ -107,6 +112,27 @@ export {
   type ScrollableRegionElement,
   type ScrollableRegionProps,
 } from "./components/scrollable-region";
+export {
+  SEGMENTED_ITEM_ACTIVE_CLASS,
+  SEGMENTED_ITEM_BASE_CLASS,
+  SEGMENTED_ITEM_INACTIVE_CLASS,
+  SEGMENTED_RADIO_ITEM_CLASS,
+  SEGMENTED_TRACK_BASE_CLASS,
+  SEGMENTED_TRACK_DEFAULT_LAYOUT_CLASS,
+  SegmentedControl,
+  segmentedItemClassName,
+  segmentedTrackClassName,
+  type SegmentedControlNavProps,
+  type SegmentedControlProps,
+  type SegmentedControlRadioProps,
+  type SegmentedControlTabsProps,
+  type SegmentedControlToggleProps,
+  type SegmentedNavItem,
+  type SegmentedNavLinkProps,
+  type SegmentedRadioItem,
+  type SegmentedTabItem,
+  type SegmentedToggleItem,
+} from "./components/segmented-control";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   SorobanAuthReviewRows,
@@ -202,5 +228,13 @@ export {
   type SyncStickyFooterScrollPaddingOptions,
   type UseStickyFooterScrollPaddingOptions,
 } from "./lib/use-scroll-padding";
+
+export {
+  DEFAULT_COPY_RESET_MS,
+  useCopyToClipboard,
+  type CopyStatus,
+  type UseCopyToClipboardOptions,
+  type UseCopyToClipboardResult,
+} from "./lib/use-copy-to-clipboard";
 
 export type * from "./types";
