@@ -44,6 +44,7 @@ pre-commit:
       glob:
         - ".github/release-governance.json"
         - "scripts/sync-release-governance.mjs"
+        - "scripts/verify-bundle-guardrails.mjs"
         - "scripts/*.test.mjs"
       run: pnpm scripts:test
     workflow-lint:
