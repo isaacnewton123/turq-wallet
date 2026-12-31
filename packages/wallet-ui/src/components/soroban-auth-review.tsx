@@ -10,6 +10,7 @@ import type {
 import { truncateStrKey } from "@turq/wallet-core/stroops-format";
 import { useOptionalPlatformServices } from "../context/platform-adapter";
 import { ReviewErrorBox, ReviewRow, ReviewSummaryWell, ReviewWarningBox } from "./review-card";
+import { ScrollableRegion } from "./scrollable-region";
 
 function useIsCompact(compact?: boolean): boolean {
   const services = useOptionalPlatformServices();
@@ -217,15 +218,18 @@ export function SorobanAuthReviewRows({
               <span className="text-[10px] font-medium text-caution">Truncated</span>
             )}
           </div>
-          <ol
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} space-y-1 overflow-auto rounded-xl border border-hairline bg-card font-mono text-[11px] text-ink`}
+          <ScrollableRegion
+            label="Contract arguments"
+            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
           >
-            {rootInvocation.args.map((arg, idx) => (
-              <li key={idx} className="wrap-anywhere">
-                <span className="text-muted">#{idx + 1}:</span> {arg}
-              </li>
-            ))}
-          </ol>
+            <ol className="space-y-1 font-mono text-[11px] text-ink">
+              {rootInvocation.args.map((arg, idx) => (
+                <li key={idx} className="wrap-anywhere">
+                  <span className="text-muted">#{idx + 1}:</span> {arg}
+                </li>
+              ))}
+            </ol>
+          </ScrollableRegion>
         </div>
       ) : (
         <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
@@ -357,15 +361,18 @@ export function SorobanTransactionReviewRows({
               <span className="text-[10px] font-medium text-caution">Truncated</span>
             )}
           </div>
-          <ol
-            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} space-y-1 overflow-auto rounded-xl border border-hairline bg-card font-mono text-[11px] text-ink`}
+          <ScrollableRegion
+            label="Transaction arguments"
+            className={`mt-1.5 ${isCompact ? "max-h-32 p-2" : "max-h-36 p-2.5"} overflow-auto rounded-xl border border-hairline bg-card`}
           >
-            {outerInvocation.args.map((arg, idx) => (
-              <li key={idx} className="wrap-anywhere">
-                <span className="text-muted">#{idx + 1}:</span> {arg}
-              </li>
-            ))}
-          </ol>
+            <ol className="space-y-1 font-mono text-[11px] text-ink">
+              {outerInvocation.args.map((arg, idx) => (
+                <li key={idx} className="wrap-anywhere">
+                  <span className="text-muted">#{idx + 1}:</span> {arg}
+                </li>
+              ))}
+            </ol>
+          </ScrollableRegion>
         </div>
       ) : (
         <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />
@@ -603,13 +610,22 @@ function TxAuthEntryCard({
               <span className="text-[10px] font-medium text-caution">Truncated</span>
             )}
           </div>
-          <ol className="mt-1.5 max-h-32 space-y-1 overflow-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink">
-            {rootInvocation.args.map((arg, idx) => (
-              <li key={idx} className="wrap-anywhere">
-                <span className="text-muted">#{idx + 1}:</span> {arg}
-              </li>
-            ))}
-          </ol>
+          <ScrollableRegion
+            label={
+              totalEntries > 1
+                ? `Authorization #${entry.index + 1} arguments`
+                : "Authorization arguments"
+            }
+            className="mt-1.5 max-h-32 overflow-auto rounded-xl border border-hairline bg-card p-2.5"
+          >
+            <ol className="space-y-1 font-mono text-[11px] text-ink">
+              {rootInvocation.args.map((arg, idx) => (
+                <li key={idx} className="wrap-anywhere">
+                  <span className="text-muted">#{idx + 1}:</span> {arg}
+                </li>
+              ))}
+            </ol>
+          </ScrollableRegion>
         </div>
       ) : (
         <ReviewRow label="Arguments" value="None" valueClassName="text-muted" />

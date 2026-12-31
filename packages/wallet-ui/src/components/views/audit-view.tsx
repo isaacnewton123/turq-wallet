@@ -20,6 +20,7 @@ import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
+import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
 
 function tierSummary(tier: ExposureTier): { title: string; style: string } {
@@ -607,12 +608,14 @@ export function AuditView() {
                           {copiedCli ? "Copied" : "Copy command"}
                         </CompactTextButton>
                       </div>
-                      <pre
+                      <ScrollableRegion
+                        as="pre"
+                        label="Migration CLI command"
                         data-testid="migration-cli-command"
                         className="mt-1.5 w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-ink"
                       >
                         {migrationPlan.cliCommand}
-                      </pre>
+                      </ScrollableRegion>
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -629,12 +632,14 @@ export function AuditView() {
                           {copiedXdr ? "Copied" : "Copy payload"}
                         </CompactTextButton>
                       </div>
-                      <pre
+                      <ScrollableRegion
+                        as="pre"
+                        label="Migration transaction payload XDR"
                         data-testid="migration-unsigned-xdr"
                         className="mt-1.5 max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-[11px] text-muted"
                       >
                         {migrationPlan.unsignedXdrB64}
-                      </pre>
+                      </ScrollableRegion>
                     </div>
                   </div>
                 </TechDetails>

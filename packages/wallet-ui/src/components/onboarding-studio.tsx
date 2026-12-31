@@ -467,7 +467,6 @@ export function OnboardingStudio() {
                       minLength={8}
                       enterKeyHint="done"
                       showLabel="Show confirm password"
-                      hideLabel="Hide confirm password"
                       required
                       aria-invalid={Boolean(errorMsg && errorTarget === "confirm")}
                       aria-describedby={errorMsg ? passwordErrorId : undefined}

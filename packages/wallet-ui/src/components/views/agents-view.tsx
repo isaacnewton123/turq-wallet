@@ -29,6 +29,7 @@ import {
   useFormErrors,
   type FieldErrors,
 } from "../form-field";
+import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
 
 const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
@@ -1071,13 +1072,23 @@ export function AgentsView() {
                             Copy snippet
                           </button>
                         </div>
-                        <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink">
+                        <ScrollableRegion
+                          as="pre"
+                          label={
+                            snippetTab === "http"
+                              ? "HTTP MCP configuration JSON"
+                              : snippetTab === "stdio"
+                                ? "Stdio MCP configuration JSON"
+                                : "Agent CLI command"
+                          }
+                          className="w-full max-w-full overflow-x-auto rounded-xl border border-hairline bg-well p-3.5 font-mono text-[11px] text-ink"
+                        >
                           {snippetTab === "http"
                             ? httpConfigJson
                             : snippetTab === "stdio"
                               ? stdioConfigJson
                               : cliCommand}
-                        </pre>
+                        </ScrollableRegion>
                       </div>
                     </div>
                   )}

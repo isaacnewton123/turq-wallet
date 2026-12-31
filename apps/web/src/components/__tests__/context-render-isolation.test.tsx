@@ -33,6 +33,7 @@ import {
   type WalletActionsContextValue,
   type WalletContextValue,
 } from "@turq/wallet-ui";
+import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 import {
   createSseRefreshScheduler,
   createWalletDataRefresher,
@@ -109,271 +110,18 @@ const TEST_C_ADDR = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TEST_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCTY";
 const TEST_PK_HEX = "aa".repeat(64);
 
-// Minimal DOM shim so React 19 createRoot + act() run real effects in Vitest's node environment.
-class FakeEvent {
-  type: string;
-  bubbles: boolean;
-  cancelable: boolean;
-  defaultPrevented = false;
-  target: FakeNode | null = null;
-  currentTarget: FakeNode | null = null;
-  constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
-    this.type = type;
-    this.bubbles = Boolean(init?.bubbles);
-    this.cancelable = Boolean(init?.cancelable);
-  }
-  preventDefault() {
-    this.defaultPrevented = true;
-  }
-  stopPropagation() {}
-}
-
-class FakeNode {
-  nodeType: number;
-  nodeName: string;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  ownerDocument: FakeDocument;
-  private listeners = new Map<string, Set<(ev: FakeEvent) => void>>();
-
-  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get lastChild(): FakeNode | null {
-    return this.childNodes[this.childNodes.length - 1] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-  }
-
-  appendChild<T extends FakeNode>(child: T): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    this.childNodes.push(child);
-    return child;
-  }
-
-  removeChild<T extends FakeNode>(child: T): T {
-    const idx = this.childNodes.indexOf(child);
-    if (idx >= 0) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-    }
-    return child;
-  }
-
-  insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-    if (!refNode) return this.appendChild(newNode);
-    if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-    const idx = this.childNodes.indexOf(refNode);
-    if (idx < 0) return this.appendChild(newNode);
-    newNode.parentNode = this;
-    this.childNodes.splice(idx, 0, newNode);
-    return newNode;
-  }
-
-  addEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(listener);
-  }
-
-  removeEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    this.listeners.get(type)?.delete(listener);
-  }
-
-  get textContent(): string {
-    return this.childNodes.map((c) => c.textContent).join("");
-  }
-
-  set textContent(val: string) {
-    for (const child of [...this.childNodes]) {
-      child.parentNode = null;
-    }
-    this.childNodes = [];
-    if (val) this.appendChild(new FakeText(val, this.ownerDocument));
-  }
-}
-
-class FakeText extends FakeNode {
-  private _value: string;
-  constructor(value: string, ownerDocument: FakeDocument) {
-    super(3, "#text", ownerDocument);
-    this._value = value;
-  }
-  get nodeValue(): string {
-    return this._value;
-  }
-  set nodeValue(val: string) {
-    this._value = String(val);
-  }
-  get data(): string {
-    return this._value;
-  }
-  set data(val: string) {
-    this._value = String(val);
-  }
-  override get textContent(): string {
-    return this._value;
-  }
-  override set textContent(val: string) {
-    this._value = String(val);
-  }
-}
-
-class FakeElement extends FakeNode {
-  tagName: string;
-  namespaceURI = "http://www.w3.org/1999/xhtml";
-  style: Record<string, string> = {};
-  attributes = new Map<string, string>();
-  className = "";
-  id = "";
-  tabIndex = -1;
-  hidden = false;
-  classList = {
-    contains: () => false,
-    add: () => {},
-    remove: () => {},
-  };
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super(1, tagName.toUpperCase(), ownerDocument);
-    this.tagName = tagName.toUpperCase();
-  }
-
-  setAttribute(name: string, value: string) {
-    const str = String(value);
-    this.attributes.set(name, str);
-    if (name === "id") this.id = str;
-    if (name === "class") this.className = str;
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-
-  removeAttribute(name: string) {
-    this.attributes.delete(name);
-    if (name === "id") this.id = "";
-    if (name === "class") this.className = "";
-  }
-
-  hasAttribute(name: string): boolean {
-    return this.attributes.has(name);
-  }
-
-  focus() {}
-  blur() {}
-  scrollIntoView() {}
-}
-
-class FakeDocument extends FakeNode {
-  documentElement: FakeElement;
-  body: FakeElement;
-  head: FakeElement;
-  defaultView: Record<string, unknown>;
-  activeElement: FakeElement | null = null;
-  visibilityState: DocumentVisibilityState = "visible";
-
-  constructor(win: Record<string, unknown>) {
-    super(9, "#document", null as unknown as FakeDocument);
-    this.ownerDocument = this;
-    this.defaultView = win;
-    this.documentElement = new FakeElement("html", this);
-    this.head = new FakeElement("head", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.appendChild(this.head);
-    this.documentElement.appendChild(this.body);
-    this.appendChild(this.documentElement);
-  }
-
-  createElement(tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createElementNS(_ns: string, tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createTextNode(text: string): FakeText {
-    return new FakeText(text, this);
-  }
-
-  createComment(text: string): FakeText {
-    const node = new FakeText(text, this);
-    node.nodeType = 8;
-    node.nodeName = "#comment";
-    return node;
-  }
-}
-
 interface TestDomEnv {
   root: Root;
   cleanup: () => Promise<void>;
 }
 
 function setupFakeDom(): TestDomEnv {
-  const win: Record<string, unknown> = {
-    Event: FakeEvent,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: FakeElement,
-    HTMLInputElement: FakeElement,
-    HTMLTextAreaElement: FakeElement,
-    HTMLSelectElement: FakeElement,
-    HTMLButtonElement: FakeElement,
-    HTMLFormElement: FakeElement,
-    Node: FakeNode,
-    Element: FakeElement,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    setTimeout: globalThis.setTimeout.bind(globalThis),
-    clearTimeout: globalThis.clearTimeout.bind(globalThis),
-    matchMedia: () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }),
-    localStorage: {
-      getItem: () => null,
-      setItem: () => {},
-      removeItem: () => {},
+  const dom = installFakeDom({
+    windowOverrides: {
+      location: { origin: "http://localhost:3000" },
     },
-    location: { origin: "http://localhost:3000" },
-  };
-  const doc = new FakeDocument(win);
-  win.document = doc;
-
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
-
-  const prevWindow = (globalThis as Record<string, unknown>).window;
-  const prevDocument = (globalThis as Record<string, unknown>).document;
-  const prevNode = (globalThis as Record<string, unknown>).Node;
-  const prevElement = (globalThis as Record<string, unknown>).Element;
-  const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
-  const prevActEnv = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
-
-  (globalThis as Record<string, unknown>).window = win;
-  (globalThis as Record<string, unknown>).document = doc;
-  (globalThis as Record<string, unknown>).Node = FakeNode;
-  (globalThis as Record<string, unknown>).Element = FakeElement;
-  (globalThis as Record<string, unknown>).HTMLElement = FakeElement;
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-  const root = createRoot(container as unknown as Element);
+  });
+  const root = createRoot(dom.container as unknown as Element);
 
   return {
     root,
@@ -381,12 +129,7 @@ function setupFakeDom(): TestDomEnv {
       await act(async () => {
         root.unmount();
       });
-      (globalThis as Record<string, unknown>).window = prevWindow;
-      (globalThis as Record<string, unknown>).document = prevDocument;
-      (globalThis as Record<string, unknown>).Node = prevNode;
-      (globalThis as Record<string, unknown>).Element = prevElement;
-      (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
-      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      dom.cleanup();
     },
   };
 }

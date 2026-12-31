@@ -3,8 +3,10 @@
 import { useEffect, useRef, type RefObject } from "react";
 import {
   attachDialogClosedByFallback,
+  hasOpenTopLayerDismissibleOverlay,
   moveFocusToDialog,
   restoreFocus,
+  shouldRestoreDialogFocus,
   supportsNativeDialogClosedBy,
 } from "./dialog-focus";
 
@@ -55,6 +57,7 @@ export function useDialogFocus({
       }
 
       const handleNativeClose = () => {
+        if (dialogEl.open) return;
         onCloseRef.current();
       };
 
@@ -90,6 +93,7 @@ export function useDialogFocus({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== "Escape") return;
+      if (hasOpenTopLayerDismissibleOverlay(doc)) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
@@ -99,10 +103,13 @@ export function useDialogFocus({
 
     return () => {
       doc.removeEventListener("keydown", onKeyDown);
+      const shouldRestore = shouldRestoreDialogFocus(dialogEl, doc);
       if (typeof dialogEl.hidePopover === "function" && isPopoverOpen(dialogEl)) {
         dialogEl.hidePopover();
       }
-      restoreFocus(previousFocus, doc);
+      if (shouldRestore) {
+        restoreFocus(previousFocus, doc);
+      }
     };
   }, [dialogRef, initialFocusRef, modal]);
 

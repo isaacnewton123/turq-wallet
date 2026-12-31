@@ -23,326 +23,17 @@ import {
   type PlatformLinkProps,
   type WalletContextValue,
 } from "../../index";
+import {
+  FakeElement,
+  FakeEvent,
+  findElement,
+  findElements,
+  setupFakeDom,
+  type FakeDomEnv,
+  type FakeNode,
+} from "../../testing/dom-shim";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-// Minimal Node DOM shim for interactive React 19 component tests
-class FakeEvent {
-  type: string;
-  bubbles: boolean;
-  cancelable: boolean;
-  defaultPrevented = false;
-  target: FakeElement | null = null;
-  currentTarget: FakeElement | null = null;
-
-  constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
-    this.type = type;
-    this.bubbles = init?.bubbles ?? true;
-    this.cancelable = init?.cancelable ?? true;
-  }
-
-  preventDefault() {
-    this.defaultPrevented = true;
-  }
-
-  stopPropagation() {}
-}
-
-class FakeNode {
-  nodeType: number;
-  nodeName: string;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  ownerDocument: FakeDocument;
-
-  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get lastChild(): FakeNode | null {
-    return this.childNodes[this.childNodes.length - 1] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-  }
-
-  get textContent(): string {
-    return this.childNodes.map((child) => child.textContent).join("");
-  }
-
-  set textContent(val: string) {
-    for (const child of [...this.childNodes]) {
-      this.removeChild(child);
-    }
-    if (val) {
-      this.appendChild(this.ownerDocument.createTextNode(val));
-    }
-  }
-
-  appendChild<T extends FakeNode>(child: T): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    this.childNodes.push(child);
-    return child;
-  }
-
-  removeChild<T extends FakeNode>(child: T): T {
-    const idx = this.childNodes.indexOf(child);
-    if (idx >= 0) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-    }
-    return child;
-  }
-
-  insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
-    if (!refNode) return this.appendChild(newNode);
-    if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-    const idx = this.childNodes.indexOf(refNode);
-    if (idx < 0) return this.appendChild(newNode);
-    newNode.parentNode = this;
-    this.childNodes.splice(idx, 0, newNode);
-    return newNode;
-  }
-
-  addEventListener(_type: string, _listener: (ev: FakeEvent) => void) {
-    void _type;
-    void _listener;
-  }
-  removeEventListener(_type: string, _listener: (ev: FakeEvent) => void) {
-    void _type;
-    void _listener;
-  }
-}
-
-class FakeText extends FakeNode {
-  private _value: string;
-  constructor(value: string, ownerDocument: FakeDocument) {
-    super(3, "#text", ownerDocument);
-    this._value = value;
-  }
-  get nodeValue(): string {
-    return this._value;
-  }
-  set nodeValue(val: string) {
-    this._value = String(val);
-  }
-  get data(): string {
-    return this._value;
-  }
-  set data(val: string) {
-    this._value = String(val);
-  }
-  override get textContent(): string {
-    return this._value;
-  }
-  override set textContent(val: string) {
-    this._value = String(val);
-  }
-}
-
-class FakeElement extends FakeNode {
-  tagName: string;
-  namespaceURI = "http://www.w3.org/1999/xhtml";
-  attributes = new Map<string, string>();
-  listeners = new Map<string, Set<(ev: FakeEvent) => void>>();
-  style: Record<string, string> = {};
-  classList = {
-    add: () => {},
-    remove: () => {},
-    contains: () => false,
-  };
-  focused = false;
-  open = false;
-  private _value = "";
-  private _checked = false;
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super(1, tagName.toUpperCase(), ownerDocument);
-    this.tagName = tagName.toUpperCase();
-  }
-
-  get id(): string {
-    return this.attributes.get("id") ?? "";
-  }
-  set id(val: string) {
-    this.attributes.set("id", val);
-  }
-
-  get className(): string {
-    return this.attributes.get("class") ?? "";
-  }
-  set className(val: string) {
-    this.attributes.set("class", val);
-  }
-
-  get type(): string {
-    return this.attributes.get("type") ?? "";
-  }
-  set type(val: string) {
-    this.attributes.set("type", val);
-  }
-
-  get name(): string {
-    return this.attributes.get("name") ?? "";
-  }
-  set name(val: string) {
-    this.attributes.set("name", val);
-  }
-
-  get value(): string {
-    return this._value;
-  }
-  set value(val: string) {
-    this._value = String(val);
-  }
-
-  get checked(): boolean {
-    return this._checked;
-  }
-  set checked(val: boolean) {
-    this._checked = Boolean(val);
-  }
-
-  get disabled(): boolean {
-    return this.attributes.has("disabled");
-  }
-  set disabled(val: boolean) {
-    if (val) {
-      this.attributes.set("disabled", "");
-    } else {
-      this.attributes.delete("disabled");
-    }
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attributes.set(name.toLowerCase(), String(value));
-  }
-
-  removeAttribute(name: string) {
-    this.attributes.delete(name.toLowerCase());
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name.toLowerCase()) ?? null;
-  }
-
-  hasAttribute(name: string): boolean {
-    return this.attributes.has(name.toLowerCase());
-  }
-
-  getAttributeNames(): string[] {
-    return [...this.attributes.keys()];
-  }
-
-  focus() {
-    this.focused = true;
-    this.ownerDocument.activeElement = this;
-  }
-
-  override addEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(listener);
-  }
-
-  override removeEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    this.listeners.get(type)?.delete(listener);
-  }
-
-  dispatchEvent(ev: FakeEvent): boolean {
-    ev.target = this;
-    const targets: FakeElement[] = [this];
-    let parent = this.parentNode;
-    while (ev.bubbles && parent) {
-      if (parent instanceof FakeElement) {
-        targets.push(parent);
-      }
-      parent = parent.parentNode;
-    }
-    for (const current of targets) {
-      ev.currentTarget = current;
-      const handlers = current.listeners.get(ev.type);
-      if (handlers) {
-        for (const handler of [...handlers]) {
-          handler(ev);
-        }
-      }
-    }
-    return !ev.defaultPrevented;
-  }
-}
-
-class FakeDocument extends FakeNode {
-  documentElement: FakeElement;
-  body: FakeElement;
-  activeElement: FakeElement | null = null;
-  defaultView: Record<string, unknown> | null = null;
-  listeners = new Map<string, Set<(ev: FakeEvent) => void>>();
-
-  constructor() {
-    super(9, "#document", null as unknown as FakeDocument);
-    this.ownerDocument = this;
-    this.documentElement = new FakeElement("html", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.appendChild(this.body);
-  }
-
-  createElement(tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createElementNS(_ns: string, tagName: string): FakeElement {
-    return new FakeElement(tagName, this);
-  }
-
-  createTextNode(text: string): FakeText {
-    return new FakeText(text, this);
-  }
-
-  override addEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(listener);
-  }
-
-  override removeEventListener(type: string, listener: (ev: FakeEvent) => void) {
-    this.listeners.get(type)?.delete(listener);
-  }
-}
-
-function findElements(root: FakeNode, predicate: (el: FakeElement) => boolean): FakeElement[] {
-  const results: FakeElement[] = [];
-  const walk = (node: FakeNode) => {
-    if (node instanceof FakeElement && predicate(node)) {
-      results.push(node);
-    }
-    for (const child of node.childNodes) {
-      walk(child);
-    }
-  };
-  walk(root);
-  return results;
-}
-
-function findElement(root: FakeNode, predicate: (el: FakeElement) => boolean): FakeElement | null {
-  return findElements(root, predicate)[0] ?? null;
-}
 
 function makeAdapter(overrides?: {
   api?: Partial<PlatformApiClient>;
@@ -493,51 +184,13 @@ function makeWalletContext(overrides?: Partial<WalletContextValue>): WalletConte
 }
 
 describe("Wallet form hardening", () => {
-  let doc: FakeDocument;
+  let dom: FakeDomEnv;
   let container: FakeElement;
   let root: Root | null = null;
-  let origGlobals: Record<string, unknown>;
 
   beforeEach(() => {
-    doc = new FakeDocument();
-    container = doc.createElement("div");
-    doc.body.appendChild(container);
-    origGlobals = {
-      document: globalThis.document,
-      window: globalThis.window,
-      HTMLElement: globalThis.HTMLElement,
-      HTMLIFrameElement: globalThis.HTMLIFrameElement,
-      Node: globalThis.Node,
-      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-    };
-    const fakeWindow = {
-      document: doc,
-      HTMLElement: FakeElement,
-      HTMLIFrameElement: FakeElement,
-      Node: FakeNode,
-      setTimeout: globalThis.setTimeout.bind(globalThis),
-      clearTimeout: globalThis.clearTimeout.bind(globalThis),
-      matchMedia: () => ({
-        matches: false,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }),
-      localStorage: {
-        getItem: () => null,
-        setItem: () => {},
-      },
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    doc.defaultView = fakeWindow;
-    Object.assign(globalThis, {
-      document: doc,
-      window: fakeWindow,
-      HTMLElement: FakeElement,
-      HTMLIFrameElement: FakeElement,
-      Node: FakeNode,
-      IS_REACT_ACT_ENVIRONMENT: true,
-    });
+    dom = setupFakeDom();
+    container = dom.container;
   });
 
   afterEach(() => {
@@ -547,7 +200,7 @@ describe("Wallet form hardening", () => {
       });
       root = null;
     }
-    Object.assign(globalThis, origGlobals);
+    dom.cleanup();
   });
 
   const mount = (node: React.ReactNode) => {
@@ -557,7 +210,7 @@ describe("Wallet form hardening", () => {
     });
   };
 
-  it("PasswordInput renders required attributes and toggles visibility with aria-pressed and aria-label", () => {
+  it("PasswordInput renders required attributes and keeps static aria-label while toggling aria-pressed", () => {
     mount(
       React.createElement(PasswordInput, {
         id: "test-pw",
@@ -590,7 +243,7 @@ describe("Wallet form hardening", () => {
 
     expect(input?.getAttribute("type")).toBe("text");
     expect(toggle?.getAttribute("aria-pressed")).toBe("true");
-    expect(toggle?.getAttribute("aria-label")).toBe("Hide password");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show password");
 
     act(() => {
       toggle?.dispatchEvent(new FakeEvent("click"));
@@ -599,6 +252,42 @@ describe("Wallet form hardening", () => {
     expect(input?.getAttribute("type")).toBe("password");
     expect(toggle?.getAttribute("aria-pressed")).toBe("false");
     expect(toggle?.getAttribute("aria-label")).toBe("Show password");
+  });
+
+  it("PasswordInput keeps a custom showLabel unchanged when toggled", () => {
+    mount(
+      React.createElement(PasswordInput, {
+        id: "test-confirm-pw",
+        name: "confirm-password",
+        autoComplete: "new-password",
+        showLabel: "Show confirm password",
+        value: "secret123",
+        onChange: () => {},
+      }),
+    );
+
+    const input = findElement(container, (el) => el.tagName === "INPUT");
+    const toggle = findElement(container, (el) => el.tagName === "BUTTON");
+
+    expect(input?.getAttribute("type")).toBe("password");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
+
+    act(() => {
+      toggle?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(input?.getAttribute("type")).toBe("text");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
+
+    act(() => {
+      toggle?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(input?.getAttribute("type")).toBe("password");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle?.getAttribute("aria-label")).toBe("Show confirm password");
   });
 
   it("UnlockScreen uses PasswordInput, keeps empty submit enabled, and shows inline error with focus routing", () => {
@@ -878,6 +567,235 @@ describe("Wallet form hardening", () => {
     expect(rpcUrl?.getAttribute("autocapitalize")).toBe("none");
     expect(rpcUrl?.getAttribute("spellcheck")).toBe("false");
     expect(rpcUrl?.getAttribute("enterkeyhint")).toBe("done");
+  });
+
+  const setInputValue = (input: FakeElement, nextValue: string) => {
+    input.value = nextValue;
+    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onChange = (
+      input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
+    )[reactPropsKey!]?.onChange;
+    onChange?.({ target: { value: nextValue } });
+  };
+
+  const findParentForm = (el: FakeNode | null): FakeElement | null => {
+    let cur = el;
+    while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
+      cur = cur.parentNode;
+    }
+    return cur instanceof FakeElement ? cur : null;
+  };
+
+  it("SettingsView renders a visible label and inline errors with focus routing for recovery-phrase reveal", async () => {
+    const exportMnemonic = vi.fn(async () => {
+      throw new Error("Incorrect password.");
+    });
+    const announceNotice = vi.fn();
+    const adapter = makeAdapter({ cryptoWorker: { exportMnemonic } });
+    const wallet = makeWalletContext({ announceNotice });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const revealInput = findElement(container, (el) => el.id === "reveal-passphrase");
+    const revealLabel = findElement(
+      container,
+      (el) => el.tagName === "LABEL" && el.getAttribute("for") === "reveal-passphrase",
+    );
+    const revealForm = findParentForm(revealInput);
+
+    expect(revealInput).not.toBeNull();
+    expect(revealLabel).not.toBeNull();
+    expect(revealLabel?.className).not.toContain("sr-only");
+    expect(revealLabel?.textContent.trim()).toBe("Wallet password");
+    expect(revealForm?.hasAttribute("novalidate")).toBe(true);
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("false");
+
+    // Empty submit sets inline error, ARIA attributes, and focus
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(exportMnemonic).not.toHaveBeenCalled();
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(revealInput?.getAttribute("aria-describedby")).toBe("reveal-passphrase-error");
+    expect(
+      findElement(container, (el) => el.id === "reveal-passphrase-error")?.textContent,
+    ).toContain("Enter your password");
+    expect(revealInput?.focused).toBe(true);
+
+    // Typing clears the inline error
+    revealInput!.focused = false;
+    act(() => {
+      setInputValue(revealInput!, "wrong-password");
+    });
+
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).toBeNull();
+
+    // Failed decryption shows inline error and routes focus without toast
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(exportMnemonic).toHaveBeenCalledWith("wrong-password");
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(revealInput?.getAttribute("aria-describedby")).toBe("reveal-passphrase-error");
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")?.textContent).toBe(
+      "Incorrect password.",
+    );
+    expect(revealInput?.focused).toBe(true);
+    expect(announceNotice).not.toHaveBeenCalled();
+  });
+
+  it("SettingsView validates network endpoints inline, clears on preset, routes RPC errors, and isolates sibling form errors", async () => {
+    const saveEndpoints = vi.fn(
+      async (v: { apiUrl?: string; rpcUrl?: string; webAppUrl?: string }) => ({
+        apiUrl: v.apiUrl ?? "https://api.turqwallet.xyz",
+        rpcUrl: v.rpcUrl ?? "https://soroban-testnet.stellar.org",
+        webAppUrl: v.webAppUrl ?? "https://app.turqwallet.xyz",
+      }),
+    );
+    const refreshHealth = vi.fn(async () => null);
+    const adapter = makeAdapter({
+      extension: {
+        endpoints: {
+          defaults: {
+            prodApiUrl: "https://api.turqwallet.xyz",
+            localApiUrl: "http://127.0.0.1:4000",
+            testnetRpcUrl: "https://soroban-testnet.stellar.org",
+          },
+          load: vi.fn(async () => ({
+            apiUrl: "https://api.turqwallet.xyz",
+            rpcUrl: "https://soroban-testnet.stellar.org",
+            webAppUrl: "https://app.turqwallet.xyz",
+          })),
+          getCached: () => ({
+            apiUrl: "https://api.turqwallet.xyz",
+            rpcUrl: "https://soroban-testnet.stellar.org",
+            webAppUrl: "https://app.turqwallet.xyz",
+          }),
+          save: saveEndpoints,
+          subscribeChanged: () => () => {},
+        },
+      },
+    });
+    const wallet = makeWalletContext({ refreshHealth });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletContext.Provider,
+          { value: wallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const apiInput = findElement(container, (el) => el.id === "settings-api-url");
+    const rpcInput = findElement(container, (el) => el.id === "settings-rpc-url");
+    const endpointsForm = findParentForm(apiInput);
+    const revealForm = findParentForm(
+      findElement(container, (el) => el.id === "reveal-passphrase"),
+    );
+
+    expect(endpointsForm?.hasAttribute("novalidate")).toBe(true);
+
+    // Invalid protocol + empty RPC URL fail client-side validation with focus on first invalid input
+    act(() => {
+      setInputValue(apiInput!, "ftp://invalid.example");
+      setInputValue(rpcInput!, "");
+    });
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(saveEndpoints).not.toHaveBeenCalled();
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(apiInput?.getAttribute("aria-describedby")).toBe("settings-api-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-api-url-error")?.textContent,
+    ).toContain("http:// or https://");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(rpcInput?.getAttribute("aria-describedby")).toBe("settings-rpc-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-rpc-url-error")?.textContent,
+    ).toContain("Soroban RPC URL");
+    expect(apiInput?.focused).toBe(true);
+    expect(rpcInput?.focused).toBe(false);
+
+    // Sibling form validation does not clear endpoint errors
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).not.toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-api-url-error")).not.toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-rpc-url-error")).not.toBeNull();
+
+    // Clicking a preset button clears endpoint errors without clearing reveal-passphrase error
+    const testnetPresetBtn = findElement(
+      container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("api.turqwallet.xyz"),
+    );
+    act(() => {
+      testnetPresetBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(findElement(container, (el) => el.id === "settings-api-url-error")).toBeNull();
+    expect(findElement(container, (el) => el.id === "settings-rpc-url-error")).toBeNull();
+    expect(findElement(container, (el) => el.id === "reveal-passphrase-error")).not.toBeNull();
+
+    // RPC-specific save error attaches to rpcUrl and focuses #settings-rpc-url
+    apiInput!.focused = false;
+    rpcInput!.focused = false;
+    saveEndpoints.mockRejectedValueOnce(new Error("Soroban RPC URL is unreachable"));
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(rpcInput?.getAttribute("aria-describedby")).toBe("settings-rpc-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-rpc-url-error")?.textContent,
+    ).toContain("Soroban RPC URL is unreachable");
+    expect(rpcInput?.focused).toBe(true);
+
+    // General health-check error falls back to apiUrl and focuses #settings-api-url
+    apiInput!.focused = false;
+    rpcInput!.focused = false;
+    refreshHealth.mockRejectedValueOnce(new Error("Connection refused"));
+    await act(async () => {
+      endpointsForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(rpcInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(apiInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(apiInput?.getAttribute("aria-describedby")).toBe("settings-api-url-error");
+    expect(
+      findElement(container, (el) => el.id === "settings-api-url-error")?.textContent,
+    ).toContain("Connection refused");
+    expect(apiInput?.focused).toBe(true);
   });
 
   it("AgentPairView wraps pending controls in form#agent-pair-form and connects footer confirmForm", async () => {
