@@ -246,328 +246,332 @@ function KeyRotationDialog({ cAddress, onClose }: { cAddress: string; onClose: (
       describedBy={descId}
       initialFocusRef={cancelBtnRef}
       testId="key-rotation-modal"
-      className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-lg min-w-0 overflow-y-auto p-5 sm:w-[calc(100dvw-2rem)] sm:p-7"
+      className="surface-sheet turq-scroll max-h-[92dvh] w-[calc(100dvw-1.5rem)] max-w-lg min-w-0 overflow-y-auto sm:w-[calc(100dvw-2rem)]"
     >
-      <div className="flex items-start justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container sm:h-10 sm:w-10">
-            <KeyRound className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 id={titleId} className="text-base font-semibold text-ink sm:text-lg">
-              Rotate signing key
-            </h2>
-            <p id={descId} className="text-xs text-muted">
-              Replace the ML-DSA-65 key controlling your Stellar Smart Account.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleClose}
-          disabled={submitting}
-          aria-label="Close key rotation modal"
-          className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-50 sm:p-2"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      <StatusBanner tone="alert" className="sr-only">
-        {rekeyError
-          ? `On-chain key rotated, but local vault update failed (${rekeyError}). Save the 24-word recovery phrase before closing.`
-          : rawHexRotated
-            ? "Local browser vault is now invalidated. Remove this wallet and import the replacement 24-word recovery phrase to sign again."
-            : null}
-      </StatusBanner>
-
-      {/* Partial failure recovery state: on-chain rotation succeeded, local vault re-key failed */}
-      {rekeyError ? (
-        <div className="mt-4 space-y-4 sm:mt-5" data-testid="rekey-partial-failure-panel">
-          <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/40 bg-danger-container p-3.5 text-xs text-on-danger-container">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-semibold">On-chain key rotated, but local vault update failed</p>
-              <p className="leading-relaxed">
-                Your Smart Account now requires the new recovery phrase below, but this browser
-                could not save it locally ({rekeyError}). Save these 24 words now, then retry
-                updating the local vault or remove and re-import your wallet with this new phrase.
+      <div className="p-5 @sm/dialog:p-7">
+        <div className="flex items-start justify-between gap-3 @sm/dialog:gap-4">
+          <div className="flex items-center gap-2.5 @sm/dialog:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container @sm/dialog:h-10 @sm/dialog:w-10">
+              <KeyRound className="h-4 w-4 @sm/dialog:h-5 @sm/dialog:w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 id={titleId} className="text-base font-semibold text-ink @sm/dialog:text-lg">
+                Rotate signing key
+              </h2>
+              <p id={descId} className="text-xs text-muted">
+                Replace the ML-DSA-65 key controlling your Stellar Smart Account.
               </p>
             </div>
           </div>
-
-          <RecoveryPhraseGrid
-            mnemonic={replacementMnemonic}
-            testId="rekey-recovery-mnemonic-grid"
-            copyLabel="Copy new phrase"
-            copiedNotice="Replacement recovery phrase copied."
-            announceNotice={announceNotice}
-            responsiveMode="viewport"
-          />
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              ref={cancelBtnRef}
-              type="button"
-              onClick={handleClose}
-              disabled={submitting}
-              className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() => void executeLocalRekey(replacementMnemonic)}
-              disabled={submitting}
-              className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-            >
-              {submitting ? "Updating vault…" : "Retry local vault update"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={submitting}
+            aria-label="Close key rotation modal"
+            className="rounded-full p-1.5 text-muted transition-colors duration-150 hover:bg-well hover:text-ink disabled:opacity-50 @sm/dialog:p-2"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-      ) : rawHexRotated ? (
-        <div className="mt-4 space-y-4 sm:mt-5" data-testid="raw-hex-lockout-notice">
-          <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3.5 text-xs text-ink">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-semibold text-caution">Local browser vault is now invalidated</p>
-              <p className="leading-relaxed text-muted">
-                Your Smart Account&apos;s on-chain signing key has been updated to the raw public
-                key you provided. This browser still holds the old key and can no longer sign
-                transactions until you remove this wallet and import the replacement 24-word
-                recovery phrase.
-              </p>
+
+        <StatusBanner tone="alert" className="sr-only">
+          {rekeyError
+            ? `On-chain key rotated, but local vault update failed (${rekeyError}). Save the 24-word recovery phrase before closing.`
+            : rawHexRotated
+              ? "Local browser vault is now invalidated. Remove this wallet and import the replacement 24-word recovery phrase to sign again."
+              : null}
+        </StatusBanner>
+
+        {/* Partial failure recovery state: on-chain rotation succeeded, local vault re-key failed */}
+        {rekeyError ? (
+          <div className="mt-4 space-y-4 @sm/dialog:mt-5" data-testid="rekey-partial-failure-panel">
+            <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/40 bg-danger-container p-3.5 text-xs text-on-danger-container">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-semibold">On-chain key rotated, but local vault update failed</p>
+                <p className="leading-relaxed">
+                  Your Smart Account now requires the new recovery phrase below, but this browser
+                  could not save it locally ({rekeyError}). Save these 24 words now, then retry
+                  updating the local vault or remove and re-import your wallet with this new phrase.
+                </p>
+              </div>
+            </div>
+
+            <RecoveryPhraseGrid
+              mnemonic={replacementMnemonic}
+              testId="rekey-recovery-mnemonic-grid"
+              copyLabel="Copy new phrase"
+              copiedNotice="Replacement recovery phrase copied."
+              announceNotice={announceNotice}
+              responsiveMode="dialog"
+            />
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                ref={cancelBtnRef}
+                type="button"
+                onClick={handleClose}
+                disabled={submitting}
+                className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeLocalRekey(replacementMnemonic)}
+                disabled={submitting}
+                className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+              >
+                {submitting ? "Updating vault…" : "Retry local vault update"}
+              </button>
             </div>
           </div>
-          <div className="flex justify-end">
-            <button
-              ref={cancelBtnRef}
-              type="button"
-              onClick={handleClose}
-              className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
-            >
-              Done
-            </button>
+        ) : rawHexRotated ? (
+          <div className="mt-4 space-y-4 @sm/dialog:mt-5" data-testid="raw-hex-lockout-notice">
+            <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3.5 text-xs text-ink">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-semibold text-caution">Local browser vault is now invalidated</p>
+                <p className="leading-relaxed text-muted">
+                  Your Smart Account&apos;s on-chain signing key has been updated to the raw public
+                  key you provided. This browser still holds the old key and can no longer sign
+                  transactions until you remove this wallet and import the replacement 24-word
+                  recovery phrase.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                ref={cancelBtnRef}
+                type="button"
+                onClick={handleClose}
+                className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+              >
+                Done
+              </button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="mt-4 space-y-4 sm:mt-5">
-          <SegmentedControl
-            variant="tabs"
-            ariaLabel="Key rotation method"
-            className="flex w-full gap-1 rounded-full p-1"
-            itemClassName="flex-1 justify-center px-3 py-1.5 text-xs font-semibold"
-            items={[
-              {
-                value: "guided",
-                label: "Guided rotation",
-                active: tab === "guided",
-                tabProps: getTabProps("guided"),
-                dataTestId: "rotate-tab-guided",
-                onSelect: () => setTab("guided"),
-              },
-              {
-                value: "advanced",
-                label: "Advanced (Raw hex)",
-                active: tab === "advanced",
-                tabProps: getTabProps("advanced"),
-                dataTestId: "rotate-tab-advanced",
-                onSelect: () => setTab("advanced"),
-              },
-            ]}
-          />
+        ) : (
+          <div className="mt-4 space-y-4 @sm/dialog:mt-5">
+            <SegmentedControl
+              variant="tabs"
+              ariaLabel="Key rotation method"
+              className="flex w-full gap-1 rounded-full p-1"
+              itemClassName="flex-1 justify-center px-3 py-1.5 text-xs font-semibold"
+              items={[
+                {
+                  value: "guided",
+                  label: "Guided rotation",
+                  active: tab === "guided",
+                  tabProps: getTabProps("guided"),
+                  dataTestId: "rotate-tab-guided",
+                  onSelect: () => setTab("guided"),
+                },
+                {
+                  value: "advanced",
+                  label: "Advanced (Raw hex)",
+                  active: tab === "advanced",
+                  tabProps: getTabProps("advanced"),
+                  dataTestId: "rotate-tab-advanced",
+                  onSelect: () => setTab("advanced"),
+                },
+              ]}
+            />
 
-          {tab === "guided" ? (
-            <form
-              {...getTabPanelProps("guided", { untilFound: false, hasFocusableContent: true })}
-              noValidate
-              onSubmit={(e) => void handleGuidedRotate(e)}
-              className="space-y-4"
-            >
-              <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3 text-xs text-ink sm:p-3.5">
-                <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-caution"
-                  aria-hidden="true"
-                />
-                <p className="min-w-0 flex-1 leading-relaxed">
-                  Save this replacement 24-word recovery phrase before rotating. After confirmation,
-                  your old key stops working and this browser vault automatically switches to the
-                  new key.
-                </p>
-              </div>
-
-              <RecoveryPhraseGrid
-                mnemonic={replacementMnemonic}
-                testId="guided-rotation-mnemonic-grid"
-                copyLabel="Copy phrase"
-                copiedNotice="Replacement recovery phrase copied."
-                announceNotice={announceNotice}
-                loading={generating}
-                loadingMessage="Generating a fresh 24-word replacement phrase…"
-                responsiveMode="viewport"
-                trailingActions={
-                  <button
-                    type="button"
-                    onClick={() => void loadReplacementMnemonic()}
-                    disabled={generating || submitting}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    New phrase
-                  </button>
-                }
-              />
-
-              <StatusBanner
-                tone="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
+            {tab === "guided" ? (
+              <form
+                {...getTabPanelProps("guided", { untilFound: false, hasFocusableContent: true })}
+                noValidate
+                onSubmit={(e) => void handleGuidedRotate(e)}
+                className="space-y-4"
               >
-                {generateError}
-              </StatusBanner>
-
-              <div className="space-y-1">
-                <CompactCheckbox
-                  ref={guidedAckRef}
-                  id="rotate-guided-ack"
-                  checked={guidedAck}
-                  required
-                  aria-invalid={Boolean(guidedForm.errors.guidedAck)}
-                  aria-describedby={
-                    guidedForm.errors.guidedAck ? "rotate-guided-ack-error" : undefined
-                  }
-                  onChange={(e) => {
-                    setGuidedAck(e.target.checked);
-                    guidedForm.clearError("guidedAck");
-                  }}
-                  labelClassName="text-caption text-ink"
-                >
-                  I saved this replacement 24-word recovery phrase in a safe place.
-                </CompactCheckbox>
-                <StatusBanner
-                  tone="alert"
-                  id="rotate-guided-ack-error"
-                  className="text-xs font-medium text-danger"
-                >
-                  {guidedForm.errors.guidedAck}
-                </StatusBanner>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  ref={cancelBtnRef}
-                  type="button"
-                  onClick={handleClose}
-                  disabled={submitting}
-                  className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  data-testid="guided-rotate-submit-btn"
-                  disabled={generating || submitting}
-                  className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
-                >
-                  {submitting ? "Updating signing key…" : "Review & rotate key"}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form
-              {...getTabPanelProps("advanced", { untilFound: false, hasFocusableContent: true })}
-              noValidate
-              onSubmit={(e) => void handleAdvancedRotate(e)}
-              className="space-y-4"
-            >
-              <div
-                data-testid="rotate-raw-hex-warning"
-                className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
-              >
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p className="min-w-0 flex-1 leading-relaxed">
-                  Local lockout warning: Pasting a raw 3,904-character hex public key updates your
-                  account on Stellar without updating this browser&apos;s encrypted vault. This
-                  browser wallet will immediately stop signing until you remove it and import the
-                  matching 24-word recovery phrase.
-                </p>
-              </div>
-
-              <FormField
-                id="rotate-pk-hex"
-                label="Replacement 1,952-byte ML-DSA-65 public key hex"
-                error={advancedForm.errors.rotatePkHex}
-                required
-              >
-                {(props) => (
-                  <input
-                    {...props}
-                    {...NON_PROSE_INPUT_PROPS}
-                    ref={rotatePkHexRef}
-                    name="rotatePkHex"
-                    type="text"
-                    value={rotatePkHex}
-                    onChange={(e) => {
-                      setRotatePkHex(e.target.value);
-                      advancedForm.clearError("rotatePkHex");
-                    }}
-                    placeholder="3,904 hex chars (1,952 bytes)"
-                    enterKeyHint="done"
-                    className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted sm:px-3.5 ${
-                      advancedForm.errors.rotatePkHex ? "border-danger" : "border-input-border"
-                    }`}
+                <div className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/40 bg-well p-3 text-xs text-ink @sm/dialog:p-3.5">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-caution"
+                    aria-hidden="true"
                   />
-                )}
-              </FormField>
+                  <p className="min-w-0 flex-1 leading-relaxed">
+                    Save this replacement 24-word recovery phrase before rotating. After
+                    confirmation, your old key stops working and this browser vault automatically
+                    switches to the new key.
+                  </p>
+                </div>
 
-              <div className="space-y-1">
-                <CompactCheckbox
-                  ref={rotateAckRef}
-                  id="rotate-ack"
-                  checked={rotateAck}
-                  required
-                  aria-invalid={Boolean(advancedForm.errors.rotateAck)}
-                  aria-describedby={advancedForm.errors.rotateAck ? "rotate-ack-error" : undefined}
-                  onChange={(e) => {
-                    setRotateAck(e.target.checked);
-                    advancedForm.clearError("rotateAck");
-                  }}
-                  labelClassName="text-caption text-muted"
-                >
-                  I hold the recovery phrase for this replacement key and understand this browser
-                  vault will be invalidated.
-                </CompactCheckbox>
+                <RecoveryPhraseGrid
+                  mnemonic={replacementMnemonic}
+                  testId="guided-rotation-mnemonic-grid"
+                  copyLabel="Copy phrase"
+                  copiedNotice="Replacement recovery phrase copied."
+                  announceNotice={announceNotice}
+                  loading={generating}
+                  loadingMessage="Generating a fresh 24-word replacement phrase…"
+                  responsiveMode="dialog"
+                  trailingActions={
+                    <button
+                      type="button"
+                      onClick={() => void loadReplacementMnemonic()}
+                      disabled={generating || submitting}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      New phrase
+                    </button>
+                  }
+                />
+
                 <StatusBanner
                   tone="alert"
-                  id="rotate-ack-error"
-                  className="text-xs font-medium text-danger"
+                  className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container"
                 >
-                  {advancedForm.errors.rotateAck}
+                  {generateError}
                 </StatusBanner>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  ref={cancelBtnRef}
-                  type="button"
-                  onClick={handleClose}
-                  disabled={submitting}
-                  className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                <div className="space-y-1">
+                  <CompactCheckbox
+                    ref={guidedAckRef}
+                    id="rotate-guided-ack"
+                    checked={guidedAck}
+                    required
+                    aria-invalid={Boolean(guidedForm.errors.guidedAck)}
+                    aria-describedby={
+                      guidedForm.errors.guidedAck ? "rotate-guided-ack-error" : undefined
+                    }
+                    onChange={(e) => {
+                      setGuidedAck(e.target.checked);
+                      guidedForm.clearError("guidedAck");
+                    }}
+                    labelClassName="text-caption text-ink"
+                  >
+                    I saved this replacement 24-word recovery phrase in a safe place.
+                  </CompactCheckbox>
+                  <StatusBanner
+                    tone="alert"
+                    id="rotate-guided-ack-error"
+                    className="text-xs font-medium text-danger"
+                  >
+                    {guidedForm.errors.guidedAck}
+                  </StatusBanner>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    ref={cancelBtnRef}
+                    type="button"
+                    onClick={handleClose}
+                    disabled={submitting}
+                    className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="guided-rotate-submit-btn"
+                    disabled={generating || submitting}
+                    className="rounded-full bg-primary px-5 py-2 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                  >
+                    {submitting ? "Updating signing key…" : "Review & rotate key"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form
+                {...getTabPanelProps("advanced", { untilFound: false, hasFocusableContent: true })}
+                noValidate
+                onSubmit={(e) => void handleAdvancedRotate(e)}
+                className="space-y-4"
+              >
+                <div
+                  data-testid="rotate-raw-hex-warning"
+                  className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container @sm/dialog:p-3.5"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  data-testid="advanced-rotate-submit-btn"
-                  disabled={submitting}
-                  className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <p className="min-w-0 flex-1 leading-relaxed">
+                    Local lockout warning: Pasting a raw 3,904-character hex public key updates your
+                    account on Stellar without updating this browser&apos;s encrypted vault. This
+                    browser wallet will immediately stop signing until you remove it and import the
+                    matching 24-word recovery phrase.
+                  </p>
+                </div>
+
+                <FormField
+                  id="rotate-pk-hex"
+                  label="Replacement 1,952-byte ML-DSA-65 public key hex"
+                  error={advancedForm.errors.rotatePkHex}
+                  required
                 >
-                  {submitting ? "Submitting…" : "Rotate signing key"}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+                  {(props) => (
+                    <input
+                      {...props}
+                      {...NON_PROSE_INPUT_PROPS}
+                      ref={rotatePkHexRef}
+                      name="rotatePkHex"
+                      type="text"
+                      value={rotatePkHex}
+                      onChange={(e) => {
+                        setRotatePkHex(e.target.value);
+                        advancedForm.clearError("rotatePkHex");
+                      }}
+                      placeholder="3,904 hex chars (1,952 bytes)"
+                      enterKeyHint="done"
+                      className={`mt-1 w-full rounded-xl border bg-well px-3 py-2 font-mono text-xs text-ink placeholder:text-muted @sm/dialog:px-3.5 ${
+                        advancedForm.errors.rotatePkHex ? "border-danger" : "border-input-border"
+                      }`}
+                    />
+                  )}
+                </FormField>
+
+                <div className="space-y-1">
+                  <CompactCheckbox
+                    ref={rotateAckRef}
+                    id="rotate-ack"
+                    checked={rotateAck}
+                    required
+                    aria-invalid={Boolean(advancedForm.errors.rotateAck)}
+                    aria-describedby={
+                      advancedForm.errors.rotateAck ? "rotate-ack-error" : undefined
+                    }
+                    onChange={(e) => {
+                      setRotateAck(e.target.checked);
+                      advancedForm.clearError("rotateAck");
+                    }}
+                    labelClassName="text-caption text-muted"
+                  >
+                    I hold the recovery phrase for this replacement key and understand this browser
+                    vault will be invalidated.
+                  </CompactCheckbox>
+                  <StatusBanner
+                    tone="alert"
+                    id="rotate-ack-error"
+                    className="text-xs font-medium text-danger"
+                  >
+                    {advancedForm.errors.rotateAck}
+                  </StatusBanner>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    ref={cancelBtnRef}
+                    type="button"
+                    onClick={handleClose}
+                    disabled={submitting}
+                    className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="advanced-rotate-submit-btn"
+                    disabled={submitting}
+                    className="rounded-full border border-caution/40 bg-well px-4 py-2 text-xs font-semibold text-caution transition-colors duration-150 hover:bg-container-high disabled:opacity-50"
+                  >
+                    {submitting ? "Submitting…" : "Rotate signing key"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
     </AccessibleDialog>
   );
 }

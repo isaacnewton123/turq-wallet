@@ -290,83 +290,85 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
         className={`turq-tour-popover surface-sheet pointer-events-auto border-primary/40 ${
           isAnchored ? "turq-tour-popover-anchored" : ""
         } ${fallbackPlacementClass} ${
-          isCompact
-            ? "w-[calc(100dvw-1.5rem)] max-w-[22rem] p-4"
-            : "w-[min(22rem,calc(100dvw-1.5rem))] p-5"
+          isCompact ? "w-[calc(100dvw-1.5rem)] max-w-[22rem]" : "w-[min(22rem,calc(100dvw-1.5rem))]"
         }`}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              Step {stepIdx + 1} of {TOUR_STEPS.length}
-            </span>
-          </div>
-          <CompactIconButton
-            onClick={onClose}
-            aria-label="Close wallet tour"
-            className="p-1 text-muted hover:bg-well hover:text-ink sm:p-1.5"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </CompactIconButton>
-        </div>
-
-        <h2
-          id="wallet-tour-title"
-          className="mt-2 text-sm font-semibold text-ink sm:mt-2.5 sm:text-base"
-        >
-          {step.title}
-        </h2>
-        <p
-          id="wallet-tour-description"
-          className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5"
-        >
-          {step.description}
-        </p>
-
-        <div className="mt-3 flex items-center gap-1.5 sm:mt-4" aria-hidden="true">
-          {TOUR_STEPS.map((item, idx) => (
-            <span
-              key={item.title}
-              className={`h-1.5 rounded-full transition-colors duration-150 ${
-                idx === stepIdx ? "w-5 bg-primary" : "w-1.5 bg-hairline"
-              }`}
-            />
-          ))}
-        </div>
-
-        <div className="mt-3.5 flex items-center justify-between gap-2 sm:mt-4">
-          <CompactTextButton
-            onClick={onClose}
-            className="rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
-          >
-            Skip
-          </CompactTextButton>
-          <div className="flex items-center gap-2">
-            {stepIdx > 0 && (
-              <button
-                type="button"
-                onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:px-3.5"
+        <div className="@container/tour">
+          <div className={isCompact ? "p-4" : "p-5"}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Step {stepIdx + 1} of {TOUR_STEPS.length}
+                </span>
+              </div>
+              <CompactIconButton
+                onClick={onClose}
+                aria-label="Close wallet tour"
+                className="p-1 text-muted hover:bg-well hover:text-ink @xs/tour:p-1.5"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Back
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (isLast) {
-                  onClose();
-                } else {
-                  setStepIdx((i) => Math.min(TOUR_STEPS.length - 1, i + 1));
-                }
-              }}
-              className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                <X className="h-4 w-4" aria-hidden="true" />
+              </CompactIconButton>
+            </div>
+
+            <h2
+              id="wallet-tour-title"
+              className="mt-2 text-sm font-semibold text-ink @xs/tour:mt-2.5 @xs/tour:text-base"
             >
-              {isLast ? "Finish" : "Next"}
-              {!isLast && <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
+              {step.title}
+            </h2>
+            <p
+              id="wallet-tour-description"
+              className="mt-1 text-xs leading-relaxed text-muted @xs/tour:mt-1.5"
+            >
+              {step.description}
+            </p>
+
+            <div className="mt-3 flex items-center gap-1.5 @xs/tour:mt-4" aria-hidden="true">
+              {TOUR_STEPS.map((item, idx) => (
+                <span
+                  key={item.title}
+                  className={`h-1.5 rounded-full transition-colors duration-150 ${
+                    idx === stepIdx ? "w-5 bg-primary" : "w-1.5 bg-hairline"
+                  }`}
+                />
+              ))}
+            </div>
+
+            <div className="mt-3.5 flex items-center justify-between gap-2 @xs/tour:mt-4">
+              <CompactTextButton
+                onClick={onClose}
+                className="rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
+              >
+                Skip
+              </CompactTextButton>
+              <div className="flex items-center gap-2">
+                {stepIdx > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                    className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @xs/tour:px-3.5"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isLast) {
+                      onClose();
+                    } else {
+                      setStepIdx((i) => Math.min(TOUR_STEPS.length - 1, i + 1));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+                >
+                  {isLast ? "Finish" : "Next"}
+                  {!isLast && <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </AccessibleDialog>

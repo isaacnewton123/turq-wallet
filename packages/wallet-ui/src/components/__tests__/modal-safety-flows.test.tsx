@@ -165,13 +165,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal announces 20-second pre-expiry warning once inside dialog without moving focus", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -225,7 +223,7 @@ describe("Modal safety flows & guided key rotation", () => {
 
     // Short duration uses Math.min(20, Math.floor(autoHideSeconds / 2)) -> 5s for 10s timer
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={10} />,
       );
     });
@@ -240,13 +238,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal supports 10 consecutive +60s extensions and resets the 20s warning threshold", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -297,13 +293,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal pauses and resumes the countdown and still closes on visibilitychange while paused", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
+      dom.root.render(<RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} />);
     });
 
     const dialog = findElement(dom.container, (el) => el.tagName === "DIALOG");
@@ -372,13 +366,11 @@ describe("Modal safety flows & guided key rotation", () => {
 
   it("RecoveryPhraseModal treats autoHideSeconds={0} as timer disabled while keeping visibilitychange auto-hide", async () => {
     vi.useFakeTimers();
-    const dom = setupFakeDom();
-    activeCleanups.push(dom.cleanup);
+    const dom = mountDom();
     const onClose = vi.fn();
 
-    root = createRoot(dom.container as unknown as Element);
     await act(async () => {
-      root?.render(
+      dom.root.render(
         <RecoveryPhraseModal mnemonic={VALID_24_WORDS} onClose={onClose} autoHideSeconds={0} />,
       );
     });
