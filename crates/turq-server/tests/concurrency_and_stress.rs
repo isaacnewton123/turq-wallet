@@ -1935,6 +1935,126 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
 }
 
 #[tokio::test]
+async fn propose_transfer_enforces_daily_limits_with_single_locked_policy_load() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = common::dummy_g_address(0x79);
+
+    // Issue scoped token with 10 XLM per-tx limit and 15 XLM daily limit.
+    let tok_body = serde_json::to_vec(&json!({
+        "c_address": &c_address,
+        "label": "Single Load Transfer Agent",
+        "scopes": ["propose:transfer"],
+        "per_tx_limit_stroops": "100000000",
+        "daily_limit_stroops": "150000000",
+        "allowed_recipients": [],
+        "allowed_contracts": [],
+        "ttl_seconds": 3600
+    }))
+    .unwrap();
+    let tok_res: Value = apply_headers(
+        harness
+            .http
+            .post(format!("{}/api/v1/tokens", harness.base_url))
+            .header("content-type", "application/json")
+            .body(tok_body.clone()),
+        sign_admin_headers(&kp, &c_address, "POST", "/api/v1/tokens", &tok_body),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let auth_tok = harness
+        .state
+        .db
+        .authenticate_bearer_token(tok_res["raw_token"].as_str().unwrap())
+        .await
+        .unwrap();
+
+    let make_input = |amount_stroops: i128| ProposeTransferInput {
+        recipient: recipient.clone(),
+        asset_sac: NATIVE_XLM_SAC_TESTNET.to_owned(),
+        amount_stroops: StroopAmount(amount_stroops),
+        memo: Some("single locked policy load check".to_owned()),
+    };
+
+    // 1. First transfer: 80M stroops succeeds and consumes 80M of the 150M daily limit.
+    // Expected policy loads: 0 preflight (in-memory) + 1 under wallet_lock = 1 total.
+    let loads_before_1 = harness.state.db.policy_load_count();
+    let prop1 = harness
+        .state
+        .propose_transfer_action(&auth_tok, &make_input(80_000_000))
+        .await
+        .expect("first 80M transfer should succeed");
+    let loads_delta_1 = harness.state.db.policy_load_count() - loads_before_1;
+    assert_eq!(
+        loads_delta_1, 1,
+        "expected 1 locked policy load for propose_transfer_action, got {loads_delta_1}"
+    );
+    let rec1 = harness
+        .state
+        .db
+        .get_approval(&prop1.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec1.amount_stroops, StroopAmount(80_000_000));
+
+    // 2. Second transfer: another 80M stroops would total 160M > 150M daily limit -> rejected.
+    let loads_before_2 = harness.state.db.policy_load_count();
+    let err2 = harness
+        .state
+        .propose_transfer_action(&auth_tok, &make_input(80_000_000))
+        .await
+        .expect_err("second 80M transfer must exceed 150M daily limit");
+    assert_eq!(err2.0, McpErrorCode::PolicyLimitExceeded);
+    let loads_delta_2 = harness.state.db.policy_load_count() - loads_before_2;
+    assert_eq!(
+        loads_delta_2, 1,
+        "expected 1 locked policy load for rejected propose_transfer_action, got {loads_delta_2}"
+    );
+
+    // 3. Third transfer: 70M stroops brings rolling 24h total to exact 150M daily limit -> succeeds.
+    let loads_before_3 = harness.state.db.policy_load_count();
+    let prop3 = harness
+        .state
+        .propose_transfer_action(&auth_tok, &make_input(70_000_000))
+        .await
+        .expect("70M transfer reaching exact 150M daily limit should succeed");
+    let loads_delta_3 = harness.state.db.policy_load_count() - loads_before_3;
+    assert_eq!(
+        loads_delta_3, 1,
+        "expected 1 locked policy load for boundary propose_transfer_action, got {loads_delta_3}"
+    );
+    let rec3 = harness
+        .state
+        .db
+        .get_approval(&prop3.approval_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec3.amount_stroops, StroopAmount(70_000_000));
+}
+
+#[tokio::test]
 async fn try_again_later_backoff_does_not_block_second_send_transaction() {
     let harness = Arc::new(spawn_test_server(|_| {}).await);
     let kp = generate_test_keypair();

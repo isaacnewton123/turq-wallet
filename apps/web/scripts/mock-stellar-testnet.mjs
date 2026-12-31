@@ -1,26 +1,16 @@
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-function loadStellarSdk() {
-  const localRequire = createRequire(import.meta.url);
-  try {
-    return localRequire("@stellar/stellar-sdk");
-  } catch (primaryErr) {
-    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-    const extPkg = path.resolve(scriptDir, "../../extension/package.json");
-    try {
-      return createRequire(extPkg)("@stellar/stellar-sdk");
-    } catch {
-      throw primaryErr;
-    }
-  }
-}
-
-const { Address, Asset, hash, Keypair, nativeToScVal, scValToNative, StrKey, Transaction, xdr } =
-  loadStellarSdk();
+import {
+  Address,
+  Asset,
+  hash,
+  Keypair,
+  nativeToScVal,
+  scValToNative,
+  StrKey,
+  Transaction,
+  xdr,
+} from "@stellar/stellar-sdk";
 
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 export const NATIVE_XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
