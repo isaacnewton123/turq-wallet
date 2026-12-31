@@ -774,7 +774,7 @@ export function SettingsView() {
               <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 touch-target-24 font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
                 <span>View full 1,952-byte public key hex</span>
                 <ChevronDown
-                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open/full-pk:rotate-180"
+                  className="h-3.5 w-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-150 group-open/full-pk:rotate-180"
                   aria-hidden="true"
                 />
               </summary>

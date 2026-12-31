@@ -181,6 +181,11 @@ select:user-invalid {
     --scrollbar-thumb: var(--ink);
     --scrollbar-track: var(--surface);
   }
+
+  :root {
+    --hairline: light-dark(#516173, #8fa3b8);
+    --muted: light-dark(#334155, #cbd5e1);
+  }
 }
 
 @media (forced-colors: active) {
