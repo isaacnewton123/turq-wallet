@@ -8,25 +8,17 @@ import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
+import { ApprovalReviewShell } from "../approval-review-shell";
 import { fluidButtonClassName } from "../fluid-button";
 import { FullReviewScaffold } from "../full-approval-screen";
-import {
-  ReviewErrorBox,
-  ReviewInlineGateCard,
-  ReviewRow,
-  ReviewSummaryWell,
-  ReviewTwoButtonFooter,
-  ReviewWarningBox,
-} from "../review-card";
+import { ReviewErrorBox, ReviewInlineGateCard } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import {
   SorobanTxAuthReview,
-  SorobanTxAuthRiskBanners,
-  formatNetworkStatus,
+  extractBundledActionsFromTxAuth,
   summarizeSorobanTxAuth,
 } from "../soroban-auth-review";
 import { StatusMessage } from "../status-message";
-import { TechDetails } from "../tech-details";
 
 export function ApproveDetailView() {
   const navigation = usePlatformNavigation();
@@ -336,9 +328,12 @@ export function ApproveDetailView() {
     const plainSummary = inspectedTxAuth?.ok
       ? summarizeSorobanTxAuth(inspectedTxAuth.data, identity.c_address)
       : null;
+    const bundledActions = inspectedTxAuth?.ok
+      ? extractBundledActionsFromTxAuth(inspectedTxAuth.data, identity.c_address)
+      : [];
 
     view = (
-      <FullReviewScaffold
+      <ApprovalReviewShell
         headerLabel="Approve AI Request"
         title="Approve AI assistant action"
         subtitle="Review this AI assistant request before you approve or decline it."
@@ -360,19 +355,22 @@ export function ApproveDetailView() {
             {services.stroops.friendlyApprovalStatus(item.status)}
           </span>
         }
+        actions={
+          isPending
+            ? {
+                cancelLabel: "Decline",
+                onCancel: () => void handleReject(),
+                confirmLabel: busy ? "Signing…" : inspectingAuth ? "Inspecting…" : "Approve & Sign",
+                onConfirm: () => void handleApproveAndSign(),
+                cancelDisabled: busy || addressMismatch,
+                confirmDisabled: busy || addressMismatch || inspectingAuth || authDecodeFailed,
+                confirmDanger: authIsHighRisk,
+                confirmTestId: "approve-detail-sign-btn",
+              }
+            : null
+        }
         footer={
-          isPending ? (
-            <ReviewTwoButtonFooter
-              cancelLabel="Decline"
-              onCancel={() => void handleReject()}
-              confirmLabel={busy ? "Signing…" : inspectingAuth ? "Inspecting…" : "Approve & Sign"}
-              onConfirm={() => void handleApproveAndSign()}
-              cancelDisabled={busy || addressMismatch}
-              confirmDisabled={busy || addressMismatch || inspectingAuth || authDecodeFailed}
-              confirmDanger={authIsHighRisk}
-              confirmTestId="approve-detail-sign-btn"
-            />
-          ) : (
+          !isPending ? (
             <Link
               href="/agents"
               className={fluidButtonClassName(
@@ -382,145 +380,127 @@ export function ApproveDetailView() {
             >
               Back to AI Assistants
             </Link>
-          )
+          ) : undefined
         }
-      >
-        {addressMismatch && (
-          <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
-            This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
-            while your current unlocked wallet is{" "}
-            <code className="break-all font-mono">{identity.c_address}</code>.
-          </ReviewErrorBox>
-        )}
-
-        {inspectedTxAuth?.ok && <SorobanTxAuthRiskBanners inspected={inspectedTxAuth.data} />}
-
-        <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
-          <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
-          <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl">
-            {services.stroops.formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
-          </p>
-        </div>
-
-        <ReviewSummaryWell
-          header={
+        beforeReview={
+          addressMismatch ? (
+            <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
+              This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
+              while your current unlocked wallet is{" "}
+              <code className="break-all font-mono">{identity.c_address}</code>.
+            </ReviewErrorBox>
+          ) : null
+        }
+        errorBox={{
+          title: "Unable to decode transaction authorizations",
+          testId: "approval-auth-decode-error",
+          message:
+            inspectedTxAuth && !inspectedTxAuth.ok
+              ? `${inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.`
+              : null,
+        }}
+        statusMessage={{
+          testId: "approval-auth-loading",
+          className:
+            "rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted",
+          text: inspectingAuth ? "Decoding transaction authorizations…" : null,
+        }}
+        review={{
+          hero: {
+            label: "Requested amount",
+            value: `${services.stroops.formatFriendlyAmount(item.amount_stroops)} ${assetMeta.symbol}`,
+            valueClassName:
+              "mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl",
+          },
+          summaryHeader: (
             <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
               {item.summary}
             </p>
-          }
-        >
-          {plainSummary && (
-            <ReviewRow
-              label="Verified action"
-              value={plainSummary.actionLabel}
-              testId="approval-detail-verified-action"
-            />
-          )}
-          {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
-          {inspectedTxAuth?.ok && (
-            <ReviewRow
-              label="Network"
-              value={formatNetworkStatus(
-                inspectedTxAuth.data.networkName,
-                inspectedTxAuth.data.networkMatchesExpected,
-              )}
-              valueClassName={
-                inspectedTxAuth.data.networkMatchesExpected ? "text-ink" : "text-danger"
+          ),
+          actionLabel: plainSummary?.actionLabel ?? null,
+          actionLabelText: "Verified action",
+          actionTestId: "approval-detail-verified-action",
+          verifiedRecipient: plainSummary?.recipientAddress ?? null,
+          verifiedRecipientTestId: "approval-detail-verified-recipient",
+          unverifiedRecipient: item.recipient ?? null,
+          unverifiedRecipientTestId: "approval-detail-unverified-recipient",
+          additionalActionsCount: plainSummary?.additionalActionsCount ?? 0,
+          additionalActionsTestId: "approval-detail-additional-actions",
+          bundledActions,
+          network: inspectedTxAuth?.ok
+            ? {
+                name: inspectedTxAuth.data.networkName,
+                matchesExpected: inspectedTxAuth.data.networkMatchesExpected,
+                testId: "approval-detail-network",
               }
-              testId="approval-detail-network"
-            />
-          )}
-          <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
-        </ReviewSummaryWell>
-
-        {item.risk_flags.length > 0 && (
-          <ReviewWarningBox title="Things to check">
-            <ul className="space-y-1">
-              {item.risk_flags.map((flag) => {
-                const info = services.stroops.friendlyRiskMeta(flag);
-                return (
-                  <li key={flag}>
-                    <span className="font-semibold text-caution">{info.title}:</span>{" "}
-                    <span>{info.description}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </ReviewWarningBox>
-        )}
-
-        <StatusMessage
-          data-testid="approval-auth-loading"
-          className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
-        >
-          {inspectingAuth ? "Decoding transaction authorizations…" : null}
-        </StatusMessage>
-
-        <ReviewErrorBox
-          title="Unable to decode transaction authorizations"
-          testId="approval-auth-decode-error"
-        >
-          {inspectedTxAuth && !inspectedTxAuth.ok
-            ? `${inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.`
-            : null}
-        </ReviewErrorBox>
-
-        <TechDetails label="View technical details">
-          <div className="min-w-0 space-y-3">
-            {inspectedTxAuth?.ok && (
-              <SorobanTxAuthReview
-                inspected={inspectedTxAuth.data}
-                walletCAddress={identity.c_address}
-                showRiskBanners={false}
-              />
-            )}
-            <div className="min-w-0 space-y-2">
-              <p className="break-words">
-                <span className="text-ink">Request ID:</span>{" "}
-                <code className="break-all font-mono">{item.approval_id}</code>
-              </p>
-              <p className="break-words">
-                <span className="text-ink">Contract / Method:</span>{" "}
-                <code className="break-all font-mono">
-                  {item.asset_or_contract} ({item.method})
-                </code>
-              </p>
-              <p>
-                <span className="text-ink">Verification:</span>{" "}
-                <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
-              </p>
-              <ScrollableRegion
-                as="pre"
-                code
-                label="Approval arguments JSON"
-                className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
-              >
-                {JSON.stringify(item.args_json, null, 2)}
-              </ScrollableRegion>
+            : null,
+          networkFeeLabel: "Free (Sponsored)",
+          riskWarnings: inspectedTxAuth?.ok ? inspectedTxAuth.data.risks.warnings : [],
+          riskBannersContainerTestId: "approval-auth-risk-banners",
+          riskBannersItemTestIdPrefix: "approval-auth-risk",
+          riskFlags: item.risk_flags,
+        }}
+        techDetails={{
+          label: "View technical details",
+          testId: "approval-detail-tech-details",
+          content: (
+            <div className="min-w-0 space-y-3">
+              {inspectedTxAuth?.ok && (
+                <SorobanTxAuthReview
+                  inspected={inspectedTxAuth.data}
+                  walletCAddress={identity.c_address}
+                  showRiskBanners={false}
+                />
+              )}
+              <div className="min-w-0 space-y-2">
+                <p className="break-words">
+                  <span className="text-ink">Request ID:</span>{" "}
+                  <code className="break-all font-mono">{item.approval_id}</code>
+                </p>
+                <p className="break-words">
+                  <span className="text-ink">Contract / Method:</span>{" "}
+                  <code className="break-all font-mono">
+                    {item.asset_or_contract} ({item.method})
+                  </code>
+                </p>
+                <p>
+                  <span className="text-ink">Verification:</span>{" "}
+                  <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
+                </p>
+                <ScrollableRegion
+                  as="pre"
+                  code
+                  label="Approval arguments JSON"
+                  className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
+                >
+                  {JSON.stringify(item.args_json, null, 2)}
+                </ScrollableRegion>
+              </div>
             </div>
-          </div>
-        </TechDetails>
-
-        {item.tx_hash && (
-          <div
-            data-testid="approval-settled-banner"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
-          >
-            <span className="inline-flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Completed on Stellar Testnet
-            </span>
-            <a
-              href={services.stroops.stellarLabTxUrl(item.tx_hash)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold underline"
+          ),
+        }}
+        afterReview={
+          item.tx_hash ? (
+            <div
+              data-testid="approval-settled-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
             >
-              View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          </div>
-        )}
-      </FullReviewScaffold>
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Completed on Stellar Testnet
+              </span>
+              <a
+                href={services.stroops.stellarLabTxUrl(item.tx_hash)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold underline"
+              >
+                View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </div>
+          ) : null
+        }
+      />
     );
   }
 
