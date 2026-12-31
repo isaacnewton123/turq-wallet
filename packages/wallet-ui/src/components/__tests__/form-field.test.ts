@@ -129,11 +129,10 @@ describe("FormField", () => {
 });
 
 describe("FieldsetGroup", () => {
-  it("renders semantic fieldset/legend with CSS reset, hint/error binding, and inner flex wrapper", () => {
+  it("renders semantic fieldset/legend with CSS reset, error binding, and inner flex wrapper", () => {
     const html = renderFieldsetGroup({
       id: "agent-scopes",
       legend: "Allowed permissions",
-      hint: "Select at least one permission.",
       error: "Select at least one permission before creating an agent key.",
       children: React.createElement(
         "label",
@@ -144,7 +143,7 @@ describe("FieldsetGroup", () => {
     });
 
     expect(html).toContain('<fieldset id="agent-scopes"');
-    expect(html).toContain('aria-describedby="agent-scopes-hint agent-scopes-error"');
+    expect(html).toContain('aria-describedby="agent-scopes-error"');
     expect(html).toContain("border-0");
     expect(html).toContain("min-w-0");
     expect(html).toContain("<legend");
@@ -155,13 +154,12 @@ describe("FieldsetGroup", () => {
     expect(html).toMatch(/<p id="agent-scopes-error"[^>]*>[\s\S]*<svg[^>]*aria-hidden="true"/);
     expect(html).not.toContain('role="alert"');
 
-    const errorOnlyHtml = renderFieldsetGroup({
+    const validHtml = renderFieldsetGroup({
       id: "ext-agent-scopes",
       legend: "Allowed permissions",
-      error: "Select at least one permission.",
       children: React.createElement("input", { type: "checkbox" }),
     });
-    expect(errorOnlyHtml).toContain('aria-describedby="ext-agent-scopes-error"');
+    expect(validHtml).not.toContain("aria-describedby=");
   });
 });
 

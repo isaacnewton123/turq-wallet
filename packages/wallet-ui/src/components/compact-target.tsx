@@ -66,7 +66,6 @@ export function CompactTextButton({
 export interface CompactCheckboxProps extends Omit<ComponentProps<"input">, "type" | "children"> {
   children?: ReactNode;
   labelClassName?: string;
-  inputClassName?: string;
 }
 
 /**
@@ -78,7 +77,6 @@ export function CompactCheckbox({
   children,
   className,
   labelClassName,
-  inputClassName,
   ...props
 }: CompactCheckboxProps) {
   return (
@@ -89,12 +87,7 @@ export function CompactCheckbox({
         labelClassName ?? className,
       )}
     >
-      <input
-        id={id}
-        type="checkbox"
-        className={joinClasses("h-4 w-4 shrink-0", inputClassName)}
-        {...props}
-      />
+      <input id={id} type="checkbox" className="h-4 w-4 shrink-0" {...props} />
       <span>{children}</span>
     </label>
   );

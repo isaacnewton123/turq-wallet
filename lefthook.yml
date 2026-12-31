@@ -52,8 +52,10 @@ pre-commit:
         - "scripts/*.test.mjs"
       run: pnpm scripts:test
     workflow-lint:
-      glob: ".github/workflows/*.{yml,yaml}"
-      run: actionlint {staged_files}
+      glob:
+        - ".github/workflows/*.{yml,yaml}"
+        - ".github/actions/**"
+      run: actionlint
     ci-path-filters:
       glob:
         - ".github/workflows/ci.yml"

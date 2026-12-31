@@ -12,78 +12,32 @@ import {
   type ScopedTokenSummary,
 } from "../../index";
 import {
-  FakeElement,
   FakeEvent,
   findElement,
   findElements,
-  setupFakeDom,
-  type FakeDomEnv,
+  setInputValue,
+  toggleCheckbox,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
+import {
+  createMockPlatformAdapter,
+  makeAccountInfo,
+  makeIdentity,
+} from "../../testing/platform-adapter";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const RECIPIENT_G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const CONTRACT_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
-function setInputValue(input: FakeElement, nextValue: string) {
-  input.value = nextValue;
-  const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  const onChange = reactPropsKey
-    ? (
-        input as unknown as Record<
-          string,
-          { onChange?: (e: { target: { value: string } }) => void }
-        >
-      )[reactPropsKey]?.onChange
-    : undefined;
-  onChange?.({ target: { value: nextValue } });
-}
-
-function toggleCheckbox(checkbox: FakeElement) {
-  const nextChecked = !checkbox.checked;
-  checkbox.checked = nextChecked;
-  const reactPropsKey = Object.keys(checkbox).find((key) => key.startsWith("__reactProps$"));
-  const onChange = reactPropsKey
-    ? (
-        checkbox as unknown as Record<
-          string,
-          { onChange?: (e: { target: { checked: boolean } }) => void }
-        >
-      )[reactPropsKey]?.onChange
-    : undefined;
-  onChange?.({ target: { checked: nextChecked } });
-}
-
-function makeWallet(overrides: WalletTestSlices = {}): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    accountInfo: {
-      c_address: WALLET_C,
-      network: "testnet",
-      deployed: true,
-      is_frozen: false,
-      ml_dsa_public_key_hex: "aa".repeat(32),
-      max_per_tx_stroops: null,
-      balances: [],
-    },
-    approvals: [],
-    pendingCount: 0,
-    activity: [],
-    announceNotice: vi.fn(),
-    refreshWalletState: vi.fn(async () => {}),
-    openFreezeModal: vi.fn(),
-    ...overrides,
-  };
-}
+const BASE_WALLET_OVERRIDES: WalletTestSlices = {
+  identity: makeIdentity(WALLET_C),
+  accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: [] }),
+};
 
 function makeToken(overrides: Partial<ScopedTokenSummary> = {}): ScopedTokenSummary {
   return {
@@ -104,28 +58,20 @@ function makeToken(overrides: Partial<ScopedTokenSummary> = {}): ScopedTokenSumm
 }
 
 describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCard pairing", () => {
-  let dom: FakeDomEnv;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    dom = setupFakeDom();
+    dom = createFakeDomMount({ createRoot, act });
   });
 
   afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+    await dom.cleanup();
     vi.restoreAllMocks();
   });
 
   const mount = (node: React.ReactNode) => {
-    root = createRoot(dom.container as unknown as Element);
     act(() => {
-      root?.render(node);
+      dom.root.render(node);
     });
   };
 
@@ -159,7 +105,7 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
 
     mount(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
           <AgentPairView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -212,7 +158,7 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
 
     mount(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
           <AgentsView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -304,7 +250,12 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
 
     mount(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletTestProvider value={makeWallet({ approvals: [pendingApproval] })}>
+        <WalletTestProvider
+          value={createWalletTestSlices({
+            ...BASE_WALLET_OVERRIDES,
+            approvals: [pendingApproval],
+          })}
+        >
           <AgentsView />
         </WalletTestProvider>
       </PlatformAdapterProvider>,
@@ -401,7 +352,7 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
 
     mount(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletTestProvider value={makeWallet()}>
+        <WalletTestProvider value={createWalletTestSlices(BASE_WALLET_OVERRIDES)}>
           <AgentSetupCard promptText="Set up Turq Wallet" />
         </WalletTestProvider>
       </PlatformAdapterProvider>,

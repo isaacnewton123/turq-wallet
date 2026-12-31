@@ -11,20 +11,10 @@ import {
   PlatformAdapterProvider,
   PortfolioView,
   SendSignView,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
   type ScopedTokenSummary,
 } from "../../index";
-import {
-  FakeEvent,
-  findElement,
-  findElements,
-  setInputValue,
-  setupFakeDom,
-  type FakeDomEnv,
-  type FakeElement,
-} from "../../testing/dom-shim";
+import { FakeEvent, findElement, findElements, setInputValue } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import {
   WalletTestProvider,
@@ -36,28 +26,6 @@ const currentDir = import.meta.dirname;
 const baseCss = readFileSync(resolve(currentDir, "../../styles/base.css"), "utf8");
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-function makeAdapter(overrides?: {
-  api?: Partial<PlatformApiClient>;
-  cryptoWorker?: Partial<PlatformCryptoWorker>;
-}): PlatformAdapter {
-  return createMockPlatformAdapter({
-    navigation: {
-      pathname: "/",
-      fullPath: "/",
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    services: {
-      api: overrides?.api,
-      cryptoWorker: overrides?.cryptoWorker,
-      runtime: {
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-    },
-  });
-}
 
 const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
   accountInfo: makeAccountInfo({
@@ -74,30 +42,19 @@ const DEFAULT_WALLET_OVERRIDES: WalletTestSlices = {
 };
 
 describe("Semantic HTML and control regression checks", () => {
-  let dom: FakeDomEnv;
-  let container: FakeElement;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    dom = setupFakeDom();
-    container = dom.doc.createElement("div");
-    dom.doc.body.appendChild(container);
+    dom = createFakeDomMount({ createRoot, act });
   });
 
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+  afterEach(async () => {
+    await dom.cleanup();
   });
 
   function mount(element: React.ReactElement): void {
-    root = createRoot(container as unknown as Element);
     act(() => {
-      root?.render(element);
+      dom.root.render(element);
     });
   }
 
@@ -141,9 +98,11 @@ describe("Semantic HTML and control regression checks", () => {
       revoked_at: null,
     };
 
-    const adapter = makeAdapter({
-      api: {
-        listTokens: vi.fn(async () => [token]),
+    const adapter = createMockPlatformAdapter({
+      services: {
+        api: {
+          listTokens: vi.fn(async () => [token]),
+        },
       },
     });
     const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
@@ -161,18 +120,18 @@ describe("Semantic HTML and control regression checks", () => {
       await Promise.resolve();
     });
 
-    const meter = findElement(container, (el) => el.tagName === "METER");
+    const meter = findElement(dom.container, (el) => el.tagName === "METER");
     expect(meter).not.toBeNull();
     expect(meter?.getAttribute("min")).toBe("0");
     expect(meter?.getAttribute("max")).toBe("100");
     expect(meter?.getAttribute("value")).toBe("25");
     expect(meter?.getAttribute("aria-label")).toBe("Research Assistant daily limit used");
     expect(meter?.className).toContain("turq-meter");
-    expect(findElement(container, (el) => el.tagName === "PROGRESS")).toBeNull();
+    expect(findElement(dom.container, (el) => el.tagName === "PROGRESS")).toBeNull();
   });
 
   it("wraps the classic Stellar account lookup form in a named <search> landmark in AuditView", () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     const html = renderToStaticMarkup(
@@ -190,9 +149,11 @@ describe("Semantic HTML and control regression checks", () => {
 
   it("renders OnboardingStudio recovery phrase as a semantic <ol> with <li> items and aria-hidden index numbers", async () => {
     const words = Array.from({ length: 24 }, (_, idx) => `word${idx + 1}`);
-    const adapter = makeAdapter({
-      cryptoWorker: {
-        generateMnemonic: vi.fn(async () => words.join(" ")),
+    const adapter = createMockPlatformAdapter({
+      services: {
+        cryptoWorker: {
+          generateMnemonic: vi.fn(async () => words.join(" ")),
+        },
       },
     });
     const wallet = createWalletTestSlices({
@@ -219,7 +180,7 @@ describe("Semantic HTML and control regression checks", () => {
     });
 
     const createBtn = findElement(
-      container,
+      dom.container,
       (el) => el.getAttribute("data-testid") === "onboard-create-btn",
     );
     await act(async () => {
@@ -227,9 +188,9 @@ describe("Semantic HTML and control regression checks", () => {
       await Promise.resolve();
     });
 
-    const pwInput = findElement(container, (el) => el.id === "onboard-password");
-    const confirmInput = findElement(container, (el) => el.id === "onboard-password-confirm");
-    const pwForm = findElement(container, (el) => el.tagName === "FORM");
+    const pwInput = findElement(dom.container, (el) => el.id === "onboard-password");
+    const confirmInput = findElement(dom.container, (el) => el.id === "onboard-password-confirm");
+    const pwForm = findElement(dom.container, (el) => el.tagName === "FORM");
     act(() => {
       setInputValue(pwInput!, "strongpass123");
       setInputValue(confirmInput!, "strongpass123");
@@ -240,7 +201,10 @@ describe("Semantic HTML and control regression checks", () => {
       await Promise.resolve();
     });
 
-    const grid = findElement(container, (el) => el.getAttribute("data-testid") === "mnemonic-grid");
+    const grid = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "mnemonic-grid",
+    );
     expect(grid).not.toBeNull();
     expect(grid?.tagName).toBe("OL");
     expect(grid?.className).toContain("list-none");
@@ -255,7 +219,7 @@ describe("Semantic HTML and control regression checks", () => {
   });
 
   it("applies NON_PROSE_INPUT_PROPS to #transfer-amount in SendSignView", async () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     mount(
@@ -271,7 +235,7 @@ describe("Semantic HTML and control regression checks", () => {
     );
 
     const xlmRow = findElement(
-      container,
+      dom.container,
       (el) => el.tagName === "BUTTON" && el.textContent.includes("XLM"),
     );
     expect(xlmRow).not.toBeNull();
@@ -280,7 +244,7 @@ describe("Semantic HTML and control regression checks", () => {
       await Promise.resolve();
     });
 
-    const amountInput = findElement(container, (el) => el.id === "transfer-amount");
+    const amountInput = findElement(dom.container, (el) => el.id === "transfer-amount");
     expect(amountInput).not.toBeNull();
     expect(amountInput?.getAttribute("autocorrect")).toBe("off");
     expect(amountInput?.getAttribute("autocapitalize")).toBe("none");
@@ -288,7 +252,7 @@ describe("Semantic HTML and control regression checks", () => {
   });
 
   it('omits role="status" from the static Testnet pill in PortfolioView', () => {
-    const adapter = makeAdapter();
+    const adapter = createMockPlatformAdapter();
     const wallet = createWalletTestSlices(DEFAULT_WALLET_OVERRIDES);
 
     const html = renderToStaticMarkup(

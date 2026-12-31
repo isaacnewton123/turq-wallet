@@ -81,7 +81,6 @@ export interface DappApprovalReviewProps {
   terminalState?: ApprovalTerminalState | null;
   rejectedStatusTestId?: string;
   beforeReview?: React.ReactNode;
-  afterReview?: React.ReactNode;
 }
 
 export function getDappReviewCopy(
@@ -350,7 +349,6 @@ export function DappApprovalReview({
   terminalState = null,
   rejectedStatusTestId,
   beforeReview,
-  afterReview,
 }: DappApprovalReviewProps) {
   const copy = getDappReviewCopy(request, requestingOrigin);
   const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
@@ -399,7 +397,6 @@ export function DappApprovalReview({
       terminalState={terminalState}
       rejectedStatusTestId={rejectedStatusTestId}
       beforeReview={beforeReview}
-      afterReview={afterReview}
       actions={
         request && showFooter
           ? {
