@@ -1,4 +1,4 @@
-import React, { act, memo } from "react";
+import React, { act, memo, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -16,7 +16,11 @@ import {
   createWalletDataRefresher,
 } from "@turq/wallet-core/wallet-refresh";
 import {
+  AgentsView,
+  AuditView,
+  ExploreView,
   PlatformAdapterProvider,
+  PortfolioView,
   WalletContext,
   WalletProvider,
   WalletShell,
@@ -148,6 +152,8 @@ function createHarnessAdapter() {
       getAccount: vi.fn(async () => accountData),
       listApprovals: vi.fn(async () => approvalsData),
       listAccountActivity: vi.fn(async () => activityData),
+      listDapps: vi.fn(async () => []),
+      listTokens: vi.fn(async () => []),
       subscribeApprovalStream: vi.fn((_c, _sign, onEvent) => {
         emitSseEvent = onEvent;
         return () => {
@@ -187,12 +193,23 @@ function createHarnessAdapter() {
     agentPrompt: { buildOneLineAgentPrompt: () => "prompt" },
     stroops: {
       STELLAR_TESTNET_PASSPHRASE: "Test SDF Network ; September 2015",
+      NATIVE_XLM_SAC_TESTNET: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
       formatAddressPillLabel: (a: string) => a,
       formatAddressPillActionText: () => "Copy",
       ACCOUNT_MENU_SR_LABEL: "Account menu",
       formatAccountMenuLabel: (a: string) => a,
       truncateStrKey: (a: string) => a,
       stellarExpertContractUrl: (a: string) => a,
+      stellarLabTxUrl: (h: string) => `https://stellar.expert/explorer/testnet/tx/${h}`,
+      orderedWalletBalances: (balances: AccountInfoResponse["balances"]) => balances,
+      formatStroopsToUnits7: (stroops: string) => stroops,
+      formatFriendlyAmount: (stroops: string) => stroops,
+      friendlyAssetMeta: (_sac: string, asset: string) => ({
+        symbol: asset,
+        name: asset,
+        badge: asset,
+      }),
+      friendlyRiskMeta: (flag: string) => ({ title: flag, description: flag }),
     } as unknown as PlatformAdapter["services"]["stroops"],
     toastQueue: {
       enqueueToast: (
@@ -471,5 +488,160 @@ describe("Wallet context render isolation", () => {
     });
 
     expect(observed).toBe("unlocked:3:true:true");
+  });
+
+  it("keeps migrated PortfolioView and AgentsView idle on modal toggles", async () => {
+    const harness = createHarnessAdapter();
+    let portfolioCommits = 0;
+    let agentsCommits = 0;
+    let latestActions: WalletActionsContextValue | null = null;
+
+    const ActionsGrabber = memo(function ActionsGrabber() {
+      latestActions = useWalletActions();
+      return null;
+    });
+
+    const MemoPortfolio = memo(PortfolioView);
+    const MemoAgents = memo(AgentsView);
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={harness.makeAdapter("/")}>
+          <WalletProvider>
+            <ActionsGrabber />
+            <Profiler
+              id="portfolio-view"
+              onRender={() => {
+                portfolioCommits += 1;
+              }}
+            >
+              <MemoPortfolio />
+            </Profiler>
+            <Profiler
+              id="agents-view"
+              onRender={() => {
+                agentsCommits += 1;
+              }}
+            >
+              <MemoAgents />
+            </Profiler>
+          </WalletProvider>
+        </PlatformAdapterProvider>,
+      );
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const basePortfolioCommits = portfolioCommits;
+    const baseAgentsCommits = agentsCommits;
+    expect(basePortfolioCommits).toBeGreaterThan(0);
+    expect(baseAgentsCommits).toBeGreaterThan(0);
+
+    await act(async () => {
+      latestActions!.openReceiveModal();
+    });
+    await act(async () => {
+      latestActions!.closeReceiveModal();
+    });
+    await act(async () => {
+      latestActions!.openFreezeModal();
+    });
+    await act(async () => {
+      latestActions!.closeFreezeModal();
+    });
+    await act(async () => {
+      latestActions!.startTour();
+    });
+    await act(async () => {
+      latestActions!.closeTour();
+    });
+
+    expect(portfolioCommits).toBe(basePortfolioCommits);
+    expect(agentsCommits).toBe(baseAgentsCommits);
+  });
+
+  it("keeps migrated ExploreView and AuditView idle on modal toggles and unrelated SSE data updates", async () => {
+    const harness = createHarnessAdapter();
+    let exploreCommits = 0;
+    let auditCommits = 0;
+    let latestActions: WalletActionsContextValue | null = null;
+    let latestPendingCount = 0;
+
+    const ActionsGrabber = memo(function ActionsGrabber() {
+      latestActions = useWalletActions();
+      return null;
+    });
+
+    const DataObserver = memo(function DataObserver() {
+      latestPendingCount = useWalletData().pendingCount;
+      return null;
+    });
+
+    const MemoExplore = memo(ExploreView);
+    const MemoAudit = memo(AuditView);
+
+    await act(async () => {
+      env.root.render(
+        <PlatformAdapterProvider adapter={harness.makeAdapter("/explore")}>
+          <WalletProvider>
+            <ActionsGrabber />
+            <DataObserver />
+            <Profiler
+              id="explore-view"
+              onRender={() => {
+                exploreCommits += 1;
+              }}
+            >
+              <MemoExplore />
+            </Profiler>
+            <Profiler
+              id="audit-view"
+              onRender={() => {
+                auditCommits += 1;
+              }}
+            >
+              <MemoAudit />
+            </Profiler>
+          </WalletProvider>
+        </PlatformAdapterProvider>,
+      );
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const baseExploreCommits = exploreCommits;
+    const baseAuditCommits = auditCommits;
+    expect(baseExploreCommits).toBeGreaterThan(0);
+    expect(baseAuditCommits).toBeGreaterThan(0);
+
+    // 1. Toggle modals -> both views stay completely idle.
+    await act(async () => {
+      latestActions!.openReceiveModal();
+    });
+    await act(async () => {
+      latestActions!.closeReceiveModal();
+    });
+    await act(async () => {
+      latestActions!.openFreezeModal();
+    });
+    await act(async () => {
+      latestActions!.closeFreezeModal();
+    });
+
+    expect(exploreCommits).toBe(baseExploreCommits);
+    expect(auditCommits).toBe(baseAuditCommits);
+
+    // 2. Push SSE approval & account update -> WalletDataContext updates,
+    //    but ExploreView and AuditView stay completely idle.
+    harness.setNextData({
+      account: makeAccountInfo({ is_frozen: true }),
+      approvals: [makeApproval("apr_iso_1"), makeApproval("apr_iso_2")],
+    });
+    await act(async () => {
+      harness.triggerSse(makeSseEvent("apr_iso_1", "Transfer 5 XLM"));
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    expect(latestPendingCount).toBe(2);
+    expect(exploreCommits).toBe(baseExploreCommits);
+    expect(auditCommits).toBe(baseAuditCommits);
   });
 });

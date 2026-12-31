@@ -3,7 +3,7 @@
 import { ExternalLink, Search, Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { DappEntry } from "../../types";
 import { StatusMessage } from "../status-message";
 
@@ -12,7 +12,8 @@ const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pul
 
 export function ExploreView() {
   const { services } = usePlatformServices();
-  const { isCompact, identity, pulseContractId, announceNotice } = useWallet();
+  const { isCompact, identity, pulseContractId } = useWalletAuth();
+  const { announceNotice } = useWalletActions();
 
   const [dapps, setDapps] = useState<DappEntry[]>([]);
   const [dappsLoading, setDappsLoading] = useState(true);

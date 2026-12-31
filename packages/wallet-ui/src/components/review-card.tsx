@@ -2,8 +2,8 @@
 
 import { AlertOctagon, AlertTriangle, KeyRound, ShieldCheck, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { usePlatformAdapter, usePlatformServices } from "../context/platform-adapter";
-import { useWallet } from "../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
+import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
 import { PasswordInput } from "./password-input";
 
@@ -239,9 +239,10 @@ export function ReviewInlineGateCard({
   noVaultSubtitle?: string;
   loadingText?: string;
 }) {
-  const { navigation, extension, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { extension, services } = usePlatformServices();
   const LinkComponent = navigation.Link;
-  const { unlock } = useWallet();
+  const { unlock } = useWalletActions();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

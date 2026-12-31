@@ -179,7 +179,7 @@ export interface CreateTokenResponse {
   raw_token: string;
 }
 
-export interface ApprovalRecord {
+export interface ApprovalSummary {
   approval_id: string;
   c_address: string;
   token_id: string;
@@ -189,8 +189,6 @@ export interface ApprovalRecord {
   method: string;
   recipient: string | null;
   amount_stroops: string;
-  args_json: unknown;
-  unsigned_xdr: string;
   risk_flags: RiskFlag[];
   summary: string;
   tx_hash: string | null;
@@ -198,6 +196,11 @@ export interface ApprovalRecord {
   expires_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ApprovalRecord extends ApprovalSummary {
+  args_json: unknown;
+  unsigned_xdr: string;
 }
 
 export interface ApprovalItemResponse extends ApprovalRecord {

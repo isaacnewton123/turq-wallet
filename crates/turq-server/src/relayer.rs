@@ -985,7 +985,7 @@ impl Relayer {
                     }
                 };
                 tokio::time::sleep(backoff).await;
-                onchain_seq = self.resolve_funded_sequence_unlocked().await?;
+                onchain_seq = self.resolve_funded_sequence_unlocked().await?.0;
             }
 
             let outcome = {

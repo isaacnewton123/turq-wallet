@@ -42,6 +42,7 @@ import type {
   ApprovalRecord,
   ApprovalSseEvent,
   ApprovalStatus,
+  ApprovalSummary,
   ApprovePairingInput,
   ApprovePairingResponse,
   BalanceEntry,
@@ -168,7 +169,7 @@ export interface PlatformApiClient {
     signAdmin: AdminSignFn,
     status?: string,
     signal?: AbortSignal,
-  ) => Promise<ApprovalRecord[]>;
+  ) => Promise<ApprovalSummary[]>;
   getApprovalItem: (approvalId: string, signAdmin: AdminSignFn) => Promise<ApprovalItemResponse>;
   submitApproval: (
     approvalId: string,
@@ -359,14 +360,14 @@ export interface PlatformServicesAdapter {
         cAddress: string,
         status?: string,
         signal?: AbortSignal,
-      ) => Promise<ApprovalRecord[]>;
+      ) => Promise<ApprovalSummary[]>;
       listAccountActivity: (
         cAddress: string,
         limit?: number,
         signal?: AbortSignal,
       ) => Promise<WalletActivityItem[]>;
       onAccount: (account: AccountInfoResponse) => void;
-      onApprovals: (approvals: ApprovalRecord[]) => void;
+      onApprovals: (approvals: ApprovalSummary[]) => void;
       onActivity: (activity: WalletActivityItem[]) => void;
     }) => {
       refresh: (cAddress: string) => Promise<void>;
@@ -527,6 +528,10 @@ export function useOptionalPlatformAdapter(): PlatformAdapter | null {
   return useContext(PlatformAdapterContext);
 }
 
+/**
+ * @deprecated Subscribe to `usePlatformServices` and/or `usePlatformNavigation` instead
+ * so service-only consumers do not re-render on route changes.
+ */
 export function usePlatformAdapter(): PlatformAdapter {
   const ctx = useContext(PlatformAdapterContext);
   if (!ctx) {
