@@ -9,17 +9,27 @@ import { PULSE_SECURITY_HEADERS } from "./src/lib/security-headers";
 const pulseRootDir = path.dirname(fileURLToPath(import.meta.url));
 const walletUiAssetsDir = path.resolve(pulseRootDir, "../../packages/wallet-ui/assets");
 
+const BRAND_LOGO_ASSETS = [
+  { file: "brand/dark-mode-logo.png", contentType: "image/png" },
+  { file: "brand/dark-mode-logo-64.png", contentType: "image/png" },
+  { file: "brand/dark-mode-logo-64.avif", contentType: "image/avif" },
+  { file: "brand/dark-mode-logo-128.avif", contentType: "image/avif" },
+  { file: "brand/dark-mode-logo-64.webp", contentType: "image/webp" },
+  { file: "brand/dark-mode-logo-128.webp", contentType: "image/webp" },
+  { file: "brand/light-mode-logo.png", contentType: "image/png" },
+  { file: "brand/light-mode-logo-64.png", contentType: "image/png" },
+  { file: "brand/light-mode-logo-64.avif", contentType: "image/avif" },
+  { file: "brand/light-mode-logo-128.avif", contentType: "image/avif" },
+  { file: "brand/light-mode-logo-64.webp", contentType: "image/webp" },
+  { file: "brand/light-mode-logo-128.webp", contentType: "image/webp" },
+] as const;
+
 const CANONICAL_STATIC_ASSETS = [
-  {
-    src: path.join(walletUiAssetsDir, "brand/dark-mode-logo.png"),
-    dest: "brand/dark-mode-logo.png",
-    contentType: "image/png",
-  },
-  {
-    src: path.join(walletUiAssetsDir, "brand/light-mode-logo.png"),
-    dest: "brand/light-mode-logo.png",
-    contentType: "image/png",
-  },
+  ...BRAND_LOGO_ASSETS.map(({ file, contentType }) => ({
+    src: path.join(walletUiAssetsDir, file),
+    dest: file,
+    contentType,
+  })),
   {
     src: path.join(walletUiAssetsDir, "fonts/plus-jakarta-sans-400-normal.woff2"),
     dest: "fonts/plus-jakarta-sans-400-normal.woff2",
@@ -31,9 +41,9 @@ const CANONICAL_STATIC_ASSETS = [
     contentType: "font/woff2",
   },
   {
-    src: path.join(walletUiAssetsDir, "icons/icon0.svg"),
-    dest: "icon0.svg",
-    contentType: "image/svg+xml",
+    src: path.join(walletUiAssetsDir, "icons/icon.png"),
+    dest: "icon.png",
+    contentType: "image/png",
   },
   {
     src: path.join(walletUiAssetsDir, "icons/apple-icon.png"),
