@@ -81,21 +81,21 @@ export function UnlockScreen() {
       <main
         id="main-workspace"
         tabIndex={-1}
-        className="flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8"
+        className="@container/wallet flex flex-1 items-center justify-center px-4 py-4 sm:px-6 sm:py-8"
       >
-        <article
-          className={`surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden ${
-            isCompact ? "p-5" : "p-7 sm:p-9"
-          }`}
-        >
-          <header className="flex flex-col items-center space-y-2 text-center sm:space-y-2.5">
+        <article className="surface-sheet w-full max-w-[420px] min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
+          <header className="flex flex-col items-center space-y-2 text-center @sm/wallet:space-y-2.5">
             <BrandLogo size={isCompact ? 36 : 38} />
-            <h1 className="pt-1 text-xl font-semibold text-ink sm:text-2xl">Welcome back</h1>
-            <p className="text-xs text-muted sm:text-sm">Enter your password to unlock Turq</p>
+            <h1 className="pt-1 text-xl font-semibold text-ink @sm/wallet:text-2xl">
+              Welcome back
+            </h1>
+            <p className="text-xs text-muted @sm/wallet:text-sm">
+              Enter your password to unlock Turq
+            </p>
           </header>
 
           {identity?.c_address && (
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-well px-3.5 py-2.5 text-xs sm:mt-6 sm:px-4">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-well px-3.5 py-2.5 text-xs @sm/wallet:mt-6 @sm/wallet:px-4">
               <span className="font-medium text-muted">Main Wallet</span>
               <AddressPill address={identity.c_address} labelPrefix="Wallet address" />
             </div>
@@ -104,7 +104,7 @@ export function UnlockScreen() {
           <form
             noValidate
             onSubmit={(e) => void handleUnlock(e)}
-            className="mt-4 space-y-3.5 sm:mt-5 sm:space-y-4"
+            className="mt-4 space-y-3.5 @sm/wallet:mt-5 @sm/wallet:space-y-4"
           >
             <div>
               <label htmlFor="unlock-passphrase" className="block text-xs font-medium text-ink">
@@ -127,7 +127,7 @@ export function UnlockScreen() {
                 aria-invalid={Boolean(errorMsg)}
                 aria-describedby={errorMsg ? errorId : undefined}
                 wrapperClassName="mt-1.5"
-                className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted sm:py-3 ${
+                className={`w-full rounded-2xl border bg-well px-4 py-2.5 text-sm text-ink placeholder:text-muted @sm/wallet:py-3 ${
                   errorMsg ? "border-danger" : "border-input-border"
                 }`}
               />
@@ -137,7 +137,7 @@ export function UnlockScreen() {
               <div
                 id={errorId}
                 role="alert"
-                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere sm:p-3.5"
+                className="rounded-2xl border border-danger/30 bg-danger-container p-3 text-xs text-on-danger-container wrap-anywhere @sm/wallet:p-3.5"
               >
                 {errorMsg}
               </div>
@@ -153,7 +153,7 @@ export function UnlockScreen() {
             </button>
           </form>
 
-          <div className="mt-5 border-t border-hairline pt-4 sm:mt-6">
+          <div className="mt-5 border-t border-hairline pt-4 @sm/wallet:mt-6">
             {!confirmReset ? (
               <CompactTextButton
                 onClick={() => setConfirmReset(true)}
@@ -162,7 +162,7 @@ export function UnlockScreen() {
                 Forgot password? Reset wallet on this device
               </CompactTextButton>
             ) : (
-              <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container sm:p-4">
+              <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-container p-3.5 text-xs text-on-danger-container @sm/wallet:p-4">
                 <p className="leading-relaxed">
                   This removes your wallet from this browser only. You can re-import anytime using
                   your 24-word recovery phrase.

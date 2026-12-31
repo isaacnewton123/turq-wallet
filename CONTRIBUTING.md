@@ -54,7 +54,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p turq-crypto --target wasm32-unknown-unknown --all-targets -- -D warnings
 cargo test --workspace
 wasm-pack test --headless --chrome crates/turq-crypto
-pnpm verify:api-docs
+pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
 ```
 
 For shared packages, web, extension, and pulse changes:
@@ -81,7 +81,7 @@ actionlint -shellcheck "$(command -v shellcheck)"
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) changes:
 
 ```bash
-pnpm verify:api-docs
+pnpm verify:api-docs # runs node scripts/verify-api-docs-parity.mjs
 cd mintlify && npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links
 ```
 

@@ -88,8 +88,10 @@ To protect the Testnet fee-payer/faucet `G...` account and RPC endpoints from st
 - **Admin Proof Replay & Binding Tests:** Reject reused nonces (`ADMIN_PROOF_REPLAYED`), mutated HTTP method/path/body hashes, and expired timestamps (`> 60s`).
 - **Concurrency & Rate-Limit Stress Tests:** Concurrent MCP proposals and sequential Testnet relayer submissions without SQLite lock errors or `tx_bad_seq` collisions, plus `429 Too Many Requests` enforcement on `/api/v1/accounts/deploy` and `/api/v1/accounts/{c_address}/fund`.
 
-### Layer 4: End-to-End Browser & Live Testnet Verification
+### Layer 4: Shared TypeScript Packages, End-to-End Browser & Live Testnet Verification
 
+- **Shared Package Unit Suites (`@turq/wallet-core`, `@turq/wallet-ui`):** Run via `pnpm --filter @turq/wallet-core test` (4 consolidated Vitest suites in `packages/wallet-core/src/__tests__/` covering the crypto worker, Stellar XDR helpers, wallet refresh state, and `turq-crypto` WASM integration) and `pnpm --filter @turq/wallet-ui test` (32 Vitest suites across shared views, components, accessibility/focus utilities, and the `@turq/wallet-ui/testing/dom-shim` Node DOM test shim).
+- **API Docs & OpenAPI Parity (`pnpm verify:api-docs`):** `scripts/verify-api-docs-parity.mjs` runs in CI (`api-docs-parity`) on Rust, Mintlify, and CI configuration changes to ensure documented REST/MCP endpoints and OpenAPI schemas stay synchronized with `crates/turq-server`.
 - **Browser E2E (e2e) (`apps/web`):** Wallet creation, 24-word export & deterministic restore, Testnet XLM Faucet funding, ML-DSA transfer confirmation, classic `G...` quantum audit rendering, external `/connect` + `/sign` flows, and Agent Approval Queue approval/rejection/pause.
 - **Extension & TurqPulse (`apps/extension`, `apps/pulse`):** Multi-browser manifest/unit/build checks, full Chromium MV3 E2E (`apps/extension/scripts/verify-extension-e2e.mjs`), and `apps/pulse` Vitest/Vite verification.
 - **Live Testnet Smoke (`turq-agent-demo`):** Execute against running `turq-server` and Stellar Testnet (`https://soroban-testnet.stellar.org`) confirming verifiable StellarExpert Testnet transaction hashes.

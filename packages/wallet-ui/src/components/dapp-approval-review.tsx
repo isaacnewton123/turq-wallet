@@ -349,12 +349,9 @@ export function DappApprovalReview({
   showFooter = true,
   confirmDisabled = false,
   hideWarningBanner = false,
-  compact,
   beforeReview,
   afterReview,
 }: DappApprovalReviewProps) {
-  const platformServices = useOptionalPlatformServices();
-  const isCompact = compact ?? platformServices?.surface.isCompact ?? false;
   const copy = getDappReviewCopy(request, requestingOrigin);
   const { inspectedTx, txInspectionError, inspectedAuth, authPreimageError, inspectionLoading } =
     useDappRequestInspection(request, walletCAddress);
@@ -413,9 +410,9 @@ export function DappApprovalReview({
             </ReviewErrorBox>
           ) : !hideWarningBanner ? (
             inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedAuth} compact={isCompact} />
+              <SorobanAuthRiskBanners inspected={inspectedAuth} />
             ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedTx} compact={isCompact} />
+              <SorobanAuthRiskBanners inspected={inspectedTx} />
             ) : (
               <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
             )
@@ -424,7 +421,7 @@ export function DappApprovalReview({
           {isSorobanInspectionMethod && (
             <StatusMessage
               data-testid="dapp-inspection-loading"
-              className={`rounded-2xl border border-hairline bg-well ${isCompact ? "p-3" : "p-3.5"} text-center text-xs text-muted`}
+              className="rounded-2xl border border-hairline bg-well p-3 text-center text-xs text-muted @sm/wallet:p-3.5"
             >
               {inspectionLoading ? inspectionLoadingText : null}
             </StatusMessage>
@@ -435,7 +432,7 @@ export function DappApprovalReview({
               <>
                 {inspectedAuth?.hasTruncatedValues && (
                   <p
-                    className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
+                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
                     data-testid="soroban-auth-truncated-note"
                   >
                     Some deep or large values were truncated for safe display. Inspect the raw XDR
@@ -444,7 +441,7 @@ export function DappApprovalReview({
                 )}
                 {inspectedTx?.hasTruncatedValues && (
                   <p
-                    className={`${isCompact ? "py-2" : "py-2.5"} text-caption text-caution`}
+                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
                     data-testid="soroban-tx-truncated-note"
                   >
                     Some deep or large values were truncated for safe display. Inspect the raw XDR
@@ -454,13 +451,9 @@ export function DappApprovalReview({
                 {request.method === "turq:sign_auth_entry" ||
                 request.method === "turq:sign_transaction"
                   ? (inspectedAuth || inspectedTx) &&
-                    request.summary && (
-                      <UnverifiedAppSummaryNote summary={request.summary} compact={isCompact} />
-                    )
+                    request.summary && <UnverifiedAppSummaryNote summary={request.summary} />
                   : request.summary && (
-                      <p
-                        className={`${isCompact ? "py-2.5" : "py-3"} text-xs font-medium text-ink wrap-anywhere`}
-                      >
+                      <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3">
                         {request.summary}
                       </p>
                     )}
@@ -475,27 +468,22 @@ export function DappApprovalReview({
               testId={originTestId}
             />
             {inspectedAuth && (
-              <SorobanAuthReviewRows
-                inspected={inspectedAuth}
-                walletCAddress={walletCAddress}
-                compact={isCompact}
-              />
+              <SorobanAuthReviewRows inspected={inspectedAuth} walletCAddress={walletCAddress} />
             )}
             {inspectedTx && (
               <SorobanTransactionReviewRows
                 inspected={inspectedTx}
                 walletCAddress={walletCAddress}
-                compact={isCompact}
               />
             )}
             {request.message && (
-              <div className={`min-w-0 ${isCompact ? "py-2.5" : "py-3"}`}>
+              <div className="min-w-0 py-2.5 @sm/wallet:py-3">
                 <dt className="text-muted">Message</dt>
                 <dd className="m-0">
                   <ScrollableRegion
                     as="pre"
                     label="Message to sign"
-                    className={`mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card ${isCompact ? "p-2.5 text-caption" : "p-3 text-xs"} font-mono text-ink`}
+                    className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
                   >
                     {request.message}
                   </ScrollableRegion>
@@ -505,7 +493,7 @@ export function DappApprovalReview({
           </ReviewSummaryWell>
 
           <TechDetails label="View Details">
-            <div className={`min-w-0 ${isCompact ? "space-y-1.5" : "space-y-2"}`}>
+            <div className="min-w-0 space-y-1.5 @sm/wallet:space-y-2">
               <p>
                 <span className="text-ink">Method:</span>{" "}
                 <code className="break-all font-mono">{request.method}</code>
@@ -538,7 +526,7 @@ export function DappApprovalReview({
                     as="pre"
                     label="Preimage XDR"
                     data-testid="soroban-auth-raw-xdr"
-                    className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-2xs text-muted`}
+                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                   >
                     {request.preimageXdr}
                   </ScrollableRegion>
@@ -567,7 +555,7 @@ export function DappApprovalReview({
                 <ScrollableRegion
                   as="pre"
                   label="Unsigned transaction XDR"
-                  className={`max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card ${isCompact ? "p-2" : "p-2.5"} font-mono text-2xs text-muted`}
+                  className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                 >
                   {request.unsignedXdr}
                 </ScrollableRegion>
