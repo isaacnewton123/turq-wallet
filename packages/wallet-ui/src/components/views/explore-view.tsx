@@ -2,7 +2,7 @@
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import { ExternalLink, Search, Sparkles } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLiveAnnouncer } from "../../context/live-announcer";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
@@ -14,6 +14,7 @@ import { StatusMessage } from "../status-message";
 import { TechDetails } from "../tech-details";
 import { TestnetBadge } from "../testnet-badge";
 
+const EAGER_DAPP_ROW_COUNT = 8;
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
 const DEFAULT_PULSE_TAGLINE = "Save XLM and USDC in a quantum-resistant savings vault.";
 const HIDDEN_TOKEN_IDS = new Set(["native-xlm-sac", "circle-usdc-sac", "turq-pulse"]);
@@ -358,10 +359,19 @@ export function ExploreView() {
         )}
         {!dappsLoading && filteredDapps.length > 0 && (
           <ul className="m-0 list-none divide-y divide-hairline p-0">
-            {filteredDapps.map((entry) => {
+            {filteredDapps.map((entry, idx) => {
               const primaryHref = entry.app_url || entry.explorer_url;
+              const isDeferred = idx >= EAGER_DAPP_ROW_COUNT;
               return (
-                <li key={entry.id}>
+                <li
+                  key={entry.id}
+                  className={isDeferred ? "turq-deferred-row" : undefined}
+                  style={
+                    isDeferred
+                      ? ({ "--turq-row-intrinsic-height": "72px" } as CSSProperties)
+                      : undefined
+                  }
+                >
                   <a
                     href={primaryHref}
                     target="_blank"
