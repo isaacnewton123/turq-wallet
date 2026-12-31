@@ -107,7 +107,7 @@ export function AgentPolicyFields({
   dailyLabel = "Daily limit (XLM)",
   dailyEnterKeyHint = "next",
   expirationLegend = "Expires after",
-  scopesLegend = "Granted scopes",
+  scopesLegend = "Permissions",
   scopeIdPrefix,
   density = "comfortable",
   sectionOrder = "scopes-first",

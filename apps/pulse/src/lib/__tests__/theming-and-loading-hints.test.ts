@@ -55,6 +55,10 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
 
   it("inherits accent-color, ::selection, heading balance, touch-action, and scrollbar rules from wallet-ui base.css", () => {
     expect(pulseIndexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(pulseIndexCss).not.toContain("--surface:");
+    expect(pulseIndexCss).not.toContain("::selection");
+    expect(pulseIndexCss).not.toContain("touch-action:");
+    expect(pulseIndexCss).not.toContain("scrollbar-color:");
     expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
     expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
@@ -67,7 +71,7 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
       /html\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
     );
     expect(walletUiBaseCss).toMatch(
-      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[^}]*:root\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
     );
   });
 

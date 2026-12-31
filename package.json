@@ -8,6 +8,7 @@
     "format:check": "prettier --check .",
     "audit:js": "pnpm audit --audit-level=high",
     "scripts:lint": "eslint --max-warnings=0 scripts eslint.config.mjs",
+    "scripts:test": "node --test \"scripts/*.test.mjs\"",
     "core:lint": "pnpm --filter @turq/wallet-core lint",
     "core:typecheck": "pnpm --filter @turq/wallet-core typecheck",
     "core:test": "pnpm --filter @turq/wallet-core test",

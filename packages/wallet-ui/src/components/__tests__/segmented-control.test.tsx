@@ -429,7 +429,7 @@ describe("SegmentedControl primitive", () => {
       expect(connectedPanel?.getAttribute("hidden")).toBe("until-found");
       expect(connectedPanel?.textContent).toContain("Claude Desktop");
       expect(newPanel?.getAttribute("hidden")).toBe("until-found");
-      expect(newPanel?.textContent).toContain("One-line AI setup");
+      expect(newPanel?.textContent).toContain("Connect an AI Assistant");
 
       // Dispatching beforematch on inactive "connected" panel invokes switchTab -> navigation.replace
       await act(async () => {

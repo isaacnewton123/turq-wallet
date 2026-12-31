@@ -9,39 +9,15 @@
 @import "@turq/wallet-ui/styles/base.css";
 @import "@turq/wallet-ui/styles/fonts.css";
 
-:root {
-  --pulse-scroll-pad-top: 5rem;
-}
-
 @theme inline {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
-  html {
-    scroll-padding-top: var(--pulse-scroll-pad-top);
-  }
-
   html,
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    overflow-x: clip;
-  }
-}
-
-@layer components {
-  .pulse-sheet {
-    border-radius: 1.5rem;
-    border: 1px solid var(--outline-variant);
-    background-color: var(--surface-card);
-  }
-
-  @media (forced-colors: active) {
-    .pulse-sheet {
-      background-color: Canvas;
-      border: 1px solid ButtonBorder;
-    }
   }
 }

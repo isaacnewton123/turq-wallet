@@ -15,7 +15,6 @@ const baseCss = readFileSync(
 );
 
 describe("apps/pulse CSS theme token inheritance and WCAG 2.2 AA contrast", () => {
-  const pulseRootTokens = extractBlock(indexCss, ":root");
   const rootBody = extractBlockBody(baseCss, ":root");
   const rootTokens = extractBlock(baseCss, ":root");
   const { light, dark, pairCount } = extractLightDarkThemes(rootTokens);
@@ -34,10 +33,11 @@ describe("apps/pulse CSS theme token inheritance and WCAG 2.2 AA contrast", () =
   it("imports @turq/wallet-ui/styles/base.css without forked color tokens or emerald --accent", () => {
     expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(indexCss).not.toMatch(/^\.dark\s*\{/m);
+    expect(indexCss).not.toMatch(/:root\s*\{/);
+    expect(indexCss).not.toContain(':root:has(> head > meta[name="color-scheme"]');
     expect(indexCss).not.toContain("light-dark(");
     expect(indexCss).not.toContain("#059669");
     expect(indexCss).not.toContain("#0a0e14");
-    expect(Object.keys(pulseRootTokens)).toEqual(["--pulse-scroll-pad-top"]);
 
     expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
     expect(baseCss).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
@@ -52,9 +52,7 @@ describe("apps/pulse CSS theme token inheritance and WCAG 2.2 AA contrast", () =
     expect(theme["--color-input-border"]).toBe("var(--input-border)");
     expect(theme["--color-tab-active-border"]).toBe("var(--border-tab-active)");
     expect(baseCss).toContain(".turq-segment-active");
-    expect(indexCss).toContain(".pulse-sheet");
-    expect(indexCss).toContain("background-color: var(--surface-card)");
-    expect(indexCss).toContain("border: 1px solid var(--outline-variant)");
+    expect(indexCss).not.toContain(".turq-segment-active");
   });
 
   for (const [mode, tokens] of [

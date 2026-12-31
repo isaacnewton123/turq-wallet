@@ -154,6 +154,7 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
     expect(directives.get("form-action")).toEqual(["'self'"]);
     expect(directives.get("worker-src")).toEqual(["'self'"]);
+    expect(directives.get("require-trusted-types-for")).toEqual(["'script'"]);
   });
 
   it("defines all seven core HTTP security headers matching apps/web baseline and preserving popup opener", () => {
@@ -193,6 +194,11 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
       expect(headerMap.get(key)).toBe(expectedValue);
     }
     expect(headerMap.size).toBe(Object.keys(PULSE_SECURITY_HEADERS).length);
+    expect(
+      parseCspDirectives(headerMap.get("Content-Security-Policy") ?? "").get(
+        "require-trusted-types-for",
+      ),
+    ).toEqual(["'script'"]);
   });
 
   it("mirrors all production security headers in Vite preview configuration", () => {
@@ -203,5 +209,12 @@ describe("TurqPulse CSP, security headers, and theme bootstrap", () => {
     for (const [key, expectedValue] of Object.entries(PULSE_SECURITY_HEADERS)) {
       expect(previewHeaders[key]).toBe(expectedValue);
     }
+    const previewCsp = previewHeaders["Content-Security-Policy"];
+    expect(typeof previewCsp).toBe("string");
+    expect(
+      parseCspDirectives(typeof previewCsp === "string" ? previewCsp : "").get(
+        "require-trusted-types-for",
+      ),
+    ).toEqual(["'script'"]);
   });
 });

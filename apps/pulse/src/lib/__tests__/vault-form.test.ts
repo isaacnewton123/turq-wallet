@@ -32,7 +32,7 @@ describe("TurqPulse vault form hardening", () => {
     expect(buttonTag).not.toContain("!amountInput.trim()");
   });
 
-  it('inherits [aria-invalid="true"] error borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor from wallet-ui base.css', () => {
+  it('inherits [aria-invalid="true"] error borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor from shared base.css', () => {
     const indexCss = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
     const baseCss = readFileSync(
       new URL("../../../../../packages/wallet-ui/src/styles/base.css", import.meta.url),
@@ -40,6 +40,9 @@ describe("TurqPulse vault form hardening", () => {
     );
 
     expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(indexCss).not.toContain('input[aria-invalid="true"]');
+    expect(indexCss).not.toContain(":autofill");
+    expect(indexCss).not.toContain("@media (pointer: coarse)");
     expect(baseCss).toContain('input[aria-invalid="true"]');
     expect(baseCss).toContain('textarea[aria-invalid="true"]');
     expect(baseCss).toContain('select[aria-invalid="true"]');

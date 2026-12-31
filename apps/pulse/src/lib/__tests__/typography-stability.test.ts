@@ -176,8 +176,9 @@ describe("Pulse rem typography tokens and font stability", () => {
   const sharedBaseCss = readFileSync(walletUiBaseCssPath, "utf8");
   const sharedFontsCss = readFileSync(walletUiFontsCssPath, "utf8");
 
-  it("inherits shared rem typography tokens in @theme inline from wallet-ui base.css", () => {
+  it("imports shared base.css for rem typography tokens instead of duplicating them", () => {
     expect(css).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(css).not.toContain("--text-3xs:");
     expect(sharedBaseCss).toContain("--text-3xs: 0.5625rem;");
     expect(sharedBaseCss).toContain("--text-2xs: 0.625rem;");
     expect(sharedBaseCss).toContain("--text-caption: 0.6875rem;");
@@ -216,10 +217,11 @@ describe("Pulse rem typography tokens and font stability", () => {
     }
   });
 
-  it("inherits font-size-adjust: from-font for html, body and .font-mono from wallet-ui base.css", () => {
+  it("inherits font-size-adjust: from-font on html, body and .font-mono from shared base.css", () => {
     expect(css).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(sharedBaseCss).toMatch(/html,\s*body\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
     expect(sharedBaseCss).toMatch(/\.font-mono\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
+    expect(css).not.toContain("font-size-adjust");
   });
 
   it("contains zero hardcoded text-[...px] utilities in non-test Pulse source files", () => {
