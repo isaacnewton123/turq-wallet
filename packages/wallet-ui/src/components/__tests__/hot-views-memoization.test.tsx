@@ -7,205 +7,24 @@ import {
   WalletActionsContext,
   WalletAuthContext,
   WalletDataContext,
-  createDefaultPlatformServices,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
   type WalletActionsContextValue,
   type WalletAuthContextValue,
   type WalletDataContextValue,
 } from "../../index";
+import {
+  MOCK_C_ADDRESS,
+  createMockPlatformAdapter,
+  makeApproval as makeBaseApproval,
+} from "../../testing/platform-adapter";
 import type { ApprovalRecord, ScopedTokenSummary } from "../../types";
+import { setupFakeDom } from "../../testing/dom-shim";
 import { formatActivityDate } from "../views/portfolio-view";
 
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-
-class FakeEvent {
-  type: string;
-  bubbles: boolean;
-  cancelable: boolean;
-  defaultPrevented = false;
-  target: FakeElement | null = null;
-  currentTarget: FakeElement | null = null;
-
-  constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
-    this.type = type;
-    this.bubbles = init?.bubbles ?? true;
-    this.cancelable = init?.cancelable ?? true;
-  }
-
-  preventDefault() {
-    this.defaultPrevented = true;
-  }
-
-  stopPropagation() {}
-}
-
-class FakeNode {
-  nodeType: number;
-  nodeName: string;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  ownerDocument: FakeDocument;
-
-  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-  }
-
-  appendChild<T extends FakeNode>(child: T): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    this.childNodes.push(child);
-    return child;
-  }
-
-  insertBefore<T extends FakeNode>(child: T, refNode: FakeNode | null): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    const idx = refNode ? this.childNodes.indexOf(refNode) : -1;
-    if (idx >= 0) this.childNodes.splice(idx, 0, child);
-    else this.childNodes.push(child);
-    return child;
-  }
-
-  removeChild<T extends FakeNode>(child: T): T {
-    const idx = this.childNodes.indexOf(child);
-    if (idx >= 0) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-    }
-    return child;
-  }
-}
-
-class FakeText extends FakeNode {
-  private _text: string;
-  constructor(text: string, ownerDocument: FakeDocument) {
-    super(3, "#text", ownerDocument);
-    this._text = text;
-  }
-  get nodeValue(): string {
-    return this._text;
-  }
-  set nodeValue(v: string) {
-    this._text = String(v);
-  }
-}
-
-class FakeElement extends FakeNode {
-  tagName: string;
-  namespaceURI = "http://www.w3.org/1999/xhtml";
-  attributes = new Map<string, string>();
-  style: Record<string, string> = {};
-  value = "";
-  checked = false;
-  disabled = false;
-  open = false;
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super(1, tagName.toUpperCase(), ownerDocument);
-    this.tagName = tagName.toUpperCase();
-  }
-
-  get className(): string {
-    return this.attributes.get("class") ?? "";
-  }
-  set className(v: string) {
-    this.attributes.set("class", v);
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attributes.set(name, String(value));
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-  removeAttribute(name: string) {
-    this.attributes.delete(name);
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  focus() {}
-}
-
-class FakeDocument extends FakeNode {
-  body: FakeElement;
-  documentElement: FakeElement;
-  activeElement: FakeElement | null = null;
-  defaultView: unknown = null;
-
-  constructor() {
-    super(9, "#document", null as unknown as FakeDocument);
-    this.ownerDocument = this;
-    this.documentElement = new FakeElement("html", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.appendChild(this.body);
-    this.appendChild(this.documentElement);
-  }
-
-  createElement(tag: string) {
-    return new FakeElement(tag, this);
-  }
-  createElementNS(_ns: string, tag: string) {
-    return new FakeElement(tag, this);
-  }
-  createTextNode(text: string) {
-    return new FakeText(text, this);
-  }
-  addEventListener() {}
-  removeEventListener() {}
-}
+const WALLET_C = MOCK_C_ADDRESS;
 
 function installDomEnv() {
-  const doc = new FakeDocument();
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
-  const win = {
-    document: doc,
-    Event: FakeEvent,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: class HTMLIFrameElement extends FakeElement {},
-    Node: FakeNode,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-  };
-  doc.defaultView = win;
-
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    HTMLElement: globalThis.HTMLElement,
-    HTMLIFrameElement: (globalThis as Record<string, unknown>).HTMLIFrameElement,
-    Node: globalThis.Node,
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-  };
-
-  Object.assign(globalThis, {
-    window: win,
-    document: doc,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: win.HTMLIFrameElement,
-    Node: FakeNode,
-    IS_REACT_ACT_ENVIRONMENT: true,
-  });
-
-  const root: Root = createRoot(container as unknown as Element);
+  const dom = setupFakeDom();
+  const root: Root = createRoot(dom.container as unknown as Element);
 
   return {
     root,
@@ -213,32 +32,17 @@ function installDomEnv() {
       await act(async () => {
         root.unmount();
       });
-      Object.assign(globalThis, prev);
+      dom.cleanup();
     },
   };
 }
 
 function makeApproval(id: string, status: ApprovalRecord["status"]): ApprovalRecord {
-  return {
-    approval_id: id,
+  return makeBaseApproval(id, {
     c_address: WALLET_C,
-    token_id: "tok_1",
-    kind: "transfer",
     status,
     asset_or_contract: WALLET_C,
-    method: "transfer",
-    recipient: null,
-    amount_stroops: "10000000",
-    args_json: null,
-    unsigned_xdr: "",
-    risk_flags: [],
-    summary: `Approve ${id}`,
-    tx_hash: null,
-    error_message: null,
-    expires_at: "2026-01-02T00:00:00Z",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  });
 }
 
 function makeToken(id: string, revokedAt: string | null = null): ScopedTokenSummary {
@@ -310,52 +114,26 @@ describe("hot view memoization", () => {
     ];
     const approvalsFilterSpy = vi.spyOn(initialApprovals, "filter");
 
-    const api = {
-      listTokens: vi.fn(async () => initialTokens),
-    } as unknown as PlatformApiClient;
-    const cryptoWorker = {
-      signAdminProof: vi.fn(async () => ({
-        "x-turq-admin-c-address": WALLET_C,
-        "x-turq-admin-timestamp": "1",
-        "x-turq-admin-nonce": "nonce",
-        "x-turq-admin-signature": "sig",
-      })),
-    } as unknown as PlatformCryptoWorker;
-
-    const adapter: PlatformAdapter = {
+    const adapter = createMockPlatformAdapter({
       navigation: {
         pathname: "/agents",
-        searchParams: new URLSearchParams(),
-        fullPath: "/agents",
-        params: {},
         push: vi.fn(),
         replace: vi.fn(),
-        Link: ({ href, children, ...props }: PlatformLinkProps) =>
-          React.createElement("a", { href, ...props }, children),
-        approvalHref: (id) => `/approve/${id}`,
-        pairingHref: (id) => `/pair/${id}`,
       },
-      surface: { surface: "web", isCompact: false },
-      assets: {
-        resolveAssetUrl: (p) => p,
-        Image: ({ alt }: PlatformImageProps) => React.createElement("img", { alt }),
-      },
-      services: createDefaultPlatformServices({
-        api,
-        formatActionableError: (err) => String(err),
-        isApiError: ((err: unknown) =>
-          Boolean(
-            err && typeof err === "object" && "status" in err,
-          )) as PlatformAdapter["services"]["isApiError"],
-        cryptoWorker,
-        runtime: {
-          getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-          getTurqApiBaseUrl: () => "http://127.0.0.1:4000",
-          getWebAppUrl: () => "http://localhost:3000",
+      services: {
+        api: {
+          listTokens: vi.fn(async () => initialTokens),
         },
-        agentPrompt: { buildOneLineAgentPrompt: () => "prompt" },
-      }),
-    };
+        cryptoWorker: {
+          signAdminProof: vi.fn(async () => ({
+            address: WALLET_C,
+            timestamp: 1_700_000_000,
+            nonce: "nonce",
+            signatureHex: "sig",
+          })),
+        },
+      },
+    });
 
     const actionsValue = {
       openFreezeModal: vi.fn(),

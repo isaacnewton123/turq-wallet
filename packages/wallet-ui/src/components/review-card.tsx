@@ -9,6 +9,7 @@ import { PasswordInput } from "./password-input";
 
 interface ReviewCardProps {
   title: string;
+  headingLevel?: "h1" | "h2";
   subtitle?: string;
   accountAddress?: string | null;
   accountLabel?: string;
@@ -22,6 +23,7 @@ interface ReviewCardProps {
 
 export function ReviewCard({
   title,
+  headingLevel = "h1",
   subtitle,
   accountAddress,
   accountLabel = "Main Wallet",
@@ -33,6 +35,7 @@ export function ReviewCard({
   children,
 }: ReviewCardProps) {
   const { services } = usePlatformServices();
+  const HeadingTag = headingLevel;
 
   return (
     <article
@@ -52,9 +55,9 @@ export function ReviewCard({
 
       <header className="flex flex-col items-center text-center">
         <BrandLogo size={32} showWordmark={false} />
-        <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
+        <HeadingTag className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[22px]">
           {title}
-        </h1>
+        </HeadingTag>
         {subtitle && (
           <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
             {subtitle}
@@ -82,9 +85,13 @@ export function ReviewCard({
 }
 
 export function ReviewSummaryWell({
+  header,
+  footer,
   children,
   className = "",
 }: {
+  header?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -92,7 +99,9 @@ export function ReviewSummaryWell({
     <div
       className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well px-3.5 py-1 text-xs sm:px-4 ${className}`}
     >
-      {children}
+      {header}
+      <dl className="m-0 divide-y divide-hairline">{children}</dl>
+      {footer}
     </div>
   );
 }
@@ -114,16 +123,16 @@ export function ReviewRow({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 sm:py-3">
-      <span className="shrink-0 text-muted">{label}</span>
-      <span
+      <dt className="shrink-0 text-muted">{label}</dt>
+      <dd
         data-testid={testId}
         translate={mono ? "no" : undefined}
-        className={`min-w-0 text-right font-semibold ${mono ? "font-mono" : ""} ${
+        className={`m-0 min-w-0 text-right font-semibold ${mono ? "font-mono" : ""} ${
           breakAll ? "break-all" : "wrap-anywhere"
         } ${valueClassName}`}
       >
         {value}
-      </span>
+      </dd>
     </div>
   );
 }
@@ -280,7 +289,7 @@ export function ReviewInlineGateCard({
 
   if (status === "no_vault") {
     return (
-      <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle}>
+      <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle} headingLevel="h2">
         {extension?.openFullTab ? (
           <button
             type="button"
@@ -303,7 +312,7 @@ export function ReviewInlineGateCard({
 
   if (status === "locked") {
     return (
-      <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle}>
+      <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle} headingLevel="h2">
         <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
             <label
