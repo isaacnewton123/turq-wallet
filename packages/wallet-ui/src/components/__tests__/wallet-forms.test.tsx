@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -1281,12 +1282,8 @@ describe("Wallet form hardening", () => {
     expect(memoInput?.getAttribute("autocorrect")).toBeNull();
   });
 
-  it("base.css defines :user-invalid danger borders and coarse-pointer 1rem input font floor without raw :invalid", async () => {
-    const fsModule = "node:fs";
-    const fs = (await import(/* @vite-ignore */ fsModule)) as {
-      readFileSync: (path: URL, encoding: string) => string;
-    };
-    const css = fs.readFileSync(new URL("../../styles/base.css", import.meta.url), "utf8");
+  it("base.css defines :user-invalid danger borders and coarse-pointer 1rem input font floor without raw :invalid", () => {
+    const css = readFileSync(new URL("../../styles/base.css", import.meta.url), "utf8");
 
     expect(css).toContain("input:user-invalid");
     expect(css).toContain("border-color: var(--error)");

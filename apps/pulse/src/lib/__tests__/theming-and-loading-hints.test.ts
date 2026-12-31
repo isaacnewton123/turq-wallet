@@ -1,17 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-async function readTextFile(relativePath: string): Promise<string> {
-  const fsModule = "node:fs";
-  const fs = (await import(/* @vite-ignore */ fsModule)) as {
-    readFileSync: (path: URL, encoding: string) => string;
-  };
-  return fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
+function readTextFile(relativePath: string): string {
+  return readFileSync(new URL(relativePath, import.meta.url), "utf8");
 }
 
-const pulseIndexHtml = await readTextFile("../../../index.html");
-const pulseIndexCss = await readTextFile("../../index.css");
-const pulseAppTsx = await readTextFile("../../App.tsx");
-const walletUiBaseCss = await readTextFile("../../../../../packages/wallet-ui/src/styles/base.css");
+const pulseIndexHtml = readTextFile("../../../index.html");
+const pulseIndexCss = readTextFile("../../index.css");
+const pulseAppTsx = readTextFile("../../App.tsx");
+const walletUiBaseCss = readTextFile("../../../../../packages/wallet-ui/src/styles/base.css");
 const walletUiCheckboxFiles = [
   "../../../../../packages/wallet-ui/src/components/compact-target.tsx",
   "../../../../../packages/wallet-ui/src/components/full-approval-screen.tsx",
@@ -79,14 +76,14 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("declares global accent-color and ::selection in wallet-ui base.css without redundant checkbox accent classes", async () => {
+  it("declares global accent-color and ::selection in wallet-ui base.css without redundant checkbox accent classes", () => {
     expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
     expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
     );
 
     for (const file of walletUiCheckboxFiles) {
-      const content = await readTextFile(file);
+      const content = readTextFile(file);
       expect(content, `Expected no redundant accent-[var(--primary)] in ${file}`).not.toContain(
         "accent-[var(--primary)]",
       );
