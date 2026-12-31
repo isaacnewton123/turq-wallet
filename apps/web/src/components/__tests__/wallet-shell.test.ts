@@ -38,11 +38,13 @@ vi.mock("next/dynamic", () => ({
 
 import {
   PlatformAdapterProvider,
-  WalletContext,
   type PlatformAdapter,
   type PlatformLinkProps,
-  type WalletContextValue,
 } from "@turq/wallet-ui";
+import {
+  WalletTestProvider,
+  type WalletTestSlices,
+} from "@turq/wallet-ui/testing/wallet-test-provider";
 import { WalletShell } from "@/components/wallet-shell";
 
 function createTestAdapter(): PlatformAdapter {
@@ -84,8 +86,8 @@ function renderShell(children: React.ReactNode): string {
       PlatformAdapterProvider,
       { adapter: createTestAdapter() },
       React.createElement(
-        WalletContext.Provider,
-        { value: mockWalletState as unknown as WalletContextValue },
+        WalletTestProvider,
+        { value: mockWalletState as WalletTestSlices },
         React.createElement(WalletShell, null, children),
       ),
     ),

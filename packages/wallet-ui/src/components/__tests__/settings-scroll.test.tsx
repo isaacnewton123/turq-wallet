@@ -4,16 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PlatformAdapterProvider,
   SettingsView,
-  WalletContext,
   createDefaultPlatformServices,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
 } from "../../index";
 import { setupFakeDom } from "../../testing/dom-shim";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
@@ -71,7 +70,7 @@ function makeAdapter(): PlatformAdapter {
   };
 }
 
-function makeWalletContext(): WalletContextValue {
+function makeWalletContext(): WalletTestSlices {
   return {
     surface: "sidepanel",
     isCompact: false,
@@ -100,7 +99,7 @@ function makeWalletContext(): WalletContextValue {
     refreshHealth: vi.fn(),
     startTour: vi.fn(),
     announceNotice: vi.fn(),
-  } as unknown as WalletContextValue;
+  } as unknown as WalletTestSlices;
 }
 
 describe("SettingsView connected-sites scroll guard and timer cleanup", () => {
@@ -128,7 +127,7 @@ describe("SettingsView connected-sites scroll guard and timer cleanup", () => {
           PlatformAdapterProvider,
           { adapter },
           React.createElement(
-            WalletContext.Provider,
+            WalletTestProvider,
             { value: wallet },
             React.createElement(SettingsView),
           ),

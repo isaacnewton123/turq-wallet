@@ -13,14 +13,12 @@ import {
 import {
   DappApprovalReview,
   PlatformAdapterProvider,
-  WalletContext,
   createDefaultPlatformServices,
   executeDappApproval,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
   type PlatformStellarXdr,
-  type WalletContextValue,
 } from "../../index";
 import {
   findElement,
@@ -29,6 +27,7 @@ import {
   type FakeElement,
   type FakeNode,
 } from "../../testing/dom-shim";
+import { WalletTestProvider } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -368,9 +367,7 @@ describe("DappApprovalReview", () => {
 
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
-        <WalletContext.Provider
-          value={{ announceNotice: () => {} } as unknown as WalletContextValue}
-        >
+        <WalletTestProvider actions={{ announceNotice: () => {} }}>
           <DappApprovalReview
             request={{
               method: "turq:sign_message",
@@ -385,7 +382,7 @@ describe("DappApprovalReview", () => {
             approveTestId="custom-approve-btn"
             originTestId="custom-origin"
           />
-        </WalletContext.Provider>
+        </WalletTestProvider>
       </PlatformAdapterProvider>,
     );
 
@@ -497,11 +494,9 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
       }
       root.render(
         <PlatformAdapterProvider adapter={adapter}>
-          <WalletContext.Provider
-            value={{ announceNotice: () => {} } as unknown as WalletContextValue}
-          >
+          <WalletTestProvider actions={{ announceNotice: () => {} }}>
             <DappApprovalReview {...props} />
-          </WalletContext.Provider>
+          </WalletTestProvider>
         </PlatformAdapterProvider>,
       );
     });
