@@ -117,7 +117,7 @@ export function FullReviewScaffold({
       <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
         <div
           className={`mx-auto flex w-full max-w-[640px] min-w-0 items-center justify-between gap-2 ${
-            effectiveCompact ? "h-11 px-3" : "h-14 px-4"
+            effectiveCompact ? "min-h-11 px-3 py-1.5" : "min-h-14 px-4 py-2"
           }`}
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
