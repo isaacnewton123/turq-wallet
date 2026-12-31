@@ -49,6 +49,10 @@ pub struct RateLimitConfig {
     pub public_rpc_ip_hourly_limit: usize,
     /// Global hourly cap on public RPC-proxying REST endpoints (pre-RPC read/preflight budget).
     pub public_rpc_global_hourly_limit: usize,
+    /// Per-IP hourly cap on pre-authentication admin and sponsor endpoints (before Soroban RPC lookups).
+    pub admin_auth_ip_hourly_limit: usize,
+    /// Global hourly cap on pre-authentication admin and sponsor endpoints (before Soroban RPC lookups).
+    pub admin_auth_global_hourly_limit: usize,
 }
 
 impl From<&ServerConfig> for RateLimitConfig {
@@ -70,6 +74,8 @@ impl From<&ServerConfig> for RateLimitConfig {
             mcp_global_hourly_limit: cfg.mcp_global_hourly_limit,
             public_rpc_ip_hourly_limit: cfg.public_rpc_ip_hourly_limit,
             public_rpc_global_hourly_limit: cfg.public_rpc_global_hourly_limit,
+            admin_auth_ip_hourly_limit: cfg.admin_auth_ip_hourly_limit,
+            admin_auth_global_hourly_limit: cfg.admin_auth_global_hourly_limit,
         }
     }
 }
@@ -102,6 +108,8 @@ struct RateLimitState {
     mcp_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
     public_rpc_global: VecDeque<Instant>,
     public_rpc_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+    admin_auth_global: VecDeque<Instant>,
+    admin_auth_by_ip: HashMap<IpAddr, VecDeque<Instant>>,
 }
 
 impl Default for RateLimitState {
@@ -125,6 +133,8 @@ impl Default for RateLimitState {
             mcp_by_ip: HashMap::new(),
             public_rpc_global: VecDeque::new(),
             public_rpc_by_ip: HashMap::new(),
+            admin_auth_global: VecDeque::new(),
+            admin_auth_by_ip: HashMap::new(),
         }
     }
 }
@@ -189,6 +199,7 @@ impl EndpointRateLimiter {
             + guard.pairing_by_ip.len()
             + guard.mcp_by_ip.len()
             + guard.public_rpc_by_ip.len()
+            + guard.admin_auth_by_ip.len()
     }
 
     fn sweep_expired(&self, guard: &mut RateLimitState, now: Instant) {
@@ -199,6 +210,7 @@ impl EndpointRateLimiter {
         Self::prune_window(&mut guard.pairing_global, now, HOUR);
         Self::prune_window(&mut guard.mcp_global, now, HOUR);
         Self::prune_window(&mut guard.public_rpc_global, now, HOUR);
+        Self::prune_window(&mut guard.admin_auth_global, now, HOUR);
 
         Self::sweep_window_map(&mut guard.deploy_by_ip, now);
         Self::sweep_window_map(&mut guard.fund_by_ip, now);
@@ -208,6 +220,7 @@ impl EndpointRateLimiter {
         Self::sweep_window_map(&mut guard.pairing_by_ip, now);
         Self::sweep_window_map(&mut guard.mcp_by_ip, now);
         Self::sweep_window_map(&mut guard.public_rpc_by_ip, now);
+        Self::sweep_window_map(&mut guard.admin_auth_by_ip, now);
 
         let cooldown = self.limits.fund_cooldown;
         guard
@@ -565,6 +578,26 @@ impl EndpointRateLimiter {
         )
     }
 
+    /// Consumes a pre-authentication admin/sponsor slot for `ip` using current wall clock.
+    pub fn check_admin_auth(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.check_admin_auth_at(ip, Instant::now())
+    }
+
+    /// Consumes a pre-authentication admin/sponsor slot at `now` if per-IP and global ceilings allow.
+    pub fn check_admin_auth_at(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
+        self.check_and_record_global_and_ip(
+            ip,
+            now,
+            GlobalIpLimit {
+                global_limit: self.limits.admin_auth_global_hourly_limit,
+                global_msg: "global admin auth rate limit exceeded",
+                ip_limit: self.limits.admin_auth_ip_hourly_limit,
+                ip_msg: "per-IP admin auth rate limit exceeded",
+            },
+            |state| (&mut state.admin_auth_global, &mut state.admin_auth_by_ip),
+        )
+    }
+
     /// Sweeps expired entries at `now` and returns the remaining tracked key/queue count.
     #[cfg(test)]
     fn sweep_and_count_at(&self, now: Instant) -> Result<usize, AppError> {
@@ -577,7 +610,8 @@ impl EndpointRateLimiter {
             + usize::from(!guard.prepare_global.is_empty())
             + usize::from(!guard.pairing_global.is_empty())
             + usize::from(!guard.mcp_global.is_empty())
-            + usize::from(!guard.public_rpc_global.is_empty());
+            + usize::from(!guard.public_rpc_global.is_empty())
+            + usize::from(!guard.admin_auth_global.is_empty());
         Ok(count)
     }
 }
@@ -606,6 +640,8 @@ mod tests {
             mcp_global_hourly_limit: 4,
             public_rpc_ip_hourly_limit: 2,
             public_rpc_global_hourly_limit: 4,
+            admin_auth_ip_hourly_limit: 2,
+            admin_auth_global_hourly_limit: 4,
         })
     }
 
@@ -785,6 +821,8 @@ mod tests {
             mcp_global_hourly_limit: 2_000,
             public_rpc_ip_hourly_limit: 2,
             public_rpc_global_hourly_limit: 2_000,
+            admin_auth_ip_hourly_limit: 2,
+            admin_auth_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 
@@ -842,6 +880,8 @@ mod tests {
             mcp_global_hourly_limit: 2_000,
             public_rpc_ip_hourly_limit: 2,
             public_rpc_global_hourly_limit: 2_000,
+            admin_auth_ip_hourly_limit: 2,
+            admin_auth_global_hourly_limit: 2_000,
         });
         let start = Instant::now();
 
@@ -900,6 +940,41 @@ mod tests {
         {
             let guard = limiter.state.lock().unwrap();
             assert_eq!(guard.public_rpc_by_ip.len(), 2);
+            assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 2);
+        }
+
+        let later = t0 + Duration::from_secs(3_660);
+        assert_eq!(limiter.sweep_and_count_at(later).unwrap(), 0);
+    }
+
+    #[test]
+    fn admin_auth_limits_enforce_per_ip_global_and_sweep_expired_keys() {
+        let limiter = test_limiter();
+        let t0 = Instant::now();
+        let ip1 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 60));
+        let ip2 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 61));
+
+        limiter.check_admin_auth_at(ip1, t0).unwrap();
+        limiter.check_admin_auth_at(ip1, t0).unwrap();
+        assert!(matches!(
+            limiter.check_admin_auth_at(ip1, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "per-IP admin auth rate limit exceeded"
+        ));
+
+        limiter.check_admin_auth_at(ip2, t0).unwrap();
+        limiter.check_admin_auth_at(ip2, t0).unwrap();
+
+        let ip3 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 62));
+        assert!(matches!(
+            limiter.check_admin_auth_at(ip3, t0),
+            Err(AppError::RateLimited { message, .. })
+                if message == "global admin auth rate limit exceeded"
+        ));
+
+        {
+            let guard = limiter.state.lock().unwrap();
+            assert_eq!(guard.admin_auth_by_ip.len(), 2);
             assert_eq!(EndpointRateLimiter::total_map_keys(&guard), 2);
         }
 
