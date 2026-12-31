@@ -66,6 +66,37 @@ export function findFallbackFocusTarget(doc: Document): HTMLElement | null {
   return null;
 }
 
+export function hasOpenTopLayerDismissibleOverlay(
+  doc: Pick<Document, "querySelector"> | null | undefined,
+): boolean {
+  if (!doc || typeof doc.querySelector !== "function") return false;
+
+  try {
+    if (doc.querySelector('[popover="auto"]:popover-open, [popover=""]:popover-open')) {
+      return true;
+    }
+  } catch {
+    // Ignore unsupported :popover-open selector errors in older browsers or minimal DOM shims.
+  }
+
+  try {
+    if (doc.querySelector("dialog:modal")) {
+      return true;
+    }
+  } catch {
+    // Ignore unsupported :modal selector errors in older browsers or minimal DOM shims.
+  }
+
+  return false;
+}
+
+export function shouldRestoreDialogFocus(dialogEl: HTMLElement, doc: Document): boolean {
+  const active = doc.activeElement;
+  return (
+    !active || active === doc.body || active === doc.documentElement || dialogEl.contains(active)
+  );
+}
+
 export function restoreFocus(previousFocus: Element | null, doc: Document): HTMLElement | null {
   if (
     previousFocus &&

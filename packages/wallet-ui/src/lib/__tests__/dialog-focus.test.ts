@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   attachDialogClosedByFallback,
   findFallbackFocusTarget,
+  hasOpenTopLayerDismissibleOverlay,
   isPointerOutsideRect,
   moveFocusToDialog,
   restoreFocus,
+  shouldRestoreDialogFocus,
   type ClosedByFallbackDialogLike,
   type RectBounds,
 } from "../dialog-focus";
@@ -276,5 +278,87 @@ describe("dialog focus utilities", () => {
     dispatch("pointerdown", { clientX: 20, clientY: 20 });
     dispatch("pointerup", { clientX: 20, clientY: 20 });
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("detects open auto-dismiss popovers and modal dialogs while ignoring unsupported selector errors", () => {
+    const fakePopover = {} as Element;
+    const fakeModal = {} as Element;
+
+    expect(
+      hasOpenTopLayerDismissibleOverlay({
+        querySelector: (selector: string) =>
+          selector.includes(":popover-open") ? fakePopover : null,
+      }),
+    ).toBe(true);
+
+    expect(
+      hasOpenTopLayerDismissibleOverlay({
+        querySelector: (selector: string) => (selector === "dialog:modal" ? fakeModal : null),
+      }),
+    ).toBe(true);
+
+    expect(
+      hasOpenTopLayerDismissibleOverlay({
+        querySelector: () => null,
+      }),
+    ).toBe(false);
+
+    // If :popover-open throws (older browsers / JSDOM), still checks dialog:modal safely
+    expect(
+      hasOpenTopLayerDismissibleOverlay({
+        querySelector: (selector: string) => {
+          if (selector.includes(":popover-open")) {
+            throw new SyntaxError("Unsupported selector :popover-open");
+          }
+          return selector === "dialog:modal" ? fakeModal : null;
+        },
+      }),
+    ).toBe(true);
+
+    // If both selectors throw, fails safely without throwing
+    expect(
+      hasOpenTopLayerDismissibleOverlay({
+        querySelector: () => {
+          throw new SyntaxError("Unsupported selector");
+        },
+      }),
+    ).toBe(false);
+
+    expect(hasOpenTopLayerDismissibleOverlay(null)).toBe(false);
+  });
+
+  it("restores focus only when focus is inside dialog, on body/documentElement, or missing", () => {
+    const doc = new MockDocument();
+    const dialog = doc.createElement("dialog");
+    const insideBtn = doc.createElement("button");
+    const outsideTrigger = doc.createElement("button");
+    dialog.appendChild(insideBtn);
+    doc.body.appendChild(outsideTrigger);
+    doc.body.appendChild(dialog);
+
+    doc.activeElement = insideBtn;
+    expect(
+      shouldRestoreDialogFocus(dialog as unknown as HTMLElement, doc as unknown as Document),
+    ).toBe(true);
+
+    doc.activeElement = doc.body;
+    expect(
+      shouldRestoreDialogFocus(dialog as unknown as HTMLElement, doc as unknown as Document),
+    ).toBe(true);
+
+    doc.activeElement = doc.documentElement;
+    expect(
+      shouldRestoreDialogFocus(dialog as unknown as HTMLElement, doc as unknown as Document),
+    ).toBe(true);
+
+    doc.activeElement = null;
+    expect(
+      shouldRestoreDialogFocus(dialog as unknown as HTMLElement, doc as unknown as Document),
+    ).toBe(true);
+
+    doc.activeElement = outsideTrigger;
+    expect(
+      shouldRestoreDialogFocus(dialog as unknown as HTMLElement, doc as unknown as Document),
+    ).toBe(false);
   });
 });
