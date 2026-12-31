@@ -108,7 +108,7 @@ export function FullReviewScaffold({
     <div
       data-testid={testId}
       data-compact={effectiveCompact ? "true" : undefined}
-      className={`flex w-full flex-col bg-surface text-ink ${
+      className={`@container/wallet flex w-full flex-col bg-surface text-ink ${
         isPopup ? "h-[600px] overflow-clip" : "min-h-[100dvh]"
       }`}
     >
@@ -118,7 +118,7 @@ export function FullReviewScaffold({
             effectiveCompact ? "min-h-11 px-3 py-1.5" : "min-h-14 px-4 py-2"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex min-w-0 items-center gap-2 @sm/wallet:gap-2.5">
             {onBack && (
               <button
                 type="button"
@@ -133,9 +133,9 @@ export function FullReviewScaffold({
             <span className="truncate text-xs font-semibold text-ink">{headerLabel}</span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 @sm/wallet:gap-2">
             {!effectiveCompact && (
-              <span className="hidden sm:inline-flex">
+              <span className="hidden @sm/wallet:inline-flex">
                 <TestnetBadge data-testid="approval-testnet-badge" className="py-1" />
               </span>
             )}
