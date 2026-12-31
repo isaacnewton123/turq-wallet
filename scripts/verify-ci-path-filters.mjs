@@ -442,14 +442,16 @@ const WASM_PACK_VALUE_FLAGS = new Set([
   "--color",
 ]);
 
-function discoverWasmPackOutputWorkspaces(workflow, workspaces) {
-  const rustBuildJob = workflow.jobs.get("rust-build-artifacts");
-  if (!rustBuildJob) return [];
-
+function collectWasmPackOutputWorkspacesFromLines(
+  jobLines,
+  workspaces,
+  matchedWorkspaces,
+  repoRoot = REPO_ROOT,
+) {
   // Join shell backslash line continuations within the job block.
   const logicalLines = [];
   let buffer = "";
-  for (const rawLine of rustBuildJob.lines) {
+  for (const rawLine of jobLines) {
     const trimmed = rawLine.trim();
     if (!buffer && trimmed.startsWith("#")) continue;
     if (trimmed.endsWith("\\")) {
@@ -466,7 +468,6 @@ function discoverWasmPackOutputWorkspaces(workflow, workspaces) {
     logicalLines.push(buffer.trim());
   }
 
-  const matchedWorkspaces = new Set();
   for (const line of logicalLines) {
     const commandLine = line.replace(/^run:\s*/, "");
     const segments = commandLine.split(/\s*(?:&&|;)\s*/);
@@ -508,12 +509,42 @@ function discoverWasmPackOutputWorkspaces(workflow, workspaces) {
       }
 
       if (!outDir) continue;
-      const baseDirAbs = path.resolve(REPO_ROOT, currentDir, crateDir);
+      const baseDirAbs = path.resolve(repoRoot, currentDir, crateDir);
       const resolvedOutAbs = path.resolve(baseDirAbs, outDir);
-      const relOutDir = toPosix(path.relative(REPO_ROOT, resolvedOutAbs));
+      const relOutDir = toPosix(path.relative(repoRoot, resolvedOutAbs));
       const ownerWorkspace = findOwnerWorkspace(relOutDir, workspaces);
       if (ownerWorkspace) {
         matchedWorkspaces.add(ownerWorkspace);
+      }
+    }
+  }
+}
+
+export function discoverWasmPackOutputWorkspaces(workflow, workspaces, repoRoot = REPO_ROOT) {
+  const rustBuildJob = workflow.jobs.get("rust-build-artifacts");
+  if (!rustBuildJob) return [];
+
+  const matchedWorkspaces = new Set();
+  collectWasmPackOutputWorkspacesFromLines(
+    rustBuildJob.lines,
+    workspaces,
+    matchedWorkspaces,
+    repoRoot,
+  );
+
+  const reusableCall = extractReusableWorkflowCall(rustBuildJob.lines);
+  if (reusableCall) {
+    const reusablePathAbs = path.resolve(repoRoot, reusableCall.usesPath);
+    if (fs.existsSync(reusablePathAbs) && fs.statSync(reusablePathAbs).isFile()) {
+      const reusableContent = fs.readFileSync(reusablePathAbs, "utf8");
+      const reusableJobs = extractJobBlocks(reusableContent, reusableCall.usesPath);
+      for (const reusableJobLines of reusableJobs.values()) {
+        collectWasmPackOutputWorkspacesFromLines(
+          reusableJobLines,
+          workspaces,
+          matchedWorkspaces,
+          repoRoot,
+        );
       }
     }
   }
@@ -674,7 +705,7 @@ function extractRustCacheSharedKeyFromSteps(jobLines) {
   return { found: false, sharedKey: null };
 }
 
-function extractReusableWorkflowCall(jobLines) {
+export function extractReusableWorkflowCall(jobLines) {
   let usesPath = null;
   const withInputs = new Map();
 
@@ -820,7 +851,7 @@ function extractRustCacheSharedKey(jobLines) {
   return null;
 }
 
-function parseCiWorkflow(ciContent) {
+export function parseCiWorkflow(ciContent) {
   const jobBlocks = extractJobBlocks(ciContent, "CI workflow");
 
   const jobs = new Map();
@@ -1351,4 +1382,8 @@ function verify() {
   );
 }
 
-verify();
+const isDirectExecution = process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
+
+if (isDirectExecution) {
+  verify();
+}
