@@ -36,35 +36,21 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 
-import {
-  PlatformAdapterProvider,
-  type PlatformAdapter,
-  type PlatformLinkProps,
-} from "@turq/wallet-ui";
+import { PlatformAdapterProvider } from "@turq/wallet-ui";
+import { createMockPlatformAdapter } from "@turq/wallet-ui/testing/platform-adapter";
 import {
   WalletTestProvider,
   type WalletTestSlices,
 } from "@turq/wallet-ui/testing/wallet-test-provider";
 import { WalletShell } from "@/components/wallet-shell";
 
-function createTestAdapter(): PlatformAdapter {
-  return {
+function renderShell(children: React.ReactNode): string {
+  const adapter = createMockPlatformAdapter({
     navigation: {
       pathname: mockPathname,
-      searchParams: new URLSearchParams(),
       fullPath: mockPathname,
-      params: {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link: ({ href, children, ...props }: PlatformLinkProps) =>
-        React.createElement("a", { href, ...props }, children),
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
-    },
-    surface: { surface: "web", isCompact: false },
-    assets: {
-      resolveAssetUrl: (p: string) => p,
-      Image: ({ alt }: { alt: string }) => React.createElement("img", { alt }),
     },
     services: {
       stroops: {
@@ -75,16 +61,13 @@ function createTestAdapter(): PlatformAdapter {
         truncateStrKey: (a: string) => a,
         stellarExpertContractUrl: (a: string) => a,
       },
-      formatActionableError: (e: unknown) => String(e),
-    } as unknown as PlatformAdapter["services"],
-  };
-}
+    },
+  });
 
-function renderShell(children: React.ReactNode): string {
   return renderToStaticMarkup(
     React.createElement(
       PlatformAdapterProvider,
-      { adapter: createTestAdapter() },
+      { adapter },
       React.createElement(
         WalletTestProvider,
         { value: mockWalletState as WalletTestSlices },

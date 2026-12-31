@@ -18,6 +18,12 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
+const mockFetchPulseHealth = vi.fn<
+  () => Promise<{ pulseContractId: string; relayerAddress: string }>
+>(async () => ({
+  pulseContractId: PULSE_CONTRACT,
+  relayerAddress: RELAYER_G,
+}));
 const mockBuildSimulatedCallXdr = vi.fn<() => Promise<string>>();
 const mockSubmitSponsoredTx = vi.fn<() => Promise<{ txHash: string; explorerUrl?: string }>>();
 const mockFetchAllBalances = vi.fn(async () => ({
@@ -33,10 +39,7 @@ const mockConnectWallet = vi.fn(async () => ({
 }));
 
 vi.mock("../pulse-health", () => ({
-  fetchPulseHealth: vi.fn(async () => ({
-    pulseContractId: PULSE_CONTRACT,
-    relayerAddress: RELAYER_G,
-  })),
+  fetchPulseHealth: () => mockFetchPulseHealth(),
 }));
 
 vi.mock("../pulse-chain", () => ({
@@ -55,16 +58,39 @@ vi.mock("../turq-wallet-client", () => ({
 
 import App from "../../App";
 
-describe("TurqPulse persistent StatusMessage for txStep", () => {
+function getReactProps<T>(el: unknown): T {
+  const key = Object.keys(el as Record<string, unknown>).find((k) => k.startsWith("__reactProps$"));
+  if (!key) {
+    throw new Error("Missing __reactProps$ on element");
+  }
+  return (el as Record<string, T>)[key]!;
+}
+
+describe("TurqPulse persistent StatusMessage live regions", () => {
   let dom: ReturnType<typeof setupFakeDom>;
   let root: Root | null = null;
 
   beforeEach(() => {
+    mockFetchPulseHealth.mockReset();
+    mockFetchPulseHealth.mockResolvedValue({
+      pulseContractId: PULSE_CONTRACT,
+      relayerAddress: RELAYER_G,
+    });
     mockBuildSimulatedCallXdr.mockReset();
     mockSubmitSponsoredTx.mockReset();
     mockSignPulseTransaction.mockReset();
-    mockConnectWallet.mockClear();
-    mockFetchAllBalances.mockClear();
+    mockConnectWallet.mockReset();
+    mockConnectWallet.mockResolvedValue({
+      cAddress: WALLET_C,
+      publicKeyHex: "aa".repeat(32),
+    });
+    mockFetchAllBalances.mockReset();
+    mockFetchAllBalances.mockResolvedValue({
+      walletXlmStroops: 50_000_000n,
+      walletUsdcStroops: 0n,
+      vaultXlmStroops: 0n,
+      vaultUsdcStroops: 0n,
+    });
     dom = setupFakeDom();
     root = createRoot(dom.container as unknown as Element);
   });
@@ -80,7 +106,7 @@ describe("TurqPulse persistent StatusMessage for txStep", () => {
     vi.restoreAllMocks();
   });
 
-  it("imports StatusMessage from @turq/wallet-ui/primitives and keeps txStep live region persistently mounted across transaction steps", async () => {
+  it("imports StatusMessage from @turq/wallet-ui/primitives, announces tx steps and sr-only completion, and clears on failure or disconnect", async () => {
     expect(typeof StatusMessage).toBe("function");
 
     const buildDeferred = createDeferred<string>();
@@ -111,35 +137,25 @@ describe("TurqPulse persistent StatusMessage for txStep", () => {
     const webConnectBtn = dom.container.findAll(
       (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
     )[0]!;
-    const connectPropsKey = Object.keys(webConnectBtn).find((key) =>
-      key.startsWith("__reactProps$"),
-    )!;
     await act(async () => {
-      (webConnectBtn as unknown as Record<string, { onClick: () => void }>)[
-        connectPropsKey
-      ]!.onClick();
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
     });
 
     // Enter amount "1" and submit form.
     const amountInput = dom.container.findAll(
       (el) => el.getAttribute("id") === "pulse-vault-amount",
     )[0]!;
-    const inputPropsKey = Object.keys(amountInput).find((key) => key.startsWith("__reactProps$"))!;
     await act(async () => {
-      (
-        amountInput as unknown as Record<
-          string,
-          { onChange: (e: { target: { value: string } }) => void }
-        >
-      )[inputPropsKey]!.onChange({ target: { value: "1" } });
+      getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
+        { target: { value: "1" } },
+      );
     });
 
     const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
-    const formPropsKey = Object.keys(form).find((key) => key.startsWith("__reactProps$"))!;
     await act(async () => {
-      (
-        form as unknown as Record<string, { onSubmit: (e: { preventDefault: () => void }) => void }>
-      )[formPropsKey]!.onSubmit({ preventDefault: () => {} });
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
     });
 
     // Step 1: Preparing transaction on Stellar Testnet…
@@ -165,7 +181,7 @@ describe("TurqPulse persistent StatusMessage for txStep", () => {
     });
     expect(liveNode.textContent).toBe("Submitting to Stellar Testnet…");
 
-    // Completed: clears back to sr-only empty state on the exact same DOM node.
+    // Completed: announces polite completion inside sr-only on the exact same DOM node.
     await act(async () => {
       submitDeferred.resolve({ txHash: "a".repeat(64) });
       await submitDeferred.promise;
@@ -173,7 +189,198 @@ describe("TurqPulse persistent StatusMessage for txStep", () => {
     expect(
       dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-tx-step-status")[0],
     ).toBe(liveNode);
+    expect(liveNode.textContent).toBe(
+      "Transaction confirmed: Deposit 1.00 XLM into TurqPulse vault.",
+    );
+    expect(liveNode.className).toBe("sr-only");
+
+    // Submit button is re-enabled after txStep returns to null.
+    const submitBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-submit-btn",
+    )[0]!;
+    expect(submitBtn.disabled).toBe(false);
+
+    // A subsequent failed submission clears the prior completion notice and reports via pulse-action-error.
+    mockBuildSimulatedCallXdr.mockRejectedValueOnce(new Error("Simulation rejected"));
+    await act(async () => {
+      getReactProps<{ onChange: (e: { target: { value: string } }) => void }>(amountInput).onChange(
+        { target: { value: "1" } },
+      );
+    });
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
     expect(liveNode.textContent).toBe("");
     expect(liveNode.className).toBe("sr-only");
+    const actionErrorNode = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    )[0]!;
+    expect(actionErrorNode.textContent).toContain("Simulation rejected");
+
+    // Disconnecting also clears any completion notice back to empty sr-only.
+    mockBuildSimulatedCallXdr.mockResolvedValueOnce("UNSIGNED_XDR_2");
+    mockSignPulseTransaction.mockResolvedValueOnce({ signedXdr: "SIGNED_XDR_2" });
+    mockSubmitSponsoredTx.mockResolvedValueOnce({ txHash: "b".repeat(64) });
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+    expect(liveNode.textContent).toBe(
+      "Transaction confirmed: Deposit 1.00 XLM into TurqPulse vault.",
+    );
+
+    const disconnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("aria-label") === "Disconnect wallet",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(disconnectBtn).onClick();
+    });
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-tx-step-status")[0],
+    ).toBe(liveNode);
+    expect(liveNode.textContent).toBe("");
+    expect(liveNode.className).toBe("sr-only");
+  });
+
+  it("keeps pulse-health-error persistently mounted as an assertive alert live region", async () => {
+    const healthDeferred = createDeferred<{ pulseContractId: string; relayerAddress: string }>();
+    mockFetchPulseHealth.mockImplementationOnce(() => healthDeferred.promise);
+
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const healthNodes = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-health-error",
+    );
+    expect(healthNodes).toHaveLength(1);
+    const healthNode = healthNodes[0]!;
+    expect(healthNode.getAttribute("role")).toBe("alert");
+    expect(healthNode.getAttribute("aria-live")).toBe("assertive");
+    expect(healthNode.getAttribute("aria-atomic")).toBe("true");
+    expect(healthNode.className).toBe("sr-only");
+    expect(healthNode.textContent).toBe("");
+
+    await act(async () => {
+      healthDeferred.reject(new Error("Relayer health endpoint offline"));
+      try {
+        await healthDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-health-error")[0],
+    ).toBe(healthNode);
+    expect(healthNode.textContent).toBe("Relayer health endpoint offline");
+    expect(healthNode.className).not.toBe("sr-only");
+  });
+
+  it("keeps pulse-action-error persistently mounted for repeated async failures and preserves aria-describedby and focus wiring", async () => {
+    await act(async () => {
+      root!.render(<App />);
+    });
+
+    const actionErrorNodes = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-action-error",
+    );
+    expect(actionErrorNodes).toHaveLength(1);
+    const actionErrorNode = actionErrorNodes[0]!;
+    const actionErrorId = actionErrorNode.getAttribute("id");
+    expect(actionErrorId).toBeTruthy();
+    expect(actionErrorNode.getAttribute("role")).toBe("alert");
+    expect(actionErrorNode.getAttribute("aria-live")).toBe("assertive");
+    expect(actionErrorNode.getAttribute("aria-atomic")).toBe("true");
+    expect(actionErrorNode.className).toBe("sr-only");
+    expect(actionErrorNode.textContent).toBe("");
+    // No hidden Dismiss button remains in the DOM when actionError is null.
+    expect(actionErrorNode.findAll((el) => el.tagName === "BUTTON")).toHaveLength(0);
+
+    const amountInput = dom.container.findAll(
+      (el) => el.getAttribute("id") === "pulse-vault-amount",
+    )[0]!;
+    expect(amountInput.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput.getAttribute("aria-describedby")).toBeNull();
+
+    // Connect wallet.
+    const webConnectBtn = dom.container.findAll(
+      (el) => el.getAttribute("data-testid") === "pulse-connect-web-btn",
+    )[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(webConnectBtn).onClick();
+    });
+
+    // Synchronous validation error sets actionError, wires aria-describedby, and focuses amount input.
+    const form = dom.container.findAll((el) => el.tagName === "FORM")[0]!;
+    await act(async () => {
+      getReactProps<{ onSubmit: (e: { preventDefault: () => void }) => void }>(form).onSubmit({
+        preventDefault: () => {},
+      });
+    });
+
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error")[0],
+    ).toBe(actionErrorNode);
+    expect(actionErrorNode.className).not.toBe("sr-only");
+    expect(actionErrorNode.textContent).toContain("Dismiss");
+    expect(amountInput.getAttribute("aria-invalid")).toBe("true");
+    expect(amountInput.getAttribute("aria-describedby")).toBe(actionErrorId);
+    expect(document.activeElement).toBe(amountInput);
+
+    // Clicking Dismiss clears the live region and removes the Dismiss button from the DOM.
+    const dismissBtn = actionErrorNode.findAll((el) => el.tagName === "BUTTON")[0]!;
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(dismissBtn).onClick();
+    });
+    expect(actionErrorNode.className).toBe("sr-only");
+    expect(actionErrorNode.textContent).toBe("");
+    expect(actionErrorNode.findAll((el) => el.tagName === "BUTTON")).toHaveLength(0);
+    expect(amountInput.getAttribute("aria-invalid")).toBe("false");
+    expect(amountInput.getAttribute("aria-describedby")).toBeNull();
+
+    // Repeated async balance refresh failures clear actionError at start of refreshBalances and re-announce.
+    const refreshBtn = dom.container.findAll(
+      (el) => el.getAttribute("aria-label") === "Refresh vault balances",
+    )[0]!;
+
+    mockFetchAllBalances.mockRejectedValueOnce(new Error("RPC balance timeout"));
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    expect(actionErrorNode.textContent).toContain("RPC balance timeout");
+    expect(actionErrorNode.className).not.toBe("sr-only");
+
+    const secondRefreshDeferred = createDeferred<{
+      walletXlmStroops: bigint;
+      walletUsdcStroops: bigint;
+      vaultXlmStroops: bigint;
+      vaultUsdcStroops: bigint;
+    }>();
+    mockFetchAllBalances.mockImplementationOnce(() => secondRefreshDeferred.promise);
+
+    await act(async () => {
+      getReactProps<{ onClick: () => void }>(refreshBtn).onClick();
+    });
+    // Cleared immediately while the repeated refresh is in flight so identical errors re-announce.
+    expect(actionErrorNode.textContent).toBe("");
+    expect(actionErrorNode.className).toBe("sr-only");
+
+    await act(async () => {
+      secondRefreshDeferred.reject(new Error("RPC balance timeout"));
+      try {
+        await secondRefreshDeferred.promise;
+      } catch {
+        // Expected rejection
+      }
+    });
+    expect(
+      dom.container.findAll((el) => el.getAttribute("data-testid") === "pulse-action-error")[0],
+    ).toBe(actionErrorNode);
+    expect(actionErrorNode.textContent).toContain("RPC balance timeout");
+    expect(actionErrorNode.className).not.toBe("sr-only");
   });
 });
