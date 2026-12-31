@@ -11,6 +11,7 @@
     "./stellar-xdr": "./src/stellar-xdr.ts",
     "./fetch-with-timeout": "./src/fetch-with-timeout.ts",
     "./error-catalog": "./src/error-catalog.ts",
+    "./agent-setup-prompt": "./src/agent-setup-prompt.ts",
     "./api-client": "./src/api-client.ts",
     "./qr": "./src/qr.ts",
     "./security-headers": "./src/security-headers.ts",

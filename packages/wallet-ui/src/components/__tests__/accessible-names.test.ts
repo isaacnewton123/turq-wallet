@@ -38,9 +38,6 @@ const mockAdapter = createMockPlatformAdapter({
     replace: vi.fn(),
   },
   services: {
-    agentPrompt: {
-      buildOneLineAgentPrompt: () => "Connect to Turq Wallet",
-    },
     runtime: {
       getWebAppUrl: () => "http://127.0.0.1:3000",
     },
