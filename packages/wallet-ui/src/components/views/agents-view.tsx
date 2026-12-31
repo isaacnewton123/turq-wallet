@@ -23,6 +23,7 @@ import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
 import { AgentPolicyFields } from "../agent-policy-fields";
+import { AgentSetupCard } from "../agent-setup-card";
 import { CopyButton } from "../copy-button";
 import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
@@ -104,7 +105,7 @@ export function AgentsView() {
         tag === "raw_token"
           ? "Connection key copied."
           : tag === "one_line_prompt"
-            ? "One-line AI setup prompt copied."
+            ? "AI Assistant setup prompt copied."
             : "Configuration snippet copied.",
         { durationMs: 2400 },
       );
@@ -256,7 +257,7 @@ export function AgentsView() {
     e.preventDefault();
     const parsed = parsePairingInput(pairingInput);
     if (!parsed) {
-      const message = "Paste a valid pairing link or session ID starting with pair_.";
+      const message = "Paste a valid pairing link or session ID from your AI Assistant.";
       setError("pairingInput", message);
       focusFirstInvalidField(
         ["pairingInput"],
@@ -299,7 +300,7 @@ export function AgentsView() {
       .filter(Boolean);
     for (const r of recipients) {
       if (!services.stroops.isValidRecipientAddress(r)) {
-        nextErrors.recipients = `"${r}" is not a valid G… or C… Stellar address.`;
+        nextErrors.recipients = `"${r}" is not a valid Stellar address.`;
         break;
       }
     }
@@ -310,7 +311,7 @@ export function AgentsView() {
       .filter(Boolean);
     for (const c of contracts) {
       if (!services.stroops.isValidCAddress(c)) {
-        nextErrors.contracts = `"${c}" is not a valid C… app contract address.`;
+        nextErrors.contracts = `"${c}" is not a valid app contract address.`;
         break;
       }
     }
@@ -539,7 +540,7 @@ export function AgentsView() {
               {pendingApprovals.length === 0 ? (
                 <div className="space-y-3 rounded-2xl bg-well p-4 text-center @sm/wallet:p-5">
                   <p className="text-xs leading-relaxed text-muted">
-                    No pending requests right now. When a connected AI assistant proposes a transfer
+                    No pending requests right now. When a connected AI Assistant proposes a transfer
                     or app call, it appears here for your approval.
                   </p>
                   {tokens.length === 0 && (
@@ -552,7 +553,7 @@ export function AgentsView() {
                       )}
                     >
                       <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                      Connect an assistant
+                      Connect an AI Assistant
                     </button>
                   )}
                 </div>
@@ -682,7 +683,7 @@ export function AgentsView() {
 
             {tokens.length === 0 ? (
               <div className="space-y-3 rounded-2xl bg-well p-4 text-center @sm/wallet:p-5">
-                <p className="text-xs text-muted">No AI assistants connected yet.</p>
+                <p className="text-xs text-muted">No AI Assistants connected yet.</p>
                 <button
                   type="button"
                   onClick={handleConnectAssistantFromEmptyState}
@@ -692,7 +693,7 @@ export function AgentsView() {
                   )}
                 >
                   <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                  Connect an assistant
+                  Connect an AI Assistant
                 </button>
               </div>
             ) : (
@@ -755,7 +756,7 @@ export function AgentsView() {
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap justify-between gap-2 text-muted">
                           <span>
-                            Daily budget used:{" "}
+                            Daily limit used:{" "}
                             <span className="tabular-nums">
                               {services.stroops.formatFriendlyAmount(
                                 tok.daily_spent_or_pending_stroops,
@@ -772,7 +773,7 @@ export function AgentsView() {
                           min={0}
                           max={100}
                           value={pct}
-                          aria-label={`${tok.label} daily budget used`}
+                          aria-label={`${tok.label} daily limit used`}
                           className="turq-meter block h-1.5 w-full"
                         />
                       </div>
@@ -792,70 +793,19 @@ export function AgentsView() {
           })}
         >
           <section className="surface-sheet min-w-0 space-y-5 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
-                    <Bot className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2
-                      ref={oneLineSetupHeadingRef}
-                      id="agents-one-line-setup-heading"
-                      className="text-base font-semibold text-ink @sm/wallet:text-lg"
-                    >
-                      One-line AI setup
-                    </h2>
-                    <p className="text-xs text-muted">
-                      Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex &amp;
-                      OpenCode.
-                    </p>
-                  </div>
-                </div>
-
-                {!extension && (
-                  <a
-                    href="/agent-setup/prompt.md"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-                  >
-                    <span>View instructions</span>
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-
-              <div className="min-w-0 space-y-3 rounded-2xl border border-hairline bg-well p-4 @sm/wallet:p-5">
-                <p className="text-xs text-muted">
-                  Paste this prompt into your AI assistant. It configures Turq MCP automatically and
-                  gives you a browser approval link, with no JSON or key copy-pasting.
-                </p>
-
-                <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-card p-3.5 @sm/wallet:flex-row @sm/wallet:items-center @sm/wallet:justify-between @sm/wallet:p-4">
-                  <code
-                    data-testid="agent-setup-prompt"
-                    className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-primary wrap-anywhere"
-                    translate="no"
-                  >
-                    {oneLinePrompt}
-                  </code>
-                  <CopyButton
-                    data-testid="copy-agent-setup-prompt-btn"
-                    status={copyState.getStatus("one_line_prompt")}
-                    onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
-                    label="Copy prompt"
-                    copiedLabel="Copied prompt"
-                    errorLabel="Copy failed"
-                    iconClassName="h-3.5 w-3.5"
-                    className={fluidButtonClassName(
-                      "lg",
-                      "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
-                    )}
-                  />
-                </div>
-
-                {extension && (
+            <AgentSetupCard
+              headingId="agents-one-line-setup-heading"
+              headingRef={oneLineSetupHeadingRef}
+              title="Connect an AI Assistant"
+              subtitle="Works with Claude Code, Claude Desktop, Cursor, Windsurf, Codex & OpenCode."
+              promptText={oneLinePrompt}
+              promptTestId="agent-setup-prompt"
+              copyButtonTestId="copy-agent-setup-prompt-btn"
+              showInstructionsLink={!extension}
+              copyStatus={copyState.getStatus("one_line_prompt")}
+              onCopy={() => copyState.copy(oneLinePrompt, "one_line_prompt")}
+              pairingSlot={
+                extension ? (
                   <form
                     aria-labelledby="agents-one-line-setup-heading"
                     onSubmit={handleOpenPairing}
@@ -881,7 +831,7 @@ export function AgentsView() {
                               setPairingInput(e.target.value);
                               clearError("pairingInput");
                             }}
-                            placeholder="Paste pairing link or pair_… ID"
+                            placeholder="Paste pairing link or session ID"
                             enterKeyHint="go"
                             className={`min-w-0 flex-1 rounded-2xl border bg-card px-3.5 py-2 font-mono text-xs text-ink placeholder:text-muted ${
                               errors.pairingInput ? "border-danger" : "border-input-border"
@@ -901,9 +851,9 @@ export function AgentsView() {
                       )}
                     </FormField>
                   </form>
-                )}
-              </div>
-            </div>
+                ) : undefined
+              }
+            />
 
             <TechDetails
               label="Manual setup (API key & JSON config)"
@@ -949,10 +899,10 @@ export function AgentsView() {
                     }
                     perTxId="agent-pertx"
                     dailyId="agent-daily"
-                    dailyLabel="Daily budget (XLM)"
+                    dailyLabel="Daily limit (XLM)"
                     dailyEnterKeyHint="next"
-                    expirationLegend="Access expires after"
-                    scopesLegend="What this assistant can do"
+                    expirationLegend="Expires after"
+                    scopesLegend="Permissions"
                     scopeIdPrefix="scope"
                     perTxXlm={perTxXlm}
                     onPerTxXlmChange={(value) => {
@@ -981,7 +931,7 @@ export function AgentsView() {
                     <div className="grid grid-cols-1 gap-3 @sm/wallet:grid-cols-2">
                       <FormField
                         id="agent-recipients"
-                        label="Only allow sending to (G… / C…)"
+                        label="Only allow sending to"
                         error={errors.recipients}
                       >
                         {(fieldProps) => (
@@ -1007,7 +957,7 @@ export function AgentsView() {
 
                       <FormField
                         id="agent-contracts"
-                        label="Only allow apps (C…)"
+                        label="Only allow apps"
                         error={errors.contracts}
                       >
                         {(fieldProps) => (

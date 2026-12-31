@@ -244,7 +244,7 @@ describe("wallet-ui accessibility semantics", () => {
       expect(meters[0]!.getAttribute("max")).toBe("100");
       expect(meters[0]!.getAttribute("value")).toBe("35");
       expect(meters[0]!.className).toContain("turq-meter");
-      expect(meters[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
+      expect(meters[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily limit used");
     } finally {
       await act(async () => {
         root.unmount();

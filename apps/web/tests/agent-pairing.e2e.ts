@@ -61,7 +61,6 @@ describe("browser agent pairing", { tags: ["pairing", "mcp"] }, () => {
     await unlockIfPrompted(screen);
     await screen.getByRole("heading", /Claude Code wants to connect to your wallet/i).waitFor();
 
-    await screen.getByText("View Details & Limits", { exact: false }).tap();
     await screen.getByLabel("Max per request (XLM)").fill("15");
     await screen.getByTestId("pair-approve-btn").tap();
     await screen.getByTestId("pair-approved-banner").waitFor();

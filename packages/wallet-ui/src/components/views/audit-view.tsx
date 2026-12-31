@@ -103,12 +103,12 @@ export function AuditView() {
   });
   const migrationCopy = useCopyToClipboard({
     onSuccess: () => {
-      announceNotice("success", "Unsigned XDR copied. Paste it in Stellar Lab to sign.");
+      announceNotice("success", "Unsigned transfer copied. Paste it in Stellar Lab to sign.");
     },
     onError: () => {
       announceNotice(
         "error",
-        "Could not copy unsigned XDR. Open Advanced export below to copy it manually.",
+        "Could not copy the unsigned transfer. Open Advanced export below to copy it manually.",
       );
     },
   });
@@ -260,8 +260,7 @@ export function AuditView() {
           Safety Check &amp; Upgrade
         </h1>
         <p className="mt-1 text-xs text-muted @sm/wallet:text-sm">
-          Check any classic <code className="font-mono text-primary">G…</code> address and prepare a
-          safe transfer into your Turq wallet.
+          Check an older Stellar account and prepare a safe transfer into your Turq wallet.
         </p>
       </div>
 
@@ -277,7 +276,7 @@ export function AuditView() {
           >
             <FormField
               id="audit-g-input"
-              label="Classic Stellar address (G…)"
+              label="Classic Stellar address"
               error={errors.gAddress}
               className="space-y-3"
             >
@@ -294,7 +293,7 @@ export function AuditView() {
                       setGAddressInput(e.target.value);
                       clearError("gAddress");
                     }}
-                    placeholder="Paste G… address to check"
+                    placeholder="Paste your classic Stellar address"
                     enterKeyHint="search"
                     required
                     className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-muted @sm/wallet:flex-1 @sm/wallet:px-4 @sm/wallet:py-3 @sm/wallet:text-sm ${
@@ -318,30 +317,32 @@ export function AuditView() {
           </form>
         </search>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted">Quick check:</span>
-          {relayerGAddress && (
+        <TechDetails label="Sample Testnet accounts" testId="audit-sample-accounts-details">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-muted">Quick check:</span>
+            {relayerGAddress && (
+              <CompactTextButton
+                onClick={() => {
+                  setGAddressInput(relayerGAddress);
+                  void runAudit(relayerGAddress);
+                }}
+                className="rounded-full bg-card px-3 py-1 text-caption font-medium text-primary hover:bg-container-high"
+              >
+                Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
+              </CompactTextButton>
+            )}
             <CompactTextButton
               onClick={() => {
-                setGAddressInput(relayerGAddress);
-                void runAudit(relayerGAddress);
+                setGAddressInput(services.stroops.USDC_ISSUER_TESTNET);
+                void runAudit(services.stroops.USDC_ISSUER_TESTNET);
               }}
-              className="rounded-full bg-well px-3 py-1 text-caption font-medium text-primary hover:bg-container-high"
+              className="rounded-full bg-card px-3 py-1 text-caption font-medium text-ink hover:bg-container-high"
             >
-              Active Testnet sponsor ({services.stroops.truncateStrKey(relayerGAddress, 4, 4)})
+              USDC Issuer (
+              {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
             </CompactTextButton>
-          )}
-          <CompactTextButton
-            onClick={() => {
-              setGAddressInput(services.stroops.USDC_ISSUER_TESTNET);
-              void runAudit(services.stroops.USDC_ISSUER_TESTNET);
-            }}
-            className="rounded-full bg-well px-3 py-1 text-caption font-medium text-ink hover:bg-container-high"
-          >
-            USDC Issuer (
-            {services.stroops.truncateStrKey(services.stroops.USDC_ISSUER_TESTNET, 4, 4)})
-          </CompactTextButton>
-        </div>
+          </div>
+        </TechDetails>
       </section>
 
       {report && (
@@ -496,7 +497,7 @@ export function AuditView() {
             </section>
           </div>
 
-          {/* Non-Custodial Guided Migration Steps */}
+          {/* Guided Transfer Steps */}
           <section
             data-testid="migration-wizard"
             className="surface-sheet h-fit min-w-0 space-y-4 p-4 @sm/wallet:p-6 @md/wallet:p-7"
@@ -509,13 +510,13 @@ export function AuditView() {
                 </h2>
               </div>
               <span className="rounded-full bg-secondary-container px-2.5 py-0.5 text-caption font-semibold text-on-secondary-container">
-                Non-custodial
+                Signed by you
               </span>
             </div>
 
             <p className="text-xs leading-relaxed text-muted">
-              Turq prepares an unsigned transfer you sign safely inside Stellar Lab or your own
-              terminal. No secret key ever enters this app.
+              Turq prepares an unsigned transfer that you review and sign yourself in Stellar Lab.
+              Turq never asks for your secret key.
             </p>
 
             <div className="space-y-4">
@@ -581,7 +582,7 @@ export function AuditView() {
 
               <FormField
                 id="migrate-amount-units"
-                label={`2. Amount to move to ${services.stroops.truncateStrKey(identity.c_address, 5, 5)}`}
+                label="2. Amount to move to your Turq wallet"
                 labelClassName="text-xs font-medium text-ink"
                 labelTrailing={
                   <CompactTextButton
@@ -615,6 +616,25 @@ export function AuditView() {
 
             {migrationPlan ? (
               <div className="space-y-3 rounded-2xl bg-well p-3.5 text-xs @sm/wallet:p-4">
+                <div className="space-y-1.5">
+                  <p className="font-medium text-ink">3. Sign the transfer in Stellar Lab</p>
+                  <ol className="list-decimal space-y-1 pl-4 text-muted">
+                    <li>
+                      Click the button below to copy your unsigned transfer and open Stellar Lab.
+                    </li>
+                    <li>
+                      Paste the transfer in Stellar Lab, review the details, and sign with your
+                      classic account.
+                    </li>
+                    <li>
+                      Return here and refresh your balance once Stellar confirms the transfer.
+                    </li>
+                  </ol>
+                  <p className="text-caption text-muted">
+                    Turq copies only the unsigned transfer and never asks for your secret key.
+                  </p>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
@@ -628,7 +648,7 @@ export function AuditView() {
                     }}
                     className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
                   >
-                    3. Copy XDR &amp; open Stellar Lab
+                    Copy transfer &amp; open Stellar Lab
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button

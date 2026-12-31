@@ -1,0 +1,402 @@
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AgentPairView,
+  AgentSetupCard,
+  AgentsView,
+  AuditView,
+  PlatformAdapterProvider,
+  SettingsView,
+  type ClassicAuditReport,
+  type PairingSessionPublic,
+  type PlatformStellarXdr,
+} from "../../index";
+import {
+  FakeElement,
+  findElement,
+  findElements,
+  setupFakeDom,
+  type FakeNode,
+} from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+
+const WALLET_C = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+const CLASSIC_G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+function isInsideDetails(node: FakeNode | null): boolean {
+  let cur = node?.parentNode ?? null;
+  while (cur) {
+    if (cur instanceof FakeElement && cur.tagName === "DETAILS") {
+      return true;
+    }
+    cur = cur.parentNode;
+  }
+  return false;
+}
+
+function collectPrimaryText(node: FakeNode): string {
+  if (node instanceof FakeElement) {
+    if (node.tagName === "DETAILS") {
+      return "";
+    }
+    return node.childNodes.map(collectPrimaryText).join(" ");
+  }
+  return "nodeValue" in node ? String(node.nodeValue ?? "") : "";
+}
+
+describe("Refactored upgrade, settings, and assistant flows", () => {
+  let dom: ReturnType<typeof setupFakeDom>;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    dom = setupFakeDom();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    dom.cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const mount = (node: React.ReactNode) => {
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(node);
+    });
+  };
+
+  const makeWallet = (overrides: WalletTestSlices = {}): WalletTestSlices => ({
+    surface: "web",
+    status: "unlocked",
+    identity: {
+      c_address: WALLET_C,
+      public_key_hex: "aa".repeat(1952),
+      public_key_sha256_hex: "bb".repeat(32),
+      deploy_salt_hex: "cc".repeat(32),
+    },
+    accountInfo: {
+      c_address: WALLET_C,
+      network: "testnet",
+      deployed: true,
+      is_frozen: false,
+      ml_dsa_public_key_hex: "aa".repeat(1952),
+      max_per_tx_stroops: null,
+      balances: [],
+    },
+    approvals: [],
+    relayerGAddress: CLASSIC_G,
+    autoLockMinutes: 15,
+    wasmVersion: "0.1.0",
+    announceNotice: vi.fn(),
+    refreshWalletState: vi.fn(async () => {}),
+    openFreezeModal: vi.fn(),
+    startTour: vi.fn(),
+    lock: vi.fn(async () => {}),
+    wipeVault: vi.fn(async () => {}),
+    requestTxApproval: vi.fn(async () => null),
+    setAutoLockMinutes: vi.fn(async () => {}),
+    ...overrides,
+  });
+
+  it("SettingsView hides Remove limit and leaves input empty with placeholder when no limit is set, and pre-fills with Remove limit when active", async () => {
+    const adapter = createMockPlatformAdapter({
+      extension: {
+        connectedSites: {
+          list: vi.fn(async () => []),
+          disconnect: vi.fn(async () => []),
+          disconnectAll: vi.fn(async () => {}),
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: makeWallet() },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const inputUnset = findElement(dom.container, (el) => el.id === "max-pertx-input");
+    expect(inputUnset?.value).toBe("");
+    expect(inputUnset?.getAttribute("placeholder")).toBeTruthy();
+    expect(
+      findElement(
+        dom.container,
+        (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove limit"),
+      ),
+    ).toBeNull();
+
+    // Direct navigation link to /audit exists
+    const auditLink = findElement(
+      dom.container,
+      (el) => el.tagName === "A" && el.getAttribute("href") === "/audit",
+    );
+    expect(auditLink).not.toBeNull();
+
+    // Primary text has no window.turq jargon
+    const primaryText = collectPrimaryText(dom.container);
+    expect(primaryText).not.toContain("window.turq");
+
+    // Re-render with active on-chain spending limit (250 XLM)
+    act(() => {
+      root?.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter },
+          React.createElement(
+            WalletTestProvider,
+            {
+              value: makeWallet({
+                accountInfo: {
+                  c_address: WALLET_C,
+                  network: "testnet",
+                  deployed: true,
+                  is_frozen: false,
+                  ml_dsa_public_key_hex: "aa".repeat(1952),
+                  max_per_tx_stroops: "2500000000",
+                  balances: [],
+                },
+              }),
+            },
+            React.createElement(SettingsView),
+          ),
+        ),
+      );
+    });
+
+    const inputSet = findElement(dom.container, (el) => el.id === "max-pertx-input");
+    expect(inputSet?.value).toBe("250");
+    const removeBtn = findElement(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.textContent.includes("Remove limit"),
+    );
+    expect(removeBtn).not.toBeNull();
+    expect(removeBtn?.getAttribute("type")).toBe("button");
+  });
+
+  it("AgentPairView surfaces editable label, Daily limit, Max per request, expiration, and Permissions outside details with plain-language copy", async () => {
+    const pairingSession: PairingSessionPublic = {
+      pairing_id: "pair_123",
+      user_code: "TRQ-1234",
+      client_name: "Claude Desktop",
+      client_type: "claude-desktop",
+      c_address: WALLET_C,
+      token_id: null,
+      rejection_reason: null,
+      status: "PENDING",
+      requested_scopes: ["read:balances", "propose:transfer"],
+      requested_per_tx_limit_stroops: "250000000",
+      requested_daily_limit_stroops: "1000000000",
+      requested_ttl_seconds: 86_400,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+
+    const adapter = createMockPlatformAdapter({
+      navigation: { params: { pairingId: "pair_123" } },
+      services: {
+        api: {
+          getPairingSession: vi.fn(async () => pairingSession),
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: makeWallet() },
+          React.createElement(AgentPairView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const labelInput = findElement(dom.container, (el) => el.id === "pair-label-input");
+    const perTxInput = findElement(dom.container, (el) => el.id === "pair-pertx-input");
+    const dailyInput = findElement(dom.container, (el) => el.id === "pair-daily-input");
+    const firstScope = findElement(dom.container, (el) => el.id === "pair-scope-read:balances");
+
+    expect(labelInput).not.toBeNull();
+    expect(perTxInput).not.toBeNull();
+    expect(dailyInput).not.toBeNull();
+    expect(firstScope).not.toBeNull();
+
+    // None of the editable controls are hidden inside <details>
+    expect(isInsideDetails(labelInput)).toBe(false);
+    expect(isInsideDetails(perTxInput)).toBe(false);
+    expect(isInsideDetails(dailyInput)).toBe(false);
+    expect(isInsideDetails(firstScope)).toBe(false);
+
+    const primaryText = collectPrimaryText(dom.container);
+    expect(primaryText).not.toContain("ML-DSA-65");
+    expect(primaryText).not.toContain("seed phrase");
+    expect(primaryText).toContain("Recovery phrase");
+    expect(primaryText).toContain("Daily limit");
+    expect(primaryText).toContain("Permissions");
+  });
+
+  it("AgentSetupCard and AgentsView keep prompt.md, MCP, and pair_… out of primary copy and inside TechDetails", async () => {
+    const adapter = createMockPlatformAdapter({
+      services: {
+        agentPrompt: {
+          buildOneLineAgentPrompt: () => "Set up my AI Assistant with Turq",
+        },
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: makeWallet() },
+          React.createElement(AgentSetupCard, {
+            promptText: "Set up my AI Assistant with Turq",
+            promptTestId: "agent-setup-overview-prompt",
+            instructionsHref: "/agent-setup/prompt.md",
+          }),
+        ),
+      ),
+    );
+
+    const promptNode = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "agent-setup-overview-prompt",
+    );
+    expect(promptNode).not.toBeNull();
+
+    const primaryText = collectPrimaryText(dom.container);
+    expect(primaryText).not.toContain("MCP");
+    expect(primaryText).not.toContain("prompt.md");
+    expect(primaryText).not.toContain("pair_");
+    expect(primaryText).toContain("AI Assistant");
+    expect(primaryText).toContain("Daily limit");
+    expect(primaryText).toContain("Permissions");
+    expect(primaryText).toContain("Recovery phrase");
+
+    const techDetails = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "agent-setup-tech-details",
+    );
+    expect(techDetails).not.toBeNull();
+    expect(techDetails?.textContent).toContain("prompt.md");
+    expect(techDetails?.textContent).toContain("MCP");
+
+    // Verify AgentsView also renders shared AgentSetupCard with agent-setup-prompt testid
+    await act(async () => {
+      root?.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter },
+          React.createElement(
+            WalletTestProvider,
+            { value: makeWallet() },
+            React.createElement(AgentsView),
+          ),
+        ),
+      );
+      await Promise.resolve();
+    });
+    expect(
+      findElement(dom.container, (el) => el.getAttribute("data-testid") === "agent-setup-prompt"),
+    ).not.toBeNull();
+  });
+
+  it("AuditView moves quick-check presets into TechDetails and removes primary G…/Non-custodial/XDR jargon", async () => {
+    const auditReport: ClassicAuditReport = {
+      g_address: CLASSIC_G,
+      network: "testnet",
+      exposure_tier: "EXPOSED_ACTIVE_ED25519",
+      quantum_vulnerable: true,
+      master_key_weight: 1,
+      thresholds: { low: 1, med: 1, high: 1 },
+      ed25519_signers_count: 1,
+      outbound_tx_count_sampled: 3,
+      xlm_balance_stroops: "100000000",
+      xlm_reserve_stroops: "10000000",
+      xlm_migratable_stroops: "90000000",
+      assets: [],
+      recommended_action: "Move funds into your Turq wallet.",
+    };
+
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`g=${CLASSIC_G}`) },
+      services: {
+        api: {
+          auditClassicAccount: vi.fn(async () => auditReport),
+        },
+        loadStellarXdr: vi.fn(
+          async () =>
+            ({
+              encodeTypedScVal: vi.fn(),
+              buildClassicMigrationXdrAndCli: () => ({
+                unsignedXdrB64: "AAAA_UNSIGNED",
+                cliCommand: "stellar contract invoke --id C...",
+              }),
+            }) as unknown as PlatformStellarXdr,
+        ),
+      },
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: makeWallet() },
+          React.createElement(AuditView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const presetButtons = findElements(
+      dom.container,
+      (el) =>
+        el.tagName === "BUTTON" &&
+        (el.textContent.includes("USDC Issuer") ||
+          el.textContent.includes("Active Testnet sponsor")),
+    );
+    expect(presetButtons.length).toBe(2);
+    for (const btn of presetButtons) {
+      expect(isInsideDetails(btn)).toBe(true);
+    }
+
+    const primaryText = collectPrimaryText(dom.container);
+    expect(primaryText).not.toContain("Non-custodial");
+    expect(primaryText).not.toContain("XDR");
+    expect(primaryText).not.toContain("G…");
+    expect(primaryText).toContain("Copy transfer & open Stellar Lab");
+    expect(primaryText).toContain("never asks for your secret key");
+  });
+});

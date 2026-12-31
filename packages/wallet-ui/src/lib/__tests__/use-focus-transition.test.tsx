@@ -925,7 +925,7 @@ describe("useFocusTransition", () => {
     const connectFromRequestsBtn = requestsPanel
       ? findElement(
           requestsPanel,
-          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an assistant"),
+          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an AI Assistant"),
         )
       : null;
     expect(connectFromRequestsBtn).not.toBeNull();
@@ -970,7 +970,7 @@ describe("useFocusTransition", () => {
     const connectFromConnectedBtn = connectedPanel
       ? findElement(
           connectedPanel,
-          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an assistant"),
+          (el) => el.tagName === "BUTTON" && el.textContent.includes("Connect an AI Assistant"),
         )
       : null;
     expect(connectFromConnectedBtn).not.toBeNull();
