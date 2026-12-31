@@ -19,7 +19,7 @@ stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, and `eslint.config.mjs`), and `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed).
+Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, and `eslint.config.mjs`), `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`, `scripts/verify-ci-path-filters.mjs`, workspace `package.json` manifests, and `apps/*/scripts/**`), and `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, `scripts/verify-api-docs-parity.mjs`, and checked Rust sources).
 
 ## Workspace Structure
 
@@ -33,7 +33,7 @@ Running `pnpm install` automatically configures the Lefthook `pre-commit` hook d
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `scripts/`: Repository verification and automation scripts (`verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `stitch-loop-sync.mjs`).
+- `scripts/`: Repository verification and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `stitch-loop-sync.mjs`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
