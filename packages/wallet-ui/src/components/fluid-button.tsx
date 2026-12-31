@@ -7,7 +7,8 @@ export type FluidButtonSize = "sm" | "md" | "lg" | "xl";
 export type FluidButtonResponsiveSize =
   FluidButtonSize | "sm-to-md" | "md-to-lg-wallet" | "lg-to-xl" | "lg-to-xl-wallet";
 
-export const FLUID_BUTTON_BASE_CLASS = "inline-flex items-center justify-center";
+export const FLUID_BUTTON_BASE_CLASS =
+  "turq-action-control inline-flex items-center justify-center";
 
 /**
  * Fluid height tiers mapped from legacy fixed heights (`h-8`..`h-11`) to
