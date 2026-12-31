@@ -4,8 +4,8 @@ import {
   CONNECTED_SITES_KEY,
   SESSION_TOUCH_MIN_INTERVAL_MS,
 } from "@/lib/extension-bridge";
+import { isAllowedDappOrigin, resolveValidatedDappSenderOrigin } from "@/lib/dapp-origin";
 import {
-  isAllowedDappOrigin,
   ML_DSA_65_SEED_LEN,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
@@ -285,13 +285,15 @@ async function removeAllConnectedSites(): Promise<void> {
 }
 
 async function broadcastDappEventToOrigin(origin: string, event: string, data: unknown) {
+  const validatedOrigin = isAllowedDappOrigin(origin);
+  if (!validatedOrigin) return;
   try {
     const tabs = await browser.tabs.query({});
     for (const tab of tabs) {
       if (!tab.id || !tab.url) continue;
-      if (isAllowedDappOrigin(tab.url) === origin) {
+      if (isAllowedDappOrigin(tab.url) === validatedOrigin) {
         void browser.tabs
-          .sendMessage(tab.id, { type: "TURQ_DAPP_EVENT", event, data })
+          .sendMessage(tab.id, { type: "TURQ_DAPP_EVENT", event, data }, { frameId: 0 })
           .catch(() => {});
       }
     }
@@ -444,7 +446,7 @@ async function handleDappRpc(
   message: { method?: string; params?: DappApprovalParams },
   sender: Browser.runtime.MessageSender,
 ) {
-  const origin = isAllowedDappOrigin(sender.tab?.url);
+  const origin = resolveValidatedDappSenderOrigin(sender);
   if (!origin) {
     return {
       ok: false,

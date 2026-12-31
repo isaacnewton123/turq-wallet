@@ -1,5 +1,6 @@
 "use client";
 
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -147,17 +148,18 @@ export function AuditView() {
 
   useEffect(() => {
     if (!initialQueryG || !services.stroops.isValidGAddress(initialQueryG)) return;
-    let active = true;
+    const controller = new AbortController();
     void services.api
-      .auditClassicAccount(initialQueryG.trim())
+      .auditClassicAccount(initialQueryG.trim(), controller.signal)
       .then((res) => {
-        if (active) applyAuditReport(res);
+        if (!controller.signal.aborted) applyAuditReport(res);
       })
       .catch((err) => {
-        if (active) announceNotice("error", services.formatActionableError(err));
+        if (controller.signal.aborted || isAbortError(err)) return;
+        announceNotice("error", services.formatActionableError(err));
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [announceNotice, applyAuditReport, initialQueryG, services]);
 

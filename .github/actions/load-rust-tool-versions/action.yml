@@ -1,0 +1,37 @@
+name: Load Pinned Rust Tool Versions
+description: Export pinned stellar-cli and wasm-pack versions to GITHUB_ENV and step outputs
+
+outputs:
+  stellar-cli-version:
+    description: Pinned stellar-cli version
+    value: ${{ steps.versions.outputs.stellar-cli-version }}
+  stellar-cli-sha256:
+    description: Pinned SHA-256 checksum for the Linux x86_64 stellar-cli release archive
+    value: ${{ steps.versions.outputs.stellar-cli-sha256 }}
+  wasm-pack-version:
+    description: Pinned wasm-pack version
+    value: ${{ steps.versions.outputs.wasm-pack-version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Export pinned Rust tool versions
+      id: versions
+      shell: bash
+      run: |
+        set -euo pipefail
+        STELLAR_CLI_VERSION="30.1.0"
+        STELLAR_CLI_SHA256="3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b"
+        WASM_PACK_VERSION="0.15.2"
+
+        {
+          printf 'STELLAR_CLI_VERSION=%s\n' "$STELLAR_CLI_VERSION"
+          printf 'STELLAR_CLI_SHA256=%s\n' "$STELLAR_CLI_SHA256"
+          printf 'WASM_PACK_VERSION=%s\n' "$WASM_PACK_VERSION"
+        } >> "$GITHUB_ENV"
+
+        {
+          printf 'stellar-cli-version=%s\n' "$STELLAR_CLI_VERSION"
+          printf 'stellar-cli-sha256=%s\n' "$STELLAR_CLI_SHA256"
+          printf 'wasm-pack-version=%s\n' "$WASM_PACK_VERSION"
+        } >> "$GITHUB_OUTPUT"

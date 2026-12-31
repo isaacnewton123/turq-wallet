@@ -9,25 +9,34 @@ use std::{
 
 use axum::{
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, Method},
-    response::sse::{Event, KeepAlive, Sse},
+    extract::{
+        ConnectInfo, DefaultBodyLimit, FromRequestParts, OriginalUri, Path, Query, Request, State,
+    },
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    middleware::{self, Next},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     routing::{get, post},
     Json, Router,
 };
+use chrono::Utc;
 use futures::stream::Stream;
+use rmcp::transport::streamable_http_server::session::SessionManager;
 use serde::{Deserialize, Serialize};
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
+    limit::RequestBodyLimitLayer,
     set_header::SetResponseHeaderLayer,
     trace::TraceLayer,
 };
 use turq_crypto::hash_scoped_token;
 use turq_types::{
     validate_c_address, validate_g_address, validate_recipient_address, ApprovalStatus,
-    BalanceEntry, ClassicAuditReport, DappEntry, StroopAmount, TokenScope, NATIVE_XLM_SAC_TESTNET,
-    STELLAR_TESTNET_CAIP2,
+    BalanceEntry, ClassicAuditReport, DappEntry, McpErrorCode, StroopAmount, TokenScope,
+    NATIVE_XLM_SAC_TESTNET, STELLAR_TESTNET_CAIP2,
 };
 use zeroize::Zeroizing;
 
@@ -45,7 +54,11 @@ use crate::{
         ScopedTokenSummary, TurqDb,
     },
     error::AppError,
-    mcp::build_mcp_http_service,
+    mcp::{
+        build_mcp_http_service_with_session_manager, extract_bearer_token,
+        with_mcp_session_reservation, BoundedSessionManager, McpSessionCapError,
+        MCP_MAX_REQUEST_BODY_BYTES,
+    },
     state::{stellar_lab_tx_url, AppState},
     xdr_guard::{
         extract_self_rotate_signer_pk, validate_sponsored_xdr, verify_approval_submission_xdr,
@@ -131,11 +144,207 @@ fn resolve_client_ip(
     }
 }
 
+const HEADER_MCP_SESSION_ID: &str = "mcp-session-id";
+
+#[derive(Clone)]
+struct McpHttpGuardState {
+    app: Arc<AppState>,
+    session_manager: Arc<BoundedSessionManager>,
+}
+
+fn mcp_service_unavailable_response(retry_after_secs: u64, message: &str) -> Response {
+    let mut resp = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(serde_json::json!({
+            "error": {
+                "code": "MCP_SESSION_CAPACITY_EXCEEDED",
+                "message": message,
+            }
+        })),
+    )
+        .into_response();
+    if let Ok(val) = HeaderValue::from_str(&retry_after_secs.max(1).to_string()) {
+        resp.headers_mut().insert(header::RETRY_AFTER, val);
+    }
+    resp
+}
+
+async fn mcp_http_guard_middleware(
+    State(guard_state): State<McpHttpGuardState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let client_ip = resolve_client_ip(
+        req.headers(),
+        req.extensions().get::<ConnectInfo<SocketAddr>>(),
+        &guard_state.app.config,
+    );
+    if let Err(err) = guard_state.app.rate_limiter.check_mcp(client_ip) {
+        return err.into_response();
+    }
+
+    let Some(raw_bearer) = extract_bearer_token(req.headers()) else {
+        return AppError::from_mcp(
+            McpErrorCode::Unauthorized,
+            "missing Authorization: Bearer turq_tok_... header",
+        )
+        .into_response();
+    };
+
+    let token = match guard_state
+        .app
+        .db
+        .authenticate_bearer_token(&raw_bearer)
+        .await
+    {
+        Ok(tok) => tok,
+        Err(code) => {
+            return AppError::from_mcp(code, "invalid or unrecognized turq_tok_... agent token")
+                .into_response();
+        }
+    };
+
+    let session_id_header = req
+        .headers()
+        .get(HEADER_MCP_SESSION_ID)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    if token.revoked_at.is_some() {
+        if let Some(ref sid) = session_id_header {
+            if guard_state
+                .session_manager
+                .tracker()
+                .session_owner(sid)
+                .as_deref()
+                == Some(token.token_id.as_str())
+            {
+                let sid_arc: Arc<str> = Arc::from(sid.as_str());
+                let _ = guard_state.session_manager.close_session(&sid_arc).await;
+            }
+        }
+        return AppError::from_mcp(
+            McpErrorCode::TokenRevoked,
+            "agent token has been revoked by the wallet owner",
+        )
+        .into_response();
+    }
+
+    if token.is_expired_at(Utc::now()) {
+        if let Some(ref sid) = session_id_header {
+            if guard_state
+                .session_manager
+                .tracker()
+                .session_owner(sid)
+                .as_deref()
+                == Some(token.token_id.as_str())
+            {
+                let sid_arc: Arc<str> = Arc::from(sid.as_str());
+                let _ = guard_state.session_manager.close_session(&sid_arc).await;
+            }
+        }
+        return AppError::from_mcp(McpErrorCode::TokenExpired, "agent token TTL has expired")
+            .into_response();
+    }
+
+    if let Some(ref sid) = session_id_header {
+        if let Some(owner_token_id) = guard_state.session_manager.tracker().session_owner(sid) {
+            if owner_token_id != token.token_id {
+                return AppError::from_mcp(
+                    McpErrorCode::Unauthorized,
+                    "MCP session does not belong to the authenticated agent token",
+                )
+                .into_response();
+            }
+        }
+        return next.run(req).await;
+    }
+
+    if req.method() == Method::POST {
+        let reservation = match guard_state
+            .session_manager
+            .tracker()
+            .try_reserve(&token.token_id)
+        {
+            Ok(res) => res,
+            Err(McpSessionCapError::GlobalFull) => {
+                return mcp_service_unavailable_response(
+                    guard_state.app.config.mcp_session_keep_alive_secs.min(30),
+                    "server concurrent MCP session capacity reached; retry shortly",
+                );
+            }
+            Err(McpSessionCapError::TokenFull) => {
+                return AppError::RateLimited {
+                    retry_after_secs: guard_state
+                        .app
+                        .config
+                        .mcp_session_keep_alive_secs
+                        .clamp(1, 30),
+                    message: "per-token concurrent MCP session limit exceeded".to_owned(),
+                }
+                .into_response();
+            }
+        };
+
+        return with_mcp_session_reservation(reservation, next.run(req)).await;
+    }
+
+    next.run(req).await
+}
+
+async fn verify_admin(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &Method,
+    uri: &Uri,
+    raw_body: &[u8],
+    expected_c_address: Option<&str>,
+) -> Result<String, AppError> {
+    verify_admin_request(
+        &state.db,
+        &state.rpc,
+        headers,
+        method,
+        uri,
+        raw_body,
+        expected_c_address,
+    )
+    .await
+}
+
+async fn verify_wallet_read_admin(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &Method,
+    uri: &Uri,
+    c_address: &str,
+) -> Result<(), AppError> {
+    validate_c_address(c_address)?;
+    verify_admin(state, headers, method, uri, &[], Some(c_address)).await?;
+    Ok(())
+}
+
 /// Builds the Axum router serving the REST/SSE API and `/mcp`.
 pub fn build_router(state: Arc<AppState>) -> Router {
-    let mcp_service = build_mcp_http_service(state.clone());
+    let (mcp_service, mcp_session_manager) =
+        build_mcp_http_service_with_session_manager(state.clone());
 
     let cors = build_cors_layer(&state.config);
+    let mcp_guard_state = McpHttpGuardState {
+        app: state.clone(),
+        session_manager: mcp_session_manager,
+    };
+
+    let mcp_router = Router::new()
+        .route_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(
+            mcp_guard_state,
+            mcp_http_guard_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(MCP_MAX_REQUEST_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(MCP_MAX_REQUEST_BODY_BYTES));
 
     let api = Router::new()
         .route("/api/v1/health", get(health_handler))
@@ -198,7 +407,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .merge(api)
-        .route_service("/mcp", mcp_service)
+        .merge(mcp_router)
         .layer(SetResponseHeaderLayer::overriding(
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("DENY"),
@@ -574,9 +783,8 @@ async fn sponsor_tx_handler(
     .await?;
 
     if verified.requires_admin_proof {
-        verify_admin_request(
-            &state.db,
-            &state.rpc,
+        verify_admin(
+            &state,
             &headers,
             &method,
             &uri,
@@ -701,9 +909,8 @@ async fn list_dapps_handler(
 }
 
 #[derive(Deserialize)]
-struct CreateTokenRequest {
+struct ScopedTokenPolicyRequest {
     c_address: String,
-    label: String,
     scopes: Vec<TokenScope>,
     per_tx_limit_stroops: StroopAmount,
     daily_limit_stroops: StroopAmount,
@@ -712,6 +919,34 @@ struct CreateTokenRequest {
     #[serde(default)]
     allowed_contracts: Vec<String>,
     ttl_seconds: u64,
+}
+
+impl ScopedTokenPolicyRequest {
+    fn validate(&self) -> Result<(), AppError> {
+        validate_c_address(&self.c_address)?;
+        validate_allowlists(&self.allowed_recipients, &self.allowed_contracts)?;
+        Ok(())
+    }
+
+    fn into_new_token_params(self, label: String) -> NewScopedTokenParams {
+        NewScopedTokenParams {
+            c_address: self.c_address,
+            label,
+            scopes: self.scopes,
+            per_tx_limit_stroops: self.per_tx_limit_stroops,
+            daily_limit_stroops: self.daily_limit_stroops,
+            allowed_recipients: self.allowed_recipients,
+            allowed_contracts: self.allowed_contracts,
+            ttl_seconds: self.ttl_seconds,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateTokenRequest {
+    label: String,
+    #[serde(flatten)]
+    policy: ScopedTokenPolicyRequest,
 }
 
 #[derive(Serialize)]
@@ -730,36 +965,22 @@ async fn create_token_handler(
     let req: CreateTokenRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid create token JSON: {e}")))?;
 
-    validate_c_address(&req.c_address)?;
-    validate_allowlists(&req.allowed_recipients, &req.allowed_contracts)?;
+    req.policy.validate()?;
 
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
+    verify_admin(
+        &state,
         &headers,
         &method,
         &uri,
         &raw_body,
-        Some(&req.c_address),
+        Some(&req.policy.c_address),
     )
     .await?;
 
     let (raw_token, token_hash_hex) = generate_scoped_bearer_token()?;
     let summary = state
         .db
-        .create_scoped_token(
-            NewScopedTokenParams {
-                c_address: req.c_address,
-                label: req.label,
-                scopes: req.scopes,
-                per_tx_limit_stroops: req.per_tx_limit_stroops,
-                daily_limit_stroops: req.daily_limit_stroops,
-                allowed_recipients: req.allowed_recipients,
-                allowed_contracts: req.allowed_contracts,
-                ttl_seconds: req.ttl_seconds,
-            },
-            &token_hash_hex,
-        )
+        .create_scoped_token(req.policy.into_new_token_params(req.label), &token_hash_hex)
         .await?;
 
     Ok(Json(CreateTokenResponse {
@@ -780,17 +1001,7 @@ async fn list_tokens_handler(
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Json<ListTokensResponse>, AppError> {
-    validate_c_address(&c_address)?;
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
-        &headers,
-        &method,
-        &uri,
-        &[],
-        Some(&c_address),
-    )
-    .await?;
+    verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let tokens = state.db.list_tokens_for_wallet(&c_address).await?;
     Ok(Json(ListTokensResponse { tokens }))
 }
@@ -809,8 +1020,7 @@ async fn revoke_token_handler(
     OriginalUri(uri): OriginalUri,
     Path(token_id): Path<String>,
 ) -> Result<Json<RevokeTokenResponse>, AppError> {
-    let owner_c_address =
-        verify_admin_request(&state.db, &state.rpc, &headers, &method, &uri, &[], None).await?;
+    let owner_c_address = verify_admin(&state, &headers, &method, &uri, &[], None).await?;
     let cancelled = state.db.revoke_token(&owner_c_address, &token_id).await?;
     let count = cancelled.len();
     for rec in cancelled {
@@ -842,17 +1052,7 @@ async fn list_approvals_handler(
     Path(c_address): Path<String>,
     Query(query): Query<ApprovalsQuery>,
 ) -> Result<Json<ListApprovalsResponse>, AppError> {
-    validate_c_address(&c_address)?;
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
-        &headers,
-        &method,
-        &uri,
-        &[],
-        Some(&c_address),
-    )
-    .await?;
+    verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let status_filter = match query.status.as_deref() {
         Some(raw) if !raw.trim().is_empty() => Some(str_to_approval_status(raw.trim())?),
         _ => None,
@@ -872,17 +1072,7 @@ async fn approval_stream_handler(
     OriginalUri(uri): OriginalUri,
     Path(c_address): Path<String>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    validate_c_address(&c_address)?;
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
-        &headers,
-        &method,
-        &uri,
-        &[],
-        Some(&c_address),
-    )
-    .await?;
+    verify_wallet_read_admin(&state, &headers, &method, &uri, &c_address).await?;
     let rx = state.sse_tx.subscribe();
 
     let initial = tokio_stream::once(Ok(Event::default()
@@ -1178,9 +1368,8 @@ async fn reject_approval_handler(
         .await?
         .ok_or_else(|| AppError::not_found("NOT_FOUND", "approval request not found"))?;
 
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
+    verify_admin(
+        &state,
         &headers,
         &method,
         &uri,
@@ -1238,16 +1427,7 @@ async fn freeze_wallet_handler(
     let req: FreezeWalletRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid freeze wallet JSON: {e}")))?;
 
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
-        &headers,
-        &method,
-        &uri,
-        &raw_body,
-        Some(&c_address),
-    )
-    .await?;
+    verify_admin(&state, &headers, &method, &uri, &raw_body, Some(&c_address)).await?;
 
     let cancelled = state
         .db
@@ -1413,17 +1593,10 @@ async fn get_pairing_handler(
 
 #[derive(Deserialize)]
 struct ApprovePairingRequest {
-    c_address: String,
     #[serde(default)]
     label: Option<String>,
-    scopes: Vec<TokenScope>,
-    per_tx_limit_stroops: StroopAmount,
-    daily_limit_stroops: StroopAmount,
-    #[serde(default)]
-    allowed_recipients: Vec<String>,
-    #[serde(default)]
-    allowed_contracts: Vec<String>,
-    ttl_seconds: u64,
+    #[serde(flatten)]
+    policy: ScopedTokenPolicyRequest,
 }
 
 #[derive(Serialize)]
@@ -1443,17 +1616,15 @@ async fn approve_pairing_handler(
     let req: ApprovePairingRequest = serde_json::from_slice(&raw_body)
         .map_err(|e| AppError::invalid_input(format!("invalid approve pairing JSON: {e}")))?;
 
-    validate_c_address(&req.c_address)?;
-    validate_allowlists(&req.allowed_recipients, &req.allowed_contracts)?;
+    req.policy.validate()?;
 
-    verify_admin_request(
-        &state.db,
-        &state.rpc,
+    verify_admin(
+        &state,
         &headers,
         &method,
         &uri,
         &raw_body,
-        Some(&req.c_address),
+        Some(&req.policy.c_address),
     )
     .await?;
 
@@ -1480,16 +1651,7 @@ async fn approve_pairing_handler(
         .db
         .approve_pairing_session(
             &pairing_id,
-            NewScopedTokenParams {
-                c_address: req.c_address,
-                label: chosen_label,
-                scopes: req.scopes,
-                per_tx_limit_stroops: req.per_tx_limit_stroops,
-                daily_limit_stroops: req.daily_limit_stroops,
-                allowed_recipients: req.allowed_recipients,
-                allowed_contracts: req.allowed_contracts,
-                ttl_seconds: req.ttl_seconds,
-            },
+            req.policy.into_new_token_params(chosen_label),
             raw_token,
             &token_hash_hex,
         )
@@ -1519,10 +1681,7 @@ async fn reject_pairing_handler(
             .map_err(|e| AppError::invalid_input(format!("invalid reject pairing JSON: {e}")))?
     };
 
-    verify_admin_request(
-        &state.db, &state.rpc, &headers, &method, &uri, &raw_body, None,
-    )
-    .await?;
+    verify_admin(&state, &headers, &method, &uri, &raw_body, None).await?;
     let updated = state
         .db
         .reject_pairing_session(&pairing_id, req.reason.as_deref())
@@ -1890,5 +2049,74 @@ mod tests {
             poll_secret_hash,
             hex::encode(hash_scoped_token(&poll_secret))
         );
+    }
+
+    #[test]
+    fn flattened_token_policy_requests_preserve_defaults_and_validation() {
+        let valid_c = NATIVE_XLM_SAC_TESTNET;
+
+        let create_req: CreateTokenRequest = serde_json::from_value(serde_json::json!({
+            "c_address": valid_c,
+            "label": "Agent",
+            "scopes": ["read:balances", "propose:transfer"],
+            "per_tx_limit_stroops": "10000000",
+            "daily_limit_stroops": "50000000",
+            "ttl_seconds": 3600
+        }))
+        .expect("CreateTokenRequest should deserialize with omitted allowlists");
+        assert_eq!(create_req.label, "Agent");
+        assert!(create_req.policy.allowed_recipients.is_empty());
+        assert!(create_req.policy.allowed_contracts.is_empty());
+        create_req
+            .policy
+            .validate()
+            .expect("valid policy should pass validation");
+
+        let params = create_req.policy.into_new_token_params(create_req.label);
+        assert_eq!(params.c_address, valid_c);
+        assert_eq!(params.label, "Agent");
+        assert_eq!(params.per_tx_limit_stroops, StroopAmount(10_000_000));
+        assert_eq!(params.daily_limit_stroops, StroopAmount(50_000_000));
+        assert_eq!(params.ttl_seconds, 3600);
+
+        let approve_req: ApprovePairingRequest = serde_json::from_value(serde_json::json!({
+            "c_address": valid_c,
+            "scopes": ["read:policy"],
+            "per_tx_limit_stroops": "250000000",
+            "daily_limit_stroops": "1000000000",
+            "ttl_seconds": 86400
+        }))
+        .expect("ApprovePairingRequest should deserialize with omitted label and allowlists");
+        assert!(approve_req.label.is_none());
+        assert!(approve_req.policy.allowed_recipients.is_empty());
+        assert!(approve_req.policy.allowed_contracts.is_empty());
+        approve_req
+            .policy
+            .validate()
+            .expect("valid pairing policy should pass validation");
+
+        let invalid_c: CreateTokenRequest = serde_json::from_value(serde_json::json!({
+            "c_address": "NOT_A_C_ADDRESS",
+            "label": "Agent",
+            "scopes": ["read:balances"],
+            "per_tx_limit_stroops": "1",
+            "daily_limit_stroops": "1",
+            "ttl_seconds": 60
+        }))
+        .expect("deserialization succeeds before address validation");
+        assert!(invalid_c.policy.validate().is_err());
+
+        let invalid_contract: ApprovePairingRequest = serde_json::from_value(serde_json::json!({
+            "c_address": valid_c,
+            "label": "Custom",
+            "scopes": ["propose:contract_call"],
+            "per_tx_limit_stroops": "1",
+            "daily_limit_stroops": "1",
+            "allowed_contracts": ["INVALID_CONTRACT"],
+            "ttl_seconds": 60
+        }))
+        .expect("deserialization succeeds before allowlist validation");
+        assert_eq!(invalid_contract.label.as_deref(), Some("Custom"));
+        assert!(invalid_contract.policy.validate().is_err());
     }
 }

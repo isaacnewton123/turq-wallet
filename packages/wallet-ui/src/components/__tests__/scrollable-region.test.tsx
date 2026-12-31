@@ -15,12 +15,9 @@ import {
   SorobanAuthReviewRows,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
-  createDefaultPlatformServices,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
 } from "../../index";
 import { ScrollableRegion as PrimitivesScrollableRegion } from "../../primitives";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider } from "../../testing/wallet-test-provider";
 import { ScrollableRegion } from "../scrollable-region";
 
@@ -33,60 +30,6 @@ const packageJson = JSON.parse(readFileSync(resolve(walletUiRoot, "package.json"
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const CONTRACT_C = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB2Q7W";
-
-function createTestAdapter(): PlatformAdapter {
-  return {
-    navigation: {
-      pathname: "/confirm",
-      searchParams: new URLSearchParams(),
-      fullPath: "/confirm",
-      params: {},
-      push: () => {},
-      replace: () => {},
-      Link: ({ href, children, ...rest }) => (
-        <a href={href} {...rest}>
-          {children}
-        </a>
-      ),
-      approvalHref: (id) => `/approve/${id}`,
-      pairingHref: (id) => `/pair/${id}`,
-    },
-    surface: {
-      surface: "web",
-      isCompact: false,
-    },
-    assets: {
-      resolveAssetUrl: (path) => path,
-      Image: ({ src, alt, width, height, className, "data-testid": testId }) => (
-        <img
-          src={src}
-          alt={alt}
-          width={width}
-          height={height}
-          className={className}
-          data-testid={testId}
-        />
-      ),
-    },
-    services: createDefaultPlatformServices({
-      api: {} as PlatformApiClient,
-      formatActionableError: (err) => String(err),
-      isApiError: (err): err is { message: string; status: number; code?: string } => {
-        void err;
-        return false;
-      },
-      cryptoWorker: {} as PlatformCryptoWorker,
-      runtime: {
-        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-      agentPrompt: {
-        buildOneLineAgentPrompt: (origin) => origin,
-      },
-    }),
-  };
-}
 
 describe("ScrollableRegion primitive", () => {
   it("is exported from index.ts, primitives.ts, and package.json ./scrollable-region", () => {
@@ -304,7 +247,9 @@ describe("ScrollableRegion adoption in review components", () => {
   });
 
   it("renders ScrollableRegion for message, preimage XDR, and unsigned XDR in DappApprovalReview", () => {
-    const adapter = createTestAdapter();
+    const adapter = createMockPlatformAdapter({
+      navigation: { pathname: "/confirm", fullPath: "/confirm" },
+    });
     const html = renderToStaticMarkup(
       <PlatformAdapterProvider adapter={adapter}>
         <WalletTestProvider actions={{ announceNotice: () => {} }}>

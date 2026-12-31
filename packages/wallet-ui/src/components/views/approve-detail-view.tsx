@@ -1,5 +1,6 @@
 "use client";
 
+import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -71,11 +72,15 @@ export function ApproveDetailView() {
     ) {
       return;
     }
-    let active = true;
+    const controller = new AbortController();
     void services.api
-      .getApprovalItem(approvalId, (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b))
+      .getApprovalItem(
+        approvalId,
+        (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        controller.signal,
+      )
       .then((res) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           appliedDetailRef.current = {
             approvalId,
             cAddress: activeCAddress,
@@ -87,13 +92,14 @@ export function ApproveDetailView() {
         }
       })
       .catch((err) => {
-        if (active) setLoadError(services.formatActionableError(err));
+        if (controller.signal.aborted || isAbortError(err)) return;
+        setLoadError(services.formatActionableError(err));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [approvalId, activeCAddress, matchingStatus, matchingUpdatedAt, services, status]);
 
