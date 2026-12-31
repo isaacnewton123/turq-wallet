@@ -53,9 +53,9 @@ To protect the Testnet fee-payer/faucet `G...` account and RPC endpoints from st
 
 ### 2.4 Connector & Web Security
 
-- `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` prevent clickjacking of `/approve/[id]` and `/sign`.
+- `apps/web/src/proxy.ts` enforces a per-request 128-bit cryptographic nonce CSP (`script-src 'nonce-...' 'strict-dynamic' 'wasm-unsafe-eval' 'report-sample'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `form-action 'self'`, `worker-src 'self'`, `report-to csp-endpoint`), report-only Trusted Types (`require-trusted-types-for 'script'`) reporting to `/api/csp-report` via `Reporting-Endpoints`, and route-conditional `Cross-Origin-Opener-Policy: same-origin-allow-popups` (omitted on `/connect` and `/sign` popup-opener routes) alongside `X-Frame-Options: DENY` to prevent clickjacking of `/approve/[id]` and `/sign` (while `apps/web/next.config.ts` sets only static non-CSP headers). `apps/web/src/app/layout.tsx` passes `x-nonce` to the inline theme script, and `packages/wallet-core/src/qr.ts` renders declarative SVG QR matrices (`generateQrMatrix`).
 - `Turq Connect` checks exact `event.origin` match on every `window.postMessage` event and blocks `javascript:`/`data:` callback schemes.
-- `apps/extension` binds `window.turq` messages to the active tab origin inside the content script and keeps unlocked passphrases in ephemeral `browser.storage.session` RAM only.
+- `apps/extension` binds `window.turq` messages to the active tab origin inside the content script, restricts `browser.storage.session` to `TRUSTED_CONTEXTS` (`apps/extension/entrypoints/background.ts`), and seals both the unlock passphrase and the 32-byte ML-DSA-65 seed (`ξ`) in an ephemeral v2 AAD-bound AES-256-GCM envelope (`apps/extension/lib/session-seal.ts`) so `HYDRATE_SESSION` restores `WasmUnlockedSigner::from_seed()` without re-running Argon2id.
 
 ---
 
