@@ -7,11 +7,9 @@ import {
   initSync,
   turq_crypto_version,
   wasm_compute_offchain_digest,
-  wasm_create_wallet,
   wasm_derive_public_identity,
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
-  wasm_import_wallet,
   wasm_verify_offchain_message,
 } from "../../wasm/turq_crypto";
 import { deriveBootstrapFactoryId } from "../stellar-xdr";
@@ -21,6 +19,43 @@ const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
 const TEST_PASSPHRASE = "correct horse battery staple 2026";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
+
+interface ImportedVaultMetadata {
+  vault_json: string;
+  c_address: string;
+  public_key_hex: string;
+}
+
+function importVaultMetadata(mnemonic: string, passphrase: string): ImportedVaultMetadata {
+  const imported = WasmUnlockedSigner.import_and_unlock(
+    mnemonic,
+    passphrase,
+    TEST_FACTORY,
+    STELLAR_TESTNET_PASSPHRASE,
+  );
+  let signer: WasmUnlockedSigner | undefined;
+  try {
+    const metadata = JSON.parse(imported.metadata_json()) as ImportedVaultMetadata;
+    signer = imported.take_signer();
+    return metadata;
+  } finally {
+    if (signer) {
+      signer.lock();
+      signer.free();
+    }
+    imported.free();
+  }
+}
+
+function createVaultMetadata(passphrase: string): ImportedVaultMetadata & {
+  mnemonic_phrase: string;
+} {
+  const mnemonic = wasm_generate_mnemonic();
+  return {
+    mnemonic_phrase: mnemonic,
+    ...importVaultMetadata(mnemonic, passphrase),
+  };
+}
 
 beforeAll(async () => {
   const wasmPath = path.resolve(currentDir, "../../wasm/turq_crypto_bg.wasm");
@@ -35,14 +70,7 @@ describe("turq-crypto WASM module", () => {
     const mnemonic = wasm_generate_mnemonic();
     expect(mnemonic.trim().split(/\s+/)).toHaveLength(24);
 
-    const created = JSON.parse(
-      wasm_create_wallet(TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
-    ) as {
-      mnemonic_phrase: string;
-      vault_json: string;
-      c_address: string;
-      public_key_hex: string;
-    };
+    const created = createVaultMetadata(TEST_PASSPHRASE);
 
     expect(created.mnemonic_phrase.trim().split(/\s+/)).toHaveLength(24);
     expect(created.c_address.startsWith("C")).toBe(true);
@@ -58,20 +86,9 @@ describe("turq-crypto WASM module", () => {
 
   it("encrypts, unlocks, imports, and exports the vault cleanly", () => {
     const mnemonic = wasm_generate_mnemonic();
-    const imported = JSON.parse(
-      wasm_import_wallet(mnemonic, TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
-    ) as {
-      vault_json: string;
-      c_address: string;
-      public_key_hex: string;
-    };
+    const imported = importVaultMetadata(mnemonic, TEST_PASSPHRASE);
 
-    const restoredWithOtherPass = JSON.parse(
-      wasm_import_wallet(mnemonic, "other-passphrase", TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
-    ) as {
-      c_address: string;
-      public_key_hex: string;
-    };
+    const restoredWithOtherPass = importVaultMetadata(mnemonic, "other-passphrase");
     expect(restoredWithOtherPass.c_address).toBe(imported.c_address);
     expect(restoredWithOtherPass.public_key_hex).toBe(imported.public_key_hex);
 
@@ -97,13 +114,7 @@ describe("turq-crypto WASM module", () => {
   });
 
   it("signs Soroban auth payloads, off-chain messages, and admin proofs with domain separation and seed hydration", () => {
-    const created = JSON.parse(
-      wasm_create_wallet(TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
-    ) as {
-      vault_json: string;
-      c_address: string;
-      public_key_hex: string;
-    };
+    const created = createVaultMetadata(TEST_PASSPHRASE);
 
     const payloadHex = "ab".repeat(32);
     const ts = BigInt(1_760_000_000);
@@ -302,9 +313,7 @@ describe("turq-crypto WASM module", () => {
           STELLAR_TESTNET_PASSPHRASE,
         ),
       ).toThrow();
-      const otherVault = JSON.parse(
-        wasm_create_wallet(TEST_PASSPHRASE, TEST_FACTORY, STELLAR_TESTNET_PASSPHRASE),
-      ) as { vault_json: string };
+      const otherVault = createVaultMetadata(TEST_PASSPHRASE);
       expect(() =>
         signer.rebind_factory(
           otherVault.vault_json,
