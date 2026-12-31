@@ -993,7 +993,7 @@ describe("useFocusTransition", () => {
     expect(newPanelFromConnected?.contains(dom.doc.activeElement as FakeNode)).toBe(true);
   });
 
-  it("AgentsView moves focus to next active Disconnect, previous active Disconnect, or Refresh on revoke and respects async focus safety", async () => {
+  it("AgentsView moves focus to next active Manage, previous active Manage, or Refresh on revoke and respects async focus safety", async () => {
     const dom = createFocusDomHarness();
     const wallet = makeWalletContext();
 
@@ -1058,50 +1058,54 @@ describe("useFocusTransition", () => {
       await Promise.resolve();
     });
 
-    const getDisconnectBtn = (tokenId: string) => {
+    const getManageBtn = (tokenId: string) => {
       const row = findElement(
         dom.container,
         (el) => el.getAttribute("data-testid") === `token-row-${tokenId}`,
       );
       return row
-        ? findElement(row, (el) => el.tagName === "BUTTON" && el.textContent.includes("Disconnect"))
+        ? findElement(row, (el) => el.tagName === "BUTTON" && el.textContent.includes("Manage"))
         : null;
     };
 
-    // 1. Revoke first active token (tok_1) -> moves focus to next active Disconnect (tok_2)
-    const tok1Btn = getDisconnectBtn("tok_1");
-    expect(tok1Btn).not.toBeNull();
-    tok1Btn?.focus();
-    await act(async () => {
-      tok1Btn?.dispatchEvent(new FakeEvent("click"));
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(dom.doc.activeElement).toBe(getDisconnectBtn("tok_2"));
+    const revokeThroughInspector = async (tokenId: string) => {
+      const manageBtn = getManageBtn(tokenId);
+      expect(manageBtn).not.toBeNull();
+      manageBtn?.focus();
+      await act(async () => {
+        manageBtn?.dispatchEvent(new FakeEvent("click"));
+      });
+      const disconnectBtn = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "inspector-disconnect-btn",
+      );
+      expect(disconnectBtn).not.toBeNull();
+      await act(async () => {
+        disconnectBtn?.dispatchEvent(new FakeEvent("click"));
+      });
+      const confirmBtn = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "inspector-confirm-disconnect-btn",
+      );
+      expect(confirmBtn).not.toBeNull();
+      await act(async () => {
+        confirmBtn?.dispatchEvent(new FakeEvent("click"));
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
 
-    // 2. Revoke last active token (tok_3) -> moves focus to previous active Disconnect (tok_2)
-    const tok3Btn = getDisconnectBtn("tok_3");
-    expect(tok3Btn).not.toBeNull();
-    tok3Btn?.focus();
-    await act(async () => {
-      tok3Btn?.dispatchEvent(new FakeEvent("click"));
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(dom.doc.activeElement).toBe(getDisconnectBtn("tok_2"));
+    // 1. Revoke first active token (tok_1) -> moves focus to next active Manage (tok_2)
+    await revokeThroughInspector("tok_1");
+    expect(dom.doc.activeElement).toBe(getManageBtn("tok_2"));
+
+    // 2. Revoke last active token (tok_3) -> moves focus to previous active Manage (tok_2)
+    await revokeThroughInspector("tok_3");
+    expect(dom.doc.activeElement).toBe(getManageBtn("tok_2"));
 
     // 3. Revoke sole remaining active token (tok_2) -> moves focus to Refresh button
-    const tok2Btn = getDisconnectBtn("tok_2");
-    expect(tok2Btn).not.toBeNull();
-    tok2Btn?.focus();
-    await act(async () => {
-      tok2Btn?.dispatchEvent(new FakeEvent("click"));
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await revokeThroughInspector("tok_2");
     const refreshBtn = findElement(
       dom.container,
       (el) => el.tagName === "BUTTON" && el.textContent.includes("Refresh"),
@@ -1117,7 +1121,7 @@ describe("useFocusTransition", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const tok4Btn = getDisconnectBtn("tok_4");
+    const tok4Btn = getManageBtn("tok_4");
     const pauseBtn = findElement(
       dom.container,
       (el) => el.tagName === "BUTTON" && el.textContent.includes("Pause wallet"),
@@ -1126,11 +1130,7 @@ describe("useFocusTransition", () => {
     expect(pauseBtn).not.toBeNull();
 
     deferNextRevoke = true;
-    tok4Btn?.focus();
-    await act(async () => {
-      tok4Btn?.dispatchEvent(new FakeEvent("click"));
-      await Promise.resolve();
-    });
+    await revokeThroughInspector("tok_4");
     // User moves focus to Pause wallet while revoke is still in flight
     pauseBtn?.focus();
     expect(dom.doc.activeElement).toBe(pauseBtn);
