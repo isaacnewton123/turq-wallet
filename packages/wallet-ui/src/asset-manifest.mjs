@@ -1,9 +1,6 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-
-export const WALLET_UI_ASSETS_DIR = path.resolve(moduleDir, "../assets");
+export const WALLET_UI_ASSETS_DIR = path.resolve(import.meta.dirname, "../assets");
 
 export function resolveWalletUiAssetPath(relativePath) {
   return path.join(WALLET_UI_ASSETS_DIR, relativePath);

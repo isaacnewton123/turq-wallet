@@ -1,0 +1,447 @@
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as stroops from "@turq/wallet-core/stroops-format";
+import {
+  OnboardingStudio,
+  PlatformAdapterProvider,
+  PortfolioView,
+  UnlockScreen,
+  type PlatformAdapter,
+  type WalletActivityItem,
+} from "../../index";
+import {
+  FakeEvent,
+  findElement,
+  findElements,
+  setupFakeDom,
+  type FakeDomEnv,
+} from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+
+const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+
+function makeAdapter(overrides?: {
+  openFullTab?: (path?: string) => Promise<void>;
+  onboardingDraft?: NonNullable<PlatformAdapter["extension"]>["onboardingDraft"];
+}): PlatformAdapter {
+  const hasExtension = Boolean(overrides?.openFullTab || overrides?.onboardingDraft);
+  return createMockPlatformAdapter({
+    navigation: {
+      push: vi.fn(),
+      replace: vi.fn(),
+    },
+    extension: hasExtension
+      ? {
+          openFullTab: overrides?.openFullTab,
+          onboardingDraft: overrides?.onboardingDraft,
+        }
+      : undefined,
+    services: {
+      cryptoWorker: {
+        generateMnemonic: vi.fn(
+          async () =>
+            "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual",
+        ),
+      },
+      runtime: {
+        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
+        getWebAppUrl: () => "https://app.turqwallet.xyz",
+      },
+    },
+  });
+}
+
+function makeWallet(overrides?: WalletTestSlices): WalletTestSlices {
+  return {
+    surface: "web",
+    isCompact: false,
+    status: "unlocked",
+    identity: {
+      c_address: TEST_C_ADDRESS,
+      public_key_hex: "aa".repeat(32),
+      public_key_sha256_hex: "bb".repeat(32),
+      deploy_salt_hex: "cc".repeat(32),
+      factory_contract_id: "CFACTORY_CURRENT",
+    },
+    factoryContractId: "CFACTORY_CURRENT",
+    onboardingCompletePending: false,
+    accountInfo: {
+      c_address: TEST_C_ADDRESS,
+      deployed: true,
+      is_frozen: false,
+      balances: [
+        {
+          asset: "XLM",
+          sac_address: stroops.NATIVE_XLM_SAC_TESTNET,
+          amount_stroops: "1000000000",
+          display: "100.00 XLM",
+        },
+      ],
+      network: "testnet",
+      ml_dsa_public_key_hex: "aa".repeat(32),
+      max_per_tx_stroops: null,
+    },
+    activity: [],
+    announceNotice: vi.fn(),
+    refreshHealth: vi.fn(async () => null),
+    refreshWalletState: vi.fn(async () => {}),
+    fundFromFaucet: vi.fn(async () => {}),
+    deployCurrentAccount: vi.fn(async () => ({
+      c_address: TEST_C_ADDRESS,
+      factory_contract_id: "CFACTORY_CURRENT",
+      deployed: true,
+      tx_hash: null,
+      already_deployed: false,
+    })),
+    openReceiveModal: vi.fn(),
+    finishOnboarding: vi.fn(),
+    unlock: vi.fn(async () => {}),
+    wipeVault: vi.fn(async () => {}),
+    ...(overrides ?? {}),
+  };
+}
+
+function renderHtml(
+  node: React.ReactNode,
+  walletOverrides?: WalletTestSlices,
+  adapterOverrides?: { openFullTab?: (path?: string) => Promise<void> },
+): string {
+  return renderToStaticMarkup(
+    React.createElement(
+      PlatformAdapterProvider,
+      { adapter: makeAdapter(adapterOverrides) },
+      React.createElement(WalletTestProvider, { value: makeWallet(walletOverrides) }, node),
+    ),
+  );
+}
+
+describe("PortfolioView activation split, plain copy, and controls", () => {
+  let dom: FakeDomEnv | null = null;
+  let root: Root | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    dom?.cleanup();
+    dom = null;
+  });
+
+  it("shows Update wallet banner with recovery phrase reassurance on factoryMismatch without Smart Account jargon", () => {
+    const html = renderHtml(React.createElement(PortfolioView), {
+      identity: {
+        c_address: TEST_C_ADDRESS,
+        public_key_hex: "aa".repeat(32),
+        public_key_sha256_hex: "bb".repeat(32),
+        deploy_salt_hex: "cc".repeat(32),
+        factory_contract_id: "CFACTORY_OLD",
+      },
+      factoryContractId: "CFACTORY_NEW",
+      accountInfo: {
+        c_address: TEST_C_ADDRESS,
+        deployed: true,
+        is_frozen: false,
+        balances: [],
+        network: "testnet",
+        ml_dsa_public_key_hex: "aa".repeat(32),
+        max_per_tx_stroops: null,
+      },
+    });
+
+    expect(html).toContain('data-testid="portfolio-deploy-banner"');
+    expect(html).toContain("Update wallet");
+    expect(html).toContain("recovery phrase");
+    expect(html).not.toContain("Smart Account");
+    expect(html).not.toContain("Deploy Smart Account");
+    expect(html).not.toContain("Activation required");
+  });
+
+  it("shows Activate wallet banner when undeployed and disables Get free test XLM while activation runs", async () => {
+    let resolveDeploy!: (value: {
+      c_address: string;
+      factory_contract_id: string;
+      deployed: boolean;
+      tx_hash: string | null;
+      already_deployed: boolean;
+    }) => void;
+    const deployCurrentAccount = vi.fn(
+      () =>
+        new Promise<{
+          c_address: string;
+          factory_contract_id: string;
+          deployed: boolean;
+          tx_hash: string | null;
+          already_deployed: boolean;
+        }>((resolve) => {
+          resolveDeploy = resolve;
+        }),
+    );
+    const announceNotice = vi.fn();
+
+    dom = setupFakeDom();
+    root = createRoot(dom.container as unknown as Element);
+
+    await act(async () => {
+      root?.render(
+        React.createElement(
+          PlatformAdapterProvider,
+          { adapter: makeAdapter() },
+          React.createElement(
+            WalletTestProvider,
+            {
+              value: makeWallet({
+                accountInfo: {
+                  c_address: TEST_C_ADDRESS,
+                  deployed: false,
+                  is_frozen: false,
+                  balances: [],
+                  network: "testnet",
+                  ml_dsa_public_key_hex: null,
+                  max_per_tx_stroops: null,
+                },
+                deployCurrentAccount,
+                announceNotice,
+              }),
+            },
+            React.createElement(PortfolioView),
+          ),
+        ),
+      );
+    });
+
+    const banner = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-deploy-banner",
+    );
+    const deployBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "portfolio-deploy-btn",
+    );
+    const faucetBtn = findElement(
+      dom.container,
+      (el) => el.getAttribute("data-testid") === "faucet-btn",
+    );
+
+    expect(banner?.textContent).toContain("Activate wallet");
+    expect(banner?.textContent).not.toContain("Smart Account");
+    expect(faucetBtn?.textContent).toContain("Get free test XLM");
+    expect(faucetBtn?.getAttribute("disabled")).toBeNull();
+
+    await act(async () => {
+      deployBtn?.click();
+    });
+
+    expect(deployBtn?.textContent).toContain("Activating…");
+    expect(faucetBtn?.getAttribute("disabled")).not.toBeNull();
+
+    await act(async () => {
+      resolveDeploy({
+        c_address: TEST_C_ADDRESS,
+        factory_contract_id: "CFACTORY_CURRENT",
+        deployed: true,
+        tx_hash: null,
+        already_deployed: false,
+      });
+      await Promise.resolve();
+    });
+
+    expect(faucetBtn?.getAttribute("disabled")).toBeNull();
+    expect(announceNotice).toHaveBeenCalledWith(
+      "success",
+      "Your wallet is now active on Stellar Testnet.",
+    );
+  });
+
+  it("replaces faucet slang, adds Savings external-link cue, adds Receive tour hook, and avoids repeating token symbols three times", () => {
+    const activity: WalletActivityItem[] = [
+      {
+        id: "act-faucet",
+        kind: "faucet",
+        summary: "Added 100 XLM",
+        status: "APPROVED_SETTLED",
+        direction: "in",
+        source: "faucet",
+        asset_sac: stroops.NATIVE_XLM_SAC_TESTNET,
+        amount_stroops: "1000000000",
+        symbol: "XLM",
+        contract_id: null,
+        method: null,
+        counterparty: null,
+        tx_hash: null,
+        ledger: 1,
+        approval_id: null,
+        on_chain: true,
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    const emptyHtml = renderHtml(React.createElement(PortfolioView), { activity: [] });
+    expect(emptyHtml).not.toContain("Faucet");
+    expect(emptyHtml).not.toContain("faucet drips");
+    expect(emptyHtml).not.toContain("Deploy Smart Account");
+    expect(emptyHtml).toContain("Your transfers, test funds, and AI approvals appear here.");
+    expect(emptyHtml).toContain('data-tour="action-receive"');
+    expect(emptyHtml).toContain("Get free test XLM");
+
+    // Savings external link has ExternalLink icon and screen-reader cue.
+    const savingsMatch = emptyHtml.match(
+      /<a[^>]*href="https:\/\/pulse\.turqwallet\.xyz"[^>]*>([\s\S]*?)<\/a>/,
+    );
+    expect(savingsMatch).not.toBeNull();
+    expect(savingsMatch?.[1]).toContain("Savings");
+    expect(savingsMatch?.[1]).toContain("<svg");
+    expect(savingsMatch?.[1]).toContain("opens in a new tab");
+
+    // Token row does not repeat XLM three times.
+    const rowMatch = emptyHtml.match(
+      new RegExp(
+        `<button[^>]*data-testid="balance-card-${stroops.NATIVE_XLM_SAC_TESTNET}"[^>]*>([\\s\\S]*?)</button>`,
+      ),
+    );
+    expect(rowMatch).not.toBeNull();
+    const xlmOccurrences = (rowMatch?.[1] ?? "").match(/\bXLM\b/g) ?? [];
+    expect(xlmOccurrences.length).toBeLessThan(3);
+
+    // Activity source label renders Test funds instead of Faucet.
+    const activityHtml = renderHtml(React.createElement(PortfolioView), { activity });
+    expect(activityHtml).toContain("Test funds");
+    expect(activityHtml).not.toContain(">Faucet<");
+  });
+});
+
+describe("OnboardingStudio and UnlockScreen deduplication and validation copy", () => {
+  let dom: FakeDomEnv | null = null;
+  let root: Root | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    dom?.cleanup();
+    dom = null;
+  });
+
+  it("renders a single BrandLogo and single Open in full tab button in OnboardingStudio popup mode", () => {
+    const html = renderHtml(
+      React.createElement(OnboardingStudio),
+      { surface: "popup", isCompact: true, identity: null },
+      { openFullTab: vi.fn(async () => {}) },
+    );
+
+    const logoMatches = html.match(/data-testid="brand-logo-img"/g) ?? [];
+    expect(logoMatches).toHaveLength(1);
+
+    const fullTabMatches = html.match(/Open in full tab/g) ?? [];
+    // Appears once in aria-label and once in title on the single header button.
+    expect(fullTabMatches).toHaveLength(2);
+    expect(html).not.toContain("Open setup in full tab");
+  });
+
+  it("renders a single BrandLogo and Open in full tab label in UnlockScreen popup mode", () => {
+    const html = renderHtml(
+      React.createElement(UnlockScreen),
+      { surface: "popup", isCompact: true },
+      { openFullTab: vi.fn(async () => {}) },
+    );
+
+    const logoMatches = html.match(/data-testid="brand-logo-img"/g) ?? [];
+    expect(logoMatches).toHaveLength(1);
+    expect(html).toContain('aria-label="Open in full tab"');
+    expect(html).toContain('title="Open in full tab"');
+    expect(html).not.toContain("Open full view");
+  });
+
+  it("renders the ready wallet address once with a copy button on OnboardingStudio step 4", () => {
+    const html = renderHtml(React.createElement(OnboardingStudio), {
+      onboardingCompletePending: true,
+    });
+
+    expect(html).toContain('data-testid="ready-c-address"');
+    expect(html).toContain("Copy address");
+    const addressOccurrences = html.match(new RegExp(TEST_C_ADDRESS, "g")) ?? [];
+    expect(addressOccurrences).toHaveLength(1);
+  });
+
+  it("shows plain-language missing and extra word count errors on recovery phrase import", async () => {
+    const cases = [
+      {
+        phrase: "",
+        expected: "Enter your 24-word recovery phrase to continue.",
+      },
+      {
+        phrase: "alpha beta gamma",
+        expected: "You entered 3 words. Add 21 more words to reach 24.",
+      },
+      {
+        phrase: Array.from({ length: 25 }, (_, i) => `word${i + 1}`).join(" "),
+        expected: "You entered 25 words. Remove 1 extra word so there are 24.",
+      },
+    ];
+
+    for (const testCase of cases) {
+      dom = setupFakeDom();
+      root = createRoot(dom.container as unknown as Element);
+
+      const adapter = makeAdapter({
+        onboardingDraft: {
+          read: vi.fn(async () => ({
+            step: 2 as const,
+            flow: "import" as const,
+            generatedMnemonic: "",
+            restorePhrase: testCase.phrase,
+            backedUp: false,
+          })),
+          save: vi.fn(async () => {}),
+          clear: vi.fn(async () => {}),
+        },
+      });
+
+      await act(async () => {
+        root?.render(
+          React.createElement(
+            PlatformAdapterProvider,
+            { adapter },
+            React.createElement(
+              WalletTestProvider,
+              { value: makeWallet({ identity: null }) },
+              React.createElement(OnboardingStudio),
+            ),
+          ),
+        );
+      });
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const form = findElement(dom.container, (el) => el.tagName === "FORM");
+      expect(form).not.toBeNull();
+
+      await act(async () => {
+        form?.dispatchEvent(new FakeEvent("submit", { bubbles: true, cancelable: true }));
+      });
+
+      const alerts = findElements(dom.container, (el) => el.getAttribute("role") === "alert");
+      const alertText = alerts.map((el) => el.textContent).join(" ");
+      expect(alertText).toContain(testCase.expected);
+      expect(alertText).not.toContain("Expected 24 recovery words");
+
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+      dom.cleanup();
+      dom = null;
+    }
+  });
+});

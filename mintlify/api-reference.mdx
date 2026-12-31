@@ -61,4 +61,12 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `POST /api/v1/approvals/{target}/submit` | Signed ML-DSA auth XDR | Submits browser-signed XDR for `APPROVED_SETTLED` execution (`target` = `approval_id`) |
 | `POST /api/v1/approvals/{target}/reject` | Admin proof | Marks a pending request `REJECTED` (`target` = `approval_id`) |
 | `POST /api/v1/wallets/{c_address}/freeze` | Admin proof | Activates or lifts off-chain Emergency pause lock and cancels pending requests |
-| `POST / GET /mcp` | `Bearer turq_tok_...` | Streamable HTTP endpoint for Turq MCP |
+| `POST / GET / DELETE /mcp` | `Bearer turq_tok_...` (rate-limited & session-bounded) | Streamable HTTP endpoint for Turq MCP (`600/h` per IP, `3000/h` global, `256 KiB` body cap, `32` per-token / `128` global concurrent sessions, `60s` idle `keep_alive`) |
+
+## Streamable HTTP `/mcp` transport guards
+
+Requests to `/mcp` enforce HTTP-layer transport protection before session creation or tool dispatch:
+
+- **Rate & body limits:** Per-IP (`600/h`, `TURQ_MCP_IP_HOURLY_LIMIT`) and global (`3000/h`, `TURQ_MCP_GLOBAL_HOURLY_LIMIT`) hourly sliding-window caps return HTTP `429 RATE_LIMITED` with a `Retry-After` header. `POST /mcp` request bodies exceeding `256 KiB` (`MCP_MAX_REQUEST_BODY_BYTES`) are rejected with HTTP `413 Payload Too Large`.
+- **Concurrent session caps & timeouts:** Concurrent sessions are capped at `32` per scoped token (`TURQ_MCP_MAX_SESSIONS_PER_TOKEN`, returning HTTP `429 RATE_LIMITED` with `Retry-After`) and `128` globally (`TURQ_MCP_MAX_SESSIONS_GLOBAL`, returning HTTP `503 MCP_SESSION_CAPACITY_EXCEEDED` with `Retry-After`). Idle sessions expire after `60s` (`TURQ_MCP_SESSION_KEEP_ALIVE_SECS`, clamped to `>= 1s`) with `init_timeout = keep_alive.min(30s)`.
+- **Auth, `mcp-session-id` ownership & cleanup:** Missing, unrecognized, revoked, or expired `Bearer turq_tok_...` tokens fail with HTTP `401` (`UNAUTHORIZED`, `TOKEN_REVOKED`, or `TOKEN_EXPIRED`). Each `mcp-session-id` is bound to its owning token (cross-token reuse returns HTTP `401 UNAUTHORIZED`), owned sessions are automatically closed on token revocation or expiry, and clients should send `DELETE /mcp` with `mcp-session-id` to immediately release session slots.

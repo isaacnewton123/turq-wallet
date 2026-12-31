@@ -109,4 +109,40 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
       );
     }
   });
+
+  it("declares text-scale meta tag in apps/pulse/index.html without root font-size overrides", () => {
+    expect(pulseIndexHtml).toMatch(
+      /<head>[\s\S]*?<meta\s+name="text-scale"\s+content="scale"\s*\/>[\s\S]*?<\/head>/,
+    );
+
+    const stylesheets = [
+      { label: "apps/pulse/src/index.css", content: pulseIndexCss },
+      { label: "packages/wallet-ui/src/styles/base.css", content: walletUiBaseCss },
+    ];
+
+    for (const { label, content } of stylesheets) {
+      const css = content.replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css, `Expected no env(preferred-text-scale) in ${label}`).not.toMatch(
+        /env\(\s*preferred-text-scale\b/i,
+      );
+
+      for (const match of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+        const selectorList = match[1] ?? "";
+        const declarations = match[2] ?? "";
+        const selectors = selectorList
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const targetsRoot = selectors.some((selector) =>
+          /^(?:html|:root)(?:[:[.#][^\s>+~]*|\([^)]*\))*$/i.test(selector),
+        );
+        if (targetsRoot) {
+          expect(
+            declarations,
+            `Expected no root font-size override on "${selectorList.trim()}" in ${label}`,
+          ).not.toMatch(/(?:^|[;\s])font-size\s*:/i);
+        }
+      }
+    }
+  });
 });

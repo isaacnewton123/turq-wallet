@@ -18,11 +18,11 @@ describe("stale ledger recovery", { tags: ["recovery"] }, () => {
     await expect(
       screen
         .getByTestId("toast-success")
-        .filter({ hasText: "Smart Account deployed on Stellar Testnet." }),
+        .filter({ hasText: "Your wallet is now active on Stellar Testnet." }),
     ).toBeVisible();
   });
 
-  test("self-heals an undeployed ledger automatically when clicking Get Testnet XLM", async ({
+  test("self-heals an undeployed ledger automatically when clicking Get free test XLM", async ({
     app,
     screen,
     services,
@@ -32,7 +32,7 @@ describe("stale ledger recovery", { tags: ["recovery"] }, () => {
     await screen.getByRole("button", "Refresh balances").tap();
     await screen.getByTestId("portfolio-deploy-banner").waitFor();
 
-    await screen.getByRole("button", "Get Testnet XLM").tap();
+    await screen.getByRole("button", "Get free test XLM").tap();
 
     await expect(screen.getByTestId("portfolio-deploy-banner")).toBeHidden();
     await expect(screen.getByTestId(`balance-value-${NATIVE_XLM_SAC_TESTNET}`)).toHaveText(

@@ -70,7 +70,7 @@ function createMinimalDomHarness() {
 
   const dom = setupFakeDom({
     querySelectorAll: (selector: string) => {
-      if (selector === '[data-tour="hero-balance"]') {
+      if (selector === '[data-tour="action-receive"]') {
         return [targetEl];
       }
       if (selector === '[data-tour="action-faucet"]') {
@@ -318,5 +318,113 @@ describe("WalletTourOverlay scroll/resize lifecycle guards", () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it("scrolls off-screen targets into view before measuring and respects prefers-reduced-motion", async () => {
+    for (const reducedMotion of [false, true]) {
+      const scrollIntoView = vi.fn();
+      let scrolled = false;
+      const rectSpy = vi.fn(() => {
+        if (!scrolled) {
+          return {
+            top: 900,
+            left: 40,
+            width: 140,
+            height: 44,
+            right: 180,
+            bottom: 944,
+            x: 40,
+            y: 900,
+            toJSON: () => ({}),
+          };
+        }
+        return {
+          top: 260,
+          left: 40,
+          width: 140,
+          height: 44,
+          right: 180,
+          bottom: 304,
+          x: 40,
+          y: 260,
+          toJSON: () => ({}),
+        };
+      });
+      scrollIntoView.mockImplementation(() => {
+        scrolled = true;
+      });
+
+      const pendingRafs: FrameRequestCallback[] = [];
+      const dom = setupFakeDom({
+        querySelectorAll: (selector: string) =>
+          selector === '[data-tour="action-receive"]'
+            ? [{ getBoundingClientRect: rectSpy, scrollIntoView }]
+            : [],
+        windowOverrides: {
+          innerHeight: 600,
+          innerWidth: 400,
+          matchMedia: vi.fn((query: string) => ({
+            matches: reducedMotion && query === "(prefers-reduced-motion: reduce)",
+          })),
+          requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+            pendingRafs.push(cb);
+            return pendingRafs.length;
+          }),
+          cancelAnimationFrame: vi.fn(),
+        },
+      });
+      cleanupDom = dom.cleanup;
+
+      const root: Root = createRoot(dom.container as unknown as Element);
+      await act(async () => {
+        root.render(
+          React.createElement(
+            WalletTestProvider,
+            {
+              auth: { isCompact: true },
+              ui: { tourOpen: true },
+              actions: { closeTour: vi.fn() },
+            },
+            React.createElement(WalletTour),
+          ),
+        );
+      });
+
+      await act(async () => {
+        while (pendingRafs.length > 0) {
+          pendingRafs.shift()?.(performance.now());
+        }
+      });
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "center",
+        inline: "nearest",
+        behavior: reducedMotion ? "instant" : "smooth",
+      });
+
+      const spotlight = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "wallet-tour-spotlight",
+      );
+      expect(spotlight?.style.transform).toBe("translate3d(36px, 256px, 0)");
+
+      const title = findElement(
+        dom.container,
+        (el) => el.getAttribute("id") === "wallet-tour-title",
+      );
+      const desc = findElement(
+        dom.container,
+        (el) => el.getAttribute("id") === "wallet-tour-description",
+      );
+      expect(title?.textContent).toBe("Receive tokens");
+      expect(desc?.textContent).toContain("Receive");
+
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+      cleanupDom = null;
+    }
   });
 });

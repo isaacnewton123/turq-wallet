@@ -1,16 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  COOP_ALLOW_POPUPS_VALUE,
+  CORP_HEADER_VALUE,
+  HSTS_HEADER_VALUE,
+  PERMISSIONS_POLICY_VALUE,
+  UNIVERSAL_BASELINE_SECURITY_HEADERS,
+} from "@turq/wallet-core/security-headers";
 
 export const CSP_NONCE_HEADER = "x-nonce";
 export const CSP_REPORT_ENDPOINT_NAME = "csp-endpoint";
 export const CSP_REPORT_PATH = "/api/csp-report";
 
-/**
- * Initial short HSTS max-age (5 minutes) for staged rollout before extending to 1 year.
- */
-export const HSTS_HEADER_VALUE = "max-age=300";
-export const CORP_HEADER_VALUE = "same-origin";
-export const PERMISSIONS_POLICY_VALUE = "camera=(), geolocation=(), microphone=()";
-export const COOP_GENERAL_VALUE = "same-origin-allow-popups";
+export { HSTS_HEADER_VALUE, CORP_HEADER_VALUE, PERMISSIONS_POLICY_VALUE };
+export const COOP_GENERAL_VALUE = COOP_ALLOW_POPUPS_VALUE;
 
 /** Generates a 128-bit cryptographic nonce encoded as standard base64. */
 export function generateCspNonce(): string {
@@ -85,12 +87,9 @@ export function proxy(request: NextRequest) {
   response.headers.set("Content-Security-Policy", cspHeader);
   response.headers.set("Content-Security-Policy-Report-Only", reportOnlyCspHeader);
   response.headers.set("Reporting-Endpoints", reportingEndpoints);
-  response.headers.set("Strict-Transport-Security", HSTS_HEADER_VALUE);
-  response.headers.set("Cross-Origin-Resource-Policy", CORP_HEADER_VALUE);
-  response.headers.set("Permissions-Policy", PERMISSIONS_POLICY_VALUE);
-  response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("Referrer-Policy", "no-referrer");
+  for (const [key, value] of Object.entries(UNIVERSAL_BASELINE_SECURITY_HEADERS)) {
+    response.headers.set(key, value);
+  }
 
   if (!isPopupOpenerRoute(request.nextUrl.pathname)) {
     response.headers.set("Cross-Origin-Opener-Policy", COOP_GENERAL_VALUE);

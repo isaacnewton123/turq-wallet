@@ -1,10 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { extractBlock } from "../../test-utils/css-contrast";
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const walletUiSrcDir = resolve(currentDir, "../..");
 const sharedBaseCssPath = resolve(walletUiSrcDir, "styles/base.css");
 

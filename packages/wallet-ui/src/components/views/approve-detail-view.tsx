@@ -386,14 +386,14 @@ export function ApproveDetailView() {
           {inspectingAuth ? "Decoding transaction authorizations…" : null}
         </StatusMessage>
 
-        {inspectedTxAuth && !inspectedTxAuth.ok && (
-          <ReviewErrorBox
-            title="Unable to decode transaction authorizations"
-            testId="approval-auth-decode-error"
-          >
-            {inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.
-          </ReviewErrorBox>
-        )}
+        <ReviewErrorBox
+          title="Unable to decode transaction authorizations"
+          testId="approval-auth-decode-error"
+        >
+          {inspectedTxAuth && !inspectedTxAuth.ok
+            ? `${inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.`
+            : null}
+        </ReviewErrorBox>
 
         {inspectedTxAuth?.ok && (
           <SorobanTxAuthReview

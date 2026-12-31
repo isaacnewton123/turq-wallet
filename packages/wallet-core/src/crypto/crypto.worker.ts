@@ -31,8 +31,8 @@ interface UnlockedSession {
 export interface CryptoWorkerOptions {
   /**
    * When provided, automatically initializes WASM on the first worker message
-   * (used by web wallet). When omitted, the worker requires an explicit
-   * `INIT_WASM` message carrying `wasmBytes` (used by browser extension).
+   * (used by web wallet and browser extension). When omitted, the worker requires
+   * an explicit `INIT_WASM` message carrying `wasmBytes` (used by Node unit tests).
    */
   autoInitWasm?: () => Promise<void>;
   messages?: {
@@ -67,7 +67,12 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
     if (!wasmBytes) {
       throw new Error("Crypto WASM module was not initialized with bytes");
     }
-    wasmReadyPromise = initWasm({ module_or_path: wasmBytes }).then(() => undefined);
+    wasmReadyPromise = initWasm({ module_or_path: wasmBytes })
+      .then(() => undefined)
+      .catch((err) => {
+        wasmReadyPromise = null;
+        throw err;
+      });
     return wasmReadyPromise;
   }
 
@@ -76,7 +81,10 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
       return wasmReadyPromise;
     }
     if (options.autoInitWasm) {
-      wasmReadyPromise = options.autoInitWasm();
+      wasmReadyPromise = options.autoInitWasm().catch((err) => {
+        wasmReadyPromise = null;
+        throw err;
+      });
       return wasmReadyPromise;
     }
     throw new Error("Crypto WASM module not initialized");
