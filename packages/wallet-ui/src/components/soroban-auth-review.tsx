@@ -27,6 +27,17 @@ export interface PlainLanguageSorobanSummary {
   additionalActionsCount: number;
 }
 
+export interface ApprovalBundledActionItem {
+  id: string;
+  actionLabel: string;
+  balanceImpactLabel: string | null;
+  recipientAddress: string | null;
+  isSelfCall: boolean;
+  depth: number;
+  authIndex?: number;
+  isPrimary?: boolean;
+}
+
 const KNOWN_TOKEN_SACS = new Set<string>([NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET]);
 const UNSIGNED_INT_REGEX = /^\d+$/;
 
@@ -400,6 +411,138 @@ export function summarizeSorobanTxAuth(
     tokenSymbol: base.tokenSymbol ?? subImpact?.tokenSymbol ?? null,
     additionalActionsCount: Math.max(0, totalInvocations - 1),
   };
+}
+
+export function summarizeContractAction(params: {
+  contractId?: string | null;
+  method: string;
+  args?: string[];
+  walletCAddress?: string | null;
+}): PlainLanguageSorobanSummary {
+  const base = summarizeSingleInvocation(
+    {
+      kind: "contract_fn",
+      contractId: params.contractId ?? null,
+      functionName: params.method,
+      args: params.args ?? [],
+      argsTruncated: false,
+      subInvocations: [],
+      subInvocationsTruncated: false,
+    },
+    params.walletCAddress,
+  );
+  return {
+    ...base,
+    additionalActionsCount: 0,
+  };
+}
+
+function collectBundledInvocationItems(
+  invocation: DecodedSorobanInvocation,
+  options: {
+    walletCAddress?: string | null;
+    depth: number;
+    idPrefix: string;
+    authIndex?: number;
+    isPrimary?: boolean;
+  },
+  out: ApprovalBundledActionItem[],
+): void {
+  const summary = summarizeSingleInvocation(invocation, options.walletCAddress);
+  const isSelfCall = Boolean(
+    options.walletCAddress && invocation.contractId === options.walletCAddress,
+  );
+  out.push({
+    id: options.idPrefix,
+    actionLabel: summary.actionLabel,
+    balanceImpactLabel: summary.balanceImpactLabel,
+    recipientAddress: summary.recipientAddress,
+    isSelfCall,
+    depth: options.depth,
+    authIndex: options.authIndex,
+    isPrimary: options.isPrimary,
+  });
+  invocation.subInvocations.forEach((sub, idx) => {
+    collectBundledInvocationItems(
+      sub,
+      {
+        walletCAddress: options.walletCAddress,
+        depth: options.depth + 1,
+        idPrefix: `${options.idPrefix}-sub-${idx}`,
+        authIndex: options.authIndex,
+      },
+      out,
+    );
+  });
+}
+
+export function extractBundledActionsFromAuthPreimage(
+  inspected: InspectedSorobanAuthPreimage,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  collectBundledInvocationItems(
+    inspected.rootInvocation,
+    {
+      walletCAddress,
+      depth: 0,
+      idPrefix: "auth-root",
+      isPrimary: true,
+    },
+    items,
+  );
+  return items;
+}
+
+export function extractBundledActionsFromTransaction(
+  inspected: InspectedSorobanTransaction,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  collectBundledInvocationItems(
+    inspected.outerInvocation,
+    {
+      walletCAddress,
+      depth: 0,
+      idPrefix: "tx-outer",
+      isPrimary: true,
+    },
+    items,
+  );
+  inspected.authEntries.forEach((entry, idx) => {
+    collectBundledInvocationItems(
+      entry.rootInvocation,
+      {
+        walletCAddress,
+        depth: 1,
+        idPrefix: `tx-auth-${idx}`,
+        authIndex: idx + 1,
+      },
+      items,
+    );
+  });
+  return items;
+}
+
+export function extractBundledActionsFromTxAuth(
+  inspected: InspectedSorobanTxAuth,
+  walletCAddress?: string | null,
+): ApprovalBundledActionItem[] {
+  const items: ApprovalBundledActionItem[] = [];
+  inspected.entries.forEach((entry, idx) => {
+    collectBundledInvocationItems(
+      entry.rootInvocation,
+      {
+        walletCAddress,
+        depth: 0,
+        idPrefix: `txauth-${entry.index}`,
+        authIndex: inspected.entries.length > 1 ? idx + 1 : undefined,
+        isPrimary: idx === 0,
+      },
+      items,
+    );
+  });
+  return items;
 }
 
 function RiskBannerList({
