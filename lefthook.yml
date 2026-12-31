@@ -108,3 +108,10 @@ pre-commit:
         - "mintlify/post-quantum-security.mdx"
         - "scripts/verify-security-docs-parity.mjs"
       run: node scripts/verify-security-docs-parity.mjs
+    ux-docs-parity:
+      glob:
+        - "docs/ux-and-design-system.md"
+        - "packages/wallet-ui/src/styles/base.css"
+        - "packages/wallet-ui/package.json"
+        - "packages/wallet-ui/src/lib/__tests__/ux-docs-parity.test.ts"
+      run: pnpm --filter @turq/wallet-ui exec vitest run src/lib/__tests__/ux-docs-parity.test.ts

@@ -11,9 +11,11 @@ import {
   getConditionalCiJobs,
   parseCiWorkflow,
   parseLefthookCommand,
+  UX_DOCS_PARITY_PATHS,
   validateLefthookWorkflowLint,
   verifyContributorDocsParity,
   verifyRustArtifactsCacheKey,
+  verifyUxDocsParity,
 } from "./verify-ci-path-filters.mjs";
 
 const __dirname = import.meta.dirname;
@@ -167,6 +169,73 @@ jobs:
     const workflow = parseCiWorkflow(ciContent);
     const result = discoverWasmPackOutputWorkspaces(workflow, TEST_WORKSPACES, REPO_ROOT);
     assert.deepEqual(result, ["packages/wallet-core"]);
+  });
+});
+
+describe("verifyUxDocsParity", () => {
+  const realCiContent = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "workflows", "ci.yml"),
+    "utf8",
+  );
+  const realLefthookContent = fs.readFileSync(path.join(REPO_ROOT, "lefthook.yml"), "utf8");
+
+  it("passes on the real ci.yml and lefthook.yml and scopes ux_docs_parity to shared-packages and rust-build-artifacts", () => {
+    const workflow = parseCiWorkflow(realCiContent);
+    assert.deepEqual(verifyUxDocsParity(workflow, realLefthookContent), []);
+    assert.ok(UX_DOCS_PARITY_PATHS.includes("docs/ux-and-design-system.md"));
+    assert.ok(workflow.jobs.get("shared-packages").changeFlags.has("ux_docs_parity"));
+    assert.ok(workflow.jobs.get("rust-build-artifacts").changeFlags.has("ux_docs_parity"));
+    assert.equal(workflow.jobs.get("web-wallet").changeFlags.has("ux_docs_parity"), false);
+    assert.equal(workflow.jobs.get("extension-e2e").changeFlags.has("ux_docs_parity"), false);
+    assert.equal(workflow.jobs.get("pulse").changeFlags.has("ux_docs_parity"), false);
+  });
+
+  it("fails when docs/ux-and-design-system.md is missing from ci.yml path filters", () => {
+    const mutatedCi = realCiContent.replace(
+      / {16}docs\/ux-and-design-system\.md\)\n {18}ux_docs_parity=true\n {18};;\n/,
+      "",
+    );
+    assert.notEqual(mutatedCi, realCiContent);
+    const workflow = parseCiWorkflow(mutatedCi);
+    const errors = verifyUxDocsParity(workflow, realLefthookContent);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /docs\/ux-and-design-system\.md/);
+    assert.match(errors[0], /does not match any path filter/);
+  });
+
+  it("fails when shared-packages omits ux_docs_parity in ci.yml", () => {
+    const mutatedCi = realCiContent.replace(
+      /( {2}shared-packages:[\s\S]*?) {8}needs\.changes\.outputs\.ux_docs_parity == 'true' \|\|\n/,
+      "$1",
+    );
+    assert.notEqual(mutatedCi, realCiContent);
+    const workflow = parseCiWorkflow(mutatedCi);
+    const errors = verifyUxDocsParity(workflow, realLefthookContent);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /docs\/ux-and-design-system\.md/);
+    assert.match(errors[0], /does not trigger job 'shared-packages'/);
+  });
+
+  it("fails when docs/ux-and-design-system.md is missing from lefthook.yml ux-docs-parity globs", () => {
+    const mutatedLefthook = realLefthookContent.replace(
+      / {8}- "docs\/ux-and-design-system\.md"\n/,
+      "",
+    );
+    assert.notEqual(mutatedLefthook, realLefthookContent);
+    const workflow = parseCiWorkflow(realCiContent);
+    const errors = verifyUxDocsParity(workflow, mutatedLefthook);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /ux-docs-parity/);
+    assert.match(errors[0], /docs\/ux-and-design-system\.md/);
+  });
+
+  it("fails when the ux-docs-parity pre-commit hook is missing from lefthook.yml", () => {
+    const mutatedLefthook = realLefthookContent.replace(/ {4}ux-docs-parity:[\s\S]*$/, "");
+    assert.notEqual(mutatedLefthook, realLefthookContent);
+    const workflow = parseCiWorkflow(realCiContent);
+    const errors = verifyUxDocsParity(workflow, mutatedLefthook);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /Pre-commit hook 'ux-docs-parity' is missing/);
   });
 });
 
