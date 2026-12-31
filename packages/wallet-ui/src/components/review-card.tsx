@@ -10,11 +10,14 @@ import { PasswordInput } from "./password-input";
 import { StatusMessage } from "./status-message";
 
 interface ReviewCardProps {
-  title: string;
+  title?: string;
   headingLevel?: "h1" | "h2";
   subtitle?: string;
   accountAddress?: string | null;
   accountLabel?: string;
+  showLogo?: boolean;
+  hideHeader?: boolean;
+  compact?: boolean;
   onClose?: () => void;
   closeDisabled?: boolean;
   closeLabel?: string;
@@ -29,6 +32,9 @@ export function ReviewCard({
   subtitle,
   accountAddress,
   accountLabel = "Main Wallet",
+  showLogo = true,
+  hideHeader = false,
+  compact = false,
   onClose,
   closeDisabled = false,
   closeLabel = "Close review dialog",
@@ -38,10 +44,14 @@ export function ReviewCard({
 }: ReviewCardProps) {
   const { services } = usePlatformServices();
   const HeadingTag = headingLevel;
+  const shouldRenderHeader =
+    !hideHeader && Boolean(showLogo || title || subtitle || accountAddress);
 
   return (
     <article
-      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card p-5 sm:p-7`}
+      className={`relative mx-auto w-full min-w-0 ${maxWidthClass} overflow-hidden rounded-3xl border border-hairline bg-card ${
+        compact ? "p-4" : "p-5 sm:p-7"
+      }`}
     >
       {onClose && (
         <button
@@ -55,29 +65,41 @@ export function ReviewCard({
         </button>
       )}
 
-      <header className="flex flex-col items-center text-center">
-        <BrandLogo size={32} showWordmark={false} />
-        <HeadingTag className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:mt-3 sm:text-[1.375rem]">
-          {title}
-        </HeadingTag>
-        {subtitle && (
-          <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
-            {subtitle}
-          </p>
-        )}
+      {shouldRenderHeader && (
+        <header className="flex flex-col items-center text-center">
+          {showLogo && <BrandLogo size={compact ? 28 : 32} showWordmark={false} />}
+          {title && (
+            <HeadingTag
+              className={`${showLogo ? "mt-2.5 sm:mt-3" : ""} text-lg font-semibold tracking-tight text-ink wrap-anywhere sm:text-[1.375rem]`}
+            >
+              {title}
+            </HeadingTag>
+          )}
+          {subtitle && (
+            <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-muted wrap-anywhere sm:mt-1.5">
+              {subtitle}
+            </p>
+          )}
 
-        {accountAddress && (
-          <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption sm:mt-3.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-            <span className="font-medium text-ink">{accountLabel}</span>
-            <span className="font-mono text-muted" translate="no">
-              ({services.stroops.truncateStrKey(accountAddress, 4, 4)})
-            </span>
-          </div>
-        )}
-      </header>
+          {accountAddress && (
+            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-well px-3 py-1 text-caption sm:mt-3.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+              <span className="font-medium text-ink">{accountLabel}</span>
+              <span className="font-mono text-muted" translate="no">
+                ({services.stroops.truncateStrKey(accountAddress, 4, 4)})
+              </span>
+            </div>
+          )}
+        </header>
+      )}
 
-      <div className="mt-4 min-w-0 space-y-3.5 sm:mt-5 sm:space-y-4">{children}</div>
+      <div
+        className={`${shouldRenderHeader ? (compact ? "mt-3" : "mt-4 sm:mt-5") : ""} min-w-0 ${
+          compact ? "space-y-3" : "space-y-3.5 sm:space-y-4"
+        }`}
+      >
+        {children}
+      </div>
 
       {footer && (
         <footer className="mt-5 border-t border-hairline pt-4 sm:mt-6 sm:pt-5">{footer}</footer>
@@ -91,15 +113,19 @@ export function ReviewSummaryWell({
   footer,
   children,
   className = "",
+  compact = false,
 }: {
   header?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
   className?: string;
+  compact?: boolean;
 }) {
   return (
     <div
-      className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well px-3.5 py-1 text-xs sm:px-4 ${className}`}
+      className={`min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-well text-xs ${
+        compact ? "px-3 py-0.5" : "px-3.5 py-1 sm:px-4"
+      } ${className}`}
     >
       {header}
       <dl className="m-0 divide-y divide-hairline">{children}</dl>
@@ -114,6 +140,7 @@ export function ReviewRow({
   valueClassName = "text-ink",
   mono = false,
   breakAll = false,
+  compact = false,
   testId,
 }: {
   label: string;
@@ -121,10 +148,15 @@ export function ReviewRow({
   valueClassName?: string;
   mono?: boolean;
   breakAll?: boolean;
+  compact?: boolean;
   testId?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 sm:py-3">
+    <div
+      className={`flex flex-wrap items-center justify-between gap-2 ${
+        compact ? "py-1.5" : "py-2.5 sm:py-3"
+      }`}
+    >
       <dt className="shrink-0 text-muted">{label}</dt>
       <dd
         data-testid={testId}
@@ -142,16 +174,20 @@ export function ReviewRow({
 export function ReviewWarningBox({
   title,
   children,
+  compact = false,
   testId,
 }: {
   title?: string;
   children: ReactNode;
+  compact?: boolean;
   testId?: string;
 }) {
   return (
     <div
       data-testid={testId}
-      className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well p-3 text-xs sm:p-3.5"
+      className={`flex min-w-0 items-start gap-2.5 rounded-2xl border border-caution/35 bg-well text-xs ${
+        compact ? "p-2.5" : "p-3 sm:p-3.5"
+      }`}
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 text-ink wrap-anywhere">
@@ -165,17 +201,21 @@ export function ReviewWarningBox({
 export function ReviewErrorBox({
   title,
   children,
+  compact = false,
   testId,
 }: {
   title?: string;
   children: ReactNode;
+  compact?: boolean;
   testId?: string;
 }) {
   return (
     <div
       role="alert"
       data-testid={testId}
-      className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+      className={`flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container text-xs text-on-danger-container ${
+        compact ? "p-2.5" : "p-3 sm:p-3.5"
+      }`}
     >
       <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
@@ -250,11 +290,15 @@ export function ReviewInlineGateCard({
   contextSubtitle = "Unlock your wallet to continue reviewing this request.",
   noVaultSubtitle = "Create or import a Turq wallet on this device before approving requests.",
   loadingText = "Loading request…",
+  embedded = false,
+  compact = false,
 }: {
   status: "loading" | "no_vault" | "locked" | "unlocked";
   contextSubtitle?: string;
   noVaultSubtitle?: string;
   loadingText?: string;
+  embedded?: boolean;
+  compact?: boolean;
 }) {
   const navigation = usePlatformNavigation();
   const { extension, services } = usePlatformServices();
@@ -291,7 +335,13 @@ export function ReviewInlineGateCard({
 
   if (status === "no_vault") {
     gateCard = (
-      <ReviewCard title="Set up your wallet first" subtitle={noVaultSubtitle} headingLevel="h2">
+      <ReviewCard
+        title={embedded ? undefined : "Set up your wallet first"}
+        subtitle={embedded ? undefined : noVaultSubtitle}
+        headingLevel="h2"
+        hideHeader={embedded}
+        compact={compact}
+      >
         {extension?.openFullTab ? (
           <button
             type="button"
@@ -318,7 +368,13 @@ export function ReviewInlineGateCard({
     );
   } else if (status === "locked") {
     gateCard = (
-      <ReviewCard title="Unlock your wallet" subtitle={contextSubtitle} headingLevel="h2">
+      <ReviewCard
+        title={embedded ? undefined : "Unlock your wallet"}
+        subtitle={embedded ? undefined : contextSubtitle}
+        headingLevel="h2"
+        hideHeader={embedded}
+        compact={compact}
+      >
         <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
             <label

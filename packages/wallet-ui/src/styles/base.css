@@ -3,7 +3,7 @@
 :root {
   color-scheme: light dark;
   accent-color: var(--primary);
-  --surface: light-dark(#f5f7fa, #0b0f14);
+  --surface: light-dark(#f5f7fa, #000000);
   --surface-card: light-dark(#ffffff, #11161d);
   --surface-well: light-dark(#edf1f6, #171e27);
   --surface-container: light-dark(#e6ecf3, #1a222d);

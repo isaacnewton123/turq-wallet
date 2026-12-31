@@ -152,7 +152,13 @@ export {
   SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
   SorobanTxAuthReview,
+  SorobanTxAuthRiskBanners,
   UnverifiedAppSummaryNote,
+  formatNetworkStatus,
+  summarizeSorobanAuthPreimage,
+  summarizeSorobanTransaction,
+  summarizeSorobanTxAuth,
+  type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {
   StatusBanner,

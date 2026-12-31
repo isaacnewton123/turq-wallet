@@ -11,15 +11,19 @@ import {
   USDC_SAC_TESTNET,
 } from "@turq/wallet-core/stroops-format";
 import {
+  ApproveDetailView,
   DappApprovalReview,
   PlatformAdapterProvider,
   createDefaultPlatformServices,
   executeDappApproval,
+  getDappReviewCopy,
   type PlatformAdapter,
   type PlatformApiClient,
   type PlatformCryptoWorker,
   type PlatformStellarXdr,
 } from "../../index";
+import { encodeTypedScVal } from "@turq/wallet-core/stellar-xdr";
+import { serializeFakeNode } from "../../testing/dom-shim";
 import {
   findElement,
   setupFakeDom,
@@ -603,5 +607,195 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     expect(txAlert).not.toBeNull();
     expect(txAlert?.textContent).toContain("256-node safety limit");
     expect(findByTestId(container, "approve-tx-btn")?.disabled).toBe(true);
+  });
+
+  it("keeps plain-language summary above the fold and raw Soroban fields inside TechDetails for auth entries and transactions", async () => {
+    const adapter = makeTestAdapter(vi.fn(async () => realStellarXdr));
+    const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+      new xdr.HashIdPreimageSorobanAuthorization({
+        networkId: hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE)),
+        nonce: 123n,
+        signatureExpirationLedger: 7_500_000,
+        invocation: new xdr.SorobanAuthorizedInvocation({
+          function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+            new xdr.InvokeContractArgs({
+              contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+              functionName: "transfer",
+              args: [
+                encodeTypedScVal("address", WALLET_C),
+                encodeTypedScVal("address", RELAYER_G),
+                encodeTypedScVal("i128", "10000000"),
+              ],
+            }),
+          ),
+          subInvocations: [],
+        }),
+      }),
+    ).toXDR("base64");
+
+    await renderReview(adapter, {
+      request: {
+        method: "turq:sign_auth_entry",
+        appName: "TurqPulse",
+        preimageXdr: preimage,
+        summary: "Tip creator 1 XLM",
+      },
+      requestingOrigin: "https://pulse.turqwallet.xyz",
+      walletCAddress: WALLET_C,
+      busy: false,
+      onApprove: () => {},
+      onReject: () => {},
+      approveTestId: "approve-auth-btn",
+      originTestId: "origin-auth",
+      compact: true,
+    });
+
+    const html = container.childNodes.map(serializeFakeNode).join("");
+    const [aboveFold, techDetails = ""] = html.split("<details");
+
+    expect(html).toContain('data-compact="true"');
+    expect(aboveFold).toContain("Send 1.00 XLM");
+    expect(aboveFold).toContain("-1.00 XLM");
+    expect(aboveFold).toContain("Stellar Testnet (Verified)");
+    expect(aboveFold).toContain("Free (Sponsored)");
+    expect(aboveFold).toContain("App-provided note (unverified)");
+    expect(aboveFold).toContain("Tip creator 1 XLM");
+    expect(aboveFold).not.toContain(NATIVE_XLM_SAC_TESTNET);
+    expect(aboveFold).not.toContain("soroban-auth-function");
+    expect(aboveFold).not.toContain("soroban-auth-args");
+    expect(aboveFold).not.toContain("soroban-auth-expiration");
+    expect(aboveFold).not.toContain("soroban-auth-nonce");
+    expect(aboveFold).not.toContain("ML-DSA-65");
+    expect(aboveFold).not.toContain("Smart Account");
+
+    expect(techDetails).toContain("soroban-auth-function");
+    expect(techDetails).toContain("soroban-auth-args");
+    expect(techDetails).toContain("soroban-auth-expiration");
+    expect(techDetails).toContain("soroban-auth-nonce");
+    expect(techDetails).toContain("CAP-0087, ML-DSA-65");
+    expect(techDetails).toContain("soroban-auth-payload-hex");
+
+    // High-risk transaction must keep risk banners and danger CTA above TechDetails.
+    const hiddenRotate = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(WALLET_C).toScAddress(),
+          functionName: "rotate_signer",
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    });
+    const tx = new TransactionBuilder(new Account(RELAYER_G, "0"), {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(
+        new xdr.Operation({
+          sourceAccount: null,
+          body: xdr.OperationBody.invokeHostFunction(
+            new xdr.InvokeHostFunctionOp({
+              hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(
+                new xdr.InvokeContractArgs({
+                  contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
+                  functionName: "claim_reward",
+                  args: [],
+                }),
+              ),
+              auth: [
+                new xdr.SorobanAuthorizationEntry({
+                  credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+                    new xdr.SorobanAddressCredentials({
+                      address: Address.fromString(WALLET_C).toScAddress(),
+                      nonce: 5n,
+                      signatureExpirationLedger: 7_500_000,
+                      signature: xdr.ScVal.scvVoid(),
+                    }),
+                  ),
+                  rootInvocation: hiddenRotate,
+                }),
+              ],
+            }),
+          ),
+        }),
+      )
+      .setTimeout(0)
+      .build()
+      .toXDR();
+
+    await renderReview(adapter, {
+      request: {
+        method: "turq:sign_transaction",
+        appName: "EvilDapp",
+        unsignedXdr: tx,
+        summary: "Claim free reward",
+      },
+      requestingOrigin: "https://evil.example",
+      walletCAddress: WALLET_C,
+      busy: false,
+      onApprove: () => {},
+      onReject: () => {},
+      approveTestId: "approve-tx-btn",
+      originTestId: "origin-tx",
+      compact: true,
+    });
+
+    const txHtml = container.childNodes.map(serializeFakeNode).join("");
+    const [txAboveFold, txTechDetails = ""] = txHtml.split("<details");
+
+    expect(txAboveFold).toContain("soroban-auth-risk-banners");
+    expect(txAboveFold).toContain("soroban-auth-risk-self_call_rotate_signer");
+    expect(txAboveFold).toContain("App-provided note (unverified)");
+    expect(txAboveFold).not.toContain("soroban-tx-auth-entries");
+    expect(txTechDetails).toContain("soroban-tx-auth-entries");
+    expect(txTechDetails).toContain("CAP-0087, ML-DSA-65");
+    expect(txHtml).toContain("bg-danger-container text-on-danger-container");
+  });
+});
+
+describe("Plain-language review copy and locked-state deduplication", () => {
+  it("getDappReviewCopy avoids ML-DSA-65, Smart Account, and off-chain jargon across all methods", () => {
+    const methods = [
+      "turq:connect",
+      "turq:sign_message",
+      "turq:sign_auth_entry",
+      "turq:sign_transaction",
+    ] as const;
+
+    for (const method of methods) {
+      const copy = getDappReviewCopy(
+        { method, appName: "TurqPulse" },
+        "https://pulse.turqwallet.xyz",
+      );
+      const combined = `${copy.title} ${copy.subtitle} ${copy.confirmLabel}`;
+      expect(combined).not.toContain("ML-DSA-65");
+      expect(combined).not.toContain("Smart Account");
+      expect(combined).not.toContain("off-chain");
+    }
+  });
+
+  it("renders locked ApproveDetailView with a single BrandLogo and single unlock heading/subtitle", () => {
+    const adapter = createMockPlatformAdapter({
+      navigation: {
+        pathname: "/approve/test-id",
+        fullPath: "/approve/test-id",
+        params: { approvalId: "test-id" },
+      },
+      surface: { surface: "web", isCompact: false },
+    });
+
+    const html = renderToStaticMarkup(
+      <PlatformAdapterProvider adapter={adapter}>
+        <WalletTestProvider auth={{ status: "locked", identity: null }} data={{ approvals: [] }}>
+          <ApproveDetailView />
+        </WalletTestProvider>
+      </PlatformAdapterProvider>,
+    );
+
+    const headings = html.match(/<h[1-6]\b[^>]*>/g) ?? [];
+    const logoMarks = html.match(/data-testid="brand-logo-img"/g) ?? [];
+    expect(headings.length).toBe(1);
+    expect(html).toContain(">Unlock your wallet</h1>");
+    expect(logoMarks.length).toBe(1);
   });
 });

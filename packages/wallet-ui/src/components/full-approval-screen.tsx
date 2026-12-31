@@ -36,6 +36,7 @@ interface FullReviewScaffoldProps {
   backLabel?: string;
   backDisabled?: boolean;
   showThemeToggle?: boolean;
+  compact?: boolean;
   footer?: ReactNode;
   testId?: string;
   children: ReactNode;
@@ -51,6 +52,7 @@ export function FullReviewScaffold({
   backLabel = "Back",
   backDisabled = false,
   showThemeToggle = true,
+  compact,
   footer,
   testId = "full-approval-screen",
   children,
@@ -58,6 +60,7 @@ export function FullReviewScaffold({
   const { services } = usePlatformServices();
   const { surface, isCompact } = useWalletAuth();
   const isPopup = surface === "popup";
+  const effectiveCompact = compact ?? isCompact;
   const footerRef = useRef<HTMLElement>(null);
 
   useStickyFooterScrollPadding({
@@ -68,6 +71,7 @@ export function FullReviewScaffold({
   return (
     <div
       data-testid={testId}
+      data-compact={effectiveCompact ? "true" : undefined}
       className={`flex w-full flex-col bg-surface text-ink ${
         isPopup ? "h-[600px] overflow-hidden" : "min-h-[100dvh]"
       }`}
@@ -75,11 +79,11 @@ export function FullReviewScaffold({
       <header className="sticky top-0 z-30 shrink-0 border-b border-hairline bg-surface">
         <div
           className={`mx-auto flex w-full max-w-[640px] min-w-0 items-center justify-between gap-2 ${
-            isCompact ? "h-13 px-3.5" : "h-14 px-4"
+            effectiveCompact ? "h-11 px-3" : "h-14 px-4"
           }`}
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            {onBack ? (
+            {onBack && (
               <button
                 type="button"
                 onClick={onBack}
@@ -89,14 +93,12 @@ export function FullReviewScaffold({
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-            ) : (
-              <BrandLogo size={isCompact ? 22 : 24} showWordmark={false} />
             )}
             <span className="truncate text-xs font-semibold text-ink">{headerLabel}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {!isCompact && (
+            {!effectiveCompact && (
               <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-caption font-medium text-muted sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
                 Testnet
@@ -119,37 +121,61 @@ export function FullReviewScaffold({
       <main
         id="main-workspace"
         tabIndex={-1}
-        className={`@container/wallet mx-auto flex w-full max-w-[500px] flex-1 flex-col px-4 ${
+        className={`@container/wallet mx-auto flex w-full max-w-[500px] flex-1 flex-col ${
           isPopup
-            ? "turq-scroll gap-3.5 overflow-y-auto pb-5 pt-4"
-            : isCompact
-              ? "gap-3.5 pb-5 pt-4"
-              : "gap-4 pb-8 pt-6"
+            ? effectiveCompact
+              ? "turq-scroll gap-2.5 overflow-y-auto px-3 pb-3 pt-2.5"
+              : "turq-scroll gap-3.5 overflow-y-auto px-4 pb-5 pt-4"
+            : effectiveCompact
+              ? "gap-2.5 px-3 pb-4 pt-3"
+              : "gap-4 px-4 pb-8 pt-6"
         }`}
       >
         <div className="flex flex-col items-center text-center">
-          <BrandLogo size={isCompact ? 28 : 32} showWordmark={false} />
-          {statusBadge && <div className="mt-2 @sm/wallet:mt-2.5">{statusBadge}</div>}
-          <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:mt-3 @sm/wallet:text-xl @md/wallet:text-2xl">
+          <BrandLogo size={effectiveCompact ? 24 : 32} showWordmark={false} />
+          {statusBadge && (
+            <div className={effectiveCompact ? "mt-1.5" : "mt-2 @sm/wallet:mt-2.5"}>
+              {statusBadge}
+            </div>
+          )}
+          <h1
+            className={
+              effectiveCompact
+                ? "mt-1.5 text-base font-semibold tracking-tight text-ink wrap-anywhere"
+                : "mt-2.5 text-lg font-semibold tracking-tight text-ink wrap-anywhere @sm/wallet:mt-3 @sm/wallet:text-xl @md/wallet:text-2xl"
+            }
+          >
             {title}
           </h1>
           {subtitle && (
-            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed text-muted wrap-anywhere @sm/wallet:mt-1.5">
+            <p
+              className={
+                effectiveCompact
+                  ? "mt-0.5 max-w-[40ch] text-caption leading-snug text-muted wrap-anywhere"
+                  : "mt-1 max-w-[40ch] text-xs leading-relaxed text-muted wrap-anywhere @sm/wallet:mt-1.5"
+              }
+            >
               {subtitle}
             </p>
           )}
         </div>
 
-        <div className="min-w-0 space-y-3.5 @sm/wallet:space-y-4">{children}</div>
+        <div
+          className={
+            effectiveCompact ? "min-w-0 space-y-2.5" : "min-w-0 space-y-3.5 @sm/wallet:space-y-4"
+          }
+        >
+          {children}
+        </div>
       </main>
 
       {footer && (
         <footer
           ref={footerRef}
-          className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 px-4 backdrop-blur ${
-            isCompact
-              ? "pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
-              : "pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
+          className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 backdrop-blur ${
+            effectiveCompact
+              ? "px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2"
+              : "px-4 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
           }`}
         >
           <div className="mx-auto w-full max-w-[500px]">{footer}</div>

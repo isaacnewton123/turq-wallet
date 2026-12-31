@@ -197,18 +197,25 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   };
 
   if (status !== "unlocked" || !identity) {
+    const lockedTitle =
+      status === "no_vault"
+        ? "Set up your wallet first"
+        : status === "loading"
+          ? "Loading request…"
+          : "Unlock your wallet";
+    const lockedSubtitle =
+      status === "no_vault"
+        ? "Create or import a Turq wallet before connecting to external apps."
+        : status === "loading"
+          ? undefined
+          : "Unlock your wallet to review and approve this app request.";
     return (
       <FullReviewScaffold
         headerLabel={defaultMode === "connect" ? "App Connection" : "Signature Request"}
-        title="Unlock to continue"
-        subtitle="Unlock your wallet to review and approve this app request."
+        title={lockedTitle}
+        subtitle={lockedSubtitle}
       >
-        <ReviewInlineGateCard
-          status={status}
-          contextSubtitle="Unlock your wallet to review and approve this app request."
-          noVaultSubtitle="Create or import a Turq wallet before connecting to external apps."
-          loadingText="Loading Turq Wallet Review…"
-        />
+        <ReviewInlineGateCard status={status} embedded loadingText="Loading Turq Wallet Review…" />
       </FullReviewScaffold>
     );
   }
@@ -247,8 +254,8 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         }
       >
         <div className="rounded-2xl border border-hairline bg-well p-4 text-xs leading-relaxed text-muted">
-          This screen activates when a website opens a connection or signing request via{" "}
-          <code className="font-mono text-ink">window.postMessage</code> or a signed deep link.
+          This screen activates automatically when a Stellar app opens a connection or signing
+          prompt in your browser.
         </div>
       </FullReviewScaffold>
     );

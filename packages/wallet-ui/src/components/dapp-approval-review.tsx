@@ -28,6 +28,9 @@ import {
   SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
   UnverifiedAppSummaryNote,
+  formatNetworkStatus,
+  summarizeSorobanAuthPreimage,
+  summarizeSorobanTransaction,
 } from "./soroban-auth-review";
 import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
@@ -97,18 +100,18 @@ export function getDappReviewCopy(
       return {
         headerLabel: "Signature Request",
         title: `Sign message for ${appLabel}`,
-        subtitle: `${requestingOrigin} wants you to sign an off-chain message`,
+        subtitle: `${requestingOrigin} wants you to sign a message`,
         warningTitle: "Review the message before signing",
-        warningBody: "Only sign messages from websites and applications you trust.",
+        warningBody: "Only sign messages from websites and apps you trust.",
         confirmLabel: "Approve & Sign",
       };
     case "turq:sign_auth_entry":
       return {
         headerLabel: "Authorization Request",
-        title: "Approve token or contract action",
-        subtitle: `${requestingOrigin} wants your ML-DSA-65 authorization`,
+        title: "Approve app action",
+        subtitle: `${requestingOrigin} wants your approval to run an action with your wallet`,
         warningTitle: "Verify the requested permission",
-        warningBody: "Authorizing allows this app action to execute using your Smart Account.",
+        warningBody: "Approving lets this app complete the requested action using your wallet.",
         confirmLabel: "Approve & Sign",
       };
     case "turq:sign_transaction":
@@ -117,7 +120,7 @@ export function getDappReviewCopy(
         title: `Review transaction from ${appLabel}`,
         subtitle: `${requestingOrigin} wants you to approve and sign a transaction`,
         warningTitle: "Check the details before signing",
-        warningBody: "Verify the app identity, contract, and method before confirming.",
+        warningBody: "Confirm you trust this app and recognize the action before approving.",
         confirmLabel: "Approve & Sign",
       };
     case "turq:connect":
@@ -127,7 +130,7 @@ export function getDappReviewCopy(
         title: `Connect wallet to ${appLabel}`,
         subtitle: `${requestingOrigin} wants to view your wallet address`,
         warningTitle: "Only connect to websites you trust",
-        warningBody: "Connecting shares your public Smart Account address. Your keys stay private.",
+        warningBody: "Connecting shares your public wallet address. Your keys stay private.",
         confirmLabel: "Connect",
       };
   }
@@ -349,6 +352,7 @@ export function DappApprovalReview({
   showFooter = true,
   confirmDisabled = false,
   hideWarningBanner = false,
+  compact = false,
   beforeReview,
   afterReview,
 }: DappApprovalReviewProps) {
@@ -364,12 +368,31 @@ export function DappApprovalReview({
         ? "Inspecting authorization details…"
         : null;
 
+  const plainSummary = inspectedAuth
+    ? summarizeSorobanAuthPreimage(inspectedAuth, walletCAddress)
+    : inspectedTx
+      ? summarizeSorobanTransaction(inspectedTx, walletCAddress)
+      : null;
+
+  const plainActionLabel = plainSummary
+    ? plainSummary.actionLabel
+    : request?.method === "turq:connect"
+      ? "Share public wallet address"
+      : request?.method === "turq:sign_message"
+        ? "Sign message"
+        : inspectionLoading
+          ? "Checking requested action…"
+          : "App request";
+
+  const inspectedNetwork = inspectedAuth ?? inspectedTx;
+
   return (
     <FullReviewScaffold
       headerLabel={copy.headerLabel}
       title={request ? copy.title : "Invalid request"}
       subtitle={request ? copy.subtitle : undefined}
       accountAddress={walletCAddress}
+      compact={compact}
       footer={
         request && showFooter ? (
           <ReviewTwoButtonFooter
@@ -400,64 +423,64 @@ export function DappApprovalReview({
           {authPreimageError ? (
             <ReviewErrorBox
               title="Invalid Authorization Preimage"
+              compact={compact}
               testId="invalid-auth-preimage-alert"
             >
               {authPreimageError}
             </ReviewErrorBox>
           ) : txInspectionError ? (
-            <ReviewErrorBox title="Invalid Soroban Transaction" testId="invalid-soroban-tx-alert">
+            <ReviewErrorBox
+              title="Invalid Soroban Transaction"
+              compact={compact}
+              testId="invalid-soroban-tx-alert"
+            >
               {txInspectionError}
             </ReviewErrorBox>
           ) : !hideWarningBanner ? (
             inspectedAuth && inspectedAuth.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedAuth} />
+              <SorobanAuthRiskBanners inspected={inspectedAuth} compact={compact} />
             ) : inspectedTx && inspectedTx.risks.warnings.length > 0 ? (
-              <SorobanAuthRiskBanners inspected={inspectedTx} />
+              <SorobanAuthRiskBanners inspected={inspectedTx} compact={compact} />
             ) : (
-              <ReviewWarningBox title={copy.warningTitle}>{copy.warningBody}</ReviewWarningBox>
+              <ReviewWarningBox title={copy.warningTitle} compact={compact}>
+                {copy.warningBody}
+              </ReviewWarningBox>
             )
           ) : null}
 
           {isSorobanInspectionMethod && (
             <StatusMessage
               data-testid="dapp-inspection-loading"
-              className="rounded-2xl border border-hairline bg-well p-3 text-center text-xs text-muted @sm/wallet:p-3.5"
+              className={
+                compact
+                  ? "rounded-2xl border border-hairline bg-well p-2.5 text-center text-xs text-muted"
+                  : "rounded-2xl border border-hairline bg-well p-3 text-center text-xs text-muted @sm/wallet:p-3.5"
+              }
             >
               {inspectionLoading ? inspectionLoadingText : null}
             </StatusMessage>
           )}
 
           <ReviewSummaryWell
+            compact={compact}
             footer={
-              <>
-                {inspectedAuth?.hasTruncatedValues && (
-                  <p
-                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
-                    data-testid="soroban-auth-truncated-note"
-                  >
-                    Some deep or large values were truncated for safe display. Inspect the raw XDR
-                    in View Details.
-                  </p>
-                )}
-                {inspectedTx?.hasTruncatedValues && (
-                  <p
-                    className="py-2 text-caption text-caution @sm/wallet:py-2.5"
-                    data-testid="soroban-tx-truncated-note"
-                  >
-                    Some deep or large values were truncated for safe display. Inspect the raw XDR
-                    in View Details.
-                  </p>
-                )}
-                {request.method === "turq:sign_auth_entry" ||
-                request.method === "turq:sign_transaction"
-                  ? (inspectedAuth || inspectedTx) &&
-                    request.summary && <UnverifiedAppSummaryNote summary={request.summary} />
-                  : request.summary && (
-                      <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3">
-                        {request.summary}
-                      </p>
-                    )}
-              </>
+              request.method === "turq:sign_auth_entry" ||
+              request.method === "turq:sign_transaction"
+                ? (inspectedAuth || inspectedTx) &&
+                  request.summary && (
+                    <UnverifiedAppSummaryNote summary={request.summary} compact={compact} />
+                  )
+                : request.summary && (
+                    <p
+                      className={
+                        compact
+                          ? "py-1.5 text-xs font-medium text-ink wrap-anywhere"
+                          : "py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3"
+                      }
+                    >
+                      {request.summary}
+                    </p>
+                  )
             }
           >
             <ReviewRow
@@ -465,25 +488,59 @@ export function DappApprovalReview({
               value={requestingOrigin}
               valueClassName="text-primary"
               breakAll
+              compact={compact}
               testId={originTestId}
             />
-            {inspectedAuth && (
-              <SorobanAuthReviewRows inspected={inspectedAuth} walletCAddress={walletCAddress} />
-            )}
-            {inspectedTx && (
-              <SorobanTransactionReviewRows
-                inspected={inspectedTx}
-                walletCAddress={walletCAddress}
+            <ReviewRow
+              label="Action"
+              value={plainActionLabel}
+              compact={compact}
+              testId="dapp-review-action"
+            />
+            {plainSummary?.balanceImpactLabel && (
+              <ReviewRow
+                label="Balance impact"
+                value={plainSummary.balanceImpactLabel}
+                valueClassName={
+                  plainSummary.balanceImpactLabel.startsWith("+") ? "text-success" : "text-ink"
+                }
+                compact={compact}
+                testId="dapp-review-balance-impact"
               />
             )}
+            {inspectedNetwork && (
+              <ReviewRow
+                label="Network"
+                value={formatNetworkStatus(
+                  inspectedNetwork.networkName,
+                  inspectedNetwork.networkMatchesExpected,
+                )}
+                valueClassName={
+                  inspectedNetwork.networkMatchesExpected ? "text-ink" : "text-danger"
+                }
+                compact={compact}
+                testId="dapp-review-network"
+              />
+            )}
+            <ReviewRow
+              label="Network fee"
+              value={isSorobanInspectionMethod ? "Free (Sponsored)" : "Free"}
+              valueClassName="text-success"
+              compact={compact}
+              testId="dapp-review-network-fee"
+            />
             {request.message && (
-              <div className="min-w-0 py-2.5 @sm/wallet:py-3">
+              <div className={compact ? "min-w-0 py-1.5" : "min-w-0 py-2.5 @sm/wallet:py-3"}>
                 <dt className="text-muted">Message</dt>
                 <dd className="m-0">
                   <ScrollableRegion
                     as="pre"
                     label="Message to sign"
-                    className="mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
+                    className={
+                      compact
+                        ? "mt-1 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2 font-mono text-caption text-ink"
+                        : "mt-1.5 w-full max-w-full overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3 @sm/wallet:text-xs"
+                    }
                   >
                     {request.message}
                   </ScrollableRegion>
@@ -493,73 +550,115 @@ export function DappApprovalReview({
           </ReviewSummaryWell>
 
           <TechDetails label="View Details">
-            <div className="min-w-0 space-y-1.5 @sm/wallet:space-y-2">
-              <p>
-                <span className="text-ink">Method:</span>{" "}
-                <code className="break-all font-mono">{request.method}</code>
-              </p>
-              <p>
-                <span className="text-ink">Signature:</span>{" "}
-                <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
-              </p>
+            <div className="min-w-0 space-y-2">
               {inspectedAuth && (
                 <>
-                  <p>
-                    <span className="text-ink">Payload SHA-256:</span>{" "}
-                    <code
-                      className="break-all font-mono text-ink"
-                      data-testid="soroban-auth-payload-hex"
+                  <dl className="m-0 divide-y divide-hairline">
+                    <SorobanAuthReviewRows
+                      inspected={inspectedAuth}
+                      walletCAddress={walletCAddress}
+                      compact={compact}
+                    />
+                  </dl>
+                  {inspectedAuth.hasTruncatedValues && (
+                    <p
+                      className="text-caption text-caution"
+                      data-testid="soroban-auth-truncated-note"
                     >
-                      {inspectedAuth.payloadHex}
-                    </code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Network ID:</span>{" "}
-                    <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
-                  </p>
+                      Some deep or large values were truncated for safe display. Inspect the raw XDR
+                      below.
+                    </p>
+                  )}
                 </>
-              )}
-              {request.preimageXdr && (
-                <div className="space-y-1">
-                  <p className="text-ink">Preimage XDR (base64):</p>
-                  <ScrollableRegion
-                    as="pre"
-                    label="Preimage XDR"
-                    data-testid="soroban-auth-raw-xdr"
-                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
-                  >
-                    {request.preimageXdr}
-                  </ScrollableRegion>
-                </div>
               )}
               {inspectedTx && (
                 <>
-                  <p>
-                    <span className="text-ink">Network ID:</span>{" "}
-                    <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Network Passphrase:</span>{" "}
-                    <code className="break-all font-mono">{inspectedTx.networkPassphrase}</code>
-                  </p>
-                  <p>
-                    <span className="text-ink">Auth Entries:</span>{" "}
-                    <span className="font-mono text-ink">
-                      {inspectedTx.totalAuthEntryCount} ({inspectedTx.matchingWalletAuthEntryCount}{" "}
-                      matching your Smart Account)
-                    </span>
-                  </p>
+                  <dl className="m-0 divide-y divide-hairline">
+                    <SorobanTransactionReviewRows
+                      inspected={inspectedTx}
+                      walletCAddress={walletCAddress}
+                      compact={compact}
+                    />
+                  </dl>
+                  {inspectedTx.hasTruncatedValues && (
+                    <p
+                      className="text-caption text-caution"
+                      data-testid="soroban-tx-truncated-note"
+                    >
+                      Some deep or large values were truncated for safe display. Inspect the raw XDR
+                      below.
+                    </p>
+                  )}
                 </>
               )}
-              {request.unsignedXdr && (
-                <ScrollableRegion
-                  as="pre"
-                  label="Unsigned transaction XDR"
-                  className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
-                >
-                  {request.unsignedXdr}
-                </ScrollableRegion>
-              )}
+              <div className="min-w-0 space-y-1.5 border-t border-hairline pt-2 @sm/wallet:space-y-2">
+                <p>
+                  <span className="text-ink">Method:</span>{" "}
+                  <code className="break-all font-mono">{request.method}</code>
+                </p>
+                <p>
+                  <span className="text-ink">Signature:</span>{" "}
+                  <span className="font-mono text-ink">CAP-0087, ML-DSA-65</span>
+                </p>
+                {inspectedAuth && (
+                  <>
+                    <p>
+                      <span className="text-ink">Payload SHA-256:</span>{" "}
+                      <code
+                        className="break-all font-mono text-ink"
+                        data-testid="soroban-auth-payload-hex"
+                      >
+                        {inspectedAuth.payloadHex}
+                      </code>
+                    </p>
+                    <p>
+                      <span className="text-ink">Network ID:</span>{" "}
+                      <code className="break-all font-mono">{inspectedAuth.networkIdHex}</code>
+                    </p>
+                  </>
+                )}
+                {request.preimageXdr && (
+                  <div className="space-y-1">
+                    <p className="text-ink">Preimage XDR (base64):</p>
+                    <ScrollableRegion
+                      as="pre"
+                      label="Preimage XDR"
+                      data-testid="soroban-auth-raw-xdr"
+                      className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
+                    >
+                      {request.preimageXdr}
+                    </ScrollableRegion>
+                  </div>
+                )}
+                {inspectedTx && (
+                  <>
+                    <p>
+                      <span className="text-ink">Network ID:</span>{" "}
+                      <code className="break-all font-mono">{inspectedTx.networkIdHex}</code>
+                    </p>
+                    <p>
+                      <span className="text-ink">Network Passphrase:</span>{" "}
+                      <code className="break-all font-mono">{inspectedTx.networkPassphrase}</code>
+                    </p>
+                    <p>
+                      <span className="text-ink">Auth Entries:</span>{" "}
+                      <span className="font-mono text-ink">
+                        {inspectedTx.totalAuthEntryCount} (
+                        {inspectedTx.matchingWalletAuthEntryCount} matching your Smart Account)
+                      </span>
+                    </p>
+                  </>
+                )}
+                {request.unsignedXdr && (
+                  <ScrollableRegion
+                    as="pre"
+                    label="Unsigned transaction XDR"
+                    className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
+                  >
+                    {request.unsignedXdr}
+                  </ScrollableRegion>
+                )}
+              </div>
             </div>
           </TechDetails>
 
