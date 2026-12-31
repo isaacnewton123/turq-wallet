@@ -105,11 +105,6 @@ export function turq_crypto_version(): string;
 export function wasm_compute_offchain_digest(domain: string, c_address: string, timestamp_unix_secs: bigint, message_utf8: string): string;
 
 /**
- * Generates a fresh 24-word BIP-39 wallet, derives ML-DSA-65 + `C...`, and encrypts the vault.
- */
-export function wasm_create_wallet(passphrase: string, factory_c_address: string, network_passphrase: string): string;
-
-/**
  * Derives the deterministic ML-DSA-65 public identity and `C...` Smart Account address from 24 words.
  */
 export function wasm_derive_public_identity(mnemonic_phrase: string, factory_c_address: string, network_passphrase: string): string;
@@ -125,11 +120,6 @@ export function wasm_export_mnemonic(vault_json: string, passphrase: string): st
 export function wasm_generate_mnemonic(): string;
 
 /**
- * Imports an existing 24-word BIP-39 phrase, derives deterministic ML-DSA-65 + `C...`, and encrypts the vault.
- */
-export function wasm_import_wallet(mnemonic_phrase: string, passphrase: string, factory_c_address: string, network_passphrase: string): string;
-
-/**
  * Verifies an off-chain message signature in the browser.
  */
 export function wasm_verify_offchain_message(public_key_hex: string, domain: string, c_address: string, timestamp_unix_secs: bigint, message_utf8: string, signature_hex: string): boolean;
@@ -142,11 +132,9 @@ export interface InitOutput {
     readonly __wbg_wasmunlockedsigner_free: (a: number, b: number) => void;
     readonly turq_crypto_version: (a: number) => void;
     readonly wasm_compute_offchain_digest: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number) => void;
-    readonly wasm_create_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_derive_public_identity: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_export_mnemonic: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_generate_mnemonic: (a: number) => void;
-    readonly wasm_import_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
     readonly wasmimportedvault_metadata_json: (a: number, b: number) => void;
     readonly wasmimportedvault_take_signer: (a: number, b: number) => void;

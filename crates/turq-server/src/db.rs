@@ -1290,11 +1290,12 @@ impl TurqDb {
         Ok(total)
     }
 
-    async fn load_policy_guardrails_with_wallet(
+    /// Returns `PolicyGuardrails` snapshot for `token` after auto-expiring stale proposals.
+    pub async fn load_policy_guardrails(
         &self,
         token_id: &str,
         now: DateTime<Utc>,
-    ) -> Result<(String, PolicyGuardrails), McpErrorCode> {
+    ) -> Result<PolicyGuardrails, McpErrorCode> {
         self.policy_load_count.fetch_add(1, Ordering::Relaxed);
         let row = sqlx::query(
             "SELECT t.c_address, t.scopes_json, t.per_tx_limit_stroop, t.daily_limit_stroop,
@@ -1333,31 +1334,17 @@ impl TurqDb {
             .await
             .map_err(|_| McpErrorCode::PolicyLimitExceeded)?;
 
-        Ok((
-            c_address,
-            PolicyGuardrails {
-                is_frozen,
-                is_revoked: revoked_at.is_some(),
-                is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
-                scopes: decoded.scopes,
-                per_tx_limit_stroops: decoded.per_tx,
-                daily_limit_stroops: decoded.daily,
-                daily_spent_or_pending_stroops: daily_used,
-                allowed_recipients: decoded.allowed_recipients,
-                allowed_contracts: decoded.allowed_contracts,
-            },
-        ))
-    }
-
-    /// Returns `PolicyGuardrails` snapshot for `token` after auto-expiring stale proposals.
-    pub async fn load_policy_guardrails(
-        &self,
-        token_id: &str,
-        now: DateTime<Utc>,
-    ) -> Result<PolicyGuardrails, McpErrorCode> {
-        self.load_policy_guardrails_with_wallet(token_id, now)
-            .await
-            .map(|(_, policy)| policy)
+        Ok(PolicyGuardrails {
+            is_frozen,
+            is_revoked: revoked_at.is_some(),
+            is_expired: parse_rfc3339(&expires_at).is_none_or(|exp| now >= exp),
+            scopes: decoded.scopes,
+            per_tx_limit_stroops: decoded.per_tx,
+            daily_limit_stroops: decoded.daily,
+            daily_spent_or_pending_stroops: daily_used,
+            allowed_recipients: decoded.allowed_recipients,
+            allowed_contracts: decoded.allowed_contracts,
+        })
     }
 
     /// Returns `true` if `recipient` has previously received a settled approval from `c_address`.
@@ -1469,33 +1456,6 @@ impl TurqDb {
             is_regulated_asset,
         };
         validate_contract_call_policy(policy, &input)
-    }
-
-    /// Evaluates contract-call guardrails (must be invoked while holding `wallet_lock(c_address)`).
-    #[allow(clippy::too_many_arguments)]
-    pub async fn evaluate_contract_call_under_lock(
-        &self,
-        token_id: &str,
-        contract_id: &str,
-        estimated_value_stroops: StroopAmount,
-        is_verified_dapp: bool,
-        recipients: &[String],
-        is_regulated_asset: bool,
-        now: DateTime<Utc>,
-    ) -> Result<Vec<RiskFlag>, McpErrorCode> {
-        let (c_address, policy) = self
-            .load_policy_guardrails_with_wallet(token_id, now)
-            .await?;
-        let has_unknown_recipient = self.has_unknown_recipient(&c_address, recipients).await?;
-        Self::evaluate_contract_call_with_policy(
-            &policy,
-            contract_id,
-            estimated_value_stroops,
-            is_verified_dapp,
-            recipients,
-            has_unknown_recipient,
-            is_regulated_asset,
-        )
     }
 
     /// Inserts a pre-validated and Recording-simulated proposal atomically (call while holding `wallet_lock`).
@@ -3093,7 +3053,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluate_contract_call_with_policy_matches_under_lock_for_all_states() {
+    async fn evaluate_contract_call_with_policy_covers_all_states() {
         let db = TurqDb::connect(":memory:").await.expect("connect memory");
         let c_address = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
         let allowed_contract = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
@@ -3127,17 +3087,6 @@ mod tests {
             .expect("load policy");
 
         // 1. Allowed & verified contract call
-        let expected_allowed = db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                allowed_contract,
-                StroopAmount(10_000_000),
-                true,
-                &[],
-                false,
-                now,
-            )
-            .await;
         let actual_allowed = TurqDb::evaluate_contract_call_with_policy(
             &policy,
             allowed_contract,
@@ -3147,21 +3096,9 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(actual_allowed, expected_allowed);
         assert_eq!(actual_allowed, Ok(vec![]));
 
         // 2. Allowed & unverified contract call
-        let expected_unverified = db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                allowed_contract,
-                StroopAmount(10_000_000),
-                false,
-                &[],
-                false,
-                now,
-            )
-            .await;
         let actual_unverified = TurqDb::evaluate_contract_call_with_policy(
             &policy,
             allowed_contract,
@@ -3171,21 +3108,9 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(actual_unverified, expected_unverified);
         assert_eq!(actual_unverified, Ok(vec![RiskFlag::UnverifiedContract]));
 
         // 3. Denied (not allowlisted) contract call
-        let expected_denied = db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                denied_contract,
-                StroopAmount(10_000_000),
-                true,
-                &[],
-                false,
-                now,
-            )
-            .await;
         let actual_denied = TurqDb::evaluate_contract_call_with_policy(
             &policy,
             denied_contract,
@@ -3195,21 +3120,9 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(actual_denied, expected_denied);
         assert_eq!(actual_denied, Err(McpErrorCode::ContractNotAllowlisted));
 
         // 4. Denied (over per-tx limit) contract call
-        let expected_over_limit = db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                allowed_contract,
-                StroopAmount(150_000_000),
-                true,
-                &[],
-                false,
-                now,
-            )
-            .await;
         let actual_over_limit = TurqDb::evaluate_contract_call_with_policy(
             &policy,
             allowed_contract,
@@ -3219,7 +3132,6 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(actual_over_limit, expected_over_limit);
         assert_eq!(actual_over_limit, Err(McpErrorCode::PolicyLimitExceeded));
 
         // 5. Frozen wallet
@@ -3230,17 +3142,6 @@ mod tests {
             .load_policy_guardrails(&token.token_id, now)
             .await
             .expect("load frozen policy");
-        let expected_frozen = db
-            .evaluate_contract_call_under_lock(
-                &token.token_id,
-                allowed_contract,
-                StroopAmount(10_000_000),
-                true,
-                &[],
-                false,
-                now,
-            )
-            .await;
         let actual_frozen = TurqDb::evaluate_contract_call_with_policy(
             &frozen_policy,
             allowed_contract,
@@ -3250,7 +3151,6 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(actual_frozen, expected_frozen);
         assert_eq!(actual_frozen, Err(McpErrorCode::WalletFrozen));
     }
 

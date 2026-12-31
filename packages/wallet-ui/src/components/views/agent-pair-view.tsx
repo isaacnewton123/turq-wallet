@@ -1,7 +1,7 @@
 "use client";
 
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
-import { CheckCircle2, ChevronDown, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
+import { CheckCircle2, Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
@@ -24,6 +24,7 @@ import {
 } from "../review-card";
 import { StatusBanner } from "../status-banner";
 import { StatusMessage } from "../status-message";
+import { TechDetails } from "../tech-details";
 
 export function AgentPairView() {
   const navigation = usePlatformNavigation();
@@ -48,7 +49,6 @@ export function AgentPairView() {
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
 
   const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<AgentPolicyField>();
-  const detailsRef = useRef<HTMLDetailsElement>(null);
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
@@ -92,13 +92,13 @@ export function AgentPairView() {
     view = (
       <FullReviewScaffold
         headerLabel="Sign in with Turq"
-        title="Unlock to connect assistant"
-        subtitle="Unlock your wallet to review and approve this AI assistant connection."
+        title="Unlock to connect AI Assistant"
+        subtitle="Unlock your wallet to review and approve this AI Assistant connection."
       >
         <ReviewInlineGateCard
           status={status}
-          contextSubtitle="Unlock your wallet to review and approve this AI assistant connection."
-          noVaultSubtitle="Create or import a Turq wallet before connecting AI assistants."
+          contextSubtitle="Unlock your wallet to review and approve this AI Assistant connection."
+          noVaultSubtitle="Create or import a Turq wallet before connecting AI Assistants."
           loadingText="Loading pairing request…"
         />
       </FullReviewScaffold>
@@ -168,9 +168,6 @@ export function AgentPairView() {
 
       if (!policy.ok) {
         setErrors(policy.errors);
-        if (detailsRef.current) {
-          detailsRef.current.open = true;
-        }
         focusFirstInvalidField(["perTx", "daily", "scopes"], policy.errors, {
           perTx: perTxRef,
           daily: dailyRef,
@@ -310,8 +307,8 @@ export function AgentPairView() {
                 </p>
                 <p className="mt-0.5 text-caption leading-relaxed text-muted">
                   {hasProposeScope
-                    ? "Any transfer or app action waits for your explicit ML-DSA-65 signature."
-                    : "This assistant can inspect state but cannot propose outgoing transactions."}
+                    ? "Any transfer or app action waits for your approval."
+                    : "This AI Assistant can inspect state but cannot propose outgoing transactions."}
                 </p>
               </div>
             </div>
@@ -321,108 +318,94 @@ export function AgentPairView() {
                 <Lock className="h-3.5 w-3.5 @sm/wallet:h-4 @sm/wallet:w-4" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink">Your recovery words stay private</p>
+                <p className="text-xs font-semibold text-ink">Your Recovery phrase stays private</p>
                 <p className="mt-0.5 text-caption leading-relaxed text-muted">
-                  Your 24-word seed phrase and ML-DSA-65 private key never leave this browser.
+                  Your 24-word Recovery phrase and signing keys never leave this browser.
                 </p>
               </div>
             </div>
           </div>
         </div>
 
-        <details
-          ref={detailsRef}
-          className="group w-full min-w-0 overflow-hidden rounded-2xl border border-hairline bg-well"
-        >
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container @sm/wallet:px-4 @sm/wallet:py-3 [&::-webkit-details-marker]:hidden">
-            <span>View Details &amp; Limits</span>
-            <ChevronDown
-              className="h-4 w-4 shrink-0 text-muted motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
-              aria-hidden="true"
+        {isPending && (
+          <form
+            id="agent-pair-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleApprove();
+            }}
+            className="space-y-3 rounded-2xl border border-hairline bg-well p-3.5 text-xs @sm/wallet:space-y-4 @sm/wallet:p-4"
+          >
+            <div>
+              <label htmlFor="pair-label-input" className="block text-caption font-medium text-ink">
+                AI Assistant label
+              </label>
+              <input
+                id="pair-label-input"
+                name="label"
+                type="text"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                {...NON_PROSE_INPUT_PROPS}
+                enterKeyHint="next"
+                className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
+              />
+            </div>
+
+            <AgentPolicyFields
+              density="compact"
+              sectionOrder="expiration-first"
+              perTxId="pair-pertx-input"
+              dailyId="pair-daily-input"
+              perTxLabel="Max per request (XLM)"
+              dailyLabel="Daily limit (XLM)"
+              dailyEnterKeyHint="done"
+              expirationLegend="Expires after"
+              scopesLegend="Permissions"
+              scopeIdPrefix="pair-scope"
+              perTxXlm={perTxXlm}
+              onPerTxXlmChange={(value) => {
+                setPerTxXlm(value);
+                clearError("perTx");
+              }}
+              dailyXlm={dailyXlm}
+              onDailyXlmChange={(value) => {
+                setDailyXlm(value);
+                clearError("daily");
+              }}
+              ttlSeconds={ttlSeconds}
+              onTtlSecondsChange={setTtlSeconds}
+              scopes={scopes}
+              onToggleScope={handleToggleScope}
+              errors={errors}
+              perTxRef={perTxRef}
+              dailyRef={dailyRef}
+              firstScopeRef={firstScopeRef}
             />
-          </summary>
-          <div className="space-y-3 border-t border-hairline px-3.5 py-3.5 text-xs @sm/wallet:space-y-4 @sm/wallet:px-4 @sm/wallet:py-4">
-            <dl className="m-0 space-y-1.5 @sm/wallet:space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted">Daily Limit</dt>
-                <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
-                  {dailyXlm || "0"} XLM
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted">Per-request Limit</dt>
-                <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
-                  {perTxXlm || "0"} XLM
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted">Network</dt>
-                <dd className="m-0 font-medium text-ink">Stellar Testnet</dd>
-              </div>
-            </dl>
+          </form>
+        )}
 
-            {isPending && (
-              <form
-                id="agent-pair-form"
-                noValidate
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleApprove();
-                }}
-                className="space-y-3 border-t border-hairline pt-3"
-              >
-                <div>
-                  <label
-                    htmlFor="pair-label-input"
-                    className="block text-caption font-medium text-ink"
-                  >
-                    Assistant label
-                  </label>
-                  <input
-                    id="pair-label-input"
-                    name="label"
-                    type="text"
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    {...NON_PROSE_INPUT_PROPS}
-                    enterKeyHint="next"
-                    className="mt-1 w-full rounded-xl border border-input-border bg-card px-3 py-2 text-xs text-ink"
-                  />
-                </div>
-
-                <AgentPolicyFields
-                  density="compact"
-                  sectionOrder="expiration-first"
-                  perTxId="pair-pertx-input"
-                  dailyId="pair-daily-input"
-                  dailyLabel="Daily limit (XLM)"
-                  dailyEnterKeyHint="done"
-                  expirationLegend="Expires after"
-                  scopesLegend="Granted scopes"
-                  scopeIdPrefix="pair-scope"
-                  perTxXlm={perTxXlm}
-                  onPerTxXlmChange={(value) => {
-                    setPerTxXlm(value);
-                    clearError("perTx");
-                  }}
-                  dailyXlm={dailyXlm}
-                  onDailyXlmChange={(value) => {
-                    setDailyXlm(value);
-                    clearError("daily");
-                  }}
-                  ttlSeconds={ttlSeconds}
-                  onTtlSecondsChange={setTtlSeconds}
-                  scopes={scopes}
-                  onToggleScope={handleToggleScope}
-                  errors={errors}
-                  perTxRef={perTxRef}
-                  dailyRef={dailyRef}
-                  firstScopeRef={firstScopeRef}
-                />
-              </form>
-            )}
-          </div>
-        </details>
+        <TechDetails label="Connection details">
+          <dl className="m-0 space-y-1.5 @sm/wallet:space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Daily limit</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
+                {dailyXlm || "0"} XLM
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Max per request</dt>
+              <dd className="m-0 font-mono font-semibold tabular-nums text-ink">
+                {perTxXlm || "0"} XLM
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Network</dt>
+              <dd className="m-0 font-medium text-ink">Stellar Testnet</dd>
+            </div>
+          </dl>
+        </TechDetails>
 
         {isApproved && (
           <StatusBanner

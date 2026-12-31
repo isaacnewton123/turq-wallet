@@ -96,6 +96,19 @@ sequenceDiagram
 
 ---
 
+## Streamable HTTP `/mcp` limits and client recovery
+
+When integrating directly with `https://api.turqwallet.xyz/mcp` (or a self-hosted `turq-server`), clients should handle the following HTTP transport guards:
+
+- **Rate & payload limits:** `/mcp` enforces `600/h` per-IP (`TURQ_MCP_IP_HOURLY_LIMIT`) and `3000/h` global (`TURQ_MCP_GLOBAL_HOURLY_LIMIT`) hourly request limits, plus a `256 KiB` maximum `POST /mcp` body size. Oversized requests receive HTTP `413 Payload Too Large`.
+- **Session caps & lifecycle:** Concurrent sessions are capped at `32` per token (`TURQ_MCP_MAX_SESSIONS_PER_TOKEN`) and `128` globally (`TURQ_MCP_MAX_SESSIONS_GLOBAL`), with a `60s` idle `keep_alive` timeout (`TURQ_MCP_SESSION_KEEP_ALIVE_SECS`, clamped to `>= 1s`) and `init_timeout = keep_alive.min(30s)`. Always send `DELETE /mcp` with `mcp-session-id` on shutdown to release slots immediately.
+- **Session ownership & HTTP error recovery:**
+  - **HTTP `401` (`UNAUTHORIZED`, `TOKEN_REVOKED`, `TOKEN_EXPIRED`):** Verify the `Authorization: Bearer turq_tok_...` header and never reuse an `mcp-session-id` across different tokens. Presenting an owned `mcp-session-id` with a revoked or expired token automatically closes that session.
+  - **HTTP `429 RATE_LIMITED`:** Back off for the `Retry-After` header duration (seconds) and close unneeded sessions via `DELETE /mcp` if you hit the `32` per-token session cap.
+  - **HTTP `503 MCP_SESSION_CAPACITY_EXCEEDED`:** Global server session capacity (`128`) is full; honor the `Retry-After` header before retrying initialization.
+
+---
+
 ## Policy guardrails and kill switches
 
 <AccordionGroup>
@@ -109,6 +122,6 @@ sequenceDiagram
     Optional `allowed_recipients` and `allowed_contracts` enforce allowlist checks (`RECIPIENT_NOT_ALLOWLISTED` / `CONTRACT_NOT_ALLOWLISTED`) across both `turq_propose_transfer` (checking `asset_sac` and `recipient`) and `turq_propose_contract_call` (checking `contract_id`, nested contracts, and extracted top-level and nested SEP-41 recipients/spenders from four SEP-41 recipient methods (`transfer`, `transfer_muxed`, `approve`, `transfer_from`), normalizing `ScAddress::MuxedAccount` to `G...` and `ScAddress::MuxedContract` to `C...` and rejecting invalid recipient arguments with `INVALID_INPUT`). For both propose tools, `turq-server` always blocks self-calls targeting the bound `wallet_c_address` (`CONTRACT_NOT_ALLOWLISTED`) and inspects Recording Mode `SorobanAuthorizationEntry` trees—requiring a single leaf-SAC transfer entry with zero `sub_invocations` for `turq_propose_transfer`, and walking nested `sub_invocations` up to depth `16` for `turq_propose_contract_call`. Before ML-DSA-65 signing on `/approve/[id]`, the browser also decodes `unsigned_xdr` client-side to display the recorded authorization tree and risk warnings. Empty allowlists permit broader proposals with automated risk flags (`NEW_RECIPIENT`, `UNVERIFIED_CONTRACT`, `REGULATED_ASSET_FLAG`).
   </Accordion>
   <Accordion title="Instant revocation and emergency pause">
-    Revoking a `tok_...` token in **Assistants** blocks future calls with `TOKEN_REVOKED`. Triggering **Emergency pause** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
+    Revoking a `tok_...` token in **Assistants** blocks future calls with HTTP `401` `TOKEN_REVOKED` and automatically closes any owned `/mcp` `mcp-session-id` session. Triggering **Emergency pause** blocks every active AI token (`WALLET_FROZEN`) and cancels every unsigned approval (`CANCELLED_BY_FREEZE`).
   </Accordion>
 </AccordionGroup>

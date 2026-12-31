@@ -9,10 +9,15 @@ export interface PulseHealthInfo {
   rpcHealthy: boolean;
 }
 
-export async function fetchPulseHealth(): Promise<PulseHealthInfo> {
+export async function fetchPulseHealth(options?: {
+  signal?: AbortSignal;
+  priority?: "high" | "low" | "auto";
+}): Promise<PulseHealthInfo> {
   const res = await fetchWithTimeout(`${getTurqApiUrl()}/api/v1/health`, {
     cache: "no-store",
     timeoutMs: HEALTH_CHECK_TIMEOUT_MS,
+    ...(options?.signal ? { signal: options.signal } : {}),
+    ...(options?.priority ? { priority: options.priority } : {}),
   });
   if (!res.ok) {
     throw new Error(`Could not reach Turq relayer (${res.status}).`);

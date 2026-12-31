@@ -2,71 +2,239 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mirrorPublicIdentity, PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/identity-mirror";
 import { CONNECTED_SITES_KEY, SESSION_TOUCH_MIN_INTERVAL_MS } from "@/lib/extension-bridge";
 import {
+  createIndexedDbSessionKeyStore,
+  createMemorySessionKeyStore,
   isAllowedDappOrigin,
+  SEALED_SESSION_ENVELOPE_VERSION,
   sealSessionPassphrase,
   type SealedSessionEnvelope,
+  type SessionKeyStore,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
 
 describe("extension session seal and origin checks", () => {
-  it("seals and unseals passphrases via AES-256-GCM", async () => {
-    const now = 1_760_000_000_000;
-    const envelope = await sealSessionPassphrase("my-vault-passphrase", 15, now);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
+  it("seals and unseals passphrases via AES-256-GCM with a non-extractable CryptoKey", async () => {
+    const keyStore = createMemorySessionKeyStore();
+    const now = 1_760_000_000_000;
+    const envelope = await sealSessionPassphrase(
+      "my-vault-passphrase",
+      15,
+      now,
+      undefined,
+      keyStore,
+    );
+
+    expect(envelope.version).toBe(SEALED_SESSION_ENVELOPE_VERSION);
+    expect("keyB64" in envelope).toBe(false);
+    expect(JSON.stringify(envelope)).not.toContain("keyB64");
     expect(envelope.ciphertextB64).not.toContain("my-vault-passphrase");
     expect(envelope.expiresAt).toBe(now + 15 * 60_000);
 
-    const restored = await unsealSessionPassphrase(envelope, now + 60_000);
+    const storedKey = await keyStore.get();
+    expect(storedKey).not.toBeNull();
+    expect(storedKey?.extractable).toBe(false);
+    expect(storedKey?.usages).toEqual(expect.arrayContaining(["encrypt", "decrypt"]));
+    await expect(crypto.subtle.exportKey("raw", storedKey!)).rejects.toThrow();
+
+    const restored = await unsealSessionPassphrase(envelope, now + 60_000, keyStore);
     expect(restored?.passphrase).toBe("my-vault-passphrase");
     expect(restored?.autoLockMinutes).toBe(15);
 
-    const expired = await unsealSessionPassphrase(envelope, now + 15 * 60_000);
+    const expired = await unsealSessionPassphrase(envelope, now + 15 * 60_000, keyStore);
     expect(expired).toBeNull();
   });
 
   it("supports never-expiring session when autoLockMinutes is 0", async () => {
+    const keyStore = createMemorySessionKeyStore();
     const now = 1_760_000_000_000;
-    const envelope = await sealSessionPassphrase("long-session", 0, now);
+    const envelope = await sealSessionPassphrase("long-session", 0, now, undefined, keyStore);
     expect(envelope.expiresAt).toBe(0);
-    const restored = await unsealSessionPassphrase(envelope, now + 86_400_000);
+    const restored = await unsealSessionPassphrase(envelope, now + 86_400_000, keyStore);
     expect(restored?.passphrase).toBe("long-session");
   });
 
-  it("rejects tampered ciphertext", async () => {
-    const envelope = await sealSessionPassphrase("secret", 10);
-    const tampered = { ...envelope, ivB64: btoa("123456789012") };
-    expect(await unsealSessionPassphrase(tampered)).toBeNull();
+  it("rejects tampered IV, tampered ciphertext, missing key, and legacy keyB64 envelopes", async () => {
+    const keyStore = createMemorySessionKeyStore();
+    const envelope = await sealSessionPassphrase("secret", 10, Date.now(), undefined, keyStore);
+
+    const tamperedIv = { ...envelope, ivB64: btoa("123456789012") };
+    expect(await unsealSessionPassphrase(tamperedIv, Date.now(), keyStore)).toBeNull();
+
+    const tamperedCiphertext = {
+      ...envelope,
+      ciphertextB64: btoa("tampered-ciphertext-bytes-123456"),
+    };
+    expect(await unsealSessionPassphrase(tamperedCiphertext, Date.now(), keyStore)).toBeNull();
+
+    // Legacy v2 envelope containing keyB64 must be rejected
+    const legacyEnvelope = {
+      ...envelope,
+      version: 2,
+      keyB64: btoa("0123456789abcdef0123456789abcdef"),
+    } as unknown as SealedSessionEnvelope;
+    expect(await unsealSessionPassphrase(legacyEnvelope, Date.now(), keyStore)).toBeNull();
+
+    // Missing key fails closed
+    await keyStore.clear();
+    expect(await unsealSessionPassphrase(envelope, Date.now(), keyStore)).toBeNull();
   });
 
   it("seals and unseals 32-byte signing seed with bound publicKeyHex and rejects AAD tampering", async () => {
+    const keyStore = createMemorySessionKeyStore();
     const now = 1_760_000_000_000;
     const seed = new Uint8Array(32).map((_, i) => (i * 7 + 3) & 0xff);
     const publicKeyHex = "ab".repeat(1952);
-    const envelope = await sealSessionPassphrase("vault-pass", 15, now, {
-      signingSeed: seed,
-      publicKeyHex,
-    });
+    const envelope = await sealSessionPassphrase(
+      "vault-pass",
+      15,
+      now,
+      {
+        signingSeed: seed,
+        publicKeyHex,
+      },
+      keyStore,
+    );
 
-    expect(envelope.version).toBe(2);
+    expect(envelope.version).toBe(SEALED_SESSION_ENVELOPE_VERSION);
+    expect("keyB64" in envelope).toBe(false);
     expect(envelope.publicKeyHex).toBe(publicKeyHex);
     expect(envelope.ciphertextB64).not.toContain("vault-pass");
 
-    const restored = await unsealSessionPassphrase(envelope, now + 30_000);
+    const restored = await unsealSessionPassphrase(envelope, now + 30_000, keyStore);
     expect(restored?.passphrase).toBe("vault-pass");
     expect(restored?.publicKeyHex).toBe(publicKeyHex);
     expect(restored?.signingSeed).toEqual(seed);
     restored?.signingSeed?.fill(0);
 
-    // Tampering with AAD-bound publicKeyHex or expiresAt must fail decryption
+    // Tampering with AAD-bound publicKeyHex, expiresAt, or autoLockMinutes must fail decryption
     expect(
-      await unsealSessionPassphrase({ ...envelope, publicKeyHex: "cd".repeat(1952) }, now + 30_000),
+      await unsealSessionPassphrase(
+        { ...envelope, publicKeyHex: "cd".repeat(1952) },
+        now + 30_000,
+        keyStore,
+      ),
     ).toBeNull();
     expect(
       await unsealSessionPassphrase(
         { ...envelope, expiresAt: envelope.expiresAt + 60_000 },
         now + 30_000,
+        keyStore,
       ),
     ).toBeNull();
+    expect(
+      await unsealSessionPassphrase(
+        { ...envelope, autoLockMinutes: envelope.autoLockMinutes + 1 },
+        now + 30_000,
+        keyStore,
+      ),
+    ).toBeNull();
+  });
+
+  it("persists, rotates, and clears non-extractable keys in createIndexedDbSessionKeyStore and fails closed without indexedDB", async () => {
+    const idbStore = createIndexedDbSessionKeyStore();
+
+    // Without globalThis.indexedDB in Node, get returns null, clear is a safe no-op, and set rejects
+    expect(await idbStore.get()).toBeNull();
+    await expect(idbStore.clear()).resolves.toBeUndefined();
+    const dummyKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    await expect(idbStore.set(dummyKey)).rejects.toThrow("IndexedDB is unavailable");
+
+    // With a stubbed IndexedDB runtime, put/get/delete round-trip CryptoKey records
+    const records = new Map<string, unknown>();
+    const objectStores = new Set<string>();
+    const fakeIndexedDb = {
+      open: vi.fn(() => {
+        const openReq: Record<string, unknown> = {};
+        const db = {
+          objectStoreNames: {
+            contains: (name: string) => objectStores.has(name),
+          },
+          createObjectStore: (name: string) => {
+            objectStores.add(name);
+            return {};
+          },
+          transaction: () => {
+            const tx: Record<string, unknown> = {};
+            return {
+              get oncomplete() {
+                return tx.oncomplete;
+              },
+              set oncomplete(fn: unknown) {
+                tx.oncomplete = fn;
+              },
+              get onerror() {
+                return tx.onerror;
+              },
+              set onerror(fn: unknown) {
+                tx.onerror = fn;
+              },
+              get onabort() {
+                return tx.onabort;
+              },
+              set onabort(fn: unknown) {
+                tx.onabort = fn;
+              },
+              objectStore: () => ({
+                get: (key: string) => {
+                  const getReq: Record<string, unknown> = {};
+                  queueMicrotask(() => {
+                    getReq.result = records.get(key);
+                    (getReq.onsuccess as (() => void) | undefined)?.();
+                  });
+                  return getReq;
+                },
+                put: (value: unknown, key: string) => {
+                  records.set(key, value);
+                  queueMicrotask(() => {
+                    (tx.oncomplete as (() => void) | undefined)?.();
+                  });
+                },
+                delete: (key: string) => {
+                  records.delete(key);
+                  queueMicrotask(() => {
+                    (tx.oncomplete as (() => void) | undefined)?.();
+                  });
+                },
+              }),
+            };
+          },
+          close: vi.fn(),
+        };
+        queueMicrotask(() => {
+          openReq.result = db;
+          if (objectStores.size === 0) {
+            (openReq.onupgradeneeded as (() => void) | undefined)?.();
+          }
+          (openReq.onsuccess as (() => void) | undefined)?.();
+        });
+        return openReq;
+      }),
+    };
+    vi.stubGlobal("indexedDB", fakeIndexedDb);
+
+    const envelope = await sealSessionPassphrase(
+      "idb-pass",
+      15,
+      1_760_000_000_000,
+      undefined,
+      idbStore,
+    );
+    const storedKey = await idbStore.get();
+    expect(storedKey?.extractable).toBe(false);
+
+    const restored = await unsealSessionPassphrase(envelope, 1_760_000_060_000, idbStore);
+    expect(restored?.passphrase).toBe("idb-pass");
+
+    await idbStore.clear();
+    expect(await idbStore.get()).toBeNull();
+    expect(await unsealSessionPassphrase(envelope, 1_760_000_060_000, idbStore)).toBeNull();
   });
 
   it("restricts dApp origins to http and https and rejects opaque null origins", () => {
@@ -93,9 +261,25 @@ interface RpcResponse {
   error?: { code: number; message: string } | string;
 }
 
+interface SpiedSessionKeyStore extends SessionKeyStore {
+  get: ReturnType<typeof vi.fn<SessionKeyStore["get"]>>;
+  set: ReturnType<typeof vi.fn<SessionKeyStore["set"]>>;
+  clear: ReturnType<typeof vi.fn<SessionKeyStore["clear"]>>;
+}
+
+function makeSpiedSessionKeyStore(backing?: SessionKeyStore): SpiedSessionKeyStore {
+  const inner = backing ?? createMemorySessionKeyStore();
+  return {
+    get: vi.fn(() => inner.get()),
+    set: vi.fn((key: CryptoKey) => inner.set(key)),
+    clear: vi.fn(() => inner.clear()),
+  };
+}
+
 interface BackgroundHarness {
   localStore: Record<string, unknown>;
   sessionStore: Record<string, unknown>;
+  sessionKeyStore: SpiedSessionKeyStore;
   localArea: ReturnType<typeof makeStorageArea>;
   sessionArea: ReturnType<typeof makeStorageArea>;
   alarmsCreate: ReturnType<typeof vi.fn>;
@@ -172,6 +356,8 @@ async function createBackgroundHarness(options?: {
   identity?: typeof TEST_IDENTITY | null;
   connectedOrigins?: string[];
   tabs?: Array<{ id?: number; url?: string }>;
+  sessionStore?: Record<string, unknown>;
+  sessionKeyStore?: SessionKeyStore;
 }): Promise<BackgroundHarness> {
   vi.resetModules();
 
@@ -185,7 +371,8 @@ async function createBackgroundHarness(options?: {
   if (options?.identity !== null) {
     localStore[PUBLIC_IDENTITY_STORAGE_KEY] = options?.identity ?? TEST_IDENTITY;
   }
-  const sessionStore: Record<string, unknown> = {};
+  const sessionStore: Record<string, unknown> = options?.sessionStore ?? {};
+  const sessionKeyStore = makeSpiedSessionKeyStore(options?.sessionKeyStore);
 
   type MessageListener = (
     message: unknown,
@@ -279,7 +466,8 @@ async function createBackgroundHarness(options?: {
     vi.fn(async () => ({ ok: false, json: async () => ({}) })),
   );
 
-  await import("@/entrypoints/background");
+  const bgMod = await import("@/entrypoints/background");
+  bgMod.setSessionKeyStore(sessionKeyStore);
   expect(messageListeners.length).toBeGreaterThan(0);
 
   const listener = messageListeners[0];
@@ -328,6 +516,7 @@ async function createBackgroundHarness(options?: {
   return {
     localStore,
     sessionStore,
+    sessionKeyStore,
     localArea,
     sessionArea,
     alarmsCreate,
@@ -735,9 +924,10 @@ describe("background dApp RPC authorization and popup caps", () => {
     )) as RpcResponse & { signingSeed?: number[] | null };
     expect(afterTouch.signingSeed).toEqual(seed);
 
-    // 1. Manual lock clears sealed seed
+    // 1. Manual lock clears sealed seed and key store
     await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_CLEAR" }, TRUSTED_EXTENSION_SENDER);
     expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
     const afterManualLock = (await h.sendMessage(
       { type: "TURQ_INTERNAL_SESSION_GET" },
       TRUSTED_EXTENSION_SENDER,
@@ -761,6 +951,7 @@ describe("background dApp RPC authorization and popup caps", () => {
     h.triggerAlarm("turq-auto-lock");
     await flushMicrotasks(12);
     expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
     const afterAutoLock = (await h.sendMessage(
       { type: "TURQ_INTERNAL_SESSION_GET" },
       TRUSTED_EXTENSION_SENDER,
@@ -789,6 +980,192 @@ describe("background dApp RPC authorization and popup caps", () => {
     )) as RpcResponse & { unlocked?: boolean; signingSeed?: unknown };
     expect(afterStartup.unlocked).toBe(false);
     expect(afterStartup.signingSeed).toBeNull();
+    expect(await h.sessionKeyStore.get()).toBeNull();
+  });
+
+  it("keeps non-extractable keys out of storage.session, rotates keys on set/touch/auto-lock, and survives worker restarts", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_760_000_000_000);
+    try {
+      const sharedSessionStore: Record<string, unknown> = {};
+      const sharedKeyStore = createMemorySessionKeyStore();
+
+      const h1 = await createBackgroundHarness({
+        sessionStore: sharedSessionStore,
+        sessionKeyStore: sharedKeyStore,
+      });
+      harnesses.push(h1);
+
+      const seed = Array.from({ length: 32 }, (_, i) => (i * 3 + 9) & 0xff);
+      await h1.sendMessage(
+        {
+          type: "TURQ_INTERNAL_SESSION_SET",
+          passphrase: "worker-restart-pass",
+          autoLockMinutes: 15,
+          signingSeed: [...seed],
+          publicKeyHex: TEST_IDENTITY.public_key_hex,
+        },
+        TRUSTED_EXTENSION_SENDER,
+      );
+
+      // browser.storage.session must never contain raw key material or keyB64
+      expect(JSON.stringify(sharedSessionStore)).not.toContain("keyB64");
+      const envelope1 = sharedSessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+      expect(envelope1.version).toBe(SEALED_SESSION_ENVELOPE_VERSION);
+
+      const keyAfterSet = await sharedKeyStore.get();
+      expect(keyAfterSet).not.toBeNull();
+      expect(keyAfterSet?.extractable).toBe(false);
+      await expect(crypto.subtle.exportKey("raw", keyAfterSet!)).rejects.toThrow();
+
+      // Simulate MV3 service worker restart: fresh background module reusing storage.session + IndexedDB key store
+      const h2 = await createBackgroundHarness({
+        sessionStore: sharedSessionStore,
+        sessionKeyStore: sharedKeyStore,
+      });
+      harnesses.push(h2);
+
+      const restoredAfterRestart = (await h2.sendMessage(
+        { type: "TURQ_INTERNAL_SESSION_GET" },
+        TRUSTED_EXTENSION_SENDER,
+      )) as RpcResponse & {
+        unlocked?: boolean;
+        passphrase?: string | null;
+        signingSeed?: number[] | null;
+        publicKeyHex?: string | null;
+        autoLockMinutes?: number;
+      };
+      expect(restoredAfterRestart.unlocked).toBe(true);
+      expect(restoredAfterRestart.passphrase).toBe("worker-restart-pass");
+      expect(restoredAfterRestart.signingSeed).toEqual(seed);
+      expect(restoredAfterRestart.publicKeyHex).toBe(TEST_IDENTITY.public_key_hex);
+      expect(restoredAfterRestart.autoLockMinutes).toBe(15);
+
+      // Touch after throttle interval rotates the stored CryptoKey and preserves secrets
+      vi.advanceTimersByTime(SESSION_TOUCH_MIN_INTERVAL_MS);
+      await h2.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+      const keyAfterTouch = await sharedKeyStore.get();
+      expect(keyAfterTouch).not.toBeNull();
+      expect(keyAfterTouch).not.toBe(keyAfterSet);
+      expect(keyAfterTouch?.extractable).toBe(false);
+
+      // Updating autoLockMinutes rotates the stored CryptoKey and preserves secrets
+      await h2.sendMessage(
+        { type: "TURQ_INTERNAL_SET_AUTO_LOCK", minutes: 30 },
+        TRUSTED_EXTENSION_SENDER,
+      );
+      const keyAfterAutoLock = await sharedKeyStore.get();
+      expect(keyAfterAutoLock).not.toBeNull();
+      expect(keyAfterAutoLock).not.toBe(keyAfterTouch);
+      expect(keyAfterAutoLock?.extractable).toBe(false);
+
+      const restoredAfterAutoLock = (await h2.sendMessage(
+        { type: "TURQ_INTERNAL_SESSION_GET" },
+        TRUSTED_EXTENSION_SENDER,
+      )) as RpcResponse & {
+        unlocked?: boolean;
+        passphrase?: string | null;
+        signingSeed?: number[] | null;
+        publicKeyHex?: string | null;
+        autoLockMinutes?: number;
+      };
+      expect(restoredAfterAutoLock.unlocked).toBe(true);
+      expect(restoredAfterAutoLock.passphrase).toBe("worker-restart-pass");
+      expect(restoredAfterAutoLock.signingSeed).toEqual(seed);
+      expect(restoredAfterAutoLock.publicKeyHex).toBe(TEST_IDENTITY.public_key_hex);
+      expect(restoredAfterAutoLock.autoLockMinutes).toBe(30);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears both session envelope and key store on onInstalled, missing key, legacy keyB64 envelope, and tampered metadata", async () => {
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    const seed = Array.from({ length: 32 }, (_, i) => (i + 1) & 0xff);
+    const seedSession = async () => {
+      await h.sendMessage(
+        {
+          type: "TURQ_INTERNAL_SESSION_SET",
+          passphrase: "cleanup-pass",
+          autoLockMinutes: 15,
+          signingSeed: [...seed],
+          publicKeyHex: TEST_IDENTITY.public_key_hex,
+        },
+        TRUSTED_EXTENSION_SENDER,
+      );
+      expect(h.sessionStore["turq_session_envelope_v1"]).toBeDefined();
+      expect(await h.sessionKeyStore.get()).not.toBeNull();
+    };
+
+    // 1. browser.runtime.onInstalled removes both envelope and IndexedDB key
+    await seedSession();
+    h.triggerInstalled();
+    await flushMicrotasks(12);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
+
+    // 2. Missing key in key store fails closed and deletes the session envelope
+    await seedSession();
+    await h.sessionKeyStore.clear();
+    const afterMissingKey = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean; passphrase?: string | null };
+    expect(afterMissingKey.unlocked).toBe(false);
+    expect(afterMissingKey.passphrase).toBeNull();
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+
+    // 3. Legacy v2 envelope containing keyB64 is discarded and clears both envelope and key store
+    await seedSession();
+    const currentEnvelope = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+    h.sessionStore["turq_session_envelope_v1"] = {
+      ...currentEnvelope,
+      version: 2,
+      keyB64: btoa("0123456789abcdef0123456789abcdef"),
+    };
+    const afterLegacyGet = (await h.sendMessage(
+      { type: "TURQ_INTERNAL_SESSION_GET" },
+      TRUSTED_EXTENSION_SENDER,
+    )) as RpcResponse & { unlocked?: boolean };
+    expect(afterLegacyGet.unlocked).toBe(false);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
+
+    // 3b. Legacy v2 envelope containing keyB64 is also discarded on touch without skipping reseal
+    await seedSession();
+    const touchLegacyEnvelope = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+    h.sessionStore["turq_session_envelope_v1"] = {
+      ...touchLegacyEnvelope,
+      version: 2,
+      keyB64: btoa("0123456789abcdef0123456789abcdef"),
+    };
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_TOUCH" }, TRUSTED_EXTENSION_SENDER);
+    expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
+
+    // 4. Tampering with ivB64, ciphertextB64, publicKeyHex, or expiresAt wipes both envelope and key store
+    const tamperMutations: Array<(env: SealedSessionEnvelope) => SealedSessionEnvelope> = [
+      (env) => ({ ...env, ivB64: btoa("123456789012") }),
+      (env) => ({ ...env, ciphertextB64: btoa("corrupted-ciphertext-payload-1234") }),
+      (env) => ({ ...env, publicKeyHex: "ff".repeat(32) }),
+      (env) => ({ ...env, expiresAt: env.expiresAt + 60_000 }),
+    ];
+
+    for (const mutate of tamperMutations) {
+      await seedSession();
+      const env = h.sessionStore["turq_session_envelope_v1"] as SealedSessionEnvelope;
+      h.sessionStore["turq_session_envelope_v1"] = mutate(env);
+
+      const resp = (await h.sendMessage(
+        { type: "TURQ_INTERNAL_SESSION_GET" },
+        TRUSTED_EXTENSION_SENDER,
+      )) as RpcResponse & { unlocked?: boolean };
+      expect(resp.unlocked).toBe(false);
+      expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+      expect(await h.sessionKeyStore.get()).toBeNull();
+    }
   });
 });
 
@@ -829,27 +1206,24 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     expect(localArea.remove).toHaveBeenCalledTimes(1);
   });
 
-  it("overlaps WASM initialization with getBackgroundSession and clears session on mismatched seed", async () => {
+  it("spawns worker eagerly alongside getBackgroundSession without main-thread fetch or INIT_WASM and clears session on mismatched seed", async () => {
     const localStore: Record<string, unknown> = {};
     const localArea = makeStorageArea(localStore);
     const events: string[] = [];
     const sentMessages: Array<Record<string, unknown>> = [];
 
-    let resolveFetch!: (val: { ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }) => void;
-    const fetchPromise = new Promise<{ ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }>(
-      (resolve) => {
-        resolveFetch = resolve;
-      },
-    );
+    let resolveBgSession!: (val: Record<string, unknown>) => void;
+    const bgSessionPromise = new Promise<Record<string, unknown>>((resolve) => {
+      resolveBgSession = resolve;
+    });
+
+    const fetchSpy = vi.fn(() => {
+      events.push("fetch_start");
+      return Promise.reject(new Error("main-thread WASM fetch should not be called"));
+    });
 
     vi.stubGlobal("window", globalThis);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => {
-        events.push("fetch_start");
-        return fetchPromise;
-      }),
-    );
+    vi.stubGlobal("fetch", fetchSpy);
 
     const seed = Array.from({ length: 32 }, (_, i) => i + 1);
     vi.stubGlobal("browser", {
@@ -859,14 +1233,7 @@ describe("identity mirror deduplication and parallel worker client hydration", (
           sentMessages.push(msg);
           if (msg.type === "TURQ_INTERNAL_SESSION_GET") {
             events.push("bg_session_get");
-            return {
-              ok: true,
-              unlocked: true,
-              passphrase: "pass",
-              signingSeed: [...seed],
-              publicKeyHex: TEST_IDENTITY.public_key_hex,
-              autoLockMinutes: 15,
-            };
+            return bgSessionPromise;
           }
           return { ok: true };
         }),
@@ -878,15 +1245,16 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     class FakeWorker {
       onmessage: ((ev: { data: unknown }) => void) | null = null;
       onerror: ((ev: unknown) => void) | null = null;
+      constructor() {
+        events.push("worker_spawn");
+      }
       postMessage(msg: { id: string; type: string }, transfer?: Transferable[]) {
         // Mirror real browser Worker.postMessage semantics by detaching transferred ArrayBuffers
         if (transfer && transfer.length > 0) {
           structuredClone(msg, { transfer });
         }
         workerMessages.push({ type: msg.type });
-        if (msg.type === "INIT_WASM") {
-          this.onmessage?.({ data: { id: msg.id, ok: true, result: { ready: true } } });
-        } else if (msg.type === "HYDRATE_SESSION") {
+        if (msg.type === "HYDRATE_SESSION") {
           // Simulate mismatched seed rejection leaving worker locked
           this.onmessage?.({
             data: {
@@ -911,16 +1279,24 @@ describe("identity mirror deduplication and parallel worker client hydration", (
     const statusPromise = client.getStatus();
     await flushMicrotasks(4);
 
-    // Both WASM fetch AND getBackgroundSession must have started before fetch settles
-    expect(events).toContain("fetch_start");
-    expect(events).toContain("bg_session_get");
+    // Worker must be spawned eagerly alongside getBackgroundSession with zero main-thread fetch
+    expect(events).toEqual(["worker_spawn", "bg_session_get"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
 
-    resolveFetch({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+    resolveBgSession({
+      ok: true,
+      unlocked: true,
+      passphrase: "pass",
+      signingSeed: [...seed],
+      publicKeyHex: TEST_IDENTITY.public_key_hex,
+      autoLockMinutes: 15,
+    });
     const snap = await statusPromise;
 
     expect(snap.status).toBe("locked");
-    // Combined status + hydration: no separate GET_STATUS RPC was sent
-    expect(workerMessages.map((m) => m.type)).toEqual(["INIT_WASM", "HYDRATE_SESSION"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // Direct HYDRATE_SESSION without INIT_WASM or a separate GET_STATUS RPC
+    expect(workerMessages.map((m) => m.type)).toEqual(["HYDRATE_SESSION"]);
     // Failed hydration must clear the invalid background session envelope
     expect(sentMessages.some((m) => m.type === "TURQ_INTERNAL_SESSION_CLEAR")).toBe(true);
   });
@@ -1131,6 +1507,7 @@ describe("session touch throttling, reseal gating, and mutation serialization", 
 
     expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
     expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
 
     // 2. Tampered future expiresAt bypasses skip gate, fails AAD verification, and clears storage
     await h.sendMessage(
@@ -1152,6 +1529,7 @@ describe("session touch throttling, reseal gating, and mutation serialization", 
 
     expect(h.sessionArea.set).toHaveBeenCalledTimes(0);
     expect(h.sessionStore["turq_session_envelope_v1"]).toBeUndefined();
+    expect(await h.sessionKeyStore.get()).toBeNull();
   });
 
   it("serializes queued clear behind an in-flight touch so a locked session is never resurrected", async () => {

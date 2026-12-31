@@ -3,7 +3,6 @@ import type {
   SignedOffchainMessageResult,
   VaultStatusSnapshot,
   VaultStatusWithSeed,
-  WorkerMethod,
 } from "@turq/wallet-core/crypto/worker-protocol";
 import { CryptoWorkerClient } from "@turq/wallet-core/crypto/worker-client";
 import { mirrorPublicIdentity } from "@/lib/crypto/identity-mirror";
@@ -17,8 +16,6 @@ import {
 } from "@/lib/extension-bridge";
 
 export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
-  private initPromise: Promise<void> | null = null;
-
   constructor() {
     super({
       createWorker: () =>
@@ -31,32 +28,9 @@ export class ExtensionCryptoWorkerClient extends CryptoWorkerClient {
     });
   }
 
-  private async ensureInitialized(): Promise<void> {
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-    this.initPromise = (async () => {
-      const wasmUrl = browser.runtime.getURL("/wasm/turq_crypto_bg.wasm");
-      const resp = await fetch(wasmUrl);
-      if (!resp.ok) {
-        throw new Error(`Failed loading crypto WASM module (HTTP ${resp.status})`);
-      }
-      const wasmBytes = await resp.arrayBuffer();
-      await this.rawCall<void>({ type: "INIT_WASM", wasmBytes }, [wasmBytes]);
-    })().catch((err) => {
-      this.initPromise = null;
-      throw err;
-    });
-    return this.initPromise;
-  }
-
-  protected override async call<T>(payload: WorkerMethod): Promise<T> {
-    await this.ensureInitialized();
-    return this.rawCall<T>(payload);
-  }
-
   override async getStatus(): Promise<VaultStatusSnapshot> {
-    const [, bg] = await Promise.all([this.ensureInitialized(), getBackgroundSession()]);
+    this.ensureWorker();
+    const bg = await getBackgroundSession();
     if (bg.unlocked && (bg.signingSeed || bg.passphrase)) {
       const seed = bg.signingSeed;
       try {

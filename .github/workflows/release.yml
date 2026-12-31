@@ -109,7 +109,7 @@ jobs:
             fi
             echo "Dry-run mode: verifying GitHub release governance settings with RELEASE_GOVERNANCE_TOKEN"
           elif [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
-            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment and v* tag ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
+            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment, v* tag ruleset, and main branch ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
             exit 1
           fi
 
@@ -163,20 +163,8 @@ jobs:
           name: turq-build-artifacts
           path: ${{ github.workspace }}
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.29.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
 
       - name: Package extension ZIPs
         working-directory: apps/extension

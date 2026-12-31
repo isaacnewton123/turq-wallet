@@ -28,10 +28,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { API_DOCS_PARITY_PATHS } from "./verify-api-docs-parity.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const WORKSPACE_TO_CI_JOB = {

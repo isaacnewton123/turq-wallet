@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 function collectComponentTsxFiles(dir: string, rootDir: string = dir): string[] {
@@ -16,7 +15,7 @@ function collectComponentTsxFiles(dir: string, rootDir: string = dir): string[] 
   return results.sort();
 }
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const stylesDir = resolve(currentDir, "../../styles");
 const componentsDir = resolve(currentDir, "../../components");
 

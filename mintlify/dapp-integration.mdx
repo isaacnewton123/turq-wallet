@@ -19,7 +19,7 @@ TurqPulse connects through the `window.turq` browser extension provider and fall
 
 ## 1. Browser extension provider (`window.turq`)
 
-The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) injects `window.turq` on `http://` and `https://` pages and dispatches `turq#initialized`.
+The Turq Wallet browser extension (Chrome, Brave, Edge, Opera, and Firefox) operates only on top-level (`frameId === 0`) non-opaque `http://` and `https://` frames—skipping injection on disallowed or opaque `"null"` origins such as sandboxed `iframe`s—dispatches `turq#initialized`, and delivers `accountsChanged` and `disconnect` events only to top-level frames (`frameId === 0`).
 
 ```ts
 export interface TurqProvider {
@@ -90,7 +90,7 @@ await window.turq.disconnect();
 
 | Code | Meaning |
 | :--- | :--- |
-| `4100` | Unconnected site, disallowed origin (non-`http://`/`https://`), or site disconnected during signing. |
+| `4100` | Unconnected site, disallowed origin (non-`http://`/`https://` or opaque `"null"` origin), subframe (`frameId !== 0`), mismatched sender or tab origin (`"Turq Wallet only connects to http:// or https:// sites."`), or site disconnected during signing. |
 | `4001` | User declined the request, closed the approval popup window, or the 5-minute approval timeout expired. |
 | `-32002` | Pending approval popup limit reached (1 per origin or 5 globally). |
 | `-32601` | Unsupported JSON-RPC method. |
@@ -107,7 +107,8 @@ async function signWithRecovery(message: string) {
   } catch (err) {
     const code = (err as TurqRpcError)?.code;
     if (code === 4100) {
-      // Site is disconnected or was disconnected during signing — reconnect first
+      // Site is disconnected or was disconnected during signing — reconnect first.
+      // Note: 4100 from a subframe (frameId !== 0) or opaque "null" origin cannot be fixed by calling connect().
       await window.turq!.connect({ appName: "Example App" });
       return window.turq!.signMessage(message, { appName: "Example App" });
     }
