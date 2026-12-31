@@ -18,194 +18,14 @@ import {
   type WalletDataContextValue,
 } from "../../index";
 import type { ApprovalRecord, ScopedTokenSummary } from "../../types";
+import { setupFakeDom } from "../../testing/dom-shim";
 import { formatActivityDate } from "../views/portfolio-view";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
-class FakeEvent {
-  type: string;
-  bubbles: boolean;
-  cancelable: boolean;
-  defaultPrevented = false;
-  target: FakeElement | null = null;
-  currentTarget: FakeElement | null = null;
-
-  constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
-    this.type = type;
-    this.bubbles = init?.bubbles ?? true;
-    this.cancelable = init?.cancelable ?? true;
-  }
-
-  preventDefault() {
-    this.defaultPrevented = true;
-  }
-
-  stopPropagation() {}
-}
-
-class FakeNode {
-  nodeType: number;
-  nodeName: string;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  ownerDocument: FakeDocument;
-
-  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
-  }
-
-  appendChild<T extends FakeNode>(child: T): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    this.childNodes.push(child);
-    return child;
-  }
-
-  insertBefore<T extends FakeNode>(child: T, refNode: FakeNode | null): T {
-    if (child.parentNode) child.parentNode.removeChild(child);
-    child.parentNode = this;
-    const idx = refNode ? this.childNodes.indexOf(refNode) : -1;
-    if (idx >= 0) this.childNodes.splice(idx, 0, child);
-    else this.childNodes.push(child);
-    return child;
-  }
-
-  removeChild<T extends FakeNode>(child: T): T {
-    const idx = this.childNodes.indexOf(child);
-    if (idx >= 0) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-    }
-    return child;
-  }
-}
-
-class FakeText extends FakeNode {
-  private _text: string;
-  constructor(text: string, ownerDocument: FakeDocument) {
-    super(3, "#text", ownerDocument);
-    this._text = text;
-  }
-  get nodeValue(): string {
-    return this._text;
-  }
-  set nodeValue(v: string) {
-    this._text = String(v);
-  }
-}
-
-class FakeElement extends FakeNode {
-  tagName: string;
-  namespaceURI = "http://www.w3.org/1999/xhtml";
-  attributes = new Map<string, string>();
-  style: Record<string, string> = {};
-  value = "";
-  checked = false;
-  disabled = false;
-  open = false;
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super(1, tagName.toUpperCase(), ownerDocument);
-    this.tagName = tagName.toUpperCase();
-  }
-
-  get className(): string {
-    return this.attributes.get("class") ?? "";
-  }
-  set className(v: string) {
-    this.attributes.set("class", v);
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attributes.set(name, String(value));
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-  removeAttribute(name: string) {
-    this.attributes.delete(name);
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  focus() {}
-}
-
-class FakeDocument extends FakeNode {
-  body: FakeElement;
-  documentElement: FakeElement;
-  activeElement: FakeElement | null = null;
-  defaultView: unknown = null;
-
-  constructor() {
-    super(9, "#document", null as unknown as FakeDocument);
-    this.ownerDocument = this;
-    this.documentElement = new FakeElement("html", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.appendChild(this.body);
-    this.appendChild(this.documentElement);
-  }
-
-  createElement(tag: string) {
-    return new FakeElement(tag, this);
-  }
-  createElementNS(_ns: string, tag: string) {
-    return new FakeElement(tag, this);
-  }
-  createTextNode(text: string) {
-    return new FakeText(text, this);
-  }
-  addEventListener() {}
-  removeEventListener() {}
-}
-
 function installDomEnv() {
-  const doc = new FakeDocument();
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
-  const win = {
-    document: doc,
-    Event: FakeEvent,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: class HTMLIFrameElement extends FakeElement {},
-    Node: FakeNode,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-  };
-  doc.defaultView = win;
-
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    HTMLElement: globalThis.HTMLElement,
-    HTMLIFrameElement: (globalThis as Record<string, unknown>).HTMLIFrameElement,
-    Node: globalThis.Node,
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-  };
-
-  Object.assign(globalThis, {
-    window: win,
-    document: doc,
-    HTMLElement: FakeElement,
-    HTMLIFrameElement: win.HTMLIFrameElement,
-    Node: FakeNode,
-    IS_REACT_ACT_ENVIRONMENT: true,
-  });
-
-  const root: Root = createRoot(container as unknown as Element);
+  const dom = setupFakeDom();
+  const root: Root = createRoot(dom.container as unknown as Element);
 
   return {
     root,
@@ -213,7 +33,7 @@ function installDomEnv() {
       await act(async () => {
         root.unmount();
       });
-      Object.assign(globalThis, prev);
+      dom.cleanup();
     },
   };
 }

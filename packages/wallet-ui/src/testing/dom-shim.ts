@@ -1,6 +1,7 @@
 /**
  * Shared minimal Node DOM shim for React 19 component tests running in Vitest's
- * `node` environment across `@turq/wallet-ui`, `apps/web`, and `apps/extension`.
+ * `node` environment across `@turq/wallet-ui`, `apps/web`, `apps/extension`,
+ * and `apps/pulse`.
  *
  * Intentionally avoids importing `vitest`, `react`, or `react-dom` so it stays
  * compatible across packages using different Vitest / React patch versions.
@@ -46,6 +47,16 @@ export class FakeNode {
     this.nodeType = nodeType;
     this.nodeName = nodeName;
     this.ownerDocument = ownerDocument;
+  }
+
+  get isConnected(): boolean {
+    if ((this as FakeNode) === this.ownerDocument) return true;
+    let cur = this.parentNode;
+    while (cur) {
+      if (cur === this.ownerDocument) return true;
+      cur = cur.parentNode;
+    }
+    return false;
   }
 
   get firstChild(): FakeNode | null {
@@ -185,6 +196,8 @@ export class FakeElement extends FakeNode {
   style: Record<string, string> = {};
   focused = false;
   open = false;
+  isModal = false;
+  popoverOpen = false;
   tabIndex = -1;
   hidden = false;
   private _value = "";
@@ -307,10 +320,20 @@ export class FakeElement extends FakeNode {
     if (key === "value") {
       this._value = str;
     }
+    if (key === "tabindex") {
+      const parsed = Number.parseInt(str, 10);
+      if (!Number.isNaN(parsed)) {
+        this.tabIndex = parsed;
+      }
+    }
   }
 
   removeAttribute(name: string) {
-    this.attributes.delete(name.toLowerCase());
+    const key = name.toLowerCase();
+    this.attributes.delete(key);
+    if (key === "tabindex") {
+      this.tabIndex = -1;
+    }
   }
 
   getAttribute(name: string): string | null {
@@ -343,6 +366,46 @@ export class FakeElement extends FakeNode {
     this.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
   }
 
+  showModal() {
+    this.open = true;
+    this.isModal = true;
+    this.ownerDocument.activeElement = this;
+  }
+
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.isModal = false;
+    // Match HTML Living Standard: dialog.close() queues an async task to fire `close`.
+    queueMicrotask(() => {
+      this.dispatchEvent(new FakeEvent("close", { bubbles: false, cancelable: false }));
+    });
+  }
+
+  showPopover() {
+    this.popoverOpen = true;
+  }
+
+  hidePopover() {
+    this.popoverOpen = false;
+  }
+
+  matches(selector: string): boolean {
+    if (selector === ":popover-open") {
+      return this.popoverOpen;
+    }
+    return false;
+  }
+
+  closest(_selector: string): FakeElement | null {
+    void _selector;
+    return null;
+  }
+
+  getBoundingClientRect() {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  }
+
   querySelector(_selector: string): FakeElement | null {
     void _selector;
     return null;
@@ -373,6 +436,7 @@ export class FakeDocument extends FakeNode {
   defaultView: Record<string, unknown> | null = null;
   activeElement: FakeElement | null = null;
   visibilityState: DocumentVisibilityState = "visible";
+  referrer = "";
   private customQuerySelectorAll?: (selector: string) => unknown[];
 
   constructor(win?: Record<string, unknown>, options?: FakeDocumentOptions) {
@@ -447,6 +511,19 @@ export function findElement(
   return findElements(root, predicate)[0] ?? null;
 }
 
+export function serializeFakeNode(node: FakeNode): string {
+  if (node instanceof FakeText) {
+    return node.textContent;
+  }
+  if (node instanceof FakeElement) {
+    const tag = node.tagName.toLowerCase();
+    const attrs = [...node.attributes.entries()].map(([k, v]) => `${k}="${v}"`).join(" ");
+    const open = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
+    return `${open}${node.childNodes.map(serializeFakeNode).join("")}</${tag}>`;
+  }
+  return node.childNodes.map(serializeFakeNode).join("");
+}
+
 export interface FakeDomOptions {
   windowOverrides?: Record<string, unknown>;
   querySelectorAll?: (selector: string) => unknown[];
@@ -485,6 +562,7 @@ export function setupFakeDom(options?: FakeDomOptions): FakeDomEnv {
     ShadowRoot: FakeShadowRoot,
     addEventListener: () => {},
     removeEventListener: () => {},
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     matchMedia: () => ({
