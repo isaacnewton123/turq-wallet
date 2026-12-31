@@ -38,6 +38,20 @@ describe("shared wallet-ui CSS theme token WCAG 2.2 AA contrast", () => {
     expect(pairCount).toBe(23);
   });
 
+  it("uses deep black neutral dark surfaces and unified sky blue --accent", () => {
+    expect(dark["--surface"]).toBe("#000000");
+    expect(dark["--surface-card"]).toBe("#0a0a0a");
+    expect(dark["--surface-well"]).toBe("#121212");
+    expect(dark["--surface-container"]).toBe("#171717");
+    expect(dark["--surface-high"]).toBe("#1f1f1f");
+    expect(dark["--surface-tab-active"]).toBe("#171717");
+    expect(dark["--select-bg"]).toBe("#121212");
+    expect(light["--accent"]).toBe("#0369a1");
+    expect(dark["--accent"]).toBe("#38bdf8");
+    expect(light["--accent"]).toBe(light["--primary"]);
+    expect(dark["--accent"]).toBe(dark["--primary"]);
+  });
+
   it("maps --input-border and --border-tab-active to Tailwind theme colors", () => {
     expect(theme["--color-input-border"]).toBe("var(--input-border)");
     expect(theme["--color-tab-active-border"]).toBe("var(--border-tab-active)");

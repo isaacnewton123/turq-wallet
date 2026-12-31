@@ -2,9 +2,51 @@
 (function () {
   var key = "turq_theme";
   var apply = function (val) {
+    var isPinned = val === "light" || val === "dark";
     var meta = document.querySelector('meta[name="color-scheme"]');
-    if (!meta) return;
-    meta.setAttribute("content", val === "light" || val === "dark" ? val : "light dark");
+    if (meta) {
+      meta.setAttribute("content", isPinned ? val : "light dark");
+    }
+    var themeMetas =
+      typeof document.querySelectorAll === "function"
+        ? Array.prototype.slice.call(document.querySelectorAll('meta[name="theme-color"]'))
+        : [];
+    if (isPinned) {
+      var color = val === "dark" ? "#000000" : "#f5f7fa";
+      if (themeMetas.length > 0) {
+        themeMetas[0].removeAttribute("media");
+        themeMetas[0].setAttribute("content", color);
+        for (var i = 1; i < themeMetas.length; i += 1) {
+          themeMetas[i].remove();
+        }
+      } else if (document.head && typeof document.createElement === "function") {
+        var tag = document.createElement("meta");
+        tag.setAttribute("name", "theme-color");
+        tag.setAttribute("content", color);
+        document.head.appendChild(tag);
+      }
+      return;
+    }
+    var pairs = [
+      ["(prefers-color-scheme: light)", "#f5f7fa"],
+      ["(prefers-color-scheme: dark)", "#000000"],
+    ];
+    for (var j = pairs.length; j < themeMetas.length; j += 1) {
+      themeMetas[j].remove();
+    }
+    for (var k = 0; k < pairs.length; k += 1) {
+      var pair = pairs[k];
+      if (themeMetas[k]) {
+        themeMetas[k].setAttribute("media", pair[0]);
+        themeMetas[k].setAttribute("content", pair[1]);
+      } else if (document.head && typeof document.createElement === "function") {
+        var mediaTag = document.createElement("meta");
+        mediaTag.setAttribute("name", "theme-color");
+        mediaTag.setAttribute("media", pair[0]);
+        mediaTag.setAttribute("content", pair[1]);
+        document.head.appendChild(mediaTag);
+      }
+    }
   };
   try {
     var saved = window.localStorage.getItem(key);

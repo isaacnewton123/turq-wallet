@@ -20,10 +20,10 @@ const walletUiCheckboxFiles = [
 describe("TurqPulse and wallet-ui theming and loading hints", () => {
   it("declares light and dark theme-color meta tags matching --surface in apps/pulse/index.html", () => {
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f4f7fa"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f5f7fa"\s*\/>/,
     );
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#0a0e14"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#000000"\s*\/>/,
     );
     expect(pulseIndexHtml).toContain('<meta name="color-scheme" content="light dark" />');
   });
@@ -53,20 +53,21 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("adds accent-color, ::selection, heading balance, touch-action, and scrollbar rules to apps/pulse/src/index.css", () => {
-    expect(pulseIndexCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
-    expect(pulseIndexCss).toMatch(
+  it("inherits accent-color, ::selection, heading balance, touch-action, and scrollbar rules from wallet-ui base.css", () => {
+    expect(pulseIndexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
+    expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,
     );
-    expect(pulseIndexCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
-    expect(pulseIndexCss).toMatch(
+    expect(walletUiBaseCss).toMatch(/h1,\s*h2,\s*h3\s*\{[^}]*text-wrap:\s*balance;/s);
+    expect(walletUiBaseCss).toMatch(
       /button,\s*a,\s*\[role="button"\]\s*\{[^}]*touch-action:\s*manipulation;/s,
     );
-    expect(pulseIndexCss).toMatch(
+    expect(walletUiBaseCss).toMatch(
       /html\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
     );
-    expect(pulseIndexCss).toMatch(
-      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[^}]*html\s*\{[^}]*--scrollbar-thumb:\s*var\(--ink\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+    expect(walletUiBaseCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[^}]*:root\s*\{[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
     );
   });
 

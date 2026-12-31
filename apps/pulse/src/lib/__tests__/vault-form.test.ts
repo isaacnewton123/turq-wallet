@@ -32,20 +32,25 @@ describe("TurqPulse vault form hardening", () => {
     expect(buttonTag).not.toContain("!amountInput.trim()");
   });
 
-  it('defines [aria-invalid="true"] danger borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor in index.css', () => {
-    const css = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
+  it('inherits [aria-invalid="true"] error borders, theme-matched :autofill rules, and coarse-pointer 1rem input font floor from wallet-ui base.css', () => {
+    const indexCss = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
+    const baseCss = readFileSync(
+      new URL("../../../../../packages/wallet-ui/src/styles/base.css", import.meta.url),
+      "utf8",
+    );
 
-    expect(css).toContain('input[aria-invalid="true"]');
-    expect(css).toContain('textarea[aria-invalid="true"]');
-    expect(css).toContain('select[aria-invalid="true"]');
-    expect(css).toContain("border-color: var(--danger)");
-    expect(css).not.toContain(":user-invalid");
-    expect(css).not.toMatch(/:invalid\b/);
-    expect(css).toContain("input:is(:autofill, :-webkit-autofill)");
-    expect(css).toContain("var(--well)");
-    expect(css).toContain("-webkit-text-fill-color: var(--ink)");
-    expect(css).toContain("-webkit-text-fill-color: FieldText");
-    expect(css).toContain("@media (pointer: coarse)");
-    expect(css).toContain("font-size: max(1rem, 1em)");
+    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
+    expect(baseCss).toContain('input[aria-invalid="true"]');
+    expect(baseCss).toContain('textarea[aria-invalid="true"]');
+    expect(baseCss).toContain('select[aria-invalid="true"]');
+    expect(baseCss).toContain("border-color: var(--error)");
+    expect(baseCss).not.toContain(":user-invalid");
+    expect(baseCss).not.toMatch(/:invalid\b/);
+    expect(baseCss).toContain("input:is(:autofill, :-webkit-autofill)");
+    expect(baseCss).toContain("var(--surface-well)");
+    expect(baseCss).toContain("-webkit-text-fill-color: var(--on-surface)");
+    expect(baseCss).toContain("-webkit-text-fill-color: FieldText");
+    expect(baseCss).toContain("@media (pointer: coarse)");
+    expect(baseCss).toContain("font-size: max(1rem, 1em)");
   });
 });

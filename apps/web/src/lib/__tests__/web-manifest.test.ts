@@ -69,8 +69,8 @@ describe("Web App Manifest identity and icons", () => {
     expect(manifest.short_name).toBe("Turq");
     expect(manifest.description).toBe(layoutDescription);
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#0b0f14");
-    expect(manifest.background_color).toBe("#0b0f14");
+    expect(manifest.theme_color).toBe("#000000");
+    expect(manifest.background_color).toBe("#000000");
   });
 
   it("declares separate 'any' and 'maskable' 192x192 and 512x512 PNG icon entries", () => {

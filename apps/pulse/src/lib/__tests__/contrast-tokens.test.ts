@@ -9,35 +9,52 @@ import {
 } from "../../../../../packages/wallet-ui/src/test-utils/css-contrast";
 
 const indexCss = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
+const baseCss = readFileSync(
+  new URL("../../../../../packages/wallet-ui/src/styles/base.css", import.meta.url),
+  "utf8",
+);
 
-describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
-  const rootBody = extractBlockBody(indexCss, ":root");
-  const rootTokens = extractBlock(indexCss, ":root");
+describe("apps/pulse CSS theme token inheritance and WCAG 2.2 AA contrast", () => {
+  const pulseRootTokens = extractBlock(indexCss, ":root");
+  const rootBody = extractBlockBody(baseCss, ":root");
+  const rootTokens = extractBlock(baseCss, ":root");
   const { light, dark, pairCount } = extractLightDarkThemes(rootTokens);
-  const theme = extractBlock(indexCss, "@theme inline");
+  const theme = extractBlock(baseCss, "@theme inline");
 
-  const backgrounds = ["--card", "--surface", "--well"] as const;
+  const backgrounds = ["--surface-card", "--surface", "--surface-well"] as const;
   const textTokens = [
-    "--ink",
-    "--muted",
+    "--on-surface",
+    "--on-surface-variant",
     "--primary",
     "--success",
-    "--caution",
-    "--danger",
+    "--warning",
+    "--error",
   ] as const;
 
-  it("declares color-scheme: light dark, :has() meta overrides, and 20 light-dark() tokens without .dark", () => {
-    expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
-    expect(indexCss).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
-    expect(indexCss).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
+  it("imports @turq/wallet-ui/styles/base.css without forked color tokens or emerald --accent", () => {
+    expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(indexCss).not.toMatch(/^\.dark\s*\{/m);
-    expect(pairCount).toBe(20);
+    expect(indexCss).not.toContain("light-dark(");
+    expect(indexCss).not.toContain("#059669");
+    expect(indexCss).not.toContain("#0a0e14");
+    expect(Object.keys(pulseRootTokens)).toEqual(["--pulse-scroll-pad-top"]);
+
+    expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
+    expect(baseCss).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
+    expect(baseCss).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
+    expect(pairCount).toBe(23);
+    expect(dark["--surface"]).toBe("#000000");
+    expect(light["--accent"]).toBe("#0369a1");
+    expect(dark["--accent"]).toBe("#38bdf8");
   });
 
-  it("maps --input-border and --border-tab-active to Tailwind theme colors", () => {
+  it("inherits --input-border, --border-tab-active, and .turq-segment-active from base.css", () => {
     expect(theme["--color-input-border"]).toBe("var(--input-border)");
     expect(theme["--color-tab-active-border"]).toBe("var(--border-tab-active)");
-    expect(indexCss).toContain(".turq-segment-active");
+    expect(baseCss).toContain(".turq-segment-active");
+    expect(indexCss).toContain(".pulse-sheet");
+    expect(indexCss).toContain("background-color: var(--surface-card)");
+    expect(indexCss).toContain("border: 1px solid var(--outline-variant)");
   });
 
   for (const [mode, tokens] of [
@@ -83,10 +100,14 @@ describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
 
       it("meets >= 5.1:1 for --border-tab-active and >= 13.0:1 for active segment text", () => {
         const activeBorder = requireToken(tokens, "--border-tab-active");
-        const activeFill = requireToken(tokens, "--tab-active");
-        const ink = requireToken(tokens, "--ink");
+        const activeFill = requireToken(tokens, "--surface-tab-active");
+        const ink = requireToken(tokens, "--on-surface");
 
-        for (const surface of ["--well", "--card", "--tab-active"] as const) {
+        for (const surface of [
+          "--surface-well",
+          "--surface-card",
+          "--surface-tab-active",
+        ] as const) {
           const surfaceHex = requireToken(tokens, surface);
           const ratio = contrastRatio(activeBorder, surfaceHex);
           expect(
@@ -98,7 +119,7 @@ describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
         const textRatio = contrastRatio(ink, activeFill);
         expect(
           textRatio,
-          `${mode} --ink (${ink}) on --tab-active (${activeFill}) = ${textRatio.toFixed(2)}:1`,
+          `${mode} --on-surface (${ink}) on --surface-tab-active (${activeFill}) = ${textRatio.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(13.0);
       });
     });
