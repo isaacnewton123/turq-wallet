@@ -23,26 +23,32 @@ import {
   type AriaNotifyFn,
   type LiveRegionNode,
   type PairingSessionPublic,
-  type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
   type PlatformStellarXdr,
   type ToastMessage,
 } from "../../index";
 import {
   FakeEvent,
   findElement,
-  setupFakeDom,
-  type FakeDomEnv,
+  setCheckboxChecked,
+  setInputValue,
   type FakeElement,
 } from "../../testing/dom-shim";
-import { createMockPlatformAdapter, makeHealth } from "../../testing/platform-adapter";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
+import {
+  createMockPlatformAdapter,
+  makeHealth,
+  makeIdentity,
+} from "../../testing/platform-adapter";
 import {
   TEST_WALLET_C,
   makeDangerRotateSignerTxXdr,
   makeSorobanAuthPreimageB64,
 } from "../../testing/soroban-fixtures";
-import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
+import {
+  WalletTestProvider,
+  createWalletTestSlices,
+  type WalletTestSlices,
+} from "../../testing/wallet-test-provider";
 
 const OTHER_WALLET_C = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB3M5W";
 
@@ -56,84 +62,9 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function makeAdapter(overrides?: {
-  api?: Partial<PlatformApiClient>;
-  cryptoWorker?: Partial<PlatformCryptoWorker>;
-  extension?: PlatformAdapter["extension"];
-  searchParams?: URLSearchParams;
-  loadStellarXdr?: () => Promise<PlatformStellarXdr>;
-}): PlatformAdapter {
-  return createMockPlatformAdapter({
-    navigation: {
-      pathname: "/review",
-      searchParams: overrides?.searchParams,
-      fullPath: "/review",
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    extension: overrides?.extension,
-    services: {
-      api: {
-        listDapps: vi.fn(async () => []),
-        getApprovalItem: vi.fn(() => new Promise<ApprovalItemResponse>(() => {})),
-        getPairingSession: vi.fn(() => new Promise<PairingSessionPublic>(() => {})),
-        ...overrides?.api,
-      },
-      cryptoWorker: {
-        generateMnemonic: vi.fn(async () =>
-          Array.from({ length: 24 }, (_, idx) => `word${idx + 1}`).join(" "),
-        ),
-        ...overrides?.cryptoWorker,
-      },
-      loadStellarXdr: overrides?.loadStellarXdr ?? (async () => realStellarXdr),
-    },
-  });
-}
-
-function makeWallet(overrides?: WalletTestSlices): WalletTestSlices {
-  return {
-    surface: "web",
-    isCompact: false,
-    status: "unlocked",
-    identity: {
-      c_address: TEST_WALLET_C,
-      public_key_hex: "aa".repeat(32),
-      public_key_sha256_hex: "bb".repeat(32),
-      deploy_salt_hex: "cc".repeat(32),
-    },
-    approvals: [],
-    activity: [],
-    pendingCount: 0,
-    announceNotice: vi.fn(),
-    refreshHealth: vi.fn(async () => null),
-    refreshWalletState: vi.fn(async () => {}),
-    unlock: vi.fn(async () => {}),
-    wipeVault: vi.fn(async () => {}),
-    createOrRestoreAndDeploy: vi.fn(async () => ({
-      c_address: TEST_WALLET_C,
-      factory_contract_id: "CFACTORY",
-      deployed: true,
-      tx_hash: null,
-      already_deployed: false,
-    })),
-    finishOnboarding: vi.fn(),
-    ...overrides,
-  };
-}
-
-function setInputValue(input: FakeElement, value: string): void {
-  input.value = value;
-  const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-  const props = propsKey
-    ? (
-        input as unknown as Record<
-          string,
-          { onChange?: (e: { target: { value: string } }) => void }
-        >
-      )[propsKey]
-    : undefined;
-  props?.onChange?.({ target: { value } });
-}
+const BASE_WALLET_OVERRIDES: WalletTestSlices = {
+  identity: makeIdentity(TEST_WALLET_C),
+};
 
 function getPoliteNode(container: FakeElement): FakeElement | null {
   return findElement(container, (el) => el.getAttribute("data-testid") === "live-announcer-polite");
@@ -147,43 +78,37 @@ function getAssertiveNode(container: FakeElement): FakeElement | null {
 }
 
 describe("Centralized LiveAnnouncerProvider and root live-region announcements", () => {
-  let dom: FakeDomEnv;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    dom = setupFakeDom();
-    root = createRoot(dom.container as unknown as Element);
+    dom = createFakeDomMount({ createRoot, act });
   });
 
   afterEach(async () => {
     vi.useRealTimers();
-    if (root) {
-      await act(async () => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+    await dom.cleanup();
     vi.restoreAllMocks();
   });
 
   it("mounts persistent polite and assertive live regions at boot inside WalletProvider without duplicating ToastViewport live regions", async () => {
-    const adapter = makeAdapter({
-      cryptoWorker: {
-        getStatus: vi.fn(async () => ({
-          status: "locked" as const,
-          identity: null,
-          autoLockMinutes: 15,
-          wasmVersion: "1.0.0",
-        })),
-      },
-      api: {
-        getHealth: vi.fn(async () => makeHealth()),
+    const adapter = createMockPlatformAdapter({
+      services: {
+        cryptoWorker: {
+          getStatus: vi.fn(async () => ({
+            status: "locked" as const,
+            identity: null,
+            autoLockMinutes: 15,
+            wasmVersion: "1.0.0",
+          })),
+        },
+        api: {
+          getHealth: vi.fn(async () => makeHealth()),
+        },
       },
     });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletProvider>
             <div data-testid="wallet-child">Ready</div>
@@ -233,7 +158,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     ];
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <LiveAnnouncerProvider>
           <InlineTrigger />
           <ToastViewport toasts={[]} onDismiss={() => {}} />
@@ -247,7 +172,7 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     // Fire an inline assertive alert and a concurrent error toast in the same turn.
     await act(async () => {
       triggerInline!("Enter your password to unlock your wallet.");
-      root!.render(
+      dom.root.render(
         <LiveAnnouncerProvider>
           <InlineTrigger />
           <ToastViewport toasts={toasts} onDismiss={() => {}} />
@@ -306,11 +231,15 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     const unlock = vi.fn(async () => {
       throw new Error("Wrong password");
     });
-    const adapter = makeAdapter();
-    const wallet = makeWallet({ status: "locked", unlock });
+    const adapter = createMockPlatformAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "locked",
+      unlock,
+    });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <LiveAnnouncerProvider>
             <WalletTestProvider value={wallet}>
@@ -368,11 +297,15 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
     const unlock = vi.fn(async () => {
       throw new Error("Incorrect vault password");
     });
-    const adapter = makeAdapter();
-    const wallet = makeWallet({ status: "locked", unlock });
+    const adapter = createMockPlatformAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      status: "locked",
+      unlock,
+    });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <LiveAnnouncerProvider>
             <WalletTestProvider value={wallet}>
@@ -417,15 +350,18 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
       throw new Error("Relayer rejected deployment");
     });
     const announceLive = vi.fn();
-    const adapter = makeAdapter({ cryptoWorker: { generateMnemonic } });
-    const wallet = makeWallet({
+    const adapter = createMockPlatformAdapter({
+      services: { cryptoWorker: { generateMnemonic } },
+    });
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
       identity: null,
       createOrRestoreAndDeploy,
       announceLive,
     });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <OnboardingStudio />
@@ -483,17 +419,8 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
 
     // Check backup box and submit -> triggers handleFinalDeploy catch
     const backupCheckbox = findElement(dom.container, (el) => el.id === "confirm-mnemonic-backup")!;
-    const checkboxPropsKey = Object.keys(backupCheckbox).find((k) => k.startsWith("__reactProps$"));
-    const checkboxProps = checkboxPropsKey
-      ? (
-          backupCheckbox as unknown as Record<
-            string,
-            { onChange?: (e: { target: { checked: boolean } }) => void }
-          >
-        )[checkboxPropsKey]
-      : undefined;
     await act(async () => {
-      checkboxProps?.onChange?.({ target: { checked: true } });
+      setCheckboxChecked(backupCheckbox, true);
     });
 
     const deployForm = findElement(dom.container, (el) => el.tagName === "FORM")!;
@@ -507,11 +434,15 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
   it("announces ExploreView custom app URL validation errors via announceLive without rendering a toast or inline role='alert'", async () => {
     const announceNotice = vi.fn();
     const announceLive = vi.fn();
-    const adapter = makeAdapter();
-    const wallet = makeWallet({ announceNotice, announceLive });
+    const adapter = createMockPlatformAdapter();
+    const wallet = createWalletTestSlices({
+      ...BASE_WALLET_OVERRIDES,
+      announceNotice,
+      announceLive,
+    });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <PlatformAdapterProvider adapter={adapter}>
           <WalletTestProvider value={wallet}>
             <ExploreView />
@@ -565,11 +496,13 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
   it("announces async XDR danger warnings in DappApprovalReview once under React.StrictMode", async () => {
     const xdrDeferred = createDeferred<PlatformStellarXdr>();
     const announceLive = vi.fn();
-    const adapter = makeAdapter({ loadStellarXdr: () => xdrDeferred.promise });
-    const wallet = makeWallet({ announceLive });
+    const adapter = createMockPlatformAdapter({
+      services: { loadStellarXdr: () => xdrDeferred.promise },
+    });
+    const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, announceLive });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <StrictMode>
           <PlatformAdapterProvider adapter={adapter}>
             <WalletTestProvider value={wallet}>
@@ -622,38 +555,40 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
   it("announces wallet mismatch and async XDR danger warnings in ApproveDetailView once under React.StrictMode", async () => {
     const xdrDeferred = createDeferred<PlatformStellarXdr>();
     const announceLive = vi.fn();
-    const adapter = makeAdapter({
-      searchParams: new URLSearchParams("id=apr_danger"),
-      loadStellarXdr: () => xdrDeferred.promise,
-      api: {
-        getApprovalItem: vi.fn(async (): Promise<ApprovalItemResponse> => ({
-          approval_id: "apr_danger",
-          token_id: "tok_1",
-          c_address: OTHER_WALLET_C,
-          kind: "contract_call",
-          asset_or_contract: TEST_WALLET_C,
-          method: "update_signer",
-          recipient: null,
-          amount_stroops: "0",
-          summary: "Update signer",
-          args_json: {},
-          risk_flags: [],
-          status: "PENDING_APPROVAL",
-          unsigned_xdr: makeDangerRotateSignerTxXdr({ walletCAddress: TEST_WALLET_C }),
-          ml_dsa_pk_hex: "cd".repeat(32),
-          network_passphrase: STELLAR_TESTNET_PASSPHRASE,
-          tx_hash: null,
-          error_message: null,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-          expires_at: "2026-01-02T00:00:00Z",
-        })),
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams("id=apr_danger") },
+      services: {
+        loadStellarXdr: () => xdrDeferred.promise,
+        api: {
+          getApprovalItem: vi.fn(async (): Promise<ApprovalItemResponse> => ({
+            approval_id: "apr_danger",
+            token_id: "tok_1",
+            c_address: OTHER_WALLET_C,
+            kind: "contract_call",
+            asset_or_contract: TEST_WALLET_C,
+            method: "update_signer",
+            recipient: null,
+            amount_stroops: "0",
+            summary: "Update signer",
+            args_json: {},
+            risk_flags: [],
+            status: "PENDING_APPROVAL",
+            unsigned_xdr: makeDangerRotateSignerTxXdr({ walletCAddress: TEST_WALLET_C }),
+            ml_dsa_pk_hex: "cd".repeat(32),
+            network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+            tx_hash: null,
+            error_message: null,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+            expires_at: "2026-01-02T00:00:00Z",
+          })),
+        },
       },
     });
-    const wallet = makeWallet({ announceLive });
+    const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, announceLive });
 
     await act(async () => {
-      root!.render(
+      dom.root.render(
         <StrictMode>
           <PlatformAdapterProvider adapter={adapter}>
             <WalletTestProvider value={wallet}>
@@ -707,32 +642,34 @@ describe("Centralized LiveAnnouncerProvider and root live-region announcements",
 
     for (const testCase of cases) {
       const announceLive = vi.fn();
-      const adapter = makeAdapter({
-        searchParams: new URLSearchParams(`id=pair_${testCase.status}`),
-        api: {
-          getPairingSession: vi.fn(async (): Promise<PairingSessionPublic> => ({
-            pairing_id: `pair_${testCase.status}`,
-            user_code: "ABCD-1234",
-            client_name: "Claude Desktop",
-            client_type: "mcp",
-            c_address: TEST_WALLET_C,
-            token_id: null,
-            rejection_reason: null,
-            requested_scopes: ["read:balances"],
-            requested_per_tx_limit_stroops: "250000000",
-            requested_daily_limit_stroops: "1000000000",
-            requested_ttl_seconds: 86_400,
-            status: testCase.status,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-            expires_at: "2026-01-02T00:00:00Z",
-          })),
+      const adapter = createMockPlatformAdapter({
+        navigation: { searchParams: new URLSearchParams(`id=pair_${testCase.status}`) },
+        services: {
+          api: {
+            getPairingSession: vi.fn(async (): Promise<PairingSessionPublic> => ({
+              pairing_id: `pair_${testCase.status}`,
+              user_code: "ABCD-1234",
+              client_name: "Claude Desktop",
+              client_type: "mcp",
+              c_address: TEST_WALLET_C,
+              token_id: null,
+              rejection_reason: null,
+              requested_scopes: ["read:balances"],
+              requested_per_tx_limit_stroops: "250000000",
+              requested_daily_limit_stroops: "1000000000",
+              requested_ttl_seconds: 86_400,
+              status: testCase.status,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+              expires_at: "2026-01-02T00:00:00Z",
+            })),
+          },
         },
       });
-      const wallet = makeWallet({ announceLive });
+      const wallet = createWalletTestSlices({ ...BASE_WALLET_OVERRIDES, announceLive });
 
       await act(async () => {
-        root!.render(
+        dom.root.render(
           <StrictMode>
             <PlatformAdapterProvider adapter={adapter}>
               <WalletTestProvider value={wallet}>

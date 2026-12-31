@@ -1,7 +1,11 @@
 "use client";
 
 import type { SorobanAuthRiskWarning } from "@turq/wallet-core/stellar-xdr";
-import { friendlyRiskMeta, truncateStrKey } from "@turq/wallet-core/stroops-format";
+import {
+  friendlyKnownContractLabel,
+  friendlyRiskMeta,
+  truncateStrKey,
+} from "@turq/wallet-core/stroops-format";
 import { CheckCircle2, ChevronDown, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useOptionalPlatformNavigation } from "../context/platform-adapter";
@@ -17,12 +21,45 @@ import {
 } from "./review-card";
 import { ScrollableRegion } from "./scrollable-region";
 import {
+  InspectableAddress,
   RiskBannerList,
   formatNetworkStatus,
   type ApprovalBundledActionItem,
 } from "./soroban-auth-review";
 import { StatusMessage } from "./status-message";
 import { TechDetails } from "./tech-details";
+
+function RecipientAddressValue({
+  address,
+  label,
+  className = "text-ink",
+  align = "end",
+}: {
+  address: string;
+  label: string;
+  className?: string;
+  align?: "start" | "end";
+}) {
+  const knownLabel = friendlyKnownContractLabel(address);
+  if (!knownLabel) {
+    return <InspectableAddress value={address} label={label} className={className} align={align} />;
+  }
+  return (
+    <span
+      className={`inline-flex max-w-full flex-col ${
+        align === "end" ? "items-end" : "items-start"
+      } gap-0.5`}
+    >
+      <span className="font-sans font-semibold text-ink">{knownLabel}</span>
+      <InspectableAddress
+        value={address}
+        label={`${knownLabel} address`}
+        className={className}
+        align={align}
+      />
+    </span>
+  );
+}
 
 const defaultFormatError = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
@@ -556,26 +593,25 @@ export function ApprovalReviewShell({
                           )}
                           {item.authIndex !== undefined ? (
                             <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-muted">
-                              Auth #{item.authIndex}
+                              Step {item.authIndex}
                             </span>
                           ) : item.depth > 0 ? (
                             <span className="rounded-full border border-hairline bg-well px-2 py-0.5 text-2xs font-medium text-caution">
-                              Nested call
+                              Follow-up action
                             </span>
                           ) : null}
                         </div>
                       </div>
                       {item.recipientAddress && (
-                        <p className="mt-1 text-caption text-muted">
-                          Recipient:{" "}
-                          <code
-                            className="break-all font-mono text-ink"
-                            title={item.recipientAddress}
-                            translate="no"
-                          >
-                            {truncateStrKey(item.recipientAddress, 6, 5)}
-                          </code>
-                        </p>
+                        <div className="mt-1 flex flex-wrap items-start gap-1 text-caption text-muted">
+                          <span>Recipient:</span>
+                          <RecipientAddressValue
+                            address={item.recipientAddress}
+                            label="Recipient address"
+                            className="text-caption text-ink"
+                            align="start"
+                          />
+                        </div>
                       )}
                     </li>
                   ))}
@@ -653,9 +689,13 @@ export function ApprovalReviewShell({
                 {review.verifiedRecipient && (
                   <ReviewRow
                     label="Verified recipient"
-                    value={review.verifiedRecipient}
-                    mono
-                    breakAll
+                    value={
+                      <RecipientAddressValue
+                        address={review.verifiedRecipient}
+                        label="Verified recipient"
+                        className="text-ink"
+                      />
+                    }
                     compact={compact}
                     testId={review.verifiedRecipientTestId ?? "approval-verified-recipient"}
                   />
@@ -668,10 +708,17 @@ export function ApprovalReviewShell({
                           ? "App-provided recipient (unverified)"
                           : "Recipient (unverified)"
                       }
-                      value={review.unverifiedRecipient}
-                      valueClassName={review.verifiedRecipient ? "text-caution" : "text-ink"}
-                      mono
-                      breakAll
+                      value={
+                        <RecipientAddressValue
+                          address={review.unverifiedRecipient}
+                          label={
+                            review.verifiedRecipient
+                              ? "App-provided recipient"
+                              : "Unverified recipient"
+                          }
+                          className={review.verifiedRecipient ? "text-caution" : "text-ink"}
+                        />
+                      }
                       compact={compact}
                       testId={review.unverifiedRecipientTestId ?? "approval-unverified-recipient"}
                     />

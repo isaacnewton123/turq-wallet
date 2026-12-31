@@ -1,12 +1,21 @@
 "use client";
 
-import { AlertTriangle, Clock, EyeOff, KeyRound, X } from "lucide-react";
+import { AlertTriangle, Clock, EyeOff, KeyRound, Pause, Play, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AnnounceNoticeOptions, ToastKind } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
+import { fluidButtonClassName } from "./fluid-button";
 import { RecoveryPhraseGrid } from "./recovery-phrase-grid";
+import { StatusMessage } from "./status-message";
 
 export const DEFAULT_RECOVERY_PHRASE_AUTO_HIDE_SECONDS = 60;
+export const RECOVERY_PHRASE_EXTEND_SECONDS = 60;
+export const RECOVERY_PHRASE_WARNING_SECONDS = 20;
+
+function getWarningThreshold(autoHideSeconds: number): number {
+  if (autoHideSeconds <= 0) return 0;
+  return Math.min(RECOVERY_PHRASE_WARNING_SECONDS, Math.floor(autoHideSeconds / 2));
+}
 
 export interface RecoveryPhraseModalProps {
   mnemonic: string | null;
@@ -49,29 +58,35 @@ function RecoveryPhraseDialog({
   const warningId = useId();
   const hideBtnRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
-  const [secondsLeft, setSecondsLeft] = useState(autoHideSeconds);
+  const isTimerDisabled = autoHideSeconds <= 0;
+  const initialSeconds = Math.max(0, autoHideSeconds);
+  const warningThreshold = getWarningThreshold(autoHideSeconds);
+
+  const [prevAutoHideSeconds, setPrevAutoHideSeconds] = useState(autoHideSeconds);
+  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
+  const [isPaused, setIsPaused] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+
+  const secondsLeftRef = useRef(initialSeconds);
+  const hasWarnedRef = useRef(false);
+
+  if (autoHideSeconds !== prevAutoHideSeconds) {
+    setPrevAutoHideSeconds(autoHideSeconds);
+    setSecondsLeft(initialSeconds);
+    setIsPaused(false);
+    setStatusMessage("");
+  }
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    if (autoHideSeconds <= 0) {
-      onCloseRef.current();
-      return;
-    }
+    secondsLeftRef.current = initialSeconds;
+    hasWarnedRef.current = false;
+  }, [initialSeconds]);
 
-    const timer = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          onCloseRef.current();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
+  useEffect(() => {
     const handleVisibilityChange = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         onCloseRef.current();
@@ -83,12 +98,81 @@ function RecoveryPhraseDialog({
     }
 
     return () => {
-      clearInterval(timer);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
     };
-  }, [autoHideSeconds]);
+  }, []);
+
+  useEffect(() => {
+    if (isTimerDisabled || isPaused) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      const nextSeconds = secondsLeftRef.current - 1;
+      if (nextSeconds <= 0) {
+        clearInterval(timer);
+        secondsLeftRef.current = 0;
+        setSecondsLeft(0);
+        onCloseRef.current();
+        return;
+      }
+
+      secondsLeftRef.current = nextSeconds;
+      setSecondsLeft(nextSeconds);
+
+      if (warningThreshold > 0 && nextSeconds <= warningThreshold && !hasWarnedRef.current) {
+        hasWarnedRef.current = true;
+        setStatusMessage(
+          `Recovery phrase will auto-hide in ${nextSeconds} seconds. Extend or pause the timer if you need more time.`,
+        );
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [autoHideSeconds, isPaused, isTimerDisabled, warningThreshold]);
+
+  const handleExtend = () => {
+    if (isTimerDisabled) return;
+    const nextSeconds = secondsLeftRef.current + RECOVERY_PHRASE_EXTEND_SECONDS;
+    secondsLeftRef.current = nextSeconds;
+    setSecondsLeft(nextSeconds);
+    if (nextSeconds > warningThreshold) {
+      hasWarnedRef.current = false;
+    }
+    setStatusMessage(
+      isPaused
+        ? `Auto-hide timer extended by ${RECOVERY_PHRASE_EXTEND_SECONDS} seconds. ${nextSeconds} seconds remaining (paused).`
+        : `Auto-hide timer extended by ${RECOVERY_PHRASE_EXTEND_SECONDS} seconds. ${nextSeconds} seconds remaining.`,
+    );
+  };
+
+  const handleTogglePause = () => {
+    if (isTimerDisabled) return;
+    const nextPaused = !isPaused;
+    setIsPaused(nextPaused);
+    setStatusMessage(
+      nextPaused
+        ? `Auto-hide timer paused with ${secondsLeftRef.current} seconds remaining.`
+        : `Auto-hide timer resumed with ${secondsLeftRef.current} seconds remaining.`,
+    );
+  };
+
+  const isWarningActive =
+    !isTimerDisabled &&
+    !isPaused &&
+    warningThreshold > 0 &&
+    secondsLeft > 0 &&
+    secondsLeft <= warningThreshold;
+
+  const countdownLabel = isTimerDisabled
+    ? "Auto-hide off"
+    : isPaused
+      ? `Auto-hide paused (${secondsLeft}s left)`
+      : `Auto-hides in ${secondsLeft}s`;
 
   return (
     <AccessibleDialog
@@ -144,13 +228,57 @@ function RecoveryPhraseDialog({
             announceNotice={announceNotice}
             responsiveMode="dialog"
             leadingActions={
-              <span
-                data-testid="recovery-phrase-countdown"
-                className="inline-flex items-center gap-1.5 rounded-full bg-well px-3 py-1 text-xs font-medium tabular-nums text-muted"
-              >
-                <Clock className="h-3.5 w-3.5 text-caution" aria-hidden="true" />
-                Auto-hides in {secondsLeft}s
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="recovery-phrase-countdown"
+                  data-warning={isWarningActive ? "true" : "false"}
+                  className={`inline-flex items-center gap-1.5 rounded-full border bg-well px-3 py-1 text-xs tabular-nums ${
+                    isWarningActive
+                      ? "border-caution/60 font-semibold text-caution"
+                      : "border-transparent font-medium text-muted"
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-caution" aria-hidden="true" />
+                  {countdownLabel}
+                </span>
+                {!isTimerDisabled ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="recovery-phrase-extend-btn"
+                      onClick={handleExtend}
+                      className={fluidButtonClassName(
+                        "sm",
+                        "gap-1 rounded-full bg-well px-3 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+                      )}
+                    >
+                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Extend +60s
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="recovery-phrase-pause-btn"
+                      aria-pressed={isPaused}
+                      onClick={handleTogglePause}
+                      className={fluidButtonClassName(
+                        "sm",
+                        `gap-1 rounded-full px-3 text-xs font-semibold transition-colors duration-150 ${
+                          isPaused
+                            ? "bg-secondary-container text-on-secondary-container hover:opacity-90"
+                            : "bg-well text-ink hover:bg-container-high"
+                        }`,
+                      )}
+                    >
+                      {isPaused ? (
+                        <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      {isPaused ? "Resume timer" : "Pause timer"}
+                    </button>
+                  </>
+                ) : null}
+              </div>
             }
           />
 
@@ -167,6 +295,14 @@ function RecoveryPhraseDialog({
           </div>
         </div>
       </div>
+
+      <StatusMessage
+        politeness="polite"
+        data-testid="recovery-phrase-timer-status"
+        className="sr-only"
+      >
+        {statusMessage}
+      </StatusMessage>
     </AccessibleDialog>
   );
 }

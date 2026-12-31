@@ -5,14 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as stroops from "@turq/wallet-core/stroops-format";
 import { PlatformAdapterProvider, SendSignView, TokenDetailSheet } from "../../index";
 import { formatRelativeActivityTime } from "../token-detail-sheet";
-import {
-  FakeEvent,
-  findElement,
-  findElements,
-  setInputValue,
-  setupFakeDom,
-  type FakeDomEnv,
-} from "../../testing/dom-shim";
+import { FakeEvent, findElement, findElements, setInputValue } from "../../testing/dom-shim";
+import { createFakeDomMount, type FakeDomMountEnv } from "../../testing/mount-harness";
 import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import { WalletTestProvider, createWalletTestSlices } from "../../testing/wallet-test-provider";
 import type { BalanceEntry, WalletActivityItem } from "../../types";
@@ -21,20 +15,9 @@ const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const RECIPIENT_G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const CUSTOM_SAC = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
-function makeAdapter(searchParams?: URLSearchParams) {
-  return createMockPlatformAdapter({
-    navigation: {
-      searchParams: searchParams ?? new URLSearchParams(),
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    services: {
-      loadStellarXdr: vi.fn(async () => ({
-        encodeTypedScVal: vi.fn((_type: string, value: string) => ({ value })),
-      })) as unknown as ReturnType<typeof createMockPlatformAdapter>["services"]["loadStellarXdr"],
-    },
-  });
-}
+const MOCK_XDR_LOADER = vi.fn(async () => ({
+  encodeTypedScVal: vi.fn((_type: string, value: string) => ({ value })),
+})) as unknown as ReturnType<typeof createMockPlatformAdapter>["services"]["loadStellarXdr"];
 
 const DEFAULT_BALANCES: BalanceEntry[] = [
   {
@@ -56,36 +39,26 @@ const DEFAULT_WALLET = createWalletTestSlices({
 });
 
 describe("SendSignView streamlined UX and guards", () => {
-  let dom: FakeDomEnv;
-  let root: Root | null = null;
+  let dom: FakeDomMountEnv<Root>;
 
   beforeEach(() => {
-    dom = setupFakeDom();
+    dom = createFakeDomMount({ createRoot, act });
   });
 
-  afterEach(() => {
-    if (root) {
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-    }
-    dom.cleanup();
+  afterEach(async () => {
+    await dom.cleanup();
   });
 
   function mount(node: React.ReactNode) {
-    const container = dom.doc.createElement("div");
-    dom.doc.body.appendChild(container);
-    root = createRoot(container as unknown as Element);
     act(() => {
-      root?.render(node);
+      dom.root.render(node);
     });
-    return container;
+    return dom.container;
   }
 
   it("removes ML-DSA-65, Soroban, and C…/G… jargon from primary headings, subtitles, labels, and placeholders", () => {
     const step1Html = renderToStaticMarkup(
-      <PlatformAdapterProvider adapter={makeAdapter()}>
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
         <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
@@ -99,7 +72,11 @@ describe("SendSignView streamlined UX and guards", () => {
 
     const step2KnownHtml = renderToStaticMarkup(
       <PlatformAdapterProvider
-        adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+          },
+        })}
       >
         <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
@@ -132,7 +109,11 @@ describe("SendSignView streamlined UX and guards", () => {
     );
 
     const step2CustomHtml = renderToStaticMarkup(
-      <PlatformAdapterProvider adapter={makeAdapter(new URLSearchParams(`asset=${CUSTOM_SAC}`))}>
+      <PlatformAdapterProvider
+        adapter={createMockPlatformAdapter({
+          navigation: { searchParams: new URLSearchParams(`asset=${CUSTOM_SAC}`) },
+        })}
+      >
         <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
         </WalletTestProvider>
@@ -150,7 +131,11 @@ describe("SendSignView streamlined UX and guards", () => {
   it("renders a single token-change button and a single balance readout in Step 2", () => {
     const container = mount(
       <PlatformAdapterProvider
-        adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+          },
+        })}
       >
         <WalletTestProvider value={DEFAULT_WALLET}>
           <SendSignView />
@@ -189,7 +174,11 @@ describe("SendSignView streamlined UX and guards", () => {
 
     const container = mount(
       <PlatformAdapterProvider
-        adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+          },
+        })}
       >
         <WalletTestProvider value={wallet}>
           <SendSignView />
@@ -255,7 +244,11 @@ describe("SendSignView streamlined UX and guards", () => {
 
     const container = mount(
       <PlatformAdapterProvider
-        adapter={makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`))}
+        adapter={createMockPlatformAdapter({
+          navigation: {
+            searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`),
+          },
+        })}
       >
         <WalletTestProvider value={wallet}>
           <SendSignView />
@@ -281,13 +274,16 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(container.textContent).toContain("Amount exceeds your available balance of 5.00 XLM.");
 
     // Unmount and verify off-list custom contract is NOT blocked by zero tracked balance
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
+    await dom.cleanup();
+    dom = createFakeDomMount({ createRoot, act });
 
     const customContainer = mount(
-      <PlatformAdapterProvider adapter={makeAdapter(new URLSearchParams(`asset=${CUSTOM_SAC}`))}>
+      <PlatformAdapterProvider
+        adapter={createMockPlatformAdapter({
+          navigation: { searchParams: new URLSearchParams(`asset=${CUSTOM_SAC}`) },
+          services: { loadStellarXdr: MOCK_XDR_LOADER },
+        })}
+      >
         <WalletTestProvider value={wallet}>
           <SendSignView />
         </WalletTestProvider>
@@ -333,7 +329,9 @@ describe("SendSignView streamlined UX and guards", () => {
           resolveFaucet = resolve;
         }),
     );
-    const adapter = makeAdapter(new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`));
+    const adapter = createMockPlatformAdapter({
+      navigation: { searchParams: new URLSearchParams(`asset=${stroops.NATIVE_XLM_SAC_TESTNET}`) },
+    });
 
     const renderWithBalance = (amountStroops: string) => (
       <PlatformAdapterProvider adapter={adapter}>
@@ -399,7 +397,7 @@ describe("SendSignView streamlined UX and guards", () => {
     await act(async () => {
       resolveFaucet();
       await Promise.resolve();
-      root?.render(renderWithBalance("1000000000"));
+      dom.root.render(renderWithBalance("1000000000"));
     });
 
     const recipientInput = findElement(container, (el) => el.id === "transfer-recipient");
@@ -413,7 +411,7 @@ describe("SendSignView streamlined UX and guards", () => {
     // Re-enter zero balance with recipient already filled -> focus moves to amountRef when guard clears.
     await act(async () => {
       setInputValue(recipientInput, RECIPIENT_G);
-      root?.render(renderWithBalance("0"));
+      dom.root.render(renderWithBalance("0"));
     });
 
     const faucetBtn2 = findElement(
@@ -425,13 +423,13 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(dom.doc.activeElement).toBe(faucetBtn2);
 
     await act(async () => {
-      root?.render(renderWithBalance("1000000000"));
+      dom.root.render(renderWithBalance("1000000000"));
     });
     expect(dom.doc.activeElement).toBe(amountInput);
 
     // If guard clears while focus is on an unrelated control, focus stays on that control.
     await act(async () => {
-      root?.render(renderWithBalance("0"));
+      dom.root.render(renderWithBalance("0"));
     });
     const backBtn = findElement(
       container,
@@ -442,7 +440,7 @@ describe("SendSignView streamlined UX and guards", () => {
     expect(dom.doc.activeElement).toBe(backBtn);
 
     await act(async () => {
-      root?.render(renderWithBalance("1000000000"));
+      dom.root.render(renderWithBalance("1000000000"));
     });
     expect(dom.doc.activeElement).toBe(backBtn);
   });
@@ -458,7 +456,7 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
     };
 
     const html = renderToStaticMarkup(
-      <PlatformAdapterProvider adapter={makeAdapter()}>
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
         <WalletTestProvider value={DEFAULT_WALLET}>
           <TokenDetailSheet token={token} onClose={vi.fn()} />
         </WalletTestProvider>
@@ -534,7 +532,7 @@ describe("TokenDetailSheet progressive disclosure and activity parity", () => {
     ];
 
     const html = renderToStaticMarkup(
-      <PlatformAdapterProvider adapter={makeAdapter()}>
+      <PlatformAdapterProvider adapter={createMockPlatformAdapter()}>
         <WalletTestProvider
           value={createWalletTestSlices({
             accountInfo: makeAccountInfo({ c_address: WALLET_C, balances: DEFAULT_BALANCES }),

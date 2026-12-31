@@ -1,8 +1,10 @@
 "use client";
 
+import { friendlyKnownContractLabel } from "@turq/wallet-core/stroops-format";
 import { Eye, Lock, ShieldAlert, Sparkles } from "lucide-react";
 import { ALL_SCOPES } from "../lib/agent-policy";
 import type { TokenScope } from "../types";
+import { InspectableAddress } from "./soroban-auth-review";
 
 export interface AssistantPolicySummaryProps {
   scopes: readonly TokenScope[];
@@ -190,14 +192,18 @@ export function AssistantPolicySummary({
                   {allowedRecipients.length === 0 ? (
                     <span className="font-medium">Any recipient</span>
                   ) : (
-                    <ul className="m-0 space-y-1 list-none p-0">
+                    <ul className="m-0 space-y-1.5 list-none p-0">
                       {allowedRecipients.map((recipient) => (
                         <li
                           key={recipient}
-                          translate="no"
-                          className="rounded-xl border border-hairline bg-card px-2.5 py-1 font-mono text-caption text-ink wrap-anywhere"
+                          className="rounded-xl border border-hairline bg-card px-2.5 py-1.5 text-caption text-ink"
                         >
-                          {recipient}
+                          <InspectableAddress
+                            value={recipient}
+                            label="Allowed recipient address"
+                            align="start"
+                            className="text-caption text-ink"
+                          />
                         </li>
                       ))}
                     </ul>
@@ -212,16 +218,32 @@ export function AssistantPolicySummary({
                   {allowedContracts.length === 0 ? (
                     <span className="font-medium">Any app</span>
                   ) : (
-                    <ul className="m-0 space-y-1 list-none p-0">
-                      {allowedContracts.map((contractId) => (
-                        <li
-                          key={contractId}
-                          translate="no"
-                          className="rounded-xl border border-hairline bg-card px-2.5 py-1 font-mono text-caption text-ink wrap-anywhere"
-                        >
-                          {contractId}
-                        </li>
-                      ))}
+                    <ul className="m-0 space-y-1.5 list-none p-0">
+                      {allowedContracts.map((contractId) => {
+                        const contractLabel = friendlyKnownContractLabel(contractId);
+                        return (
+                          <li
+                            key={contractId}
+                            className="flex flex-col items-start gap-0.5 rounded-xl border border-hairline bg-card px-2.5 py-1.5 text-caption text-ink"
+                          >
+                            {contractLabel && (
+                              <span className="font-sans font-semibold text-ink">
+                                {contractLabel}
+                              </span>
+                            )}
+                            <InspectableAddress
+                              value={contractId}
+                              label={
+                                contractLabel ? `${contractLabel} address` : "Allowed app address"
+                              }
+                              align="start"
+                              className={
+                                contractLabel ? "text-2xs text-muted" : "text-caption text-ink"
+                              }
+                            />
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </dd>

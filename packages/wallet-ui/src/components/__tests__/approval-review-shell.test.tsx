@@ -5,6 +5,8 @@ import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
   STELLAR_TESTNET_PASSPHRASE,
+  USDC_SAC_TESTNET,
+  truncateStrKey,
 } from "@turq/wallet-core/stroops-format";
 import {
   AgentsView,
@@ -184,10 +186,85 @@ describe("ApprovalReviewShell unified review flows", () => {
     expect(bundledIdx).toBeGreaterThan(riskIdx);
     expect(techIdx).toBeGreaterThan(bundledIdx);
 
-    // Verified vs unverified recipient rows are clearly separated
+    // Verified vs unverified recipient rows are clearly separated and use InspectableAddress
     expect(html).toContain('data-testid="approval-verified-recipient"');
     expect(html).toContain('data-testid="approval-unverified-recipient"');
     expect(html).toContain("App-provided recipient (unverified)");
+    expect(html).toContain("Follow-up action");
+    expect(html).not.toContain("Nested call");
+    expect(html).not.toContain("Auth #");
+
+    const verifiedRow = findByTestId(dom.container, "approval-verified-recipient");
+    const unverifiedRow = findByTestId(dom.container, "approval-unverified-recipient");
+    expect(verifiedRow?.textContent).toContain(truncateStrKey(TEST_RELAYER_G, 6, 5));
+    expect(verifiedRow?.textContent).not.toContain(TEST_RELAYER_G);
+    expect(unverifiedRow?.textContent).toContain(truncateStrKey(ALT_RECIPIENT_G, 6, 5));
+    expect(unverifiedRow?.textContent).not.toContain(ALT_RECIPIENT_G);
+
+    const verifiedBtn = verifiedRow?.findAll((el) => el.tagName === "BUTTON")[0];
+    expect(verifiedBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(verifiedBtn?.getAttribute("translate")).toBe("no");
+    await act(async () => {
+      clickButton(verifiedBtn);
+    });
+    expect(verifiedBtn?.getAttribute("aria-expanded")).toBe("true");
+    expect(verifiedRow?.textContent).toContain(TEST_RELAYER_G);
+  });
+
+  it("renders Step N badges for multi-step bundled actions and known contract labels alongside InspectableAddress", async () => {
+    const adapter = createTestAdapter();
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApprovalReviewShell
+              headerLabel="Turq Wallet"
+              title="Approve transfer"
+              review={{
+                actionLabel: "Send 10.00 USDC",
+                verifiedRecipient: USDC_SAC_TESTNET,
+                additionalActionsCount: 1,
+                bundledActions: [
+                  {
+                    id: "step-1",
+                    actionLabel: "Send 10.00 USDC",
+                    balanceImpactLabel: "-10.00 USDC",
+                    recipientAddress: NATIVE_XLM_SAC_TESTNET,
+                    isSelfCall: false,
+                    depth: 0,
+                    authIndex: 1,
+                  },
+                  {
+                    id: "step-2",
+                    actionLabel: "Run app contract action",
+                    balanceImpactLabel: null,
+                    recipientAddress: null,
+                    isSelfCall: false,
+                    depth: 0,
+                    authIndex: 2,
+                  },
+                ],
+              }}
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    expect(html).toContain("Step 1");
+    expect(html).toContain("Step 2");
+    expect(html).not.toContain("Auth #1");
+    expect(html).not.toContain("Auth #2");
+
+    const verifiedRow = findByTestId(dom.container, "approval-verified-recipient");
+    expect(verifiedRow?.textContent).toContain("USD Coin (USDC)");
+    expect(verifiedRow?.textContent).toContain(truncateStrKey(USDC_SAC_TESTNET, 6, 5));
+    expect(verifiedRow?.textContent).not.toContain(USDC_SAC_TESTNET);
+
+    const firstAction = findByTestId(dom.container, "approval-bundled-action-0");
+    expect(firstAction?.textContent).toContain("Stellar Lumens (XLM)");
+    expect(firstAction?.textContent).toContain(truncateStrKey(NATIVE_XLM_SAC_TESTNET, 6, 5));
   });
 
   it("renders terminal state with cancelable popup auto-close and explicit footer actions", async () => {
@@ -370,6 +447,77 @@ describe("ApprovalReviewShell unified review flows", () => {
     expect(bundled?.getAttribute("open")).not.toBeNull();
     expect(html).toContain('data-testid="approval-detail-unverified-recipient"');
     expect(html).toContain("approval-auth-risk-self_call_rotate_signer");
+  });
+
+  it("ApproveDetailView uses InspectableAddress in wrong-wallet alert and moves raw XDR parser error to TechDetails", async () => {
+    const item: ApprovalItemResponse = {
+      approval_id: "appr-bad-xdr",
+      c_address: NATIVE_XLM_SAC_TESTNET,
+      token_id: "tok-1",
+      kind: "transfer",
+      status: "PENDING_APPROVAL",
+      asset_or_contract: NATIVE_XLM_SAC_TESTNET,
+      method: "transfer",
+      summary: "Send 5 XLM",
+      recipient: ALT_RECIPIENT_G,
+      amount_stroops: "50000000",
+      args_json: [],
+      unsigned_xdr: "not-valid-base64!",
+      ml_dsa_pk_hex: "bb".repeat(32),
+      network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+      risk_flags: [],
+      tx_hash: null,
+      error_message: null,
+      created_at: "2026-12-30T00:00:00.000Z",
+      updated_at: "2026-12-30T00:00:00.000Z",
+      expires_at: "2026-12-31T00:00:00.000Z",
+    };
+
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams({ id: "appr-bad-xdr" }),
+      api: {
+        getApprovalItem: vi.fn().mockResolvedValue(item),
+      },
+    });
+
+    await act(async () => {
+      root?.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet()}>
+            <ApproveDetailView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const html = dom.container.childNodes.map(serializeFakeNode).join("");
+    const techIdx = html.indexOf('data-testid="approval-detail-tech-details"');
+    expect(techIdx).toBeGreaterThan(-1);
+    const aboveFold = html.slice(0, techIdx);
+
+    // Wrong-wallet alert uses truncated InspectableAddress instead of raw 56-char strings
+    expect(aboveFold).toContain("Wrong unlocked wallet");
+    expect(aboveFold).toContain(truncateStrKey(NATIVE_XLM_SAC_TESTNET, 6, 5));
+    expect(aboveFold).toContain(truncateStrKey(TEST_WALLET_C, 6, 5));
+    expect(aboveFold).not.toContain(NATIVE_XLM_SAC_TESTNET);
+    expect(aboveFold).not.toContain(TEST_WALLET_C);
+
+    // Decode error box is plain language while raw parser error lives in TechDetails
+    const decodeAlert = findByTestId(dom.container, "approval-auth-decode-error");
+    expect(decodeAlert?.textContent).toContain("Could not read transaction details");
+    expect(decodeAlert?.textContent).not.toContain("Malformed base64");
+    expect(decodeAlert?.textContent).not.toContain("preimageXdr");
+
+    const techErrorDetail = findByTestId(dom.container, "approval-auth-decode-error-detail");
+    expect(techErrorDetail?.textContent).toContain("Malformed base64");
+
+    const signBtn = findByTestId(dom.container, "approve-detail-sign-btn");
+    expect(signBtn?.disabled).toBe(true);
   });
 
   it("ApproveDetailView displays AI Assistant origin, omits Requested amount hero on zero-value contract calls, and makes 0 listTokens calls", async () => {

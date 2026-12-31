@@ -25,7 +25,6 @@ import {
   UnlockScreen,
   WalletShell,
   WalletTour,
-  type PlatformAdapter,
   type WalletSurface,
 } from "../../index";
 import {
@@ -42,28 +41,13 @@ import {
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
 
-function makeAdapter(surface: WalletSurface, isCompact: boolean): PlatformAdapter {
-  return createMockPlatformAdapter({
-    navigation: {
-      push: vi.fn(),
-      replace: vi.fn(),
-    },
-    surface: { surface, isCompact },
-    services: {
-      runtime: {
-        getWebAppUrl: () => "http://127.0.0.1:3000",
-      },
-    },
-  });
-}
-
 function renderInSurface(
   node: ReactNode,
   surface: WalletSurface = "web",
   isCompact = false,
   walletOverrides: WalletTestSlices = {},
 ): string {
-  const adapter = makeAdapter(surface, isCompact);
+  const adapter = createMockPlatformAdapter({ surface: { surface, isCompact } });
   const wallet = createWalletTestSlices({
     surface,
     isCompact,

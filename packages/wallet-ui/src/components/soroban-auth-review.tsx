@@ -645,15 +645,7 @@ function NetworkStatusRow({
   );
 }
 
-function InspectableAddress({
-  value,
-  label,
-  head = 6,
-  tail = 5,
-  suffix,
-  className = "",
-  align = "end",
-}: {
+export interface InspectableAddressProps {
   value: string;
   label: string;
   head?: number;
@@ -661,7 +653,17 @@ function InspectableAddress({
   suffix?: string;
   className?: string;
   align?: "start" | "end";
-}) {
+}
+
+export function InspectableAddress({
+  value,
+  label,
+  head = 6,
+  tail = 5,
+  suffix,
+  className = "",
+  align = "end",
+}: InspectableAddressProps) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const truncated = truncateStrKey(value, head, tail);
