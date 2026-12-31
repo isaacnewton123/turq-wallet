@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as stroops from "@turq/wallet-core/stroops-format";
 import {
   AccountMenu,
@@ -19,7 +19,14 @@ import {
   type PlatformLinkProps,
   type WalletActivityItem,
   type WalletContextValue,
-} from "@turq/wallet-ui";
+} from "../../index";
+import {
+  FakeElement,
+  FakeText,
+  findElement,
+  setupFakeDom,
+  type FakeNode,
+} from "../../testing/dom-shim";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
@@ -33,16 +40,13 @@ const mockAdapter = {
     replace: vi.fn(),
     Link: ({ href, children, ...rest }: PlatformLinkProps) =>
       createElement("a", { href, ...rest }, children),
-    approvalHref: (id: string) => `/approve?id=${id}`,
-    pairingHref: (id: string) => `/pair?id=${id}`,
+    approvalHref: (id: string) => `/approve/${id}`,
+    pairingHref: (id: string) => `/pair/${id}`,
   },
-  surface: { surface: "popup", isCompact: true },
+  surface: { surface: "web", isCompact: false },
   assets: {
-    resolveAssetUrl: (path: string) => path,
+    resolveAssetUrl: (assetPath: string) => assetPath,
     Image: ({ alt, ...rest }: PlatformImageProps) => createElement("img", { alt, ...rest }),
-  },
-  extension: {
-    openFullTab: vi.fn(),
   },
   services: {
     stroops,
@@ -58,8 +62,8 @@ const mockAdapter = {
 } as unknown as PlatformAdapter;
 
 const mockWallet = {
-  surface: "popup",
-  isCompact: true,
+  surface: "web",
+  isCompact: false,
   identity: { c_address: TEST_C_ADDRESS },
   accountInfo: { is_frozen: false },
   openReceiveModal: vi.fn(),
@@ -92,6 +96,10 @@ function decodeHtmlEntities(value: string): string {
     .replace(/&#x27;/g, "'");
 }
 
+/**
+ * Extracts text from a rendered HTML fragment while respecting `aria-hidden="true"`
+ * and optionally excluding Tailwind `sr-only` nodes.
+ */
 function extractText(html: string, options: { includeSrOnly: boolean }): string {
   const tokenRegex = /(<\/?[a-zA-Z0-9-]+(?:\s+[^<>]*)?\/?>)|([^<]+)/g;
   const hiddenStack: boolean[] = [];
@@ -150,7 +158,29 @@ function inspectButton(markup: string): {
   return { ariaLabel, title, accessibleName, visibleLabel };
 }
 
-describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", () => {
+function extractNodeText(node: FakeNode, includeSrOnly: boolean): string {
+  if (node instanceof FakeText) return node.nodeValue;
+  if (node instanceof FakeElement) {
+    if (node.getAttribute("aria-hidden") === "true") return "";
+    const cls = node.getAttribute("class") ?? "";
+    if (!includeSrOnly && /\bsr-only\b/.test(cls)) return "";
+  }
+  return node.childNodes.map((child) => extractNodeText(child, includeSrOnly)).join("");
+}
+
+function inspectElement(el: FakeElement) {
+  const ariaLabel = el.getAttribute("aria-label");
+  const visibleLabel = normalizeWhitespace(extractNodeText(el, false));
+  const accessibleName = ariaLabel ?? normalizeWhitespace(extractNodeText(el, true));
+  return { ariaLabel, visibleLabel, accessibleName };
+}
+
+describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("computes AddressPill accessible name containing the visible truncated address and copy action", () => {
     const markup = renderWithWallet(
       createElement(AddressPill, {
@@ -196,6 +226,84 @@ describe("WCAG 2.5.3 Label in Name for extension AddressPill and AccountMenu", (
     expect(markup).toContain('aria-controls="');
     expect(markup).toContain('aria-expanded="false"');
   });
+
+  it("exposes Label in Name compliant accessible names for open AccountMenu Explorer link and Copy/Copied button", async () => {
+    vi.useFakeTimers();
+    const dom = setupFakeDom();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    let root: Root | null = null;
+    try {
+      await act(async () => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
+          createElement(
+            PlatformAdapterProvider,
+            { adapter: mockAdapter },
+            createElement(WalletContext, { value: mockWallet }, createElement(AccountMenu)),
+          ),
+        );
+      });
+
+      const trigger = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "account-menu-trigger",
+      );
+      expect(trigger).not.toBeNull();
+
+      await act(async () => {
+        trigger?.click();
+      });
+
+      const dropdown = findElement(
+        dom.container,
+        (el) => el.getAttribute("data-testid") === "account-menu-dropdown",
+      );
+      expect(dropdown).not.toBeNull();
+
+      const explorerLink = findElement(
+        dropdown!,
+        (el) => el.tagName === "A" && (el.getAttribute("href") ?? "").includes("stellar.expert"),
+      );
+      expect(explorerLink).not.toBeNull();
+      const explorerInfo = inspectElement(explorerLink!);
+      expect(explorerInfo.ariaLabel).toBeNull();
+      expect(explorerInfo.visibleLabel).toBe("Explorer");
+      expect(explorerInfo.accessibleName.startsWith("Explorer")).toBe(true);
+      expect(explorerInfo.accessibleName).toContain("StellarExpert");
+
+      const copyButton = findElement(
+        dropdown!,
+        (el) => el.getAttribute("data-testid") === "account-menu-copy",
+      );
+      expect(copyButton).not.toBeNull();
+      const copyBefore = inspectElement(copyButton!);
+      expect(copyBefore.ariaLabel).toBeNull();
+      expect(copyBefore.visibleLabel).toBe("Copy");
+      expect(copyBefore.accessibleName).toBe(`Copy wallet address ${TEST_C_ADDRESS}`);
+      expect(copyBefore.accessibleName.startsWith(copyBefore.visibleLabel)).toBe(true);
+
+      await act(async () => {
+        copyButton?.click();
+        await Promise.resolve();
+      });
+
+      expect(writeText).toHaveBeenCalledWith(TEST_C_ADDRESS);
+      const copyAfter = inspectElement(copyButton!);
+      expect(copyAfter.ariaLabel).toBeNull();
+      expect(copyAfter.visibleLabel).toBe("Copied");
+      expect(copyAfter.accessibleName).toBe(`Copied wallet address ${TEST_C_ADDRESS}`);
+      expect(copyAfter.accessibleName.startsWith(copyAfter.visibleLabel)).toBe(true);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root?.unmount();
+        });
+      }
+      dom.cleanup();
+      vi.clearAllTimers();
+    }
+  });
 });
 
 interface InspectedLink {
@@ -239,7 +347,7 @@ function renderWithCustomWallet(
   );
 }
 
-describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for extension views", () => {
+describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shared views", () => {
   it("renders TokenDetailSheet recent activity as a semantic list with unique receipt link labels", () => {
     const token: BalanceEntry = {
       asset: "XLM",
@@ -414,13 +522,7 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for exte
   });
 
   it("renders PortfolioView activity rows as a semantic list with sr-only Receipt context", () => {
-    const source = readFileSync(
-      path.resolve(
-        process.cwd(),
-        "../../packages/wallet-ui/src/components/views/portfolio-view.tsx",
-      ),
-      "utf8",
-    );
+    const source = readFileSync(new URL("../views/portfolio-view.tsx", import.meta.url), "utf8");
 
     const listBlockMatch = source.match(/<ul\s+className="([^"]*)"\s*>([\s\S]*?)<\/ul>/);
     expect(listBlockMatch).not.toBeNull();
@@ -446,10 +548,7 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for exte
   });
 
   it("appends StellarExpert sr-only context to the AuditView truncated account link", () => {
-    const source = readFileSync(
-      path.resolve(process.cwd(), "../../packages/wallet-ui/src/components/views/audit-view.tsx"),
-      "utf8",
-    );
+    const source = readFileSync(new URL("../views/audit-view.tsx", import.meta.url), "utf8");
 
     const anchorMatch = source.match(
       /<a\b[^>]*stellarExpertAccountUrl\(report\.g_address\)([\s\S]*?)<\/a>/,

@@ -4,21 +4,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix } from "@turq/wallet-core/qr";
 import * as stroops from "@turq/wallet-core/stroops-format";
+import { ReceiveModal } from "../../components/receive-modal";
+import { ThemeToggle } from "../../components/theme-toggle";
+import { AgentsView } from "../../components/views/agents-view";
+import { ExploreView } from "../../components/views/explore-view";
+import { SendSignView } from "../../components/views/send-sign-view";
+import { SettingsView } from "../../components/views/settings-view";
 import {
-  AgentsView,
-  ExploreView,
   PlatformAdapterProvider,
-  ReceiveModal,
-  SendSignView,
-  SettingsView,
-  ThemeToggle,
-  WalletContext,
   type PlatformAdapter,
   type PlatformImageProps,
   type PlatformLinkProps,
-  type WalletContextValue,
-} from "@turq/wallet-ui";
-import { setupFakeDom } from "@turq/wallet-ui/testing/dom-shim";
+} from "../../context/platform-adapter";
+import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
+import { setupFakeDom } from "../../testing/dom-shim";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -52,7 +51,7 @@ const mockAdapter = {
     approvalHref: (id: string) => `/approve?id=${id}`,
     pairingHref: (id: string) => `/agent/pair?id=${id}`,
   },
-  surface: { surface: "tab", isCompact: false },
+  surface: { surface: "web", isCompact: false },
   assets: {
     resolveAssetUrl: (p: string) => p,
     Image: ({ alt, ...rest }: PlatformImageProps) => React.createElement("img", { alt, ...rest }),
@@ -80,7 +79,7 @@ const mockAdapter = {
 } as unknown as PlatformAdapter;
 
 const mockWallet = {
-  surface: "tab",
+  surface: "web",
   isCompact: false,
   identity: {
     c_address: TEST_C_ADDRESS,
@@ -118,7 +117,7 @@ function renderWithWallet(element: React.ReactElement): string {
   );
 }
 
-describe("extension accessibility semantics", () => {
+describe("wallet-ui accessibility semantics", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -140,27 +139,23 @@ describe("extension accessibility semantics", () => {
       });
     };
 
-    // System mode with OS dark preference
     stubColorScheme("light dark", true);
     const systemDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(systemDarkHtml).toContain('aria-label="Dark mode"');
     expect(systemDarkHtml).toContain('aria-pressed="true"');
     expect(systemDarkHtml).toContain('title="Switch to light mode"');
 
-    // System mode with OS light preference
     stubColorScheme("light dark", false);
     const systemLightHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(systemLightHtml).toContain('aria-label="Dark mode"');
     expect(systemLightHtml).toContain('aria-pressed="false"');
     expect(systemLightHtml).toContain('title="Switch to dark mode"');
 
-    // Explicit dark override even when OS is light
     stubColorScheme("dark", false);
     const pinnedDarkHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(pinnedDarkHtml).toContain('aria-pressed="true"');
     expect(pinnedDarkHtml).toContain('title="Switch to light mode"');
 
-    // Explicit light override even when OS is dark
     stubColorScheme("light", true);
     const pinnedLightHtml = renderWithWallet(React.createElement(ThemeToggle));
     expect(pinnedLightHtml).toContain('aria-pressed="false"');
@@ -208,6 +203,7 @@ describe("extension accessibility semantics", () => {
   it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
     const dom = setupFakeDom();
     const { container } = dom;
+    const root = createRoot(container as unknown as Element);
 
     const agentsAdapter = {
       ...mockAdapter,
@@ -237,7 +233,6 @@ describe("extension accessibility semantics", () => {
       },
     } as unknown as PlatformAdapter;
 
-    const root = createRoot(container as unknown as Element);
     try {
       await act(async () => {
         root.render(

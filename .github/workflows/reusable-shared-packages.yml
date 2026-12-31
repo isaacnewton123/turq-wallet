@@ -34,6 +34,7 @@ jobs:
         run: |
           pnpm --filter @turq/wallet-core lint
           pnpm --filter @turq/wallet-core typecheck
+          pnpm --filter @turq/wallet-core test
           pnpm --filter @turq/wallet-ui lint
           pnpm --filter @turq/wallet-ui typecheck
           pnpm --filter @turq/wallet-ui test

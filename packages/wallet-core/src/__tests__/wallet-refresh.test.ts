@@ -1,19 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { turqApi } from "@/lib/api-client";
+import { createTurqApiClient, type AdminProofSigner } from "../api-client";
 import type {
   AccountInfoResponse,
-  AdminProofSigner,
   ApprovalRecord,
   ApprovalSseEvent,
+  ApprovalSummary,
   WalletActivityItem,
-} from "@turq/wallet-core";
+} from "../types";
 import {
   SSE_REFRESH_DEBOUNCE_MS,
   createSseRefreshScheduler,
   createWalletDataRefresher,
   type VisibilityDocument,
-} from "@turq/wallet-core/wallet-refresh";
+} from "../wallet-refresh";
 
+const turqApi = createTurqApiClient(() => "http://127.0.0.1:4000");
 const TEST_C_ADDRESS = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 
 function makeAccount(balance: string): AccountInfoResponse {
@@ -179,7 +180,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("extension turqApi AbortSignal forwarding", () => {
+describe("turqApi AbortSignal forwarding", () => {
   it("forwards optional AbortSignal in getAccount, listApprovals, and listAccountActivity", async () => {
     const seenSignals: Array<AbortSignal | undefined> = [];
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -217,6 +218,7 @@ describe("extension turqApi AbortSignal forwarding", () => {
       expect(signal?.aborted).toBe(false);
     }
 
+    // Omitting signal attaches a bounded default timeout AbortSignal
     await turqApi.getAccount(TEST_C_ADDRESS);
     await turqApi.listApprovals(TEST_C_ADDRESS, signProof);
     await turqApi.listAccountActivity(TEST_C_ADDRESS);
@@ -227,6 +229,7 @@ describe("extension turqApi AbortSignal forwarding", () => {
       expect(signal?.aborted).toBe(false);
     }
 
+    // Aborting the caller controller aborts the composed signals but not the default-timeout ones
     controller.abort();
     for (const signal of composedSignals) {
       expect(signal?.aborted).toBe(true);
@@ -237,18 +240,13 @@ describe("extension turqApi AbortSignal forwarding", () => {
   });
 });
 
-describe("extension SSE refresh debouncing, visibility gating, badge sync, and race guards", () => {
-  it("coalesces 10 rapid approval SSE events into 1 refresh batch and syncs background badge count", async () => {
+describe("SSE refresh debouncing, visibility gating, and race guards", () => {
+  it("coalesces 10 rapid approval SSE events into 1 refresh batch (3 HTTP calls vs 30 before)", async () => {
     vi.useFakeTimers();
 
     const signProof = makeTestAdminProofSigner();
     const sseStreams: FakeSseStream[] = [];
     let httpRequests = 0;
-    const pendingApprovals = [
-      makeApproval("apr_1", "PENDING_APPROVAL"),
-      makeApproval("apr_2", "PENDING_APPROVAL"),
-      makeApproval("apr_3", "APPROVED_SETTLED"),
-    ];
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/stream")) {
@@ -266,7 +264,15 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
         });
       }
       if (url.includes("/approvals/")) {
-        return new Response(JSON.stringify({ approvals: pendingApprovals }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            approvals: [
+              makeApproval("apr_a", "PENDING_APPROVAL"),
+              makeApproval("apr_b", "PENDING_APPROVAL"),
+            ],
+          }),
+          { status: 200 },
+        );
       }
       return new Response(JSON.stringify(makeAccount("100000000")), { status: 200 });
     });
@@ -280,8 +286,7 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
       listAccountActivity: (c, l, s) => turqApi.listAccountActivity(c, l, s),
       onAccount: vi.fn(),
       onApprovals: (next) => {
-        const count = next.filter((a) => a.status === "PENDING_APPROVAL").length;
-        syncBackgroundBadgeCount(count);
+        syncBackgroundBadgeCount(next.filter((a) => a.status === "PENDING_APPROVAL").length);
       },
       onActivity: vi.fn(),
     });
@@ -306,8 +311,11 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
 
     await vi.advanceTimersByTimeAsync(0);
     const sse = sseStreams[0]!;
-    for (let i = 0; i < 10; i++) {
-      sse.emitApproval({
+    const burstCount = 10;
+    const baselineUnthrottledRequests = burstCount * 3;
+
+    for (let i = 0; i < burstCount; i++) {
+      const ev: ApprovalSseEvent = {
         approval_id: `apr_${i}`,
         c_address: TEST_C_ADDRESS,
         status: "PENDING_APPROVAL",
@@ -315,15 +323,18 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
         tx_hash: null,
         risk_flags: [],
         timestamp: "2026-01-01T00:00:00Z",
-      } satisfies ApprovalSseEvent);
+      };
+      sse.emitApproval(ev);
       await vi.advanceTimersByTimeAsync(20);
     }
 
-    expect(announceNotice).toHaveBeenCalledTimes(10);
+    // Immediate toast notifications fire for every PENDING_APPROVAL event before debounce settles
+    expect(announceNotice).toHaveBeenCalledTimes(burstCount);
     expect(httpRequests).toBe(0);
 
     await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS);
 
+    expect(baselineUnthrottledRequests).toBe(30);
     expect(httpRequests).toBe(3);
     expect(syncBackgroundBadgeCount).toHaveBeenCalledTimes(1);
     expect(syncBackgroundBadgeCount).toHaveBeenCalledWith(2);
@@ -333,7 +344,7 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
     refresher.cancel();
   });
 
-  it("emits 0 fetches while hidden and runs 1 catch-up refresh when tab becomes visible", async () => {
+  it("emits 0 fetches for a 5-event burst while hidden and runs 1 catch-up refresh on visible", async () => {
     vi.useFakeTimers();
 
     const signProof = makeTestAdminProofSigner();
@@ -358,7 +369,7 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
       if (url.includes("/approvals/")) {
         return new Response(JSON.stringify({ approvals: [] }), { status: 200 });
       }
-      return new Response(JSON.stringify(makeAccount("90000000")), { status: 200 });
+      return new Response(JSON.stringify(makeAccount("75000000")), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -382,21 +393,31 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
     await vi.advanceTimersByTimeAsync(0);
     const sse = sseStreams[0]!;
 
-    for (let i = 0; i < 5; i++) {
+    const hiddenBurst = 5;
+    const baselineHiddenRequests = hiddenBurst * 3;
+    for (let i = 0; i < hiddenBurst; i++) {
       sse.emitApproval({
         approval_id: `apr_hidden_${i}`,
         c_address: TEST_C_ADDRESS,
-        status: "PENDING_APPROVAL",
-        summary: `Hidden ${i}`,
-        tx_hash: null,
+        status: "APPROVED_SETTLED",
+        summary: `Settled ${i}`,
+        tx_hash: `tx_${i}`,
         risk_flags: [],
         timestamp: "2026-01-01T00:00:00Z",
       } satisfies ApprovalSseEvent);
     }
 
     await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS * 5);
+    expect(baselineHiddenRequests).toBe(15);
     expect(httpRequests).toBe(0);
 
+    // Becoming visible runs exactly 1 catch-up refresh batch (3 HTTP calls)
+    fakeDoc.setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(httpRequests).toBe(3);
+
+    // Toggling hidden -> visible with no new events triggers 0 additional requests
+    fakeDoc.setVisibility("hidden");
     fakeDoc.setVisibility("visible");
     await vi.advanceTimersByTimeAsync(0);
     expect(httpRequests).toBe(3);
@@ -404,9 +425,10 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
     scheduler.dispose();
     unsubscribe();
     refresher.cancel();
+    expect(fakeDoc.listenerCount()).toBe(0);
   });
 
-  it("discards stale out-of-order responses and aborts superseded requests", async () => {
+  it("prevents stale out-of-order responses from overwriting newer state and aborts prior fetches", async () => {
     const firstAccount = createDeferred<AccountInfoResponse>();
     const firstApprovals = createDeferred<ApprovalRecord[]>();
     const firstActivity = createDeferred<WalletActivityItem[]>();
@@ -419,6 +441,8 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
     let callIndex = 0;
 
     let latestAccount: AccountInfoResponse | null = null;
+    let latestApprovals: ApprovalSummary[] = [];
+    let latestActivity: WalletActivityItem[] = [];
     const syncBackgroundBadgeCount = vi.fn();
 
     const refresher = createWalletDataRefresher({
@@ -431,34 +455,63 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
       onAccount: (a) => {
         latestAccount = a;
       },
-      onApprovals: (next) => {
-        syncBackgroundBadgeCount(next.filter((a) => a.status === "PENDING_APPROVAL").length);
+      onApprovals: (a) => {
+        latestApprovals = a;
+        syncBackgroundBadgeCount(a.filter((item) => item.status === "PENDING_APPROVAL").length);
       },
-      onActivity: vi.fn(),
+      onActivity: (a) => {
+        latestActivity = a;
+      },
     });
 
     const firstPromise = refresher.refresh(TEST_C_ADDRESS);
     const secondPromise = refresher.refresh(TEST_C_ADDRESS);
 
+    // First request's AbortSignal must be aborted when the second starts
     expect(signals[0]?.aborted).toBe(true);
     expect(signals[1]?.aborted).toBe(false);
 
-    const newerAccount = makeAccount("300000000");
+    // Newer refresh settles first
+    const newerAccount = makeAccount("250000000");
+    const newerApprovals = [makeApproval("apr_new", "APPROVED_SETTLED")];
+    const newerActivity = [makeActivity("act_new")];
     secondAccount.resolve(newerAccount);
-    secondApprovals.resolve([makeApproval("apr_new", "APPROVED_SETTLED")]);
-    secondActivity.resolve([makeActivity("act_new")]);
+    secondApprovals.resolve(newerApprovals);
+    secondActivity.resolve(newerActivity);
     await secondPromise;
 
     expect(latestAccount).toEqual(newerAccount);
+    expect(latestApprovals).toEqual(newerApprovals);
+    expect(latestActivity).toEqual(newerActivity);
     expect(syncBackgroundBadgeCount).toHaveBeenLastCalledWith(0);
 
+    // Older refresh settles late (even if it resolved instead of rejecting with AbortError)
     firstAccount.resolve(makeAccount("10000000"));
-    firstApprovals.resolve([makeApproval("apr_old", "PENDING_APPROVAL")]);
-    firstActivity.resolve([makeActivity("act_old")]);
+    firstApprovals.resolve([makeApproval("apr_stale", "PENDING_APPROVAL")]);
+    firstActivity.resolve([makeActivity("act_stale")]);
     await firstPromise;
 
+    // Newer state remains intact
     expect(latestAccount).toEqual(newerAccount);
+    expect(latestApprovals).toEqual(newerApprovals);
+    expect(latestActivity).toEqual(newerActivity);
     expect(syncBackgroundBadgeCount).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores AbortError rejections cleanly without throwing", async () => {
+    const abortError = new DOMException("Aborted", "AbortError");
+    const onAccount = vi.fn();
+    const refresher = createWalletDataRefresher({
+      getAccount: () => Promise.reject(abortError),
+      listApprovals: () => Promise.reject(abortError),
+      listAccountActivity: () => Promise.reject(abortError),
+      onAccount,
+      onApprovals: vi.fn(),
+      onActivity: vi.fn(),
+    });
+
+    await expect(refresher.refresh(TEST_C_ADDRESS)).resolves.toBeUndefined();
+    expect(onAccount).not.toHaveBeenCalled();
   });
 
   it("triggers one coalesced catch-up refresh on SSE reconnect and cleans up listeners/timers", async () => {
@@ -480,6 +533,7 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
 
     const fakeDoc = createFakeDocument("visible");
     const onRefresh = vi.fn();
+    const onError = vi.fn();
     const scheduler = createSseRefreshScheduler({
       doc: fakeDoc.doc,
       onRefresh,
@@ -489,19 +543,25 @@ describe("extension SSE refresh debouncing, visibility gating, badge sync, and r
       TEST_C_ADDRESS,
       signProof,
       () => scheduler.schedule(),
-      undefined,
+      onError,
       () => scheduler.schedule(),
     );
 
+    // Initial open does not trigger reconnect refresh
     await vi.advanceTimersByTimeAsync(SSE_REFRESH_DEBOUNCE_MS);
     expect(sseStreams).toHaveLength(1);
     expect(onRefresh).toHaveBeenCalledTimes(0);
 
+    // Error followed by reconnect triggers 1 coalesced catch-up refresh
     sseStreams[0]!.error();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onError).toHaveBeenCalledTimes(1);
+
     await vi.advanceTimersByTimeAsync(1000 + SSE_REFRESH_DEBOUNCE_MS);
     expect(sseStreams).toHaveLength(2);
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
+    // A pending debounce timer is canceled on dispose/unsubscribe and active stream is aborted
     sseStreams[1]!.error();
     await vi.advanceTimersByTimeAsync(1000);
     expect(sseStreams).toHaveLength(3);

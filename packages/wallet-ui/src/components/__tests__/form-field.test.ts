@@ -7,7 +7,7 @@ import {
   focusFirstInvalidField,
   type FieldsetGroupProps,
   type FormFieldProps,
-} from "@turq/wallet-ui";
+} from "../form-field";
 
 function renderFormField(props: FormFieldProps): string {
   return renderToStaticMarkup(React.createElement(FormField, props));
@@ -99,7 +99,7 @@ describe("FormField", () => {
 });
 
 describe("FieldsetGroup", () => {
-  it("renders semantic fieldset/legend with CSS reset and inner flex wrapper", () => {
+  it("renders semantic fieldset/legend with CSS reset, hint/error binding, and inner flex wrapper", () => {
     const html = renderFieldsetGroup({
       id: "agent-scopes",
       legend: "Allowed permissions",
@@ -123,6 +123,14 @@ describe("FieldsetGroup", () => {
     expect(html).toContain('id="agent-scopes-error"');
     expect(html).toContain("Select at least one permission before creating an agent key.");
     expect(html).not.toContain('role="alert"');
+
+    const errorOnlyHtml = renderFieldsetGroup({
+      id: "ext-agent-scopes",
+      legend: "Allowed permissions",
+      error: "Select at least one permission.",
+      children: React.createElement("input", { type: "checkbox" }),
+    });
+    expect(errorOnlyHtml).toContain('aria-describedby="ext-agent-scopes-error"');
   });
 });
 
