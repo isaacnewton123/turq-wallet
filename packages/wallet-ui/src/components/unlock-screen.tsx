@@ -20,6 +20,7 @@ export function UnlockScreen() {
   const { unlock, wipeVault } = useWalletActions();
   const { announceLive } = useLiveAnnouncer();
   const [passphrase, setPassphrase] = useState("");
+  const [passphraseDirty, setPassphraseDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -149,7 +150,13 @@ export function UnlockScreen() {
                 value={passphrase}
                 onChange={(e) => {
                   setPassphrase(e.target.value);
+                  setPassphraseDirty(true);
                   if (errorMsg) setErrorMsg(null);
+                }}
+                onBlur={() => {
+                  if (passphraseDirty && !passphrase) {
+                    setErrorMsg("Enter your password to unlock your wallet.");
+                  }
                 }}
                 placeholder="Enter password"
                 autoComplete="current-password"

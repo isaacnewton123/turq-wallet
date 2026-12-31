@@ -515,6 +515,12 @@ export interface DecodedSorobanInvocation {
   subInvocationsTruncated: boolean;
 }
 
+export interface SorobanRiskWarningTechnicalDetails {
+  contractMethod?: string;
+  contractId?: string;
+  isNested?: boolean;
+}
+
 export interface SorobanAuthRiskWarning {
   code:
     | "SELF_CALL_ROTATE_SIGNER"
@@ -533,7 +539,10 @@ export interface SorobanAuthRiskWarning {
   severity: "danger" | "warning";
   title: string;
   description: string;
+  technicalDetails?: SorobanRiskWarningTechnicalDetails;
 }
+
+export type SorobanRiskWarning = SorobanAuthRiskWarning;
 
 export interface SorobanAuthRiskAssessment {
   isHighRisk: boolean;
@@ -970,15 +979,21 @@ export function evaluateSorobanAuthRisks(params: {
   if (normalizedWallet) {
     for (const call of params.calls) {
       if (call.contractId !== normalizedWallet) continue;
-      const scopeNote = call.isNested ? " (in a nested sub-invocation)" : "";
+      const scopeNote = call.isNested ? " through a nested action" : "";
+      const technicalDetails: SorobanRiskWarningTechnicalDetails = {
+        contractMethod: call.functionName,
+        contractId: call.contractId,
+        isNested: call.isNested,
+      };
       switch (call.functionName) {
         case "rotate_signer":
           hasSelfCallDanger = true;
           pushWarning({
             code: "SELF_CALL_ROTATE_SIGNER",
             severity: "danger",
-            title: "Critical risk: Account signer rotation (rotate_signer)",
-            description: `This request invokes rotate_signer on your own Smart Account${scopeNote}. Approving it replaces your ML-DSA-65 owner key and can permanently hand over control of your wallet.`,
+            title: "Critical risk: Replace wallet signing key",
+            description: `This request changes the owner key on your wallet${scopeNote}. Approving it can permanently hand over control of your wallet.`,
+            technicalDetails,
           });
           break;
         case "upgrade":
@@ -986,8 +1001,9 @@ export function evaluateSorobanAuthRisks(params: {
           pushWarning({
             code: "SELF_CALL_UPGRADE",
             severity: "danger",
-            title: "Critical risk: Smart Account contract upgrade (upgrade)",
-            description: `This request invokes upgrade on your own Smart Account${scopeNote}. Approving it replaces your wallet contract code and can result in full account takeover.`,
+            title: "Critical risk: Replace wallet code",
+            description: `This request replaces your wallet's on-chain code${scopeNote}. Approving it can result in full account takeover.`,
+            technicalDetails,
           });
           break;
         case "set_frozen":
@@ -995,8 +1011,9 @@ export function evaluateSorobanAuthRisks(params: {
           pushWarning({
             code: "SELF_CALL_SET_FROZEN",
             severity: "danger",
-            title: "High risk: Smart Account freeze change (set_frozen)",
-            description: `This request invokes set_frozen on your own Smart Account${scopeNote}, which changes your wallet's emergency pause state.`,
+            title: "High risk: Change wallet pause status",
+            description: `This request changes your wallet's emergency pause state${scopeNote}.`,
+            technicalDetails,
           });
           break;
         case "set_max_per_tx":
@@ -1004,8 +1021,9 @@ export function evaluateSorobanAuthRisks(params: {
           pushWarning({
             code: "SELF_CALL_SET_MAX_PER_TX",
             severity: "danger",
-            title: "High risk: Spending limit change (set_max_per_tx)",
-            description: `This request invokes set_max_per_tx on your own Smart Account${scopeNote}, which alters or removes your on-chain per-transaction spending cap.`,
+            title: "High risk: Change wallet spending limit",
+            description: `This request changes or removes your per-transaction spending limit${scopeNote}.`,
+            technicalDetails,
           });
           break;
         default:
@@ -1013,8 +1031,9 @@ export function evaluateSorobanAuthRisks(params: {
           pushWarning({
             code: "SELF_CALL_OTHER",
             severity: "danger",
-            title: `High risk: Direct call to your Smart Account (${call.functionName})`,
-            description: `This request invokes ${call.functionName} directly on your own Smart Account${scopeNote}. Verify this action carefully before signing.`,
+            title: "High risk: Direct wallet settings change",
+            description: `This request runs a direct action on your wallet${scopeNote}. Verify this action carefully before signing.`,
+            technicalDetails,
           });
           break;
       }

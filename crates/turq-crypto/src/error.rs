@@ -45,3 +45,47 @@ pub enum CryptoError {
     #[error("passphrase must not be empty")]
     EmptyPassphrase,
 }
+
+impl CryptoError {
+    /// Returns a stable machine-readable error code suitable for cross-boundary serialization.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::EntropyFailure => "ENTROPY_FAILURE",
+            Self::InvalidMnemonic => "INVALID_MNEMONIC",
+            Self::KeyDerivationFailed => "KEY_DERIVATION_FAILED",
+            Self::SigningFailed => "SIGNING_FAILED",
+            Self::InvalidSignature => "INVALID_SIGNATURE",
+            Self::InvalidAddress => "INVALID_ADDRESS",
+            Self::InvalidProof(_) => "INVALID_PROOF",
+            Self::VaultCryptoFailed => "VAULT_CRYPTO_FAILED",
+            Self::VaultIntegrityMismatch => "VAULT_INTEGRITY_MISMATCH",
+            Self::EmptyPassphrase => "EMPTY_PASSPHRASE",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CryptoError;
+
+    #[test]
+    fn crypto_error_codes_are_stable() {
+        assert_eq!(CryptoError::EntropyFailure.code(), "ENTROPY_FAILURE");
+        assert_eq!(CryptoError::InvalidMnemonic.code(), "INVALID_MNEMONIC");
+        assert_eq!(
+            CryptoError::KeyDerivationFailed.code(),
+            "KEY_DERIVATION_FAILED"
+        );
+        assert_eq!(CryptoError::SigningFailed.code(), "SIGNING_FAILED");
+        assert_eq!(CryptoError::InvalidSignature.code(), "INVALID_SIGNATURE");
+        assert_eq!(CryptoError::InvalidAddress.code(), "INVALID_ADDRESS");
+        assert_eq!(CryptoError::InvalidProof("test").code(), "INVALID_PROOF");
+        assert_eq!(CryptoError::VaultCryptoFailed.code(), "VAULT_CRYPTO_FAILED");
+        assert_eq!(
+            CryptoError::VaultIntegrityMismatch.code(),
+            "VAULT_INTEGRITY_MISMATCH"
+        );
+        assert_eq!(CryptoError::EmptyPassphrase.code(), "EMPTY_PASSPHRASE");
+    }
+}

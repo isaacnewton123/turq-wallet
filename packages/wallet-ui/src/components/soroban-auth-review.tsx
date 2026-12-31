@@ -882,7 +882,7 @@ function InvocationArgumentsRow({
 function TruncatedValuesNotice({
   visible,
   testId,
-  message = "Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.",
+  message = "Some large values were shortened for display. Review the raw XDR below if needed.",
 }: {
   visible: boolean;
   testId?: string;
@@ -1058,7 +1058,8 @@ export function SorobanAuthReviewRows({
             />
             {rootInvocation.subInvocationsTruncated && (
               <p className="mt-1.5 text-2xs text-caution">
-                Additional sub-invocations were truncated. Inspect the raw XDR in View Details.
+                Additional nested actions were shortened for display. Review the raw XDR below if
+                needed.
               </p>
             )}
           </dd>
@@ -1172,8 +1173,8 @@ export function SorobanTransactionReviewRows({
             </div>
             {inspected.authEntriesTruncated && (
               <p className="mt-1.5 text-2xs text-caution">
-                Additional authorization entries were truncated. Inspect the raw XDR in View
-                Details.
+                Additional authorization entries were shortened for display. Review the raw XDR
+                below if needed.
               </p>
             )}
           </dd>

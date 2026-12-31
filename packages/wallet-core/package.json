@@ -10,6 +10,7 @@
     "./stroops-format": "./src/stroops-format.ts",
     "./stellar-xdr": "./src/stellar-xdr.ts",
     "./fetch-with-timeout": "./src/fetch-with-timeout.ts",
+    "./error-catalog": "./src/error-catalog.ts",
     "./api-client": "./src/api-client.ts",
     "./qr": "./src/qr.ts",
     "./security-headers": "./src/security-headers.ts",

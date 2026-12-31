@@ -139,7 +139,7 @@ export function AuditView() {
     (stroops: string): string => {
       try {
         if (BigInt(stroops || "0") <= 0n) return "0";
-        return services.stroops.formatStroopsToUnits7(stroops).replace(/\.?0+$/, "");
+        return services.stroops.formatStroopsExact(stroops);
       } catch {
         return "0";
       }
@@ -156,6 +156,7 @@ export function AuditView() {
     services.stroops.NATIVE_XLM_SAC_TESTNET,
   );
   const [migrationUnitsInput, setMigrationUnitsInput] = useState<string>("");
+  const [migrationAmountBlurred, setMigrationAmountBlurred] = useState(false);
   const tokenGroupName = useId();
   const exportCopy = useCopyToClipboard<"cli" | "xdr">({
     onSuccess: (which) => {
@@ -193,6 +194,7 @@ export function AuditView() {
     (res: ClassicAuditReport) => {
       setReport(res);
       resetMigrationCopy();
+      setMigrationAmountBlurred(false);
       const xlmMigratable = parseStroopsSafe(res.xlm_migratable_stroops);
       if (xlmMigratable > 0n) {
         setSelectedAssetSac(services.stroops.NATIVE_XLM_SAC_TESTNET);
@@ -298,7 +300,7 @@ export function AuditView() {
     }
     let amt: bigint;
     try {
-      amt = services.stroops.parseUnits7ToStroops(trimmed);
+      amt = services.stroops.parseUserAmountToStroops(trimmed);
     } catch (err) {
       return {
         migrationAmountStroops: null,
@@ -736,6 +738,7 @@ export function AuditView() {
                             setMigrationUnitsInput(
                               stroopsToEditableUnits(report.xlm_migratable_stroops),
                             );
+                            setMigrationAmountBlurred(false);
                           }}
                           className="sr-only"
                         />
@@ -765,6 +768,7 @@ export function AuditView() {
                                 setMigrationUnitsInput(
                                   stroopsToEditableUnits(a.migratable_stroops),
                                 );
+                                setMigrationAmountBlurred(false);
                               }}
                               className="sr-only"
                             />
@@ -784,15 +788,20 @@ export function AuditView() {
                     labelClassName="text-xs font-medium text-ink"
                     labelTrailing={
                       <CompactTextButton
-                        onClick={() =>
-                          setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops))
-                        }
+                        onClick={() => {
+                          setMigrationUnitsInput(stroopsToEditableUnits(selectedMaxStroops));
+                          setMigrationAmountBlurred(false);
+                        }}
                         className="rounded-full bg-well px-2.5 py-0.5 text-caption font-semibold text-primary hover:bg-container-high"
                       >
                         Max
                       </CompactTextButton>
                     }
-                    error={selectedMaxStroopsBigInt > 0n ? migrationAmountError : null}
+                    error={
+                      selectedMaxStroopsBigInt > 0n && migrationAmountBlurred
+                        ? migrationAmountError
+                        : null
+                    }
                   >
                     {(fieldProps) => (
                       <input
@@ -803,9 +812,15 @@ export function AuditView() {
                         inputMode="decimal"
                         enterKeyHint="done"
                         value={migrationUnitsInput}
-                        onChange={(e) => setMigrationUnitsInput(e.target.value)}
+                        onChange={(e) => {
+                          setMigrationUnitsInput(e.target.value);
+                          setMigrationAmountBlurred(false);
+                        }}
+                        onBlur={() => setMigrationAmountBlurred(true)}
                         className={`mt-1.5 w-full rounded-2xl border bg-well px-3.5 py-2.5 font-mono text-sm tabular-nums text-ink @sm/wallet:px-4 ${
-                          selectedMaxStroopsBigInt > 0n && migrationAmountError
+                          selectedMaxStroopsBigInt > 0n &&
+                          migrationAmountBlurred &&
+                          migrationAmountError
                             ? "border-danger"
                             : "border-input-border"
                         }`}

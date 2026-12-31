@@ -3,6 +3,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatActionableError } from "@turq/wallet-core/api-client";
+import { WalletCryptoError } from "@turq/wallet-core/crypto/worker-protocol";
 import {
   ALL_SCOPES,
   AgentPairView,
@@ -670,6 +672,14 @@ describe("Wallet form hardening", () => {
     expect(rotatePkHex?.getAttribute("autocorrect")).toBe("off");
   });
 
+  const blurInput = (input: FakeElement) => {
+    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onBlur = (
+      input as unknown as Record<string, { onBlur?: (e: { target: { value: string } }) => void }>
+    )[reactPropsKey!]?.onBlur;
+    onBlur?.({ target: { value: input.value } });
+  };
   const findParentForm = (el: FakeNode | null): FakeElement | null => {
     let cur = el;
     while (cur && !(cur instanceof FakeElement && cur.tagName === "FORM")) {
@@ -1496,40 +1506,54 @@ describe("Wallet form hardening", () => {
       findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
     ).not.toBeNull();
 
-    // Empty amount shows inline error and hides migration plan
+    // Empty amount hides migration plan and shows inline error after blur (not prematurely while typing)
     act(() => {
       setInputValue(migrateInput!, "");
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(
+      findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
+    ).toBeNull();
+    act(() => {
+      blurInput(migrateInput!);
     });
     expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
     expect(migrateInput?.getAttribute("aria-describedby")).toBe("migrate-amount-units-error");
     expect(
       findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
     ).toContain("Enter an amount to move.");
-    expect(
-      findElement(container, (el) => el.getAttribute("data-testid") === "migration-cli-command"),
-    ).toBeNull();
 
-    // Unparseable amount shows inline error
+    // Unparseable amount clears error while typing and shows inline error on blur
     act(() => {
       setInputValue(migrateInput!, "abc");
     });
-    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
-    ).toContain("decimal number");
-
-    // Zero amount shows inline error
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("false");
     act(() => {
-      setInputValue(migrateInput!, "0");
+      blurInput(migrateInput!);
     });
     expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
     expect(
       findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
-    ).toContain("greater than zero");
+    ).toContain("Enter a valid number");
 
-    // Over-balance amount shows inline error
+    // Zero amount shows inline error on blur
+    act(() => {
+      setInputValue(migrateInput!, "0");
+    });
+    act(() => {
+      blurInput(migrateInput!);
+    });
+    expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      findElement(container, (el) => el.id === "migrate-amount-units-error")?.textContent,
+    ).toContain("Enter an amount greater than 0.");
+
+    // Over-balance amount shows inline error on blur
     act(() => {
       setInputValue(migrateInput!, "51");
+    });
+    act(() => {
+      blurInput(migrateInput!);
     });
     expect(migrateInput?.getAttribute("aria-invalid")).toBe("true");
     expect(
@@ -2298,5 +2322,164 @@ describe("Wallet form hardening", () => {
     );
     expect(findElement(container, (el) => el.id === "custom-sac-input")).not.toBeNull();
     expect(dom.doc.activeElement).toBeNull();
+  });
+
+  it("AgentPairView prefills >= 1,000 XLM limits without commas and accepts .5 and 1,000.00 inputs", async () => {
+    const pairingSession: PairingSessionPublic = {
+      pairing_id: "pair_1000",
+      user_code: "PAIR-1000",
+      client_name: "High-Limit Bot",
+      client_type: "mcp",
+      c_address: WALLET_C,
+      token_id: null,
+      rejection_reason: null,
+      status: "PENDING",
+      requested_scopes: ["read:balances", "propose:transfer"],
+      requested_per_tx_limit_stroops: "10000000000", // 1,000 XLM
+      requested_daily_limit_stroops: "25005000000", // 2,500.5 XLM
+      requested_ttl_seconds: 86_400,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+    const getPairingSession = vi.fn(async (): Promise<PairingSessionPublic> => pairingSession);
+    const approvePairing = vi.fn(async () => ({
+      pairing: { ...pairingSession, status: "APPROVED" as const },
+      token: {
+        token_id: "tok_1",
+        label: "High-Limit Bot",
+        c_address: WALLET_C,
+        scopes: pairingSession.requested_scopes,
+        per_tx_limit_stroops: "5000000",
+        daily_limit_stroops: "10000000000",
+        daily_spent_or_pending_stroops: "0",
+        allowed_recipients: [],
+        allowed_contracts: [],
+        expires_at: "2027-01-01T00:00:00Z",
+        created_at: "2026-12-30T00:00:00Z",
+        revoked_at: null,
+      },
+    }));
+    const adapter = makeAdapter({
+      params: { pairingId: "pair_1000" },
+      api: { getPairingSession, approvePairing },
+      cryptoWorker: {
+        signAdminProof: vi.fn(async () => ({
+          address: WALLET_C,
+          timestamp: 1_760_000_000,
+          nonce: "n1",
+          signatureHex: "ab".repeat(32),
+        })),
+      },
+    });
+    const wallet = createWalletTestSlices();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(AgentPairView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const perTxInput = findElement(container, (el) => el.id === "pair-pertx-input");
+    const dailyInput = findElement(container, (el) => el.id === "pair-daily-input");
+    expect(perTxInput?.value).toBe("1000");
+    expect(dailyInput?.value).toBe("2500.5");
+
+    // Leading decimal and grouped thousands comma are accepted
+    act(() => {
+      setInputValue(perTxInput!, ".5");
+      setInputValue(dailyInput!, "1,000.00");
+    });
+
+    const form = findParentForm(perTxInput);
+    expect(form).not.toBeNull();
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit", { cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(approvePairing).toHaveBeenCalledTimes(1);
+    const approveCall = approvePairing.mock.calls[0] as unknown as [
+      string,
+      { per_tx_limit_stroops: string; daily_limit_stroops: string },
+    ];
+    expect(approveCall[1].per_tx_limit_stroops).toBe("5000000");
+    expect(approveCall[1].daily_limit_stroops).toBe("10000000000");
+  });
+
+  it("UnlockScreen shows plain-language copy for WalletCryptoError and validates on blur", async () => {
+    const unlock = vi.fn(async () => {
+      throw new WalletCryptoError("VAULT_CRYPTO_FAILED", "vault encryption/decryption failed");
+    });
+    const adapter = createMockPlatformAdapter({
+      services: { formatActionableError },
+    });
+    const wallet = createWalletTestSlices({ status: "locked", unlock });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(UnlockScreen),
+        ),
+      ),
+    );
+
+    const passwordInput = findElement(container, (el) => el.id === "unlock-passphrase");
+    expect(passwordInput).not.toBeNull();
+    expect(passwordInput?.getAttribute("aria-invalid")).toBe("false");
+
+    // Blurring an untouched input does not prematurely show an error
+    act(() => {
+      blurInput(passwordInput!);
+    });
+    expect(passwordInput?.getAttribute("aria-invalid")).toBe("false");
+
+    // Typing then clearing and blurring shows inline validation error; typing clears it
+    act(() => {
+      setInputValue(passwordInput!, "a");
+      setInputValue(passwordInput!, "");
+    });
+    act(() => {
+      blurInput(passwordInput!);
+    });
+    expect(passwordInput?.getAttribute("aria-invalid")).toBe("true");
+    const blurErrorId = passwordInput?.getAttribute("aria-describedby");
+    expect(blurErrorId).toBeTruthy();
+    expect(findElement(container, (el) => el.id === blurErrorId)?.textContent).toContain(
+      "Enter your password to unlock your wallet.",
+    );
+
+    act(() => {
+      setInputValue(passwordInput!, "wrong-password");
+    });
+    expect(passwordInput?.getAttribute("aria-invalid")).toBe("false");
+
+    const form = findParentForm(passwordInput);
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit", { cancelable: true }));
+      await Promise.resolve();
+    });
+
+    const submitErrorId = passwordInput?.getAttribute("aria-describedby");
+    expect(submitErrorId).toBeTruthy();
+    const errText = findElement(container, (el) => el.id === submitErrorId)?.textContent ?? "";
+    expect(errText).toContain("Incorrect password");
+    expect(errText).not.toContain("vault encryption/decryption failed");
   });
 });

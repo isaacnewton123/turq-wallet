@@ -13,12 +13,14 @@ import {
   type StoredVaultRecord,
   writeStoredVault,
 } from "./vault-db";
-import type {
-  AdminProofResult,
-  SignedOffchainMessageResult,
-  VaultStatusSnapshot,
-  WorkerRequestMessage,
-  WorkerResponseMessage,
+import {
+  WalletCryptoError,
+  parseWasmCryptoError,
+  type AdminProofResult,
+  type SignedOffchainMessageResult,
+  type VaultStatusSnapshot,
+  type WorkerRequestMessage,
+  type WorkerResponseMessage,
 } from "./worker-protocol";
 import type { PublicWalletIdentity } from "../types";
 
@@ -197,7 +199,7 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
     };
   }
 
-  async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
+  async function dispatchRequest(msg: WorkerRequestMessage): Promise<unknown> {
     if (msg.type === "INIT_WASM") {
       await initWasmBytes(msg.wasmBytes);
       return { ready: true, version: turq_crypto_version() };
@@ -554,6 +556,18 @@ function createCryptoWorkerRuntime(options: CryptoWorkerOptions = {}) {
     }
   }
 
+  async function handleRequest(msg: WorkerRequestMessage): Promise<unknown> {
+    try {
+      return await dispatchRequest(msg);
+    } catch (err: unknown) {
+      const parsed = parseWasmCryptoError(err);
+      if (parsed.code) {
+        throw new WalletCryptoError(parsed.code, parsed.message);
+      }
+      throw err;
+    }
+  }
+
   return { handleRequest, prewarmWasm };
 }
 
@@ -585,8 +599,13 @@ export function startCryptoWorker(options: CryptoWorkerOptions = {}): void {
         }
       })
       .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        const res: WorkerResponseMessage = { id: req.id, ok: false, error: message };
+        const parsed = parseWasmCryptoError(err);
+        const res: WorkerResponseMessage = {
+          id: req.id,
+          ok: false,
+          error: parsed.message,
+          ...(parsed.code ? { errorCode: parsed.code } : {}),
+        };
         self.postMessage(res);
       });
   };
