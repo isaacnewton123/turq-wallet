@@ -693,11 +693,12 @@ export function AgentsView() {
                             {services.stroops.formatFriendlyAmount(tok.per_tx_limit_stroops)} XLM
                           </span>
                         </div>
-                        <progress
-                          value={pct}
+                        <meter
+                          min={0}
                           max={100}
+                          value={pct}
                           aria-label={`${tok.label} daily budget used`}
-                          className="turq-progress block h-1.5 w-full"
+                          className="turq-meter block h-1.5 w-full"
                         />
                       </div>
                     </div>
@@ -1047,6 +1048,7 @@ export function AgentsView() {
                       </div>
                       <ScrollableRegion
                         as="pre"
+                        code
                         label={
                           snippetTab === "http"
                             ? "HTTP MCP configuration JSON"

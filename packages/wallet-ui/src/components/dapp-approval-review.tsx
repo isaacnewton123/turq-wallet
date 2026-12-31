@@ -524,6 +524,7 @@ export function DappApprovalReview({
                   <p className="text-ink">Preimage XDR (base64):</p>
                   <ScrollableRegion
                     as="pre"
+                    code
                     label="Preimage XDR"
                     data-testid="soroban-auth-raw-xdr"
                     className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
@@ -554,6 +555,7 @@ export function DappApprovalReview({
               {request.unsignedXdr && (
                 <ScrollableRegion
                   as="pre"
+                  code
                   label="Unsigned transaction XDR"
                   className="max-h-24 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2 font-mono text-2xs text-muted @sm/wallet:p-2.5"
                 >

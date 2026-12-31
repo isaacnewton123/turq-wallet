@@ -229,7 +229,7 @@ async function main() {
     await popup.getByRole("button", { name: "Continue" }).click();
 
     await popup.getByTestId("mnemonic-grid").waitFor({ state: "visible", timeout: 20_000 });
-    const wordCount = await popup.getByTestId("mnemonic-grid").locator("> div").count();
+    const wordCount = await popup.getByTestId("mnemonic-grid").locator("> li").count();
     assert.equal(wordCount, 24, `Expected 24 mnemonic words, got ${wordCount}`);
 
     await popup.locator("#confirm-mnemonic-backup").check();
