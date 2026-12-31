@@ -90,6 +90,16 @@ export function formatActionableError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const abortErr = new Error(
+    "Request was cancelled",
+    signal.reason !== undefined ? { cause: signal.reason } : undefined,
+  );
+  abortErr.name = "AbortError";
+  throw abortErr;
+}
+
 export function createTurqApiClient(getBaseUrl: () => string) {
   async function apiRequest<T>(
     path: string,
@@ -180,14 +190,20 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       });
     },
 
-    auditClassicAccount(gAddress: string): Promise<ClassicAuditReport> {
-      return apiRequest(`/api/v1/audit/${encodeURIComponent(gAddress)}`);
+    auditClassicAccount(gAddress: string, signal?: AbortSignal): Promise<ClassicAuditReport> {
+      return apiRequest(
+        `/api/v1/audit/${encodeURIComponent(gAddress)}`,
+        signal ? { signal } : undefined,
+      );
     },
 
-    async listDapps(category?: string): Promise<DappEntry[]> {
+    async listDapps(category?: string, signal?: AbortSignal): Promise<DappEntry[]> {
       const query =
         category && category !== "all" ? `?category=${encodeURIComponent(category)}` : "";
-      const res = await apiRequest<{ dapps: DappEntry[] }>(`/api/v1/dapps${query}`);
+      const res = await apiRequest<{ dapps: DappEntry[] }>(
+        `/api/v1/dapps${query}`,
+        signal ? { signal } : undefined,
+      );
       return res.dapps;
     },
 
@@ -205,10 +221,19 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       });
     },
 
-    async listTokens(cAddress: string, signProof: AdminProofSigner): Promise<ScopedTokenSummary[]> {
+    async listTokens(
+      cAddress: string,
+      signProof: AdminProofSigner,
+      signal?: AbortSignal,
+    ): Promise<ScopedTokenSummary[]> {
+      throwIfAborted(signal);
       const path = `/api/v1/tokens/${encodeURIComponent(cAddress)}`;
       const adminProof = await signProof("GET", path, "");
-      const res = await apiRequest<{ tokens: ScopedTokenSummary[] }>(path, { adminProof });
+      throwIfAborted(signal);
+      const res = await apiRequest<{ tokens: ScopedTokenSummary[] }>(
+        path,
+        signal ? { adminProof, signal } : { adminProof },
+      );
       return res.tokens;
     },
 
@@ -243,10 +268,13 @@ export function createTurqApiClient(getBaseUrl: () => string) {
     async getApprovalItem(
       approvalId: string,
       signProof: AdminProofSigner,
+      signal?: AbortSignal,
     ): Promise<ApprovalItemResponse> {
+      throwIfAborted(signal);
       const path = `/api/v1/approvals/item/${encodeURIComponent(approvalId)}`;
       const adminProof = await signProof("GET", path, "");
-      return apiRequest(path, { adminProof });
+      throwIfAborted(signal);
+      return apiRequest(path, signal ? { adminProof, signal } : { adminProof });
     },
 
     submitApproval(
@@ -291,8 +319,11 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       });
     },
 
-    getPairingSession(pairingId: string): Promise<PairingSessionPublic> {
-      return apiRequest(`/api/v1/pairing/${encodeURIComponent(pairingId)}`);
+    getPairingSession(pairingId: string, signal?: AbortSignal): Promise<PairingSessionPublic> {
+      return apiRequest(
+        `/api/v1/pairing/${encodeURIComponent(pairingId)}`,
+        signal ? { signal } : undefined,
+      );
     },
 
     async approvePairing(

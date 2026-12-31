@@ -157,9 +157,13 @@ export interface PlatformApiClient {
     signal?: AbortSignal,
   ) => Promise<WalletActivityItem[]>;
   sponsorTx: (signedTxXdr: string) => Promise<SponsorTxResponse>;
-  auditClassicAccount: (gAddress: string) => Promise<ClassicAuditReport>;
-  listDapps: (category?: string) => Promise<DappEntry[]>;
-  listTokens: (cAddress: string, signAdmin: AdminSignFn) => Promise<ScopedTokenSummary[]>;
+  auditClassicAccount: (gAddress: string, signal?: AbortSignal) => Promise<ClassicAuditReport>;
+  listDapps: (category?: string, signal?: AbortSignal) => Promise<DappEntry[]>;
+  listTokens: (
+    cAddress: string,
+    signAdmin: AdminSignFn,
+    signal?: AbortSignal,
+  ) => Promise<ScopedTokenSummary[]>;
   createScopedToken: (
     input: CreateTokenInput,
     signAdmin: AdminSignFn,
@@ -174,7 +178,11 @@ export interface PlatformApiClient {
     status?: string,
     signal?: AbortSignal,
   ) => Promise<ApprovalSummary[]>;
-  getApprovalItem: (approvalId: string, signAdmin: AdminSignFn) => Promise<ApprovalItemResponse>;
+  getApprovalItem: (
+    approvalId: string,
+    signAdmin: AdminSignFn,
+    signal?: AbortSignal,
+  ) => Promise<ApprovalItemResponse>;
   submitApproval: (
     approvalId: string,
     signedTxXdr: string,
@@ -190,7 +198,7 @@ export interface PlatformApiClient {
     txHash: string | undefined,
     signAdmin: AdminSignFn,
   ) => Promise<{ c_address: string; is_frozen: boolean; cancelled_approvals: number }>;
-  getPairingSession: (pairingId: string) => Promise<PairingSessionPublic>;
+  getPairingSession: (pairingId: string, signal?: AbortSignal) => Promise<PairingSessionPublic>;
   approvePairing: (
     pairingId: string,
     input: ApprovePairingInput,
