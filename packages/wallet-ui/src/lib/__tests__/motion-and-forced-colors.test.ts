@@ -40,6 +40,8 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(block).toContain('[role="tab"][aria-selected="true"]');
     expect(block).toContain('[aria-current="page"]');
     expect(block).toContain('[aria-pressed="true"]');
+    expect(block).toContain('label:has(> input[type="radio"]:checked)');
+    expect(block).toContain(".turq-segment-active");
     expect(block).toContain("Highlight");
     expect(block).toContain("ButtonBorder");
     expect(block).toContain("Canvas");
@@ -67,16 +69,44 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
       );
       expect(
         source,
-        `${relPath} should not use unguarded transition-[top,left,width,height]`,
-      ).not.toMatch(/(?<!motion-safe:)transition-\[top,left,width,height\]/);
+        `${relPath} should not animate layout properties with transition-[top,left,width,height]`,
+      ).not.toContain("transition-[top,left,width,height]");
     }
   });
 
-  it("adds explicit forced-colors Highlight styling to the WalletTour spotlight", () => {
+  it("uses compositor-only transform transitions and explicit forced-colors Highlight styling on the WalletTour spotlight", () => {
     const walletTour = readFileSync(resolve(componentsDir, "wallet-tour.tsx"), "utf8");
     expect(walletTour).toContain("forced-colors:border-[Highlight]");
     expect(walletTour).toContain("forced-colors:outline-2");
     expect(walletTour).toContain("forced-colors:outline-[Highlight]");
-    expect(walletTour).toContain("motion-safe:transition-[top,left,width,height]");
+    expect(walletTour).toContain("top-0 left-0");
+    expect(walletTour).toContain("translate3d(");
+    expect(walletTour).toContain("motion-safe:transition-transform");
+    expect(walletTour).toContain("motion-safe:duration-150");
+    expect(walletTour).not.toContain("transition-[top,left,width,height]");
+  });
+
+  it("guards SettingsView smooth scroll with prefers-reduced-motion and clears the timeout on cleanup", () => {
+    const settingsView = readFileSync(resolve(componentsDir, "views/settings-view.tsx"), "utf8");
+    expect(settingsView).toContain("(prefers-reduced-motion: reduce)");
+    expect(settingsView).toContain('typeof window.matchMedia === "function"');
+    expect(settingsView).toContain('"instant"');
+    expect(settingsView).toContain('"smooth"');
+    expect(settingsView).toContain("clearTimeout(");
+  });
+
+  it("defines .turq-deferred-row in base.css and applies it to below-the-fold rows in PortfolioView and AgentsView", () => {
+    expect(baseCss).toMatch(
+      /\.turq-deferred-row\s*\{[^}]*content-visibility:\s*auto;[^}]*contain-intrinsic-size:\s*auto none auto var\(--turq-row-intrinsic-height,\s*64px\);/s,
+    );
+
+    const portfolioView = readFileSync(resolve(componentsDir, "views/portfolio-view.tsx"), "utf8");
+    expect(portfolioView).toContain("EAGER_ACTIVITY_ROW_COUNT");
+    expect(portfolioView).toContain("turq-deferred-row");
+
+    const agentsView = readFileSync(resolve(componentsDir, "views/agents-view.tsx"), "utf8");
+    expect(agentsView).toContain("EAGER_LIST_ROW_COUNT");
+    expect(agentsView).toContain("turq-deferred-row");
+    expect(agentsView).toContain('"--turq-row-intrinsic-height": "104px"');
   });
 });

@@ -22,6 +22,7 @@ import { CompactCheckbox } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { PasswordInput } from "../password-input";
 import { ScrollableRegion } from "../scrollable-region";
+import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
 import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
 
@@ -117,18 +118,28 @@ export function SettingsView() {
   useEffect(() => {
     if (!connectedSitesApi) return;
     let active = true;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
     void connectedSitesApi.list().then((list) => {
       if (active) setSites(list);
     });
     if (navigation.searchParams.get("section") === "sites") {
-      setTimeout(() => {
-        document
-          .getElementById("connected-sites")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        const prefersReducedMotion =
+          typeof window !== "undefined" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        document.getElementById("connected-sites")?.scrollIntoView({
+          behavior: prefersReducedMotion ? "instant" : "smooth",
+          block: "start",
+        });
       }, 60);
     }
     return () => {
       active = false;
+      if (scrollTimer !== null) {
+        clearTimeout(scrollTimer);
+      }
     };
   }, [connectedSitesApi, navigation.searchParams]);
 
@@ -342,36 +353,21 @@ export function SettingsView() {
                   : "Porcelain light"}
             </p>
           </div>
-          <fieldset className="min-w-0 border-0 p-0">
-            <legend className="sr-only">Appearance theme</legend>
-            <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
-              {THEME_OPTIONS.map((opt) => {
-                const active = preference === opt.value;
-                return (
-                  <label
-                    key={opt.value}
-                    data-testid={`theme-option-${opt.value}`}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
-                      active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={themeGroupName}
-                      value={opt.value}
-                      checked={active}
-                      aria-label={
-                        opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label
-                      }
-                      onChange={() => setTheme(opt.value)}
-                      className="sr-only"
-                    />
-                    <span>{opt.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
+          <SegmentedControl
+            variant="radio"
+            name={themeGroupName}
+            legend="Appearance theme"
+            itemClassName="px-2.5 py-1 text-xs font-semibold sm:px-3"
+            items={THEME_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+              checked: preference === opt.value,
+              dataTestId: `theme-option-${opt.value}`,
+              inputAriaLabel:
+                opt.value === "system" ? `System (Currently ${systemTheme})` : opt.label,
+              onChange: () => setTheme(opt.value),
+            }))}
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 sm:pt-4">
@@ -395,32 +391,18 @@ export function SettingsView() {
             <p className="text-xs text-muted">Lock automatically when inactive.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <fieldset className="min-w-0 border-0 p-0">
-              <legend className="sr-only">Auto-lock timer</legend>
-              <div className="inline-flex items-center gap-1 rounded-full border border-hairline bg-well p-1">
-                {AUTO_LOCK_OPTIONS.map((opt) => {
-                  const active = autoLockMinutes === opt.minutes;
-                  return (
-                    <label
-                      key={opt.minutes}
-                      className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:px-3 ${
-                        active ? "bg-tab-active text-ink" : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={autoLockGroupName}
-                        value={opt.minutes}
-                        checked={active}
-                        onChange={() => void setAutoLockMinutes(opt.minutes)}
-                        className="sr-only"
-                      />
-                      <span>{opt.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
+            <SegmentedControl
+              variant="radio"
+              name={autoLockGroupName}
+              legend="Auto-lock timer"
+              itemClassName="px-2.5 py-1 text-xs font-semibold sm:px-3"
+              items={AUTO_LOCK_OPTIONS.map((opt) => ({
+                value: opt.minutes,
+                label: opt.label,
+                checked: autoLockMinutes === opt.minutes,
+                onChange: () => void setAutoLockMinutes(opt.minutes),
+              }))}
+            />
             <button
               type="button"
               onClick={() => void lock()}
