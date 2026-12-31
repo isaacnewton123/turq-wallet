@@ -9,6 +9,7 @@ import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-ap
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { ScrollableRegion } from "@turq/wallet-ui/scrollable-region";
+import { StatusMessage } from "@turq/wallet-ui/status-message";
 import { TechDetails } from "@turq/wallet-ui/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
@@ -271,15 +272,12 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       }
       afterReview={
         <>
-          {rejected && (
-            <div
-              role="status"
-              data-testid="turq-connect-rejected"
-              className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
-            >
-              Declined. Nothing was signed.
-            </div>
-          )}
+          <StatusMessage
+            data-testid="turq-connect-rejected"
+            className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
+          >
+            {rejected ? "Declined. Nothing was signed." : null}
+          </StatusMessage>
 
           {Boolean(signedOutput) && (
             <div

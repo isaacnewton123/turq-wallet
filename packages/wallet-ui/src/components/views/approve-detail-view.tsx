@@ -2,7 +2,7 @@
 
 import type { InspectSorobanTxAuthResult } from "@turq/wallet-core/stellar-xdr";
 import { CheckCircle2, ExternalLink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ApprovalItemResponse } from "../../types";
@@ -127,8 +127,14 @@ export function ApproveDetailView() {
     };
   }, [identity, item, services]);
 
-  if (status !== "unlocked" || !identity) {
-    return (
+  const isUnlocked = status === "unlocked" && Boolean(identity);
+  const effectiveLoading = isUnlocked && Boolean(approvalId) && loading;
+  const effectiveLoadError = approvalId ? loadError : "Missing approval request ID.";
+
+  let view: ReactNode;
+
+  if (!isUnlocked || !identity) {
+    view = (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
         title="Unlock to review"
@@ -142,110 +148,24 @@ export function ApproveDetailView() {
         />
       </FullReviewScaffold>
     );
-  }
-
-  const handleApproveAndSign = async () => {
-    if (!item || busy) return;
-    setBusy(true);
-
-    try {
-      const stellarXdr = await services.loadStellarXdr();
-      const networkPassphrase =
-        item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE;
-      const inspection = stellarXdr.inspectSorobanTransactionAuthXdr(item.unsigned_xdr, {
-        walletCAddress: identity.c_address,
-        networkPassphrase,
-        expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
-      });
-      if (!inspection.ok) {
-        throw new Error(inspection.error);
-      }
-      const rpcUrl = services.runtime.getStellarRpcUrl();
-      const expirationLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
-
-      const enforced = await stellarXdr.signAndEnforceEnvelope({
-        rpcUrl,
-        assembledXdrB64: item.unsigned_xdr,
-        walletCAddress: identity.c_address,
-        networkPassphrase,
-        expirationLedger,
-        signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
-      });
-
-      const res = await services.api.submitApproval(item.approval_id, enforced.enforcingTxXdr);
-      appliedDetailRef.current = {
-        approvalId: res.approval.approval_id,
-        cAddress: identity.c_address,
-        status: res.approval.status,
-        updatedAt: res.approval.updated_at,
-      };
-      setItem((prev) => (prev ? { ...prev, ...res.approval } : null));
-      await refreshWalletState();
-      announceNotice(
-        "success",
-        "Request approved and completed on Stellar Testnet.",
-        res.approval.tx_hash
-          ? {
-              action: {
-                label: "View receipt",
-                href: services.stroops.stellarLabTxUrl(res.approval.tx_hash),
-                external: true,
-              },
-            }
-          : undefined,
-      );
-    } catch (err) {
-      announceNotice("error", services.formatActionableError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleReject = async () => {
-    if (!item || busy) return;
-    setBusy(true);
-    try {
-      const updated = await services.api.rejectApproval(
-        item.approval_id,
-        "Declined by wallet owner",
-        (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
-      );
-      appliedDetailRef.current = {
-        approvalId: updated.approval_id,
-        cAddress: identity.c_address,
-        status: updated.status,
-        updatedAt: updated.updated_at,
-      };
-      setItem((prev) => (prev ? { ...prev, ...updated } : null));
-      await refreshWalletState();
-      announceNotice("info", "Request declined.");
-    } catch (err) {
-      announceNotice("error", services.formatActionableError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const effectiveLoading = Boolean(approvalId) && loading;
-  const effectiveLoadError = approvalId ? loadError : "Missing approval request ID.";
-
-  if (effectiveLoading) {
-    return (
+  } else if (effectiveLoading) {
+    view = (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
         title="Loading request…"
         accountAddress={identity.c_address}
         onBack={() => navigation.push("/agents")}
       >
-        <div className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted @sm/wallet:p-6">
+        <div
+          aria-hidden="true"
+          className="rounded-2xl border border-hairline bg-well p-5 text-center text-xs text-muted @sm/wallet:p-6"
+        >
           Fetching AI assistant request details…
         </div>
       </FullReviewScaffold>
     );
-  }
-
-  if (effectiveLoadError || !item) {
-    return (
+  } else if (effectiveLoadError || !item) {
+    view = (
       <FullReviewScaffold
         headerLabel="Approve AI Request"
         title="Request unavailable"
@@ -263,173 +183,267 @@ export function ApproveDetailView() {
         <ReviewErrorBox>{effectiveLoadError ?? "Approval request not found."}</ReviewErrorBox>
       </FullReviewScaffold>
     );
-  }
+  } else {
+    const handleApproveAndSign = async () => {
+      if (busy) return;
+      setBusy(true);
 
-  const addressMismatch = item.c_address !== identity.c_address;
-  const isPending = item.status === "PENDING_APPROVAL";
-  const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
-  const inspectedTxAuth =
-    inspectedAuthState &&
-    inspectedAuthState.xdr === item.unsigned_xdr &&
-    inspectedAuthState.wallet === identity.c_address
-      ? inspectedAuthState.result
-      : null;
-  const inspectingAuth = inspectedTxAuth === null;
-  const authDecodeFailed = Boolean(inspectedTxAuth && !inspectedTxAuth.ok);
-  const authIsHighRisk = Boolean(inspectedTxAuth?.ok && inspectedTxAuth.data.risks.isHighRisk);
+      try {
+        const stellarXdr = await services.loadStellarXdr();
+        const networkPassphrase =
+          item.network_passphrase || services.stroops.STELLAR_TESTNET_PASSPHRASE;
+        const inspection = stellarXdr.inspectSorobanTransactionAuthXdr(item.unsigned_xdr, {
+          walletCAddress: identity.c_address,
+          networkPassphrase,
+          expectedNetworkPassphrase: services.stroops.STELLAR_TESTNET_PASSPHRASE,
+        });
+        if (!inspection.ok) {
+          throw new Error(inspection.error);
+        }
+        const rpcUrl = services.runtime.getStellarRpcUrl();
+        const expirationLedger = await stellarXdr.resolveExpirationLedger(rpcUrl);
 
-  return (
-    <FullReviewScaffold
-      headerLabel="Approve AI Request"
-      title="Approve AI assistant action"
-      subtitle="Check the summary and details below before signing with ML-DSA-65."
-      accountAddress={identity.c_address}
-      onBack={() => navigation.push("/agents")}
-      backLabel="Back to AI Assistants"
-      backDisabled={busy}
-      statusBadge={
-        <span
-          data-testid="approval-detail-status"
-          className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-semibold @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs ${
-            item.status === "APPROVED_SETTLED"
-              ? "text-success"
-              : item.status === "PENDING_APPROVAL" || item.status === "SUBMITTING"
-                ? "text-caution"
-                : "text-danger"
-          }`}
-        >
-          {services.stroops.friendlyApprovalStatus(item.status)}
-        </span>
+        const enforced = await stellarXdr.signAndEnforceEnvelope({
+          rpcUrl,
+          assembledXdrB64: item.unsigned_xdr,
+          walletCAddress: identity.c_address,
+          networkPassphrase,
+          expirationLedger,
+          signPayloadHex: (payloadHex) => services.cryptoWorker.signSorobanAuth(payloadHex),
+        });
+
+        const res = await services.api.submitApproval(item.approval_id, enforced.enforcingTxXdr);
+        appliedDetailRef.current = {
+          approvalId: res.approval.approval_id,
+          cAddress: identity.c_address,
+          status: res.approval.status,
+          updatedAt: res.approval.updated_at,
+        };
+        setItem((prev) => (prev ? { ...prev, ...res.approval } : null));
+        await refreshWalletState();
+        announceNotice(
+          "success",
+          "Request approved and completed on Stellar Testnet.",
+          res.approval.tx_hash
+            ? {
+                action: {
+                  label: "View receipt",
+                  href: services.stroops.stellarLabTxUrl(res.approval.tx_hash),
+                  external: true,
+                },
+              }
+            : undefined,
+        );
+      } catch (err) {
+        announceNotice("error", services.formatActionableError(err));
+      } finally {
+        setBusy(false);
       }
-      footer={
-        isPending ? (
-          <ReviewTwoButtonFooter
-            cancelLabel="Decline"
-            onCancel={() => void handleReject()}
-            confirmLabel={busy ? "Signing…" : inspectingAuth ? "Inspecting…" : "Approve & Sign"}
-            onConfirm={() => void handleApproveAndSign()}
-            cancelDisabled={busy || addressMismatch}
-            confirmDisabled={busy || addressMismatch || inspectingAuth || authDecodeFailed}
-            confirmDanger={authIsHighRisk}
-            confirmTestId="approve-detail-sign-btn"
-          />
-        ) : (
-          <Link
-            href="/agents"
-            className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high sm:h-11"
+    };
+
+    const handleReject = async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const updated = await services.api.rejectApproval(
+          item.approval_id,
+          "Declined by wallet owner",
+          (m, p, b) => services.cryptoWorker.signAdminProof(m, p, b),
+        );
+        appliedDetailRef.current = {
+          approvalId: updated.approval_id,
+          cAddress: identity.c_address,
+          status: updated.status,
+          updatedAt: updated.updated_at,
+        };
+        setItem((prev) => (prev ? { ...prev, ...updated } : null));
+        await refreshWalletState();
+        announceNotice("info", "Request declined.");
+      } catch (err) {
+        announceNotice("error", services.formatActionableError(err));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const addressMismatch = item.c_address !== identity.c_address;
+    const isPending = item.status === "PENDING_APPROVAL";
+    const assetMeta = services.stroops.friendlyAssetMeta(item.asset_or_contract);
+    const inspectedTxAuth =
+      inspectedAuthState &&
+      inspectedAuthState.xdr === item.unsigned_xdr &&
+      inspectedAuthState.wallet === identity.c_address
+        ? inspectedAuthState.result
+        : null;
+    const inspectingAuth = inspectedTxAuth === null;
+    const authDecodeFailed = Boolean(inspectedTxAuth && !inspectedTxAuth.ok);
+    const authIsHighRisk = Boolean(inspectedTxAuth?.ok && inspectedTxAuth.data.risks.isHighRisk);
+
+    view = (
+      <FullReviewScaffold
+        headerLabel="Approve AI Request"
+        title="Approve AI assistant action"
+        subtitle="Check the summary and details below before signing with ML-DSA-65."
+        accountAddress={identity.c_address}
+        onBack={() => navigation.push("/agents")}
+        backLabel="Back to AI Assistants"
+        backDisabled={busy}
+        statusBadge={
+          <span
+            data-testid="approval-detail-status"
+            className={`inline-flex rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-semibold @sm/wallet:px-3 @sm/wallet:py-1 @sm/wallet:text-xs ${
+              item.status === "APPROVED_SETTLED"
+                ? "text-success"
+                : item.status === "PENDING_APPROVAL" || item.status === "SUBMITTING"
+                  ? "text-caution"
+                  : "text-danger"
+            }`}
           >
-            Back to AI Assistants
-          </Link>
-        )
-      }
-    >
-      {addressMismatch && (
-        <ReviewErrorBox title="Wrong unlocked wallet">
-          This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
-          while your current unlocked wallet is{" "}
-          <code className="break-all font-mono">{identity.c_address}</code>.
-        </ReviewErrorBox>
-      )}
-
-      <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
-        <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
-        <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl">
-          {services.stroops.formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
-        </p>
-      </div>
-
-      <ReviewSummaryWell
-        header={
-          <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
-            {item.summary}
-          </p>
+            {services.stroops.friendlyApprovalStatus(item.status)}
+          </span>
+        }
+        footer={
+          isPending ? (
+            <ReviewTwoButtonFooter
+              cancelLabel="Decline"
+              onCancel={() => void handleReject()}
+              confirmLabel={busy ? "Signing…" : inspectingAuth ? "Inspecting…" : "Approve & Sign"}
+              onConfirm={() => void handleApproveAndSign()}
+              cancelDisabled={busy || addressMismatch}
+              confirmDisabled={busy || addressMismatch || inspectingAuth || authDecodeFailed}
+              confirmDanger={authIsHighRisk}
+              confirmTestId="approve-detail-sign-btn"
+            />
+          ) : (
+            <Link
+              href="/agents"
+              className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high sm:h-11"
+            >
+              Back to AI Assistants
+            </Link>
+          )
         }
       >
-        {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
-        <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
-      </ReviewSummaryWell>
+        {addressMismatch && (
+          <ReviewErrorBox title="Wrong unlocked wallet">
+            This request belongs to <code className="break-all font-mono">{item.c_address}</code>,
+            while your current unlocked wallet is{" "}
+            <code className="break-all font-mono">{identity.c_address}</code>.
+          </ReviewErrorBox>
+        )}
 
-      {item.risk_flags.length > 0 && (
-        <ReviewWarningBox title="Things to check">
-          <ul className="space-y-1">
-            {item.risk_flags.map((flag) => {
-              const info = services.stroops.friendlyRiskMeta(flag);
-              return (
-                <li key={flag}>
-                  <span className="font-semibold text-caution">{info.title}:</span>{" "}
-                  <span>{info.description}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </ReviewWarningBox>
-      )}
+        <div className="rounded-2xl border border-hairline bg-well p-3.5 text-center @sm/wallet:p-4">
+          <p className="text-caption font-medium text-muted @sm/wallet:text-xs">Requested amount</p>
+          <p className="mt-0.5 text-xl font-semibold tabular-nums text-primary @sm/wallet:mt-1 @sm/wallet:text-2xl">
+            {services.stroops.formatFriendlyAmount(item.amount_stroops)} {assetMeta.symbol}
+          </p>
+        </div>
 
-      <StatusMessage
-        data-testid="approval-auth-loading"
-        className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
-      >
-        {inspectingAuth ? "Decoding transaction authorizations…" : null}
+        <ReviewSummaryWell
+          header={
+            <p className="py-2.5 text-xs font-medium text-ink wrap-anywhere @sm/wallet:py-3 @sm/wallet:text-sm">
+              {item.summary}
+            </p>
+          }
+        >
+          {item.recipient && <ReviewRow label="Recipient" value={item.recipient} mono breakAll />}
+          <ReviewRow label="Network fee" value="Free (Sponsored)" valueClassName="text-success" />
+        </ReviewSummaryWell>
+
+        {item.risk_flags.length > 0 && (
+          <ReviewWarningBox title="Things to check">
+            <ul className="space-y-1">
+              {item.risk_flags.map((flag) => {
+                const info = services.stroops.friendlyRiskMeta(flag);
+                return (
+                  <li key={flag}>
+                    <span className="font-semibold text-caution">{info.title}:</span>{" "}
+                    <span>{info.description}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </ReviewWarningBox>
+        )}
+
+        <StatusMessage
+          data-testid="approval-auth-loading"
+          className="rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted"
+        >
+          {inspectingAuth ? "Decoding transaction authorizations…" : null}
+        </StatusMessage>
+
+        {inspectedTxAuth && !inspectedTxAuth.ok && (
+          <ReviewErrorBox
+            title="Unable to decode transaction authorizations"
+            testId="approval-auth-decode-error"
+          >
+            {inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.
+          </ReviewErrorBox>
+        )}
+
+        {inspectedTxAuth?.ok && (
+          <SorobanTxAuthReview
+            inspected={inspectedTxAuth.data}
+            walletCAddress={identity.c_address}
+          />
+        )}
+
+        <TechDetails label="View technical details">
+          <div className="min-w-0 space-y-2">
+            <p className="break-words">
+              <span className="text-ink">Request ID:</span>{" "}
+              <code className="break-all font-mono">{item.approval_id}</code>
+            </p>
+            <p className="break-words">
+              <span className="text-ink">Contract / Method:</span>{" "}
+              <code className="break-all font-mono">
+                {item.asset_or_contract} ({item.method})
+              </code>
+            </p>
+            <p>
+              <span className="text-ink">Verification:</span>{" "}
+              <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
+            </p>
+            <ScrollableRegion
+              as="pre"
+              label="Approval arguments JSON"
+              className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
+            >
+              {JSON.stringify(item.args_json, null, 2)}
+            </ScrollableRegion>
+          </div>
+        </TechDetails>
+
+        {item.tx_hash && (
+          <div
+            data-testid="approval-settled-banner"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
+          >
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Completed on Stellar Testnet
+            </span>
+            <a
+              href={services.stroops.stellarLabTxUrl(item.tx_hash)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold underline"
+            >
+              View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+        )}
+      </FullReviewScaffold>
+    );
+  }
+
+  return (
+    <>
+      <StatusMessage className="sr-only">
+        {effectiveLoading ? "Fetching AI assistant request details…" : null}
       </StatusMessage>
-
-      {inspectedTxAuth && !inspectedTxAuth.ok && (
-        <ReviewErrorBox
-          title="Unable to decode transaction authorizations"
-          testId="approval-auth-decode-error"
-        >
-          {inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.
-        </ReviewErrorBox>
-      )}
-
-      {inspectedTxAuth?.ok && (
-        <SorobanTxAuthReview inspected={inspectedTxAuth.data} walletCAddress={identity.c_address} />
-      )}
-
-      <TechDetails label="View technical details">
-        <div className="min-w-0 space-y-2">
-          <p className="break-words">
-            <span className="text-ink">Request ID:</span>{" "}
-            <code className="break-all font-mono">{item.approval_id}</code>
-          </p>
-          <p className="break-words">
-            <span className="text-ink">Contract / Method:</span>{" "}
-            <code className="break-all font-mono">
-              {item.asset_or_contract} ({item.method})
-            </code>
-          </p>
-          <p>
-            <span className="text-ink">Verification:</span>{" "}
-            <span className="font-mono text-ink">CAP-0087, ML-DSA-65 (3,309 B)</span>
-          </p>
-          <ScrollableRegion
-            as="pre"
-            label="Approval arguments JSON"
-            className="max-h-36 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink @sm/wallet:p-3"
-          >
-            {JSON.stringify(item.args_json, null, 2)}
-          </ScrollableRegion>
-        </div>
-      </TechDetails>
-
-      {item.tx_hash && (
-        <div
-          data-testid="approval-settled-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-secondary-container p-3.5 text-xs text-on-secondary-container @sm/wallet:p-4"
-        >
-          <span className="inline-flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Completed on Stellar Testnet
-          </span>
-          <a
-            href={services.stroops.stellarLabTxUrl(item.tx_hash)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold underline"
-          >
-            View receipt <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </div>
-      )}
-    </FullReviewScaffold>
+      {view}
+    </>
   );
 }
