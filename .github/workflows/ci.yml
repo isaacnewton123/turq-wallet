@@ -189,10 +189,14 @@ jobs:
                 apps/pulse/*)
                   pulse=true
                   ;;
-                docs/mcp-protocol.md|.env.example)
+                docs/mcp-protocol.md|docs/architecture.md|README.md|.env.example)
                   api_docs_parity=true
                   ;;
-                docs/cryptography.md|docs/security-and-testing.md|scripts/verify-security-docs-parity.mjs)
+                docs/security-and-testing.md)
+                  api_docs_parity=true
+                  security_docs_parity=true
+                  ;;
+                docs/cryptography.md|scripts/verify-security-docs-parity.mjs)
                   security_docs_parity=true
                   ;;
                 mintlify/*|scripts/verify-api-docs-parity.mjs)
@@ -236,7 +240,7 @@ jobs:
       - name: Compute Rust artifact cache key
         id: rust-cache-key
         env:
-          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
+          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**', '.github/actions/rust-artifacts-manifest.txt', '.github/workflows/reusable-rust-build.yml') }}
         run: echo "key=${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"
 
       - name: Load Rust artifact paths
@@ -318,7 +322,6 @@ jobs:
     with:
       rust-cache-shared-key: rust-build-artifacts
       save-artifacts-cache-key: ${{ needs.changes.outputs.rust_artifacts_cached != 'true' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
-      artifact-retention-days: 7
 
   rust-lint-and-test:
     name: Rust Lint, Unit & Browser WASM Tests

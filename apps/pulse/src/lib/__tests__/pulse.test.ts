@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import {
+  FetchTimeoutError,
+  isAbortError,
+  isTimeoutError,
+} from "@turq/wallet-core/fetch-with-timeout";
 import { formatBalanceDisplay, formatStroopsExact, parseUnits7ToStroops } from "../format";
 import {
   buildSimulatedCallXdr,
@@ -549,5 +554,95 @@ describe("TurqPulse savings helpers", () => {
     const declinedErr = formatTransactionError(new Error("Request declined in Turq Wallet."));
     expect(declinedErr.message).toBe("Request declined in Turq Wallet.");
     expect(declinedErr.technicalDetails).toBeUndefined();
+  });
+
+  it("fetchAllBalances forwards AbortSignal to all 4 reads and enforces timeouts", async () => {
+    const relayerAddress = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const seenSignals: Array<AbortSignal | null | undefined> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      seenSignals.push(init?.signal);
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+
+    const controller = new AbortController();
+    const pending = fetchAllBalances({
+      userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+      pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+      relayerAddress,
+      signal: controller.signal,
+    });
+    expect(seenSignals).toHaveLength(4);
+    for (const signal of seenSignals) {
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal?.aborted).toBe(false);
+    }
+
+    controller.abort();
+    let abortErr: unknown;
+    try {
+      await pending;
+    } catch (err) {
+      abortErr = err;
+    }
+    expect(isAbortError(abortErr)).toBe(true);
+    for (const signal of seenSignals) {
+      expect(signal?.aborted).toBe(true);
+    }
+
+    let timeoutErr: unknown;
+    try {
+      await fetchAllBalances({
+        userCAddress: DEFAULT_PULSE_CONTRACT_ID,
+        pulseContractId: DEFAULT_PULSE_CONTRACT_ID,
+        relayerAddress,
+        timeoutMs: 15,
+      });
+    } catch (err) {
+      timeoutErr = err;
+    }
+    expect(timeoutErr).toBeInstanceOf(FetchTimeoutError);
+    expect(isTimeoutError(timeoutErr)).toBe(true);
+  });
+
+  it("classifies TimeoutError as timeout and never classifies AbortError as timeout", () => {
+    const fetchTimeout = new FetchTimeoutError(20_000);
+    const domTimeout = new DOMException("The operation timed out.", "TimeoutError");
+    const domAbort = new DOMException("The operation was aborted.", "AbortError");
+    const misleadingAbort = new Error("Request timed out after abort");
+    misleadingAbort.name = "AbortError";
+
+    for (const timeoutErr of [fetchTimeout, domTimeout]) {
+      expect(formatHealthError(timeoutErr).message).toBe(
+        "Connection to the TurqPulse service timed out. Please try again.",
+      );
+      expect(formatBalanceError(timeoutErr).message).toBe(
+        "Loading your balances timed out. Try refreshing again.",
+      );
+      expect(formatTransactionError(timeoutErr).message).toBe(
+        "The transaction took too long to complete. Please try again.",
+      );
+    }
+
+    for (const abortErr of [domAbort, misleadingAbort]) {
+      expect(formatHealthError(abortErr).message).toBe(
+        "Could not connect to the TurqPulse service right now. Please try again in a moment.",
+      );
+      expect(formatBalanceError(abortErr).message).toBe(
+        "Could not load your balances from Stellar Testnet. Try refreshing again.",
+      );
+      expect(formatTransactionError(abortErr).message).toBe(
+        "Something went wrong while processing your transaction. Please try again.",
+      );
+    }
   });
 });

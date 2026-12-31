@@ -2,10 +2,6 @@ name: Setup Node.js and pnpm
 description: Setup pnpm (from package.json packageManager), Node.js with optional pnpm cache, and optionally install workspace dependencies
 
 inputs:
-  node-version:
-    description: Node.js version to install with actions/setup-node
-    required: false
-    default: "24"
   install:
     description: When 'true', run pnpm install --frozen-lockfile in the repository root
     required: false
@@ -25,7 +21,7 @@ runs:
       if: inputs.cache == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: ${{ inputs.node-version }}
+        node-version: "24"
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
 
@@ -33,7 +29,7 @@ runs:
       if: inputs.cache != 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: ${{ inputs.node-version }}
+        node-version: "24"
 
     - name: Install workspace dependencies
       if: inputs.install == 'true'

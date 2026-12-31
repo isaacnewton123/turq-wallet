@@ -25,6 +25,7 @@ import {
   summarizeSorobanTransaction,
 } from "./soroban-auth-review";
 import { TechDetailsList, TechDetailsRow } from "./tech-details";
+import { TestnetBadge } from "./testnet-badge";
 
 interface FullReviewScaffoldProps {
   headerLabel: string;
@@ -134,9 +135,8 @@ export function FullReviewScaffold({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!effectiveCompact && (
-              <span className="hidden items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-caption font-medium text-muted sm:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                Testnet
+              <span className="hidden sm:inline-flex">
+                <TestnetBadge data-testid="approval-testnet-badge" className="py-1" />
               </span>
             )}
             {accountAddress && (
@@ -209,7 +209,7 @@ export function FullReviewScaffold({
       {footer && (
         <footer
           ref={footerRef}
-          className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 backdrop-blur ${
+          className={`turq-sticky-footer sticky bottom-0 z-30 shrink-0 border-t border-hairline ${
             effectiveCompact
               ? "px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2"
               : "px-4 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"

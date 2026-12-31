@@ -38,14 +38,14 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 
 | Method and path | Auth | Purpose |
 | :--- | :--- | :--- |
-| `GET /api/v1/health` | Public | Server readiness, RPC health, Protocol 30 status, relayer `G...` balance, and active contract IDs |
-| `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
-| `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
-| `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx_stroops` |
-| `GET /api/v1/accounts/{c_address}/activity` | Public | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
+| `GET /api/v1/health` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Server readiness, RPC health (upstream RPC probe cached for `5s` via `TURQ_HEALTH_CACHE_TTL_SECS`), Protocol 30 status, relayer `G...` balance, and active contract IDs |
+| `POST /api/v1/accounts/deploy` | Public (rate-limited: `300/h` per IP, `3000/h` global pre-RPC + deploy cap) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` (enforces pre-RPC `check_public_rpc` and `peek_deploy` guards while preserving idempotent retries for locally registered accounts) |
+| `POST /api/v1/accounts/{c_address}/fund` | Public (rate-limited: `300/h` per IP, `3000/h` global pre-RPC + cooldown & faucet cap) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC (enforces pre-RPC `check_public_rpc`, local SQLite wallet check, and `peek_fund` guard before upstream RPC lookup) |
+| `GET /api/v1/accounts/{c_address}` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx_stroops` |
+| `GET /api/v1/accounts/{c_address}/activity` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
 | `POST /api/v1/tx/prepare` | Public (rate-limited: `60/h` per IP, `300/h` global) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR (supports typed args including `void` and `bytes_n_32`; enforces max `16` args, depth `8`, `vec` length `128`, and `256` total nodes) |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias; footprint-only operations require the 4 ML-DSA-65 admin proof headers and reject frozen wallets with `403 WALLET_FROZEN`), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |
-| `GET /api/v1/audit/{g_address}` | Public | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
+| `GET /api/v1/audit/{g_address}` | Public (rate-limited: `300/h` per IP, `3000/h` global) | Runs classic `G...` Ed25519 exposure, multisig, and issuer compliance flag audit |
 | `GET /api/v1/dapps` | Public | Lists curated Stellar ecosystem dApps and live Testnet `TurqPulse` contract metadata (including `app_url`) |
 | `POST /api/v1/pairing/start` | Public (rate-limited) | Initiates a short-lived browser pairing session (`pair_...`, `TRQ-XXXX`, `poll_secret`) |
 | `GET /api/v1/pairing/{pairing_id}` | Public | Fetches pairing prompt metadata (`poll_secret` never returned) |

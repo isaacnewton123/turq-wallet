@@ -15,11 +15,6 @@ inputs:
     required: false
     default: "false"
 
-outputs:
-  channel:
-    description: Pinned Rust toolchain channel read from rust-toolchain.toml
-    value: ${{ steps.read-toolchain.outputs.channel }}
-
 runs:
   using: composite
   steps:

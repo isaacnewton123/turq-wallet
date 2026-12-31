@@ -19,6 +19,19 @@ describe("Extension HTML entrypoint text-scale metadata", () => {
     }
   });
 
+  it("declares static light and dark theme-color meta tags between color-scheme and theme-init.js in every extension HTML entrypoint", () => {
+    for (const entrypoint of ENTRYPOINTS) {
+      const htmlPath = resolve(extensionRoot, "entrypoints", entrypoint, "index.html");
+      const html = readFileSync(htmlPath, "utf8");
+      expect(
+        html,
+        `Expected static light and dark theme-color meta tags in ${entrypoint}/index.html`,
+      ).toMatch(
+        /<meta\s+name="color-scheme"\s+content="light dark"\s*\/>\s*<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f5f7fa"\s*\/>\s*<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#000000"\s*\/>\s*<script\s+src="\/theme-init\.js"><\/script>/,
+      );
+    }
+  });
+
   it("does not override root font-size or use env(preferred-text-scale) in extension or shared stylesheets", () => {
     const stylesheets = [
       {

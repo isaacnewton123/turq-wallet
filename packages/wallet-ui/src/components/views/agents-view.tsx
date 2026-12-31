@@ -1,5 +1,6 @@
 "use client";
 
+import { buildOneLineAgentPrompt } from "@turq/wallet-core/agent-setup-prompt";
 import { isAbortError } from "@turq/wallet-core/fetch-with-timeout";
 import {
   AlertTriangle,
@@ -154,9 +155,7 @@ export function AgentsView() {
     switchTab("new");
   }, [armNewTabFocus, switchTab]);
 
-  const oneLinePrompt = services.agentPrompt.buildOneLineAgentPrompt(
-    services.runtime.getWebAppUrl(),
-  );
+  const oneLinePrompt = buildOneLineAgentPrompt(services.runtime.getWebAppUrl());
 
   // Connected assistants list state
   const [tokens, setTokens] = useState<ScopedTokenSummary[]>([]);
