@@ -10,6 +10,7 @@ import type {
   ApprovalItemResponse,
   ApprovalRecord,
   ApprovalSseEvent,
+  ApprovalSummary,
   ApprovePairingInput,
   ApprovePairingResponse,
   ClassicAuditReport,
@@ -228,11 +229,11 @@ export function createTurqApiClient(getBaseUrl: () => string) {
       signProof: AdminProofSigner,
       status?: string,
       signal?: AbortSignal,
-    ): Promise<ApprovalRecord[]> {
+    ): Promise<ApprovalSummary[]> {
       const query = status ? `?status=${encodeURIComponent(status)}` : "";
       const path = `/api/v1/approvals/${encodeURIComponent(cAddress)}${query}`;
       const adminProof = await signProof("GET", path, "");
-      const res = await apiRequest<{ approvals: ApprovalRecord[] }>(
+      const res = await apiRequest<{ approvals: ApprovalSummary[] }>(
         path,
         signal ? { adminProof, signal } : { adminProof },
       );

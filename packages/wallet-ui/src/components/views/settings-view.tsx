@@ -14,8 +14,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { usePlatformAdapter } from "../../context/platform-adapter";
-import { useWallet } from "../../context/wallet-context";
+import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
+import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
 import { CompactCheckbox } from "../compact-target";
@@ -50,18 +50,21 @@ function isValidHttpUrl(raw: string): boolean {
 }
 
 export function SettingsView() {
-  const { navigation, extension, services } = usePlatformAdapter();
+  const navigation = usePlatformNavigation();
+  const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
   const {
     surface,
     isCompact,
     identity,
-    accountInfo,
     autoLockMinutes,
     wasmVersion,
     factoryContractId,
     relayerGAddress,
+  } = useWalletAuth();
+  const { accountInfo } = useWalletData();
+  const {
     setAutoLockMinutes,
     lock,
     wipeVault,
@@ -71,7 +74,7 @@ export function SettingsView() {
     refreshHealth,
     startTour,
     announceNotice,
-  } = useWallet();
+  } = useWalletActions();
 
   const connectedSitesApi = extension?.connectedSites;
   const endpointsApi = extension?.endpoints;

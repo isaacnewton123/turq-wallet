@@ -5,6 +5,7 @@ import type {
   AdminProofSigner,
   ApprovalRecord,
   ApprovalSseEvent,
+  ApprovalSummary,
   WalletActivityItem,
 } from "@turq/wallet-core";
 import {
@@ -427,7 +428,7 @@ describe("SSE refresh debouncing, visibility gating, and race guards", () => {
     let callIndex = 0;
 
     let latestAccount: AccountInfoResponse | null = null;
-    let latestApprovals: ApprovalRecord[] = [];
+    let latestApprovals: ApprovalSummary[] = [];
     let latestActivity: WalletActivityItem[] = [];
 
     const refresher = createWalletDataRefresher({

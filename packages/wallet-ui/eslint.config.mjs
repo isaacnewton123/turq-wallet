@@ -18,6 +18,37 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/index.ts",
+      "src/context/wallet-context.tsx",
+      "src/context/platform-adapter.tsx",
+      "src/**/__tests__/**",
+      "src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "context/wallet-context$",
+              importNames: ["useWallet"],
+              message:
+                "Use split wallet hooks (useWalletAuth, useWalletData, useWalletUi, useWalletActions) instead of monolithic useWallet.",
+            },
+            {
+              regex: "context/platform-adapter$",
+              importNames: ["usePlatformAdapter"],
+              message:
+                "Use split platform hooks (usePlatformServices, usePlatformNavigation) instead of monolithic usePlatformAdapter.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["*.config.{js,mjs}"],
     languageOptions: {
       globals: {

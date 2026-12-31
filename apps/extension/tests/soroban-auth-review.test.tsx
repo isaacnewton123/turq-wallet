@@ -52,6 +52,16 @@ vi.mock("@turq/wallet-ui/context/wallet-context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@turq/wallet-ui/context/wallet-context")>();
   return {
     ...actual,
+    useWalletAuth: () => ({
+      status: "unlocked",
+      identity: {
+        c_address: WALLET_C,
+        public_key_hex: "aa".repeat(32),
+      },
+    }),
+    useWalletActions: () => ({
+      announceNotice: vi.fn(),
+    }),
     useWallet: () => ({
       status: "unlocked",
       identity: {

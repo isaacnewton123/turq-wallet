@@ -4,7 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useWallet } from "@turq/wallet-ui/context/wallet-context";
+import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
@@ -27,7 +27,8 @@ import {
 
 export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sign" }) {
   const searchParams = useSearchParams();
-  const { status, identity, announceNotice } = useWallet();
+  const { status, identity } = useWalletAuth();
+  const { announceNotice } = useWalletActions();
 
   const requestParam = searchParams.get("request");
   const callbackParam = searchParams.get("callback");
