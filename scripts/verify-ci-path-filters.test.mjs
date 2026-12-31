@@ -8,6 +8,7 @@ import {
   discoverWasmPackOutputWorkspaces,
   extractReusableWorkflowCall,
   parseCiWorkflow,
+  verifyRustArtifactsCacheKey,
 } from "./verify-ci-path-filters.mjs";
 
 const __dirname = import.meta.dirname;
@@ -161,5 +162,102 @@ jobs:
     const workflow = parseCiWorkflow(ciContent);
     const result = discoverWasmPackOutputWorkspaces(workflow, TEST_WORKSPACES, REPO_ROOT);
     assert.deepEqual(result, ["packages/wallet-core"]);
+  });
+});
+
+function makeCiYamlWithCacheKey(cacheKeyStepBody) {
+  return `name: CI
+
+jobs:
+  changes:
+    outputs:
+      rust: \${{ steps.filter.outputs.rust }}
+    steps:
+      - id: filter
+        run: |
+          rust=false
+          if [ "\${fallback}" = "true" ]; then
+            rust=true
+          else
+            case "\${path}" in
+              crates/*)
+                rust=true
+                ;;
+            esac
+          fi
+          echo "rust=\${rust}"
+${cacheKeyStepBody}
+`;
+}
+
+describe("verifyRustArtifactsCacheKey", () => {
+  it("accepts a valid single-line hashFiles expression with manifest and reusable build workflow", () => {
+    const ciYaml = makeCiYamlWithCacheKey(`      - name: Compute Rust artifact cache key
+        id: rust-cache-key
+        env:
+          RUST_ARTIFACTS_CACHE_KEY: \${{ runner.os }}-turq-rust-artifacts-v1-\${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**', '.github/actions/rust-artifacts-manifest.txt', '.github/workflows/reusable-rust-build.yml') }}
+        run: echo "key=\${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"`);
+
+    const workflow = parseCiWorkflow(ciYaml);
+    assert.deepEqual(verifyRustArtifactsCacheKey(workflow), []);
+  });
+
+  it("accepts a folded multiline hashFiles expression", () => {
+    const ciYaml = makeCiYamlWithCacheKey(`      - name: Compute Rust artifact cache key
+        id: rust-cache-key
+        env:
+          RUST_ARTIFACTS_CACHE_KEY: >-
+            \${{ runner.os }}-turq-rust-artifacts-v1-\${{ hashFiles(
+              'Cargo.toml',
+              '.github/actions/rust-artifacts-manifest.txt',
+              '.github/workflows/reusable-rust-build.yml'
+            ) }}
+        run: echo "key=\${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"`);
+
+    const workflow = parseCiWorkflow(ciYaml);
+    assert.deepEqual(verifyRustArtifactsCacheKey(workflow), []);
+  });
+
+  it("rejects when .github/actions/rust-artifacts-manifest.txt is missing", () => {
+    const ciYaml = makeCiYamlWithCacheKey(`      - name: Compute Rust artifact cache key
+        id: rust-cache-key
+        env:
+          RUST_ARTIFACTS_CACHE_KEY: \${{ runner.os }}-turq-rust-artifacts-v1-\${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**', '.github/workflows/reusable-rust-build.yml') }}
+        run: echo "key=\${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"`);
+
+    const workflow = parseCiWorkflow(ciYaml);
+    const errors = verifyRustArtifactsCacheKey(workflow);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /\.github\/actions\/rust-artifacts-manifest\.txt/);
+  });
+
+  it("rejects when .github/workflows/reusable-rust-build.yml is missing", () => {
+    const ciYaml = makeCiYamlWithCacheKey(`      - name: Compute Rust artifact cache key
+        id: rust-cache-key
+        env:
+          RUST_ARTIFACTS_CACHE_KEY: \${{ runner.os }}-turq-rust-artifacts-v1-\${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**', '.github/actions/rust-artifacts-manifest.txt') }}
+        run: echo "key=\${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"`);
+
+    const workflow = parseCiWorkflow(ciYaml);
+    const errors = verifyRustArtifactsCacheKey(workflow);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /\.github\/workflows\/reusable-rust-build\.yml/);
+  });
+
+  it("rejects when RUST_ARTIFACTS_CACHE_KEY is missing from changes", () => {
+    const ciYaml = makeCiYamlWithCacheKey("");
+    const workflow = parseCiWorkflow(ciYaml);
+    const errors = verifyRustArtifactsCacheKey(workflow);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /RUST_ARTIFACTS_CACHE_KEY/);
+  });
+
+  it("passes on the real .github/workflows/ci.yml", () => {
+    const ciContent = fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "workflows", "ci.yml"),
+      "utf8",
+    );
+    const workflow = parseCiWorkflow(ciContent);
+    assert.deepEqual(verifyRustArtifactsCacheKey(workflow), []);
   });
 });

@@ -27,6 +27,9 @@
  *    and app scripts/tests (`apps/* /scripts/**`, `apps/* /tests/**`).
  * 6. Ensures `Swatinem/rust-cache` `shared-key` in `.github/workflows/release.yml`
  *    (`build-wasm`) matches `.github/workflows/ci.yml` (`rust-build-artifacts`).
+ * 7. Ensures `RUST_ARTIFACTS_CACHE_KEY` in the `changes` job hashes
+ *    `.github/actions/rust-artifacts-manifest.txt` and
+ *    `.github/workflows/reusable-rust-build.yml`.
  *
  * Usage:
  *   node scripts/verify-ci-path-filters.mjs [--ci-file <path>] [--release-file <path>] [--lefthook-file <path>]
@@ -56,6 +59,11 @@ const SECURITY_DOCS_PARITY_SCRIPT_REL = "scripts/verify-security-docs-parity.mjs
 const CI_WORKFLOW_REL = ".github/workflows/ci.yml";
 const RELEASE_WORKFLOW_REL = ".github/workflows/release.yml";
 const REUSABLE_RUST_BUILD_WORKFLOW_REL = ".github/workflows/reusable-rust-build.yml";
+const RUST_ARTIFACTS_MANIFEST_REL = ".github/actions/rust-artifacts-manifest.txt";
+const REQUIRED_RUST_ARTIFACTS_CACHE_KEY_HASH_PATHS = [
+  RUST_ARTIFACTS_MANIFEST_REL,
+  REUSABLE_RUST_BUILD_WORKFLOW_REL,
+];
 const LEFTHOOK_REL = "lefthook.yml";
 
 function toPosix(filePath) {
@@ -1016,6 +1024,94 @@ export function parseCiWorkflow(ciContent) {
   };
 }
 
+function extractRustArtifactsCacheKeyExpr(changesJobLines) {
+  for (let i = 0; i < changesJobLines.length; i += 1) {
+    const line = changesJobLines[i];
+    const match = line.match(/^( +)RUST_ARTIFACTS_CACHE_KEY:\s*(.*)$/);
+    if (!match) continue;
+    const keyIndent = match[1].length;
+    const rawValue = match[2].trim();
+    if (
+      rawValue === ">-" ||
+      rawValue === ">" ||
+      rawValue === "|" ||
+      rawValue === "|-" ||
+      rawValue === ""
+    ) {
+      const parts = [];
+      for (let j = i + 1; j < changesJobLines.length; j += 1) {
+        const nextLine = changesJobLines[j];
+        const nextTrimmed = nextLine.trim();
+        if (!nextTrimmed) continue;
+        const nextIndent = nextLine.length - nextLine.trimStart().length;
+        if (nextIndent <= keyIndent) break;
+        parts.push(nextTrimmed);
+      }
+      return parts.join(" ");
+    }
+
+    const scalar = parseYamlScalar(rawValue);
+    const parts = [scalar ?? rawValue];
+    for (let j = i + 1; j < changesJobLines.length; j += 1) {
+      const nextLine = changesJobLines[j];
+      const nextTrimmed = nextLine.trim();
+      if (!nextTrimmed || nextTrimmed.startsWith("#")) continue;
+      const nextIndent = nextLine.length - nextLine.trimStart().length;
+      if (nextIndent <= keyIndent) break;
+      parts.push(nextTrimmed);
+    }
+    return parts.join(" ");
+  }
+  return null;
+}
+
+export function verifyRustArtifactsCacheKey(workflow) {
+  const errors = [];
+  const changesJob = workflow.jobs.get("changes");
+  if (!changesJob) {
+    errors.push(`[rust-cache-key] Could not find 'changes' job in ${CI_WORKFLOW_REL}.`);
+    return errors;
+  }
+
+  const cacheKeyExpr = extractRustArtifactsCacheKeyExpr(changesJob.lines);
+  if (!cacheKeyExpr) {
+    errors.push(
+      `[rust-cache-key] Could not find 'RUST_ARTIFACTS_CACHE_KEY' in the 'changes' job (${CI_WORKFLOW_REL}).`,
+    );
+    return errors;
+  }
+
+  const hashedPaths = new Set();
+  let foundHashFilesCall = false;
+  for (const match of cacheKeyExpr.matchAll(/\bhashFiles\s*\(([^)]*)\)/g)) {
+    foundHashFilesCall = true;
+    const argsStr = match[1];
+    for (const argMatch of argsStr.matchAll(/'((?:[^']|'')*)'|"((?:[^"\\]|\\.)*)"/g)) {
+      const value = argMatch[1] !== undefined ? argMatch[1].replace(/''/g, "'") : argMatch[2];
+      if (value) {
+        hashedPaths.add(value);
+      }
+    }
+  }
+
+  if (!foundHashFilesCall) {
+    errors.push(
+      `[rust-cache-key] 'RUST_ARTIFACTS_CACHE_KEY' in 'changes' (${CI_WORKFLOW_REL}) must include a hashFiles(...) expression.`,
+    );
+    return errors;
+  }
+
+  for (const requiredPath of REQUIRED_RUST_ARTIFACTS_CACHE_KEY_HASH_PATHS) {
+    if (!hashedPaths.has(requiredPath)) {
+      errors.push(
+        `[rust-cache-key] RUST_ARTIFACTS_CACHE_KEY in 'changes' (${CI_WORKFLOW_REL}) must include '${requiredPath}' in hashFiles(...).`,
+      );
+    }
+  }
+
+  return errors;
+}
+
 function classifyPath(relPath, caseRules) {
   for (const rule of caseRules) {
     if (rule.regexes.some((re) => re.test(relPath))) {
@@ -1368,6 +1464,9 @@ function verify() {
       `[rust-cache] Swatinem/rust-cache 'shared-key' mismatch: '${ciRustCacheKey}' in ${CI_WORKFLOW_REL} (rust-build-artifacts) != '${releaseRustCacheKey}' in ${RELEASE_WORKFLOW_REL} (build-wasm).`,
     );
   }
+
+  // 10. Verify RUST_ARTIFACTS_CACHE_KEY hashes the artifact manifest and reusable build workflow.
+  errors.push(...verifyRustArtifactsCacheKey(workflow));
 
   if (errors.length > 0) {
     console.error("CI path filter parity check FAILED:");
