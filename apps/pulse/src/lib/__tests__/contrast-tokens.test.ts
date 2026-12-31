@@ -14,13 +14,10 @@ const baseCss = readFileSync(
   "utf8",
 );
 
-describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
-  const baseRootBody = extractBlockBody(baseCss, ":root");
-  const baseRootTokens = extractBlock(baseCss, ":root");
-  const pulseOverrideTokens = extractBlock(indexCss, ":root");
-  const effectiveRootTokens = { ...baseRootTokens, ...pulseOverrideTokens };
-  const { light, dark } = extractLightDarkThemes(effectiveRootTokens);
-  const { pairCount: overridePairCount } = extractLightDarkThemes(pulseOverrideTokens);
+describe("apps/pulse CSS theme token inheritance and WCAG 2.2 AA contrast", () => {
+  const rootBody = extractBlockBody(baseCss, ":root");
+  const rootTokens = extractBlock(baseCss, ":root");
+  const { light, dark, pairCount } = extractLightDarkThemes(rootTokens);
   const theme = extractBlock(baseCss, "@theme inline");
 
   const backgrounds = ["--surface-card", "--surface", "--surface-well"] as const;
@@ -33,20 +30,22 @@ describe("apps/pulse CSS theme token WCAG 2.2 AA contrast", () => {
     "--error",
   ] as const;
 
-  it("imports shared base.css, declares only differing light-dark() token overrides, and avoids .dark", () => {
+  it("imports @turq/wallet-ui/styles/base.css without forked color tokens or emerald --accent", () => {
     expect(indexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(indexCss).not.toMatch(/^\.dark\s*\{/m);
+    expect(indexCss).not.toMatch(/:root\s*\{/);
     expect(indexCss).not.toContain(':root:has(> head > meta[name="color-scheme"]');
-    expect(baseRootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
+    expect(indexCss).not.toContain("light-dark(");
+    expect(indexCss).not.toContain("#059669");
+    expect(indexCss).not.toContain("#0a0e14");
+
+    expect(rootBody).toMatch(/color-scheme\s*:\s*light\s+dark\s*;/);
     expect(baseCss).toContain(':root:has(> head > meta[name="color-scheme"][content="dark"])');
     expect(baseCss).toContain(':root:has(> head > meta[name="color-scheme"][content="light"])');
-    expect(overridePairCount).toBe(15);
-    for (const [token, value] of Object.entries(pulseOverrideTokens)) {
-      expect(
-        value,
-        `apps/pulse/src/index.css override ${token} should differ from base.css default`,
-      ).not.toBe(baseRootTokens[token]);
-    }
+    expect(pairCount).toBe(23);
+    expect(dark["--surface"]).toBe("#000000");
+    expect(light["--accent"]).toBe("#0369a1");
+    expect(dark["--accent"]).toBe("#38bdf8");
   });
 
   it("inherits --input-border, --border-tab-active, and .turq-segment-active from base.css", () => {

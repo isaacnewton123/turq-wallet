@@ -43,7 +43,6 @@ describe("TurqPulse vault form hardening", () => {
     expect(indexCss).not.toContain('input[aria-invalid="true"]');
     expect(indexCss).not.toContain(":autofill");
     expect(indexCss).not.toContain("@media (pointer: coarse)");
-
     expect(baseCss).toContain('input[aria-invalid="true"]');
     expect(baseCss).toContain('textarea[aria-invalid="true"]');
     expect(baseCss).toContain('select[aria-invalid="true"]');

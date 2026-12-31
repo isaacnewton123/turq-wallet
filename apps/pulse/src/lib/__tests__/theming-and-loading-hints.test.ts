@@ -20,10 +20,10 @@ const walletUiCheckboxFiles = [
 describe("TurqPulse and wallet-ui theming and loading hints", () => {
   it("declares light and dark theme-color meta tags matching --surface in apps/pulse/index.html", () => {
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f4f7fa"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="#f5f7fa"\s*\/>/,
     );
     expect(pulseIndexHtml).toMatch(
-      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#0a0e14"\s*\/>/,
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="#000000"\s*\/>/,
     );
     expect(pulseIndexHtml).toContain('<meta name="color-scheme" content="light dark" />');
   });
@@ -53,13 +53,12 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     );
   });
 
-  it("imports shared base.css for accent-color, ::selection, heading balance, touch-action, and scrollbar rules while preserving Pulse --surface", () => {
+  it("inherits accent-color, ::selection, heading balance, touch-action, and scrollbar rules from wallet-ui base.css", () => {
     expect(pulseIndexCss).toContain('@import "@turq/wallet-ui/styles/base.css";');
-    expect(pulseIndexCss).toContain("--surface: light-dark(#f4f7fa, #0a0e14);");
+    expect(pulseIndexCss).not.toContain("--surface:");
     expect(pulseIndexCss).not.toContain("::selection");
     expect(pulseIndexCss).not.toContain("touch-action:");
     expect(pulseIndexCss).not.toContain("scrollbar-color:");
-
     expect(walletUiBaseCss).toMatch(/:root\s*\{[^}]*accent-color:\s*var\(--primary\);/s);
     expect(walletUiBaseCss).toMatch(
       /::selection\s*\{[^}]*background-color:\s*var\(--primary\);[^}]*color:\s*var\(--on-primary\);/s,

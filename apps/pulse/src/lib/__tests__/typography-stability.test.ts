@@ -218,6 +218,7 @@ describe("Pulse rem typography tokens and font stability", () => {
   });
 
   it("inherits font-size-adjust: from-font on html, body and .font-mono from shared base.css", () => {
+    expect(css).toContain('@import "@turq/wallet-ui/styles/base.css";');
     expect(sharedBaseCss).toMatch(/html,\s*body\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
     expect(sharedBaseCss).toMatch(/\.font-mono\s*\{[^}]*font-size-adjust:\s*from-font\s*;/);
     expect(css).not.toContain("font-size-adjust");
