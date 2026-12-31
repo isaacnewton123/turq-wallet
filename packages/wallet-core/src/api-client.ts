@@ -1,8 +1,10 @@
 import { WalletCryptoError, parseWasmCryptoError } from "./crypto/worker-protocol";
 import {
+  WalletClientError,
   formatAmountValidationError,
   formatCryptoError,
   formatKnownApiError,
+  formatWalletError,
   isKnownApiErrorCode,
 } from "./error-catalog";
 import {
@@ -62,6 +64,9 @@ export class ApiError extends Error {
 export function formatActionableError(err: unknown): string {
   if (err instanceof ApiError) {
     return isKnownApiErrorCode(err.code) ? formatKnownApiError(err.code, err.message) : err.message;
+  }
+  if (err instanceof WalletClientError) {
+    return formatWalletError(err.code);
   }
   if (err instanceof WalletCryptoError) {
     return formatCryptoError(err.code);
