@@ -14,16 +14,15 @@ import {
   PlatformAdapterProvider,
   ReviewInlineGateCard,
   StatusMessage,
-  createDefaultPlatformServices,
   type ApprovalItemResponse,
   type PairingSessionPublic,
   type PlatformAdapter,
   type PlatformApiClient,
-  type PlatformCryptoWorker,
   type PlatformStellarXdr,
 } from "../../index";
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
 import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -91,64 +90,23 @@ function createTestAdapter(overrides?: {
   loadStellarXdr?: () => Promise<PlatformStellarXdr>;
   api?: Partial<PlatformApiClient>;
 }): PlatformAdapter {
-  return {
+  return createMockPlatformAdapter({
     navigation: {
       pathname: "/review",
-      searchParams: overrides?.searchParams ?? new URLSearchParams(),
+      searchParams: overrides?.searchParams,
       fullPath: "/review",
-      params: {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link: ({ href, children, ...rest }) => (
-        <a href={href} {...rest}>
-          {children}
-        </a>
-      ),
-      approvalHref: (id) => `/approve/${id}`,
-      pairingHref: (id) => `/pair/${id}`,
     },
-    surface: {
-      surface: "web",
-      isCompact: false,
-    },
-    assets: {
-      resolveAssetUrl: (path) => path,
-      Image: ({ src, alt, width, height, className, "data-testid": testId }) => (
-        <img
-          src={src}
-          alt={alt}
-          width={width}
-          height={height}
-          className={className}
-          data-testid={testId}
-        />
-      ),
-    },
-    services: createDefaultPlatformServices({
+    services: {
       api: {
-        getApprovalItem: vi.fn(() => new Promise(() => {})),
-        getPairingSession: vi.fn(() => new Promise(() => {})),
+        getApprovalItem: vi.fn(() => new Promise<ApprovalItemResponse>(() => {})),
+        getPairingSession: vi.fn(() => new Promise<PairingSessionPublic>(() => {})),
         ...overrides?.api,
-      } as unknown as PlatformApiClient,
-      formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-      isApiError: (err): err is { message: string; status: number; code?: string } => {
-        void err;
-        return false;
       },
-      cryptoWorker: {
-        signAdminProof: vi.fn(),
-      } as unknown as PlatformCryptoWorker,
       loadStellarXdr: overrides?.loadStellarXdr ?? (async () => realStellarXdr),
-      runtime: {
-        getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-        getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-        getWebAppUrl: () => "https://app.turqwallet.xyz",
-      },
-      agentPrompt: {
-        buildOneLineAgentPrompt: (origin) => origin,
-      },
-    }),
-  };
+    },
+  });
 }
 
 function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {

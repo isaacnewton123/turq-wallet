@@ -1,20 +1,17 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   AddressPill,
   AuditView,
   CopyButton,
   PlatformAdapterProvider,
-  createDefaultPlatformServices,
   type ClassicAuditReport,
   type PlatformAdapter,
-  type PlatformApiClient,
-  type PlatformCryptoWorker,
-  type PlatformImageProps,
-  type PlatformLinkProps,
 } from "../../index";
 import { findElement, findElements, setupFakeDom, type FakeDomEnv } from "../../testing/dom-shim";
+import { createMockPlatformAdapter } from "../../testing/platform-adapter";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
 
 const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
@@ -24,61 +21,28 @@ function makeAdapter(overrides?: {
   searchParams?: URLSearchParams;
   auditReport?: ClassicAuditReport;
 }): PlatformAdapter {
-  const services = createDefaultPlatformServices({
-    api: {
-      auditClassicAccount: vi.fn(async () => overrides?.auditReport),
-    } as unknown as PlatformApiClient,
-    formatActionableError: (err) => (err instanceof Error ? err.message : String(err)),
-    isApiError: (err): err is { message: string; status: number; code?: string } => {
-      void err;
-      return false;
-    },
-    cryptoWorker: {} as PlatformCryptoWorker,
-    runtime: {
-      getStellarRpcUrl: () => "https://soroban-testnet.stellar.org",
-      getTurqApiBaseUrl: () => "https://api.turqwallet.xyz",
-      getWebAppUrl: () => "https://app.turqwallet.xyz",
-    },
-    agentPrompt: {
-      buildOneLineAgentPrompt: (origin) => origin,
-    },
-  });
-
-  if (overrides?.auditReport) {
-    services.loadStellarXdr = vi.fn(async () => ({
-      buildClassicMigrationXdrAndCli: vi.fn(() => ({
-        unsignedXdrB64: "AAAA_UNSIGNED_MIGRATION_XDR",
-        cliCommand: "stellar tx sign --network testnet AAAA_UNSIGNED_MIGRATION_XDR",
-      })),
-    })) as unknown as PlatformAdapter["services"]["loadStellarXdr"];
-  }
-
-  const Link = ({ href, children, ...rest }: PlatformLinkProps) =>
-    React.createElement("a", { href, ...rest }, children);
-  const Image = ({ src, alt, preload, ...rest }: PlatformImageProps) => {
-    void preload;
-    return React.createElement("img", { src, alt, ...rest });
-  };
-
-  return {
-    surface: { surface: "web", isCompact: false },
+  const { auditReport } = overrides ?? {};
+  return createMockPlatformAdapter({
     navigation: {
       pathname: "/audit",
-      searchParams: overrides?.searchParams ?? new URLSearchParams(),
+      searchParams: overrides?.searchParams,
       fullPath: "/audit",
-      params: {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link,
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
     },
-    assets: {
-      Image,
-      resolveAssetUrl: (path: string) => path,
+    services: {
+      api: auditReport ? { auditClassicAccount: vi.fn(async () => auditReport) } : undefined,
+      loadStellarXdr: auditReport
+        ? vi.fn(async () => ({
+            ...realStellarXdr,
+            buildClassicMigrationXdrAndCli: vi.fn(() => ({
+              unsignedXdrB64: "AAAA_UNSIGNED_MIGRATION_XDR",
+              cliCommand: "stellar tx sign --network testnet AAAA_UNSIGNED_MIGRATION_XDR",
+            })),
+          }))
+        : undefined,
     },
-    services,
-  };
+  });
 }
 
 function makeWallet(announceNotice = vi.fn()): WalletTestSlices {
