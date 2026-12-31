@@ -14,16 +14,16 @@ interface TourStep {
 
 const TOUR_STEPS: TourStep[] = [
   {
-    selector: '[data-tour="hero-balance"]',
-    title: "Your balance & address",
+    selector: '[data-tour="action-receive"]',
+    title: "Receive tokens",
     description:
-      "See your total Stellar balance here and copy or share your QR address whenever someone sends you tokens.",
+      "Tap Receive anytime to view your wallet address or share a QR code when someone sends you tokens.",
   },
   {
     selector: '[data-tour="action-faucet"]',
-    title: "Get free Testnet XLM",
+    title: "Get free test XLM",
     description:
-      "Need test funds? Click Get Testnet XLM anytime to add 100 free XLM so you can try transfers and apps.",
+      "Need test funds? Tap Get free test XLM anytime to add 100 free XLM so you can try transfers and apps.",
   },
   {
     selector: '[data-tour="action-send"]',
@@ -72,14 +72,35 @@ function WalletTourOverlay({ onClose }: { onClose: () => void }) {
     const controller = new AbortController();
     let rafId: number | null = null;
     let shouldAnimate = true;
+    let hasScrolledIntoView = false;
 
     const measure = () => {
       rafId = null;
       if (controller.signal.aborted) return;
       const candidates = document.querySelectorAll(step.selector);
       for (const el of candidates) {
-        const r = el.getBoundingClientRect();
+        let r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
+          if (!hasScrolledIntoView) {
+            hasScrolledIntoView = true;
+            const viewportHeight = window.innerHeight || 0;
+            const viewportWidth = window.innerWidth || 0;
+            const isOffscreen =
+              viewportHeight > 0 &&
+              viewportWidth > 0 &&
+              (r.top < 0 || r.left < 0 || r.bottom > viewportHeight || r.right > viewportWidth);
+            if (isOffscreen && typeof el.scrollIntoView === "function") {
+              const prefersReducedMotion =
+                typeof window.matchMedia === "function" &&
+                window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              el.scrollIntoView({
+                block: "center",
+                inline: "nearest",
+                behavior: prefersReducedMotion ? "instant" : "smooth",
+              });
+              r = el.getBoundingClientRect();
+            }
+          }
           setAnimateSpotlight(shouldAnimate);
           setTargetRect({
             top: r.top,
