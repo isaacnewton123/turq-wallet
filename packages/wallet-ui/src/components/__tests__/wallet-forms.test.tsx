@@ -3,11 +3,13 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatActionableError } from "@turq/wallet-core";
 import {
   ALL_SCOPES,
   AgentPairView,
   AgentsView,
   AuditView,
+  DappApprovalReview,
   EXPIRATION_OPTIONS,
   ExploreView,
   FullReviewScaffold,
@@ -21,6 +23,8 @@ import {
   ReviewTwoButtonFooter,
   SendSignView,
   SettingsView,
+  SorobanAuthReviewRows,
+  SorobanTransactionReviewRows,
   UnlockScreen,
   toggleAgentScope,
   validateAgentPolicy,
@@ -48,6 +52,7 @@ function makeAdapter(overrides?: {
   api?: Partial<PlatformApiClient>;
   cryptoWorker?: Partial<PlatformCryptoWorker>;
   extension?: PlatformAdapter["extension"];
+  formatActionableError?: PlatformAdapter["services"]["formatActionableError"];
   searchParams?: URLSearchParams;
   params?: Record<string, string | undefined>;
 }): PlatformAdapter {
@@ -61,6 +66,7 @@ function makeAdapter(overrides?: {
     extension: overrides?.extension,
     services: {
       api: overrides?.api,
+      formatActionableError: overrides?.formatActionableError,
       isApiError: (err): err is { message: string; status: number; code?: string } => {
         void err;
         return false;
@@ -637,6 +643,14 @@ describe("Wallet form hardening", () => {
       input as unknown as Record<string, { onChange?: (e: { target: { value: string } }) => void }>
     )[reactPropsKey!]?.onChange;
     onChange?.({ target: { value: nextValue } });
+  };
+
+  const triggerBlur = (input: FakeElement) => {
+    const reactPropsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    expect(reactPropsKey).toBeTruthy();
+    const onBlur = (input as unknown as Record<string, { onBlur?: () => void }>)[reactPropsKey!]
+      ?.onBlur;
+    onBlur?.();
   };
 
   const findParentForm = (el: FakeNode | null): FakeElement | null => {
@@ -2100,5 +2114,376 @@ describe("Wallet form hardening", () => {
     );
     expect(findElement(container, (el) => el.id === "custom-sac-input")).not.toBeNull();
     expect(dom.doc.activeElement).toBeNull();
+  });
+
+  it("maps raw vault cryptography failed errors to plain password guidance in UnlockScreen, ReviewInlineGateCard, and SettingsView", async () => {
+    const adapter = makeAdapter({
+      formatActionableError,
+      cryptoWorker: {
+        exportMnemonic: vi.fn(async () => {
+          throw new Error("vault cryptography failed");
+        }),
+      },
+    });
+    const wrongPasswordWallet = makeWalletContext({
+      status: "locked",
+      unlock: vi.fn(async () => {
+        throw new Error("vault cryptography failed");
+      }),
+    });
+
+    // 1. UnlockScreen
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wrongPasswordWallet },
+          React.createElement(UnlockScreen),
+        ),
+      ),
+    );
+
+    const unlockInput = findElement(container, (el) => el.id === "unlock-passphrase");
+    const unlockForm = findParentForm(unlockInput);
+    act(() => {
+      setInputValue(unlockInput!, "wrong-pass");
+    });
+    await act(async () => {
+      unlockForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    const unlockAlert = findElement(container, (el) => el.getAttribute("role") === "alert");
+    expect(unlockAlert?.textContent).toBe("Incorrect password. Try again.");
+    expect(unlockInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(unlockInput?.focused).toBe(true);
+
+    // 2. ReviewInlineGateCard
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wrongPasswordWallet },
+          React.createElement(ReviewInlineGateCard, { status: "locked" }),
+        ),
+      ),
+    );
+
+    const gateInput = findElement(container, (el) => el.id === "review-unlock-passphrase");
+    const gateForm = findParentForm(gateInput);
+    act(() => {
+      setInputValue(gateInput!, "wrong-pass");
+    });
+    await act(async () => {
+      gateForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    const gateAlert = findElement(container, (el) => el.getAttribute("role") === "alert");
+    expect(gateAlert?.textContent).toBe("Incorrect password. Try again.");
+    expect(gateInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(gateInput?.focused).toBe(true);
+
+    // 3. SettingsView recovery phrase export
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    const unlockedWallet = makeWalletContext({ status: "unlocked" });
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: unlockedWallet },
+          React.createElement(SettingsView),
+        ),
+      ),
+    );
+
+    const revealInput = findElement(container, (el) => el.id === "reveal-passphrase");
+    const revealForm = findParentForm(revealInput);
+    act(() => {
+      setInputValue(revealInput!, "wrong-pass");
+    });
+    await act(async () => {
+      revealForm?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+    const revealError = findElement(container, (el) => el.id === "reveal-passphrase-error");
+    expect(revealError?.textContent).toContain("Incorrect password. Try again.");
+    expect(revealInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(revealInput?.focused).toBe(true);
+  });
+
+  it("maps invalid 24-word BIP-39 mnemonic to plain recovery phrase guidance in OnboardingStudio", async () => {
+    const adapter = makeAdapter({
+      formatActionableError,
+      cryptoWorker: {
+        previewIdentity: vi.fn(async () => {
+          throw new Error("invalid 24-word BIP-39 mnemonic");
+        }),
+      },
+    });
+    const wallet = makeWalletContext({ status: "no_vault", identity: null });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(OnboardingStudio),
+        ),
+      ),
+    );
+
+    const importBtn = findElement(
+      container,
+      (el) => el.getAttribute("data-testid") === "onboard-import-btn",
+    );
+    act(() => {
+      importBtn?.dispatchEvent(new FakeEvent("click"));
+    });
+
+    const textarea = findElement(container, (el) => el.tagName === "TEXTAREA");
+    const form = findParentForm(textarea);
+    act(() => {
+      setInputValue(textarea!, `${"abandon ".repeat(23)}notaword`);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+    });
+
+    const alert = findElement(container, (el) => el.getAttribute("role") === "alert");
+    expect(alert?.textContent).toContain(
+      "Check your 24-word recovery phrase for typos or missing words.",
+    );
+    expect(alert?.textContent).not.toMatch(/BIP-39|mnemonic/i);
+    expect(textarea?.focused).toBe(true);
+  });
+
+  it("AgentPairView prefills 1,000+ XLM limits cleanly with formatStroopsExact and submits prefilled, comma-formatted, and leading-decimal limits", async () => {
+    const pairingSession: PairingSessionPublic = {
+      pairing_id: "pair_high_limit",
+      user_code: "HIGH-1000",
+      client_name: "Claude Desktop",
+      client_type: "mcp",
+      c_address: WALLET_C,
+      token_id: null,
+      rejection_reason: null,
+      status: "PENDING",
+      requested_scopes: ["read:balances", "propose:transfer"],
+      requested_per_tx_limit_stroops: "10000000000",
+      requested_daily_limit_stroops: "50000000000",
+      requested_ttl_seconds: 86_400,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+    const approvePairing = vi.fn(async (pairingId: string, input: { c_address: string }) => ({
+      pairing: { ...pairingSession, status: "APPROVED" as const, c_address: input.c_address },
+      token: {
+        token_id: "tok_high",
+        c_address: input.c_address,
+        label: "Claude Desktop",
+        scopes: pairingSession.requested_scopes,
+        per_tx_limit_stroops: "10000000000",
+        daily_limit_stroops: "50000000000",
+        daily_spent_or_pending_stroops: "0",
+        allowed_recipients: [],
+        allowed_contracts: [],
+        expires_at: "2027-01-01T00:00:00Z",
+        revoked_at: null,
+        created_at: "2026-12-30T00:00:00Z",
+      },
+    }));
+
+    const adapter = makeAdapter({
+      formatActionableError,
+      params: { pairingId: "pair_high_limit" },
+      api: {
+        getPairingSession: vi.fn(async () => pairingSession),
+        approvePairing,
+      },
+    });
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(AgentPairView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const perTxInput = findElement(container, (el) => el.id === "pair-pertx-input");
+    const dailyInput = findElement(container, (el) => el.id === "pair-daily-input");
+    const form = findElement(
+      container,
+      (el) => el.tagName === "FORM" && el.id === "agent-pair-form",
+    );
+
+    expect(perTxInput?.getAttribute("inputmode")).toBe("decimal");
+    expect(dailyInput?.getAttribute("inputmode")).toBe("decimal");
+    expect(perTxInput?.value).toBe("1000");
+    expect(dailyInput?.value).toBe("5000");
+
+    // Typing malformed comma triggers blur validation and clears on input
+    act(() => {
+      setInputValue(perTxInput!, "1,23");
+    });
+    act(() => {
+      triggerBlur(perTxInput!);
+    });
+    expect(perTxInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(perTxInput?.getAttribute("aria-describedby")).toBe("pair-pertx-input-error");
+
+    // Leading decimal + comma-formatted daily limit clears error and submits cleanly
+    act(() => {
+      setInputValue(perTxInput!, ".5");
+      setInputValue(dailyInput!, "1,250.50");
+    });
+    expect(perTxInput?.getAttribute("aria-invalid")).toBe("false");
+    expect(perTxInput?.getAttribute("aria-describedby")).toBeNull();
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(approvePairing).toHaveBeenCalledTimes(1);
+    expect(approvePairing).toHaveBeenCalledWith(
+      "pair_high_limit",
+      expect.objectContaining({
+        per_tx_limit_stroops: "5000000",
+        daily_limit_stroops: "12505000000",
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it("DappApprovalReview and SorobanAuthReviewRows use non-circular truncation notices without View Details loops", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        "dl",
+        null,
+        React.createElement(SorobanAuthReviewRows, {
+          inspected: {
+            preimageType: "envelopeTypeSorobanAuthorization",
+            networkName: "Stellar Testnet",
+            expectedNetworkName: "Stellar Testnet",
+            networkMatchesExpected: true,
+            networkIdHex: "00".repeat(32),
+            payloadHex: "11".repeat(32),
+            nonce: "42",
+            signatureExpirationLedger: 123456,
+            authorizingAddress: WALLET_C,
+            totalInvocationCount: 2,
+            hasTruncatedValues: true,
+            rootInvocation: {
+              kind: "contract_fn",
+              contractId: WALLET_C,
+              functionName: "transfer",
+              args: ["100"],
+              argsTruncated: false,
+              subInvocations: [
+                {
+                  kind: "contract_fn",
+                  contractId: WALLET_C,
+                  functionName: "approve",
+                  args: [],
+                  argsTruncated: false,
+                  subInvocations: [],
+                  subInvocationsTruncated: true,
+                },
+              ],
+              subInvocationsTruncated: true,
+            },
+            risks: {
+              isHighRisk: false,
+              hasSelfCallDanger: false,
+              hasNetworkWarning: false,
+              warnings: [],
+            },
+          },
+          walletCAddress: WALLET_C,
+        }),
+        React.createElement(SorobanTransactionReviewRows, {
+          inspected: {
+            networkPassphrase: "Test SDF Network ; September 2015",
+            networkName: "Stellar Testnet",
+            expectedNetworkName: "Stellar Testnet",
+            networkMatchesExpected: true,
+            networkIdHex: "00".repeat(32),
+            totalInvocationCount: 2,
+            totalAuthEntryCount: 2,
+            matchingWalletAuthEntryCount: 1,
+            authEntriesTruncated: true,
+            hasTruncatedValues: true,
+            outerInvocation: {
+              kind: "contract_fn",
+              contractId: WALLET_C,
+              functionName: "transfer",
+              args: [],
+              argsTruncated: false,
+              subInvocations: [],
+              subInvocationsTruncated: false,
+            },
+            authEntries: [
+              {
+                credentialsType: "address",
+                credentialAddress: WALLET_C,
+                matchesWallet: true,
+                nonce: "1",
+                signatureExpirationLedger: 123456,
+                rootInvocation: {
+                  kind: "contract_fn",
+                  contractId: WALLET_C,
+                  functionName: "transfer",
+                  args: [],
+                  argsTruncated: false,
+                  subInvocations: [],
+                  subInvocationsTruncated: false,
+                },
+              },
+            ],
+            risks: {
+              isHighRisk: false,
+              hasSelfCallDanger: false,
+              hasNetworkWarning: false,
+              warnings: [],
+            },
+          },
+          walletCAddress: WALLET_C,
+        }),
+      ),
+    );
+
+    expect(html).not.toContain("View Details");
+    expect(html).toContain("Review the raw transaction data below.");
+    expect(DappApprovalReview).toBeDefined();
   });
 });

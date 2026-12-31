@@ -16,17 +16,53 @@ import {
 } from "@turq/wallet-core";
 
 describe("integer stroop math and StrKey helpers", () => {
-  it("parses exact 7-decimal units to integer BigInt stroops without float drift", () => {
+  it("parses exact 7-decimal units including commas and leading decimals without float drift", () => {
     expect(parseUnits7ToStroops("1")).toBe(10_000_000n);
     expect(parseUnits7ToStroops("0.0000001")).toBe(1n);
+    expect(parseUnits7ToStroops(".5")).toBe(5_000_000n);
+    expect(parseUnits7ToStroops(" .0000001 ")).toBe(1n);
     expect(parseUnits7ToStroops("12.3456789")).toBe(123_456_789n);
     expect(parseUnits7ToStroops("100.5")).toBe(1_005_000_000n);
     expect(parseUnits7ToStroops("  25.2500000 ")).toBe(252_500_000n);
+    expect(parseUnits7ToStroops("1,000")).toBe(10_000_000_000n);
+    expect(parseUnits7ToStroops("1,000.50")).toBe(10_005_000_000n);
+    expect(parseUnits7ToStroops("1,234.5678901")).toBe(12_345_678_901n);
+    expect(parseUnits7ToStroops("1,234,567.89")).toBe(12_345_678_900_000n);
+    expect(parseUnits7ToStroops(".0", true)).toBe(0n);
   });
 
-  it("rejects zero, negative, malformed, or over-precision inputs", () => {
-    for (const bad of ["", "0", "0.0000000", "-5", "1e7", "1.12345678", "abc", "1..2"]) {
-      expect(() => parseUnits7ToStroops(bad)).toThrow();
+  it("rejects zero, negative, malformed, or over-precision inputs with plain consumer messages", () => {
+    const invalidInputs = [
+      "",
+      "   ",
+      "0",
+      "0.0000000",
+      ".0",
+      "-5",
+      "+5",
+      "1e7",
+      "1.12345678",
+      ".12345678",
+      "abc",
+      "1..2",
+      "1.",
+      ".",
+      "1,23",
+      ",500",
+      "0,000",
+      "1,000,00",
+      "1,,000",
+      "17014118346046923173168730371589",
+    ];
+    for (const bad of invalidInputs) {
+      let thrownMessage = "";
+      try {
+        parseUnits7ToStroops(bad);
+      } catch (err) {
+        thrownMessage = err instanceof Error ? err.message : String(err);
+      }
+      expect(thrownMessage, `Expected "${bad}" to throw`).not.toBe("");
+      expect(thrownMessage).not.toMatch(/base-10|stroop|i128/i);
     }
   });
 

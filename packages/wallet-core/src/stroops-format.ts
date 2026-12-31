@@ -12,25 +12,29 @@ export const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:4000";
 export const DEFAULT_PROD_API_URL = "https://api.turqwallet.xyz";
 export const DEFAULT_WEB_APP_URL = "https://app.turqwallet.xyz";
 
+const VALID_AMOUNT_PATTERN = /^(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?$|^\.\d+$/;
+
 export function parseUnits7ToStroops(input: string, allowZero = false): bigint {
   const trimmed = input.trim();
   if (!trimmed) {
-    throw new Error("Enter a numeric amount");
+    throw new Error("Enter an amount.");
   }
-  if (!/^\d+(\.\d+)?$/.test(trimmed)) {
-    throw new Error("Amount must be a plain base-10 decimal number (up to 7 decimal places)");
+  if (!VALID_AMOUNT_PATTERN.test(trimmed)) {
+    throw new Error("Enter a valid decimal number (for example, 10 or 0.5).");
   }
-  const [wholePart = "0", fracPart = ""] = trimmed.split(".");
+  const withoutCommas = trimmed.replaceAll(",", "");
+  const normalized = withoutCommas.startsWith(".") ? `0${withoutCommas}` : withoutCommas;
+  const [wholePart = "0", fracPart = ""] = normalized.split(".");
   if (fracPart.length > 7) {
-    throw new Error("Stellar supports at most 7 decimal places (1 stroop = 0.0000001)");
+    throw new Error("Use up to 7 decimal places.");
   }
   const paddedFrac = fracPart.padEnd(7, "0");
   const stroops = BigInt(wholePart) * STROOPS_PER_UNIT + BigInt(paddedFrac);
   if (stroops > MAX_I128) {
-    throw new Error("Amount exceeds Stellar i128 ceiling");
+    throw new Error("Amount is too large.");
   }
   if (!allowZero && stroops <= 0n) {
-    throw new Error("Amount must be greater than zero");
+    throw new Error("Amount must be greater than zero.");
   }
   return stroops;
 }

@@ -670,8 +670,16 @@ describe("inspectSorobanTransactionAuthXdr", () => {
     expect(res.data.risks.hasSelfCallDanger).toBe(true);
     expect(res.data.risks.warnings.some((w) => w.code === "NESTED_SUB_INVOCATIONS")).toBe(true);
     expect(res.data.risks.warnings.some((w) => w.code === "MULTIPLE_WALLET_AUTHS")).toBe(true);
-    expect(res.data.risks.warnings.some((w) => w.code === "SELF_CALL_ROTATE_SIGNER")).toBe(true);
-    expect(res.data.risks.warnings.some((w) => w.code === "SELF_CALL_SET_FROZEN")).toBe(true);
+    const rotateWarning = res.data.risks.warnings.find((w) => w.code === "SELF_CALL_ROTATE_SIGNER");
+    const freezeWarning = res.data.risks.warnings.find((w) => w.code === "SELF_CALL_SET_FROZEN");
+    expect(rotateWarning).toBeDefined();
+    expect(rotateWarning?.title).toContain("Account ownership change");
+    expect(`${rotateWarning?.title} ${rotateWarning?.description}`).not.toMatch(
+      /rotate_signer|ML-DSA-65/i,
+    );
+    expect(freezeWarning).toBeDefined();
+    expect(freezeWarning?.title).toContain("Emergency pause change");
+    expect(`${freezeWarning?.title} ${freezeWarning?.description}`).not.toContain("set_frozen");
   });
 
   it("rejects empty, malformed, and trailing-byte transaction XDR", () => {

@@ -51,13 +51,41 @@ export class ApiError extends Error {
   }
 }
 
+const CRYPTO_ERROR_MESSAGES: Record<string, string> = {
+  "vault cryptography failed": "Incorrect password. Try again.",
+  "invalid 24-word bip-39 mnemonic":
+    "Check your 24-word recovery phrase for typos or missing words.",
+  "vault integrity mismatch":
+    "Your saved wallet data couldn't be verified. Reset the wallet on this device and re-import your 24-word recovery phrase.",
+  "passphrase must not be empty": "Enter your password to continue.",
+  "entropy generation failed":
+    "Couldn't generate secure randomness in this browser. Refresh the page and try again.",
+  "hkdf key derivation failed": "Couldn't derive your wallet keys. Refresh the page and try again.",
+  "ml-dsa-65 signing failed": "Couldn't sign this request. Unlock your wallet and try again.",
+  "invalid ml-dsa-65 signature": "Signature verification failed. Try signing again.",
+  "invalid stellar contract address or network passphrase":
+    "Invalid wallet address or network configuration.",
+};
+
+function mapCryptoErrorMessage(rawMessage: string): string | null {
+  const normalized = rawMessage.trim().toLowerCase();
+  const mapped = CRYPTO_ERROR_MESSAGES[normalized];
+  if (mapped) {
+    return mapped;
+  }
+  if (normalized.startsWith("invalid message or administrative proof:")) {
+    return "Couldn't verify the signed request. Please try again.";
+  }
+  return null;
+}
+
 export function formatActionableError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case "RATE_LIMITED":
         return `${err.message}. Wait for the cooldown timer before retrying.`;
       case "ACCOUNT_NOT_DEPLOYED":
-        return "Smart Account is not deployed yet. Click Deploy Smart Account on Wallet to activate it.";
+        return "Your wallet isn't activated yet. Select Activate wallet on the Wallet tab to activate it.";
       case "WALLET_FROZEN":
         return "Wallet is paused. Select Unpause wallet in Settings or the account menu before signing.";
       case "TOKEN_REVOKED":
@@ -76,7 +104,7 @@ export function formatActionableError(err: unknown): string {
         return "This pairing request has already been handled.";
       case "SIMULATION_FAILED":
       case "TX_FAILED_ONCHAIN":
-        return `${err.message}. Check your XLM balance (click Get Testnet XLM if empty) or retry simulation.`;
+        return `${err.message}. Check your XLM balance (select Get free test XLM if empty) and try again.`;
       default:
         return err.message;
     }
@@ -87,7 +115,8 @@ export function formatActionableError(err: unknown): string {
   if (isAbortError(err)) {
     return "Request was cancelled.";
   }
-  return err instanceof Error ? err.message : String(err);
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  return mapCryptoErrorMessage(rawMessage) ?? rawMessage;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

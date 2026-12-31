@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import {
+  ApiError,
   FetchTimeoutError,
   fetchWithTimeout,
   isAbortError,
@@ -439,5 +440,41 @@ describe("turqApi approval read auth and SSE client", () => {
     expect(capturedInits[1]?.signal?.aborted).toBe(false);
     callerController.abort();
     expect(capturedInits[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("maps raw CryptoError strings and API action labels to plain consumer guidance", () => {
+    const wrongPassword = formatActionableError(new Error("vault cryptography failed"));
+    expect(wrongPassword).toContain("Incorrect password");
+    expect(wrongPassword).not.toMatch(/vault cryptography failed/i);
+
+    const badMnemonic = formatActionableError(new Error("invalid 24-word BIP-39 mnemonic"));
+    expect(badMnemonic).toContain("24-word recovery phrase");
+    expect(badMnemonic).not.toMatch(/BIP-39|mnemonic/i);
+
+    const integrityMismatch = formatActionableError("vault integrity mismatch");
+    expect(integrityMismatch).toContain("24-word recovery phrase");
+    expect(integrityMismatch).not.toMatch(/vault integrity mismatch/i);
+
+    const emptyPassphrase = formatActionableError(new Error("passphrase must not be empty"));
+    expect(emptyPassphrase).toContain("Enter your password");
+    expect(emptyPassphrase).not.toMatch(/passphrase must not be empty/i);
+
+    const notDeployed = formatActionableError(
+      new ApiError(400, "ACCOUNT_NOT_DEPLOYED", "Account not deployed"),
+    );
+    expect(notDeployed).toContain("Activate wallet");
+    expect(notDeployed).not.toContain("Deploy Smart Account");
+
+    const simFailed = formatActionableError(
+      new ApiError(400, "SIMULATION_FAILED", "Insufficient balance"),
+    );
+    expect(simFailed).toContain("Get free test XLM");
+    expect(simFailed).not.toContain("Get Testnet XLM");
+
+    const txFailed = formatActionableError(
+      new ApiError(400, "TX_FAILED_ONCHAIN", "Transaction rejected"),
+    );
+    expect(txFailed).toContain("Get free test XLM");
+    expect(txFailed).not.toContain("Get Testnet XLM");
   });
 });

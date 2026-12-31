@@ -909,10 +909,28 @@ export function AgentsView() {
                       setPerTxXlm(value);
                       clearError("perTx");
                     }}
+                    onPerTxXlmBlur={() => {
+                      if (!perTxXlm.trim()) return;
+                      try {
+                        services.stroops.parseUnits7ToStroops(perTxXlm);
+                        clearError("perTx");
+                      } catch (err) {
+                        setError("perTx", services.formatActionableError(err));
+                      }
+                    }}
                     dailyXlm={dailyXlm}
                     onDailyXlmChange={(value) => {
                       setDailyXlm(value);
                       clearError("daily");
+                    }}
+                    onDailyXlmBlur={() => {
+                      if (!dailyXlm.trim()) return;
+                      try {
+                        services.stroops.parseUnits7ToStroops(dailyXlm);
+                        clearError("daily");
+                      } catch (err) {
+                        setError("daily", services.formatActionableError(err));
+                      }
                     }}
                     ttlSeconds={ttlSeconds}
                     onTtlSecondsChange={setTtlSeconds}

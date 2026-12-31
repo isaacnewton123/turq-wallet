@@ -117,7 +117,7 @@ describe("ConfirmDappView turq:sign_transaction review & fail-closed checks", ()
     });
 
     expect(html).toContain("invalid-soroban-tx-alert");
-    expect(html).toContain("Invalid Soroban Transaction");
+    expect(html).toContain("Cannot read transaction request");
     expect(html).toMatch(/data-testid="dapp-confirm-approve-btn"[^>]*disabled=""/);
     expect(html).not.toContain("Harmless summary that must not appear as trusted");
   });

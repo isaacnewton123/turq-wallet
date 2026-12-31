@@ -18,6 +18,7 @@ import {
   formatAddressPillActionText,
   formatAddressPillLabel,
   formatFriendlyAmount,
+  formatStroopsExact,
   formatStroopsToUnits7,
   friendlyApprovalStatus,
   friendlyAssetMeta,
@@ -335,6 +336,7 @@ export interface PlatformStroopsHelpers {
   STELLAR_LAB_TESTNET_IMPORT_URL: string;
   parseUnits7ToStroops: (input: string, allowZero?: boolean) => bigint;
   formatStroopsToUnits7: (stroops: string | bigint) => string;
+  formatStroopsExact: (stroops: string | bigint) => string;
   formatFriendlyAmount: (stroops: string | bigint) => string;
   friendlyAssetMeta: (
     sacAddress: string,
@@ -440,6 +442,7 @@ const DEFAULT_STROOPS_HELPERS: PlatformStroopsHelpers = {
   STELLAR_LAB_TESTNET_IMPORT_URL,
   parseUnits7ToStroops,
   formatStroopsToUnits7,
+  formatStroopsExact,
   formatFriendlyAmount,
   friendlyAssetMeta,
   friendlyApprovalStatus,

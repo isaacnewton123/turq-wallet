@@ -666,6 +666,15 @@ export function SettingsView() {
                   setMaxPerTxDraft({ source: formattedLiveLimit, value: e.target.value });
                   clearError("maxPerTx");
                 }}
+                onBlur={() => {
+                  if (!maxPerTxInput.trim()) return;
+                  try {
+                    services.stroops.parseUnits7ToStroops(maxPerTxInput);
+                    clearError("maxPerTx");
+                  } catch (err) {
+                    setError("maxPerTx", services.formatActionableError(err));
+                  }
+                }}
                 className={`min-w-0 w-full rounded-2xl border bg-well px-3.5 py-2 font-mono text-xs tabular-nums text-ink placeholder:text-muted @sm/wallet:px-4 @sm/wallet:py-2.5 ${
                   errors.maxPerTx ? "border-danger" : "border-input-border"
                 }`}

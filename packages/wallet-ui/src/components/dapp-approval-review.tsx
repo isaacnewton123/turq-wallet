@@ -422,7 +422,7 @@ export function DappApprovalReview({
         <>
           <ReviewErrorBox
             title={
-              authPreimageError ? "Invalid Authorization Preimage" : "Invalid Soroban Transaction"
+              authPreimageError ? "Cannot read approval request" : "Cannot read transaction request"
             }
             compact={compact}
             testId={authPreimageError ? "invalid-auth-preimage-alert" : "invalid-soroban-tx-alert"}

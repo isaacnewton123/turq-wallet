@@ -611,7 +611,7 @@ function InvocationArgumentsRow({
 function TruncatedValuesNotice({
   visible,
   testId,
-  message = "Some deep or large values were truncated for safe display. Inspect the raw XDR in View Details.",
+  message = "Some deep or large values were shortened for display. Review the raw transaction data below.",
 }: {
   visible: boolean;
   testId?: string;
@@ -666,7 +666,7 @@ function SubInvocationTree({
   invocations,
   walletCAddress,
   depth = 0,
-  truncationNote = "Additional nested sub-invocations truncated — see View Details.",
+  truncationNote = "Additional nested actions were shortened. Review the raw transaction data below.",
 }: {
   invocations: DecodedSorobanInvocation[];
   walletCAddress?: string | null;
@@ -789,7 +789,7 @@ export function SorobanAuthReviewRows({
             />
             {rootInvocation.subInvocationsTruncated && (
               <p className="mt-1.5 text-2xs text-caution">
-                Additional sub-invocations were truncated. Inspect the raw XDR in View Details.
+                Additional nested actions were shortened. Review the raw transaction data below.
               </p>
             )}
           </dd>
@@ -905,8 +905,7 @@ export function SorobanTransactionReviewRows({
             </div>
             {inspected.authEntriesTruncated && (
               <p className="mt-1.5 text-2xs text-caution">
-                Additional authorization entries were truncated. Inspect the raw XDR in View
-                Details.
+                Additional authorizations were shortened. Review the raw transaction data below.
               </p>
             )}
           </dd>

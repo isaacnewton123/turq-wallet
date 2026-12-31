@@ -48,7 +48,8 @@ export function AgentPairView() {
   const [dailyXlm, setDailyXlm] = useState("100");
   const [ttlSeconds, setTtlSeconds] = useState<number>(86_400);
 
-  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<AgentPolicyField>();
+  const { errors, setError, setErrors, clearError, clearAllErrors } =
+    useFormErrors<AgentPolicyField>();
   const perTxRef = useRef<HTMLInputElement>(null);
   const dailyRef = useRef<HTMLInputElement>(null);
   const firstScopeRef = useRef<HTMLInputElement>(null);
@@ -65,8 +66,8 @@ export function AgentPairView() {
         setSession(res);
         setLabel(res.client_name);
         setScopes(res.requested_scopes);
-        setPerTxXlm(services.stroops.formatFriendlyAmount(res.requested_per_tx_limit_stroops));
-        setDailyXlm(services.stroops.formatFriendlyAmount(res.requested_daily_limit_stroops));
+        setPerTxXlm(services.stroops.formatStroopsExact(res.requested_per_tx_limit_stroops));
+        setDailyXlm(services.stroops.formatStroopsExact(res.requested_daily_limit_stroops));
         setTtlSeconds(res.requested_ttl_seconds);
         setLoadError(null);
       })
@@ -376,10 +377,28 @@ export function AgentPairView() {
                 setPerTxXlm(value);
                 clearError("perTx");
               }}
+              onPerTxXlmBlur={() => {
+                if (!perTxXlm.trim()) return;
+                try {
+                  services.stroops.parseUnits7ToStroops(perTxXlm);
+                  clearError("perTx");
+                } catch (err) {
+                  setError("perTx", services.formatActionableError(err));
+                }
+              }}
               dailyXlm={dailyXlm}
               onDailyXlmChange={(value) => {
                 setDailyXlm(value);
                 clearError("daily");
+              }}
+              onDailyXlmBlur={() => {
+                if (!dailyXlm.trim()) return;
+                try {
+                  services.stroops.parseUnits7ToStroops(dailyXlm);
+                  clearError("daily");
+                } catch (err) {
+                  setError("daily", services.formatActionableError(err));
+                }
               }}
               ttlSeconds={ttlSeconds}
               onTtlSecondsChange={setTtlSeconds}

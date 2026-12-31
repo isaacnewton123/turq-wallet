@@ -58,8 +58,10 @@ const DENSITY_STYLES: Record<
 export interface AgentPolicyFieldsProps {
   perTxXlm: string;
   onPerTxXlmChange: (value: string) => void;
+  onPerTxXlmBlur?: () => void;
   dailyXlm: string;
   onDailyXlmChange: (value: string) => void;
+  onDailyXlmBlur?: () => void;
   ttlSeconds: number;
   onTtlSecondsChange: (seconds: number) => void;
   scopes: readonly TokenScope[];
@@ -94,8 +96,10 @@ export interface AgentPolicyFieldsProps {
 export function AgentPolicyFields({
   perTxXlm,
   onPerTxXlmChange,
+  onPerTxXlmBlur,
   dailyXlm,
   onDailyXlmChange,
+  onDailyXlmBlur,
   ttlSeconds,
   onTtlSecondsChange,
   scopes,
@@ -205,6 +209,7 @@ export function AgentPolicyFields({
               enterKeyHint="next"
               value={perTxXlm}
               onChange={(e) => onPerTxXlmChange(e.target.value)}
+              onBlur={onPerTxXlmBlur}
               className={`${resolvedInputClassName} ${
                 errors.perTx ? "border-danger" : "border-input-border"
               }`}
@@ -229,6 +234,7 @@ export function AgentPolicyFields({
               enterKeyHint={dailyEnterKeyHint}
               value={dailyXlm}
               onChange={(e) => onDailyXlmChange(e.target.value)}
+              onBlur={onDailyXlmBlur}
               className={`${resolvedInputClassName} ${
                 errors.daily ? "border-danger" : "border-input-border"
               }`}

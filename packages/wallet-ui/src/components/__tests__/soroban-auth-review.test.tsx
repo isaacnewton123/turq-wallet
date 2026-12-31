@@ -292,7 +292,7 @@ describe("Soroban auth review components", () => {
     expect(html).toContain("approval-decoded-auth-section");
     expect(html).toContain("approval-auth-risk-banners");
     expect(html).toContain("Nested sub-invocations");
-    expect(html).toContain("Critical risk: Account signer rotation (rotate_signer)");
+    expect(html).toContain("Critical risk: Account ownership change");
     expect(html).toContain("rotate_signer");
     expect(html).toContain("Your Smart Account");
     expect(html).toContain("50000000");

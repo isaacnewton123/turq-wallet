@@ -36,7 +36,7 @@ export function SendSignView() {
   const [memoNote, setMemoNote] = useState("");
   const [faucetBusy, setFaucetBusy] = useState(false);
 
-  const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
+  const { errors, setError, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
   >();
   const tokenSearchRef = useRef<HTMLInputElement>(null);
@@ -542,6 +542,31 @@ export function SendSignView() {
                     onChange={(e) => {
                       setAmountInput(e.target.value);
                       clearError("amount");
+                    }}
+                    onBlur={() => {
+                      if (!amountInput.trim()) return;
+                      if (isKnownToken && availableStroops <= 0n) {
+                        setError(
+                          "amount",
+                          isNativeXlm
+                            ? "Your XLM balance is 0. Get free test XLM above before sending."
+                            : `You have 0 ${selectedMeta.symbol} available to send.`,
+                        );
+                        return;
+                      }
+                      try {
+                        const parsed = services.stroops.parseUnits7ToStroops(amountInput);
+                        if (isKnownToken && parsed > availableStroops) {
+                          setError(
+                            "amount",
+                            `Amount exceeds your available balance of ${services.stroops.formatFriendlyAmount(availableStroops)} ${selectedMeta.symbol}.`,
+                          );
+                        } else {
+                          clearError("amount");
+                        }
+                      } catch (err) {
+                        setError("amount", services.formatActionableError(err));
+                      }
                     }}
                     placeholder="0.00"
                     required
