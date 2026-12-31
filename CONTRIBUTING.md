@@ -59,7 +59,7 @@ wasm-pack test --headless --chrome crates/turq-crypto
 For shared packages, web, extension, and pulse changes:
 
 ```bash
-pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck
+pnpm --filter @turq/wallet-core lint && pnpm --filter @turq/wallet-core typecheck && pnpm --filter @turq/wallet-core test
 pnpm --filter @turq/wallet-ui lint && pnpm --filter @turq/wallet-ui typecheck && pnpm --filter @turq/wallet-ui test
 cd apps/web && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm build && pnpm test:e2e
 cd apps/extension && pnpm lint && pnpm compile && pnpm test && pnpm build:all && pnpm test:e2e
