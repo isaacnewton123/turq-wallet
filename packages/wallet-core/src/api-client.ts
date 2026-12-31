@@ -144,8 +144,16 @@ export function createTurqApiClient(getBaseUrl: () => string) {
   }
 
   return {
-    getHealth(baseUrl?: string): Promise<HealthResponse> {
-      return apiRequest("/api/v1/health", { baseUrl, timeoutMs: HEALTH_CHECK_TIMEOUT_MS });
+    getHealth(
+      baseUrl?: string,
+      options?: { signal?: AbortSignal; priority?: "high" | "low" | "auto" },
+    ): Promise<HealthResponse> {
+      return apiRequest("/api/v1/health", {
+        baseUrl,
+        timeoutMs: HEALTH_CHECK_TIMEOUT_MS,
+        ...(options?.signal ? { signal: options.signal } : {}),
+        ...(options?.priority ? { priority: options.priority } : {}),
+      });
     },
 
     deployAccount(mlDsaPublicKeyHex: string): Promise<DeployAccountResponse> {
@@ -421,6 +429,7 @@ export function createTurqApiClient(getBaseUrl: () => string) {
               "x-turq-signature": adminProof.signatureHex,
             },
             cache: "no-store",
+            priority: "low",
             signal: currentController.signal,
           });
 

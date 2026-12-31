@@ -16,6 +16,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
+import { restoreFocus } from "../../lib/dialog-focus";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useFocusTransition } from "../../lib/use-focus-transition";
 import type { ConnectedSiteRecord } from "../../types";
@@ -103,6 +104,13 @@ export function SettingsView() {
   const hideMnemonicBtnRef = useRef<HTMLButtonElement>(null);
   const removeWalletBtnRef = useRef<HTMLButtonElement>(null);
   const cancelWipeBtnRef = useRef<HTMLButtonElement>(null);
+  const connectedSitesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const disconnectSiteBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingSiteDisconnectFocusRef = useRef<
+    | { mode: "single"; origin: string; index: number; triggerEl: HTMLButtonElement | null }
+    | { mode: "all"; triggerEl: HTMLButtonElement | null }
+    | null
+  >(null);
   const apiUrlRef = useRef<HTMLInputElement>(null);
   const rpcUrlRef = useRef<HTMLInputElement>(null);
 
@@ -156,6 +164,38 @@ export function SettingsView() {
     resolveTarget: (confirming) =>
       confirming ? cancelWipeBtnRef.current : removeWalletBtnRef.current,
   });
+
+  useEffect(() => {
+    const pending = pendingSiteDisconnectFocusRef.current;
+    if (!pending || typeof document === "undefined") {
+      return;
+    }
+    if (pending.mode === "single" && sites.some((s) => s.origin === pending.origin)) {
+      return;
+    }
+    if (pending.mode === "all" && sites.length > 0) {
+      return;
+    }
+    pendingSiteDisconnectFocusRef.current = null;
+    const active = document.activeElement;
+    const focusWasLostOrInTrigger =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !active.isConnected ||
+      (pending.triggerEl !== null && pending.triggerEl.contains(active));
+    if (!focusWasLostOrInTrigger) {
+      return;
+    }
+    let target: HTMLElement | null = connectedSitesHeadingRef.current;
+    if (pending.mode === "single") {
+      const nextSite = sites[pending.index] ?? sites[pending.index - 1];
+      target =
+        (nextSite ? (disconnectSiteBtnRefs.current.get(nextSite.origin) ?? null) : null) ??
+        connectedSitesHeadingRef.current;
+    }
+    restoreFocus(target, document);
+  }, [sites]);
 
   if (!identity) return null;
 
@@ -268,18 +308,39 @@ export function SettingsView() {
     }
   };
 
-  const handleDisconnectSite = async (origin: string) => {
+  const handleDisconnectSite = async (origin: string, triggerEl: HTMLButtonElement | null) => {
     if (!connectedSitesApi) return;
-    const next = await connectedSitesApi.disconnect(origin);
-    setSites(next);
-    announceNotice("info", `Disconnected ${origin}.`);
+    const index = sites.findIndex((s) => s.origin === origin);
+    pendingSiteDisconnectFocusRef.current = {
+      mode: "single",
+      origin,
+      index: index >= 0 ? index : 0,
+      triggerEl,
+    };
+    try {
+      const next = await connectedSitesApi.disconnect(origin);
+      setSites(next);
+      announceNotice("info", `Disconnected ${origin}.`);
+    } catch (err) {
+      pendingSiteDisconnectFocusRef.current = null;
+      throw err;
+    }
   };
 
-  const handleDisconnectAllSites = async () => {
+  const handleDisconnectAllSites = async (triggerEl: HTMLButtonElement | null) => {
     if (!connectedSitesApi) return;
-    await connectedSitesApi.disconnectAll();
-    setSites([]);
-    announceNotice("info", "Disconnected all websites.");
+    pendingSiteDisconnectFocusRef.current = {
+      mode: "all",
+      triggerEl,
+    };
+    try {
+      await connectedSitesApi.disconnectAll();
+      setSites([]);
+      announceNotice("info", "Disconnected all websites.");
+    } catch (err) {
+      pendingSiteDisconnectFocusRef.current = null;
+      throw err;
+    }
   };
 
   const handleSaveEndpoints = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -461,14 +522,18 @@ export function SettingsView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink @sm/wallet:text-base">
+              <h2
+                ref={connectedSitesHeadingRef}
+                tabIndex={-1}
+                className="text-sm font-semibold text-ink @sm/wallet:text-base"
+              >
                 Connected websites
               </h2>
             </div>
             {sites.length > 0 && (
               <button
                 type="button"
-                onClick={() => void handleDisconnectAllSites()}
+                onClick={(e) => void handleDisconnectAllSites(e.currentTarget)}
                 className="rounded-full bg-danger-container px-3 py-1 text-caption font-semibold text-on-danger-container hover:opacity-90"
               >
                 Disconnect all
@@ -493,8 +558,15 @@ export function SettingsView() {
                     <p className="truncate font-mono text-caption text-muted">{site.origin}</p>
                   </div>
                   <button
+                    ref={(el) => {
+                      if (el) {
+                        disconnectSiteBtnRefs.current.set(site.origin, el);
+                      } else {
+                        disconnectSiteBtnRefs.current.delete(site.origin);
+                      }
+                    }}
                     type="button"
-                    onClick={() => void handleDisconnectSite(site.origin)}
+                    onClick={(e) => void handleDisconnectSite(site.origin, e.currentTarget)}
                     className="shrink-0 rounded-full bg-card px-3 py-1 text-caption font-semibold text-ink hover:bg-container-high"
                   >
                     Disconnect

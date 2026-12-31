@@ -20,7 +20,7 @@ stellar contract build
 wasm-pack build --no-gitignore crates/turq-crypto --target web --out-dir ../../packages/wallet-core/wasm
 ```
 
-Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, and `eslint.config.mjs`), `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`, `lefthook.yml`, `scripts/verify-ci-path-filters.mjs`, `scripts/verify-api-docs-parity.mjs`, workspace `package.json` manifests, and `apps/*/scripts/**`), and `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, `docs/mcp-protocol.md`, `mintlify/mcp-tools-reference.mdx`, `mintlify/wallet-review-and-approvals.mdx`, `mintlify/agent-mcp-setup.mdx`, `apps/extension/package.json`, `mintlify/skill.md`, `scripts/verify-api-docs-parity.mjs`, and checked Rust sources).
+Running `pnpm install` automatically configures the Lefthook `pre-commit` hook defined in `lefthook.yml` (no global `lefthook` installation is required). The hook runs `cargo fmt --all -- --check` (`rust-fmt`) for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged frontend and config files (`.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, `.mdx`), strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, and `apps/pulse`, `scripts-lint` (strict ESLint on `scripts/*.{js,mjs}`, `scripts/**/*.{js,mjs}`, and `eslint.config.mjs`), `workflow-lint` (`actionlint` on `.github/workflows/*.{yml,yaml}`, with `shellcheck` integration when installed), `ci-path-filters` (`node scripts/verify-ci-path-filters.mjs` on `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/reusable-rust-build.yml`, `lefthook.yml`, `scripts/verify-ci-path-filters.mjs`, `scripts/verify-api-docs-parity.mjs`, workspace `package.json` manifests, and `apps/*/scripts/**`), and `api-docs-parity` (`node scripts/verify-api-docs-parity.mjs` on `mintlify/openapi.yaml`, `mintlify/api-reference.mdx`, `docs/mcp-protocol.md`, `mintlify/mcp-tools-reference.mdx`, `mintlify/wallet-review-and-approvals.mdx`, `mintlify/agent-mcp-setup.mdx`, `apps/extension/package.json`, `mintlify/skill.md`, `scripts/verify-api-docs-parity.mjs`, and checked Rust sources).
 
 ## Workspace Structure
 
@@ -34,7 +34,7 @@ Running `pnpm install` automatically configures the Lefthook `pre-commit` hook d
 - `apps/web`: Next.js consumer web wallet (`https://app.turqwallet.xyz`).
 - `apps/extension`: Multi-browser extension built with WXT (`Chrome`, `Brave`, `Edge`, `Opera`, `Firefox`).
 - `apps/pulse`: Standalone XLM/USDC savings app (`https://pulse.turqwallet.xyz`).
-- `scripts/`: Repository verification and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `sync-release-governance.mjs`, `stitch-loop-sync.mjs`).
+- `scripts/`: Repository verification, E2E harness, and automation scripts (`verify-api-docs-parity.mjs`, `verify-bundle-guardrails.mjs`, `verify-ci-path-filters.mjs`, `sync-release-governance.mjs`, `sync-release-governance.test.mjs`, `turq-server-harness.mjs`, `stitch-loop-sync.mjs`).
 - `mintlify/`: Documentation site (`https://docs.turqwallet.xyz`).
 
 ## Verification Before Opening a PR
@@ -81,7 +81,7 @@ node scripts/verify-bundle-guardrails.mjs --target pulse
 pnpm verify:bundles # defaults to --target all; requires fresh builds for web, extension, and pulse
 ```
 
-For GitHub Actions workflow and tooling (`.github/workflows/`, `lefthook.yml`) changes:
+For GitHub Actions workflow, composite action, and tooling (`.github/workflows/`, `.github/actions/`, `lefthook.yml`) changes:
 
 ```bash
 actionlint -shellcheck "$(command -v shellcheck)"
@@ -93,16 +93,22 @@ CI triggers and Merge Queue notes:
 - `.github/workflows/ci.yml` runs on `push` (to `main`), `pull_request`, `merge_group`, and `workflow_dispatch`, and always reports the `CI Status` aggregator check (`ci-status`).
 - `merge_group` runs diff `github.event.merge_group.base_sha` against `HEAD` (falling back to full CI if the base commit is unavailable) in an isolated concurrency group so GitHub Merge Queue can validate queued PRs against the latest `main` before merging.
 - `workflow_dispatch` lets maintainers run the full CI matrix on demand on any branch via GitHub Actions or `gh workflow run ci.yml` without pushing an empty commit.
-- Repository rulesets on `main` using **Merge Queue** should require the `CI Status` check (enabled only after `.github/workflows/ci.yml` with `merge_group:` is merged on `main`).
+- The `main` branch ruleset (`Protect main branch` — enforcing pull requests, **Merge Queue**, the `CI Status` required status check, deletion protection, and non-fast-forward protection) is codified in `.github/release-governance.json` (`branchRuleset`) alongside the `release` environment and `v*` tag ruleset.
 
-For release governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
+For release and `main` branch governance (`.github/release-governance.json`, `scripts/sync-release-governance.mjs`) verification and reconciliation:
 
 ```bash
 pnpm release:governance:check # read-only audit against live GitHub settings (uses gh auth token or RELEASE_GOVERNANCE_TOKEN with Administration: read)
-pnpm release:governance:apply # idempotently create/update the release environment and v* tag ruleset (requires admin gh session or Administration: write)
+pnpm release:governance:apply # idempotently create/update the release environment, v* tag ruleset, and main branch ruleset (requires admin gh session or Administration: write)
 ```
 
-In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using a repository secret named `RELEASE_GOVERNANCE_TOKEN` scoped only to `Administration: read` (`workflow_dispatch` dry-runs skip with a warning when that secret is unset).
+Admin bootstrap runbook (one-time setup or drift recovery):
+
+1. Authenticate with an admin `gh` CLI session (`gh auth status`) and run `pnpm release:governance:apply` followed by `pnpm release:governance:check` (unrelated environments such as `staging - mintlify` and unrelated rulesets are left untouched).
+2. Create a fine-grained GitHub Personal Access Token scoped **only** to `isaacnewton123/turq-wallet` with **Administration: Read-only** (never grant `Administration: write` to GitHub Actions or store write-scoped admin tokens as repository secrets) and store it as the `RELEASE_GOVERNANCE_TOKEN` repository Actions secret (`gh secret set RELEASE_GOVERNANCE_TOKEN --repo isaacnewton123/turq-wallet`).
+3. Verify end-to-end CI parity without pushing a tag by triggering a manual dry-run (`gh workflow run release.yml -f dry_run=true`).
+
+In `.github/workflows/release.yml`, tagged `push` runs execute `node scripts/sync-release-governance.mjs --check` in `validate-tag` using `RELEASE_GOVERNANCE_TOKEN` (`Administration: read` only); `workflow_dispatch` dry-runs also run this check when `RELEASE_GOVERNANCE_TOKEN` is configured (or skip with a warning when unset).
 
 For Mintlify documentation (`mintlify/`, `scripts/verify-api-docs-parity.mjs`) and `api_docs_parity`-scoped files (`docs/mcp-protocol.md`, `apps/extension/package.json`):
 

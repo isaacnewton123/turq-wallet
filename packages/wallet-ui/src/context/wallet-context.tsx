@@ -86,7 +86,7 @@ export interface WalletActionsContextValue {
   announceNotice: (kind: ToastKind, text: string, options?: AnnounceNoticeOptions) => void;
   refreshHealth: (
     baseUrl?: string,
-    options?: { throwOnError?: boolean },
+    options?: { throwOnError?: boolean; priority?: "high" | "low" | "auto" },
   ) => Promise<HealthResponse | null>;
   refreshWalletState: () => Promise<void>;
   refreshEndpoints: () => Promise<RuntimeEndpointConfig | null>;
@@ -229,7 +229,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => clearPendingSubscribeHealth, [clearPendingSubscribeHealth]);
 
   const startHealthRequest = useCallback(
-    (baseUrl?: string, fromSubscribe = false): Promise<HealthResponse> => {
+    (
+      baseUrl?: string,
+      fromSubscribe = false,
+      options?: { priority?: "high" | "low" | "auto" },
+    ): Promise<HealthResponse> => {
       const targetUrl = normalizeApiUrl(baseUrl ?? services.runtime?.getTurqApiBaseUrl?.());
       const existing = inFlightHealthRef.current.get(targetUrl);
       if (existing) {
@@ -245,7 +249,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         return reused;
       }
 
-      const request = (baseUrl ? turqApi.getHealth(baseUrl) : turqApi.getHealth())
+      const healthOptions = options?.priority ? { priority: options.priority } : undefined;
+      const request = (
+        healthOptions
+          ? turqApi.getHealth(baseUrl, healthOptions)
+          : baseUrl
+            ? turqApi.getHealth(baseUrl)
+            : turqApi.getHealth()
+      )
         .then((h) => {
           healthRef.current = h;
           setHealth(h);
@@ -277,10 +288,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const refreshHealth = useCallback(
     async (
       baseUrl?: string,
-      options?: { throwOnError?: boolean },
+      options?: { throwOnError?: boolean; priority?: "high" | "low" | "auto" },
     ): Promise<HealthResponse | null> => {
       try {
-        return await startHealthRequest(baseUrl, false);
+        return await startHealthRequest(
+          baseUrl,
+          false,
+          options?.priority ? { priority: options.priority } : undefined,
+        );
       } catch (err) {
         if (options?.throwOnError) {
           throw err;
@@ -391,7 +406,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       endpointsRef.current = next;
       setEndpoints(next);
       if (nextUrl !== prevUrl) {
-        void startHealthRequest(next.apiUrl, true).catch(() => null);
+        void startHealthRequest(next.apiUrl, true, { priority: "low" }).catch(() => null);
       }
     });
 
@@ -407,7 +422,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setEndpoints(loaded);
       }
       const [, snapRes] = await Promise.all([
-        refreshHealth().catch(() => undefined),
+        refreshHealth(undefined, { priority: "low" }).catch(() => undefined),
         statusPromise,
       ]);
       if (!active) return;

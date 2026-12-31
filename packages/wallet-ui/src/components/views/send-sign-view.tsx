@@ -123,6 +123,14 @@ export function SendSignView() {
     },
   });
 
+  const hasTokenSearch = Boolean(tokenSearch);
+  const { arm: armClearSearchFocus } = useFocusTransition({
+    transitionKey: hasTokenSearch,
+    requireArmed: true,
+    enabled: !hasTokenSearch,
+    resolveTarget: () => tokenSearchRef.current,
+  });
+
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
@@ -259,7 +267,10 @@ export function SendSignView() {
             />
             {tokenSearch && (
               <CompactIconButton
-                onClick={() => setTokenSearch("")}
+                onClick={() => {
+                  armClearSearchFocus();
+                  setTokenSearch("");
+                }}
                 aria-label="Clear token search"
                 className="absolute right-2 p-1 text-muted hover:bg-card hover:text-ink"
               >

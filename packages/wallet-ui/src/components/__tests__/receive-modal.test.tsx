@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { generateQrMatrix } from "@turq/wallet-core/qr";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const UI_SRC_DIR = path.resolve(__dirname, "../..");
 
 function listTsFiles(dir: string): string[] {
