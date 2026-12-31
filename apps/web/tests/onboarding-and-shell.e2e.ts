@@ -375,7 +375,9 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     // Verify activity history is sourced from the blockchain/server and survives a full vault wipe.
     await screen.getByRole("tab", /^Activity/).tap();
-    await expect(screen.getByTestId("activity-row").first()).toContainText(/Testnet faucet/i);
+    await expect(screen.getByTestId("activity-row").first()).toContainText(
+      /Added 100 free test XLM/i,
+    );
   });
 
   test("serves per-request nonce CSP, security headers, and popup-safe COOP across wallet routes", async ({
