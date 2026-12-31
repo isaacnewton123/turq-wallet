@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { DappEntry } from "../../types";
+import { fluidButtonClassName } from "../fluid-button";
 import { StatusMessage } from "../status-message";
 
 const PULSE_APP_URL = "https://pulse.turqwallet.xyz";
@@ -140,7 +141,10 @@ export function ExploreView() {
             </div>
             <button
               type="submit"
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-10 @sm/wallet:px-5"
+              className={fluidButtonClassName(
+                "md-to-lg-wallet",
+                "shrink-0 gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
+              )}
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               Open
@@ -177,7 +181,10 @@ export function ExploreView() {
             href={pulseExplorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:h-10 @sm/wallet:gap-1.5 @sm/wallet:px-4"
+            className={fluidButtonClassName(
+              "md-to-lg-wallet",
+              "gap-1 rounded-full bg-well px-3.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high @sm/wallet:gap-1.5 @sm/wallet:px-4",
+            )}
           >
             Contract
             <span className="sr-only"> for TurqPulse on StellarExpert</span>
@@ -188,7 +195,10 @@ export function ExploreView() {
             target="_blank"
             rel="noopener noreferrer"
             data-testid="launch-turq-pulse-link"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:h-10 @sm/wallet:px-5"
+            className={fluidButtonClassName(
+              "md-to-lg-wallet",
+              "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 @sm/wallet:px-5",
+            )}
           >
             Open
             <span className="sr-only"> TurqPulse</span>

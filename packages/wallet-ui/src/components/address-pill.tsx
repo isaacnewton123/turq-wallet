@@ -4,6 +4,7 @@ import { AlertCircle, Check, Copy, KeyRound } from "lucide-react";
 import { usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions } from "../context/wallet-context";
 import { useCopyToClipboard } from "../lib/use-copy-to-clipboard";
+import { fluidButtonSizeClassName } from "./fluid-button";
 
 interface AddressPillProps {
   address: string;
@@ -39,7 +40,7 @@ export function AddressPill({
       title={address}
       translate="no"
       data-copy-status={status}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high sm:h-9 sm:px-3 ${
+      className={`inline-flex ${fluidButtonSizeClassName("sm-to-md")} items-center gap-1.5 rounded-full border border-hairline bg-well px-2.5 font-mono text-xs text-ink transition-colors duration-150 ease-out hover:border-primary/40 hover:bg-container-high sm:px-3 ${
         status === "error" ? "border-danger/60 text-danger" : ""
       } ${className}`}
     >

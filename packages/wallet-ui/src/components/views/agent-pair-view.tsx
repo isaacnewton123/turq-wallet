@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth } from "../../context/wallet-context";
 import type { PairingSessionPublic, TokenScope } from "../../types";
+import { fluidButtonClassName } from "../fluid-button";
 import {
   FieldsetGroup,
   FormField,
@@ -146,7 +147,10 @@ export function AgentPairView() {
         footer={
           <Link
             href="/agents"
-            className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high sm:h-11"
+            className={fluidButtonClassName(
+              "lg-to-xl",
+              "w-full rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high",
+            )}
           >
             Back to AI Assistants
           </Link>
@@ -279,7 +283,10 @@ export function AgentPairView() {
           ) : (
             <Link
               href="/agents"
-              className="inline-flex h-10 w-full items-center justify-center rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high sm:h-11"
+              className={fluidButtonClassName(
+                "lg-to-xl",
+                "w-full rounded-full bg-well px-5 text-xs font-semibold text-ink hover:bg-container-high",
+              )}
             >
               Go to AI Assistants
             </Link>

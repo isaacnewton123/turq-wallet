@@ -7,6 +7,7 @@ import { useWalletActions, useWalletAuth } from "../context/wallet-context";
 import { AddressPill } from "./address-pill";
 import { BrandLogo } from "./brand-logo";
 import { CompactTextButton } from "./compact-target";
+import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -146,7 +147,10 @@ export function UnlockScreen() {
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+              className={fluidButtonClassName(
+                "xl",
+                "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+              )}
             >
               <KeyRound className="h-4 w-4" aria-hidden="true" />
               {busy ? "Unlocking…" : "Unlock wallet"}

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
+import { fluidButtonClassName } from "@turq/wallet-ui/primitives";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
 import { ScrollableRegion } from "@turq/wallet-ui/scrollable-region";
 import { StatusMessage } from "@turq/wallet-ui/status-message";
@@ -224,7 +225,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           <div className="grid grid-cols-2 gap-3">
             <Link
               href="/"
-              className="inline-flex h-11 items-center justify-center rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink hover:bg-container-high"
+              className={fluidButtonClassName(
+                "xl",
+                "rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink hover:bg-container-high",
+              )}
             >
               Back to Wallet
             </Link>
@@ -232,7 +236,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
               href="https://pulse.turqwallet.xyz"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-11 items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90"
+              className={fluidButtonClassName(
+                "xl",
+                "rounded-full bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90",
+              )}
             >
               Open TurqPulse
             </a>

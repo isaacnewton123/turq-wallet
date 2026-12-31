@@ -8,6 +8,7 @@ import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
 import { CompactActionLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
+import { fluidButtonClassName } from "./fluid-button";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -97,7 +98,10 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
           href={`/send?asset=${encodeURIComponent(token.sac_address)}`}
           data-testid="token-detail-send-btn"
           onClick={onClose}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:gap-2 sm:text-sm"
+          className={fluidButtonClassName(
+            "lg",
+            "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 sm:gap-2 sm:text-sm",
+          )}
         >
           <Send className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
           <span>Send {meta.symbol}</span>
@@ -109,7 +113,10 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
             onClose();
             openReceiveModal();
           }}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:gap-2 sm:text-sm"
+          className={fluidButtonClassName(
+            "lg",
+            "gap-1.5 rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high sm:gap-2 sm:text-sm",
+          )}
         >
           <ArrowDownLeft className="h-3.5 w-3.5 text-primary sm:h-4 sm:w-4" aria-hidden="true" />
           <span>Receive</span>

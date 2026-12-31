@@ -7,6 +7,7 @@ import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wa
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import type { BalanceEntry, RiskFlag } from "../../types";
 import { CompactIconButton } from "../compact-target";
+import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
 import { StatusMessage } from "../status-message";
 
@@ -502,7 +503,10 @@ export function SendSignView() {
 
             <button
               type="submit"
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+              className={fluidButtonClassName(
+                "xl",
+                "w-full gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+              )}
             >
               <Send className="h-4 w-4" aria-hidden="true" />
               <span>Review transfer</span>

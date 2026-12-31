@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { compactTextLinkClassName } from "@turq/wallet-ui/compact-target";
 import { CopyButton } from "@turq/wallet-ui/copy-button";
+import { fluidButtonClassName } from "@turq/wallet-ui/primitives";
 import { useWalletActions } from "@turq/wallet-ui/context/wallet-context";
 import { ReviewCard } from "@turq/wallet-ui/review-card";
 import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
@@ -52,13 +53,19 @@ export default function AgentSetupOverviewPage() {
                   "Could not copy agent setup prompt. Select and copy it manually.",
                 )
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+              className={fluidButtonClassName(
+                "md",
+                "gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+              )}
             />
             <a
               href="/agent-setup/prompt.md"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+              className={fluidButtonClassName(
+                "md",
+                "gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+              )}
             >
               Read prompt.md
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

@@ -19,6 +19,7 @@ import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wa
 import type { ConnectedSiteRecord } from "../../types";
 import { AddressPill } from "../address-pill";
 import { CompactCheckbox } from "../compact-target";
+import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { PasswordInput } from "../password-input";
 import { ScrollableRegion } from "../scrollable-region";
@@ -716,7 +717,10 @@ export function SettingsView() {
                 <button
                   type="submit"
                   disabled={endpointBusy}
-                  className="h-8 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+                  className={fluidButtonClassName(
+                    "sm",
+                    "rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+                  )}
                 >
                   {endpointBusy ? "Checking…" : "Save & test"}
                 </button>

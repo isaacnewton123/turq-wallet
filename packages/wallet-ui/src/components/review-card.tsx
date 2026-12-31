@@ -5,6 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
+import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
 import { StatusMessage } from "./status-message";
 
@@ -215,7 +216,10 @@ export function ReviewTwoButtonFooter({
         data-testid={cancelTestId}
         onClick={onCancel}
         disabled={cancelDisabled}
-        className="h-10 rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40 sm:h-11"
+        className={fluidButtonClassName(
+          "lg-to-xl",
+          "rounded-full border border-hairline bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high disabled:opacity-40",
+        )}
       >
         {cancelLabel}
       </button>
@@ -225,11 +229,14 @@ export function ReviewTwoButtonFooter({
         data-testid={confirmTestId}
         onClick={confirmForm ? undefined : onConfirm}
         disabled={confirmDisabled}
-        className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 sm:h-11 ${
-          confirmDanger
-            ? "bg-danger-container text-on-danger-container"
-            : "bg-primary text-on-primary"
-        }`}
+        className={fluidButtonClassName(
+          "lg-to-xl",
+          `gap-1.5 rounded-full px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+            confirmDanger
+              ? "bg-danger-container text-on-danger-container"
+              : "bg-primary text-on-primary"
+          }`,
+        )}
       >
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
         <span className="truncate">{confirmLabel}</span>
@@ -289,14 +296,20 @@ export function ReviewInlineGateCard({
           <button
             type="button"
             onClick={() => void extension.openFullTab?.("/")}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+            className={fluidButtonClassName(
+              "xl",
+              "w-full gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+            )}
           >
             Open Turq Wallet Setup
           </button>
         ) : (
           <LinkComponent
             href="/"
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90"
+            className={fluidButtonClassName(
+              "xl",
+              "w-full gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90",
+            )}
           >
             Go to Turq Setup
           </LinkComponent>
@@ -342,7 +355,10 @@ export function ReviewInlineGateCard({
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className={fluidButtonClassName(
+              "xl",
+              "w-full gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50",
+            )}
           >
             <KeyRound className="h-4 w-4" aria-hidden="true" />
             {busy ? "Unlocking…" : "Unlock"}

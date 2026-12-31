@@ -20,6 +20,7 @@ import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { ClassicAuditReport, ExposureTier } from "../../types";
 import { CompactTextButton } from "../compact-target";
 import { CopyButton } from "../copy-button";
+import { fluidButtonClassName } from "../fluid-button";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
@@ -254,7 +255,10 @@ export function AuditView() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:h-11 @sm/wallet:px-6 @sm/wallet:text-sm"
+                  className={fluidButtonClassName(
+                    "lg-to-xl-wallet",
+                    "gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 @sm/wallet:px-6 @sm/wallet:text-sm",
+                  )}
                 >
                   <Search className="h-4 w-4" aria-hidden="true" />
                   {loading ? "Checking…" : "Check account"}

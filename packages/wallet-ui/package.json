@@ -17,6 +17,7 @@
     "./compact-target": "./src/components/compact-target.tsx",
     "./copy-button": "./src/components/copy-button.tsx",
     "./dapp-approval-review": "./src/components/dapp-approval-review.tsx",
+    "./fluid-button": "./src/components/fluid-button.tsx",
     "./full-approval-screen": "./src/components/full-approval-screen.tsx",
     "./onboarding-studio": "./src/components/onboarding-studio.tsx",
     "./receive-modal": "./src/components/receive-modal.tsx",
