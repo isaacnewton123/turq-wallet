@@ -24,6 +24,7 @@ export const PULSE_CSP_DIRECTIVES = [
   "frame-ancestors 'none'",
   "form-action 'self'",
   "worker-src 'self'",
+  "require-trusted-types-for 'script'",
 ] as const;
 
 export const PULSE_CSP_HEADER_VALUE = PULSE_CSP_DIRECTIVES.join("; ");
