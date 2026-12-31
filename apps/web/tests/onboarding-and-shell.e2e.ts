@@ -98,7 +98,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       });
   });
 
-  test("toggles between system default and opposite override via account menu and supports 3-state settings selector", async ({
+  test("selects System, Light, and Dark explicitly via account menu and settings", async ({
     app,
     browser,
     screen,
@@ -110,7 +110,7 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     const opposite = osPrefersDark ? "light" : "dark";
 
     await openAccountMenu(screen);
-    await screen.getByTestId("menu-theme-toggle").tap();
+    await screen.getByTestId(`menu-theme-option-${opposite}`).tap();
 
     await expect(screen.getByTestId("brand-logo-img")).toHaveAttribute(
       "src",
@@ -133,8 +133,8 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
         bodyBg: opposite === "dark" ? "rgb(0, 0, 0)" : "rgb(245, 247, 250)",
       });
 
-    // Toggling again reverts to system default and clears localStorage
-    await screen.getByTestId("menu-theme-toggle").tap();
+    // Selecting System reverts to system default and clears localStorage
+    await screen.getByTestId("menu-theme-option-system").tap();
     await expect
       .poll(() =>
         browser.evaluate(() => ({
@@ -203,15 +203,14 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
       });
   });
 
-  test("displays the smart account QR code and address in the receive modal", async ({
+  test("displays the smart account QR code and address in the receive modal directly from shell Receive action", async ({
     app,
     browser,
     screen,
   }) => {
     const { cAddress } = await createWallet(app, screen);
-    await openAccountMenu(screen);
 
-    await screen.getByTestId("menu-receive-qr").tap();
+    await screen.getByTestId("shell-receive-btn").tap();
 
     await expect(screen.getByRole("heading", "Receive tokens")).toBeVisible();
     const qrContainer = browser.locator('[data-testid="receive-qr-svg"]');
@@ -236,19 +235,30 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
     await app.open("/");
     await screen.getByRole("heading", /Your quantum-safe Stellar wallet/i).waitFor();
 
-    const osPrefersDark = await browser.evaluate(
-      () => window.matchMedia("(prefers-color-scheme: dark)").matches,
-    );
-    const initialPressed = osPrefersDark ? "true" : "false";
-    const toggledPressed = osPrefersDark ? "false" : "true";
-
-    const themeToggle = screen.getByRole("button", "Dark mode");
-    await expect(themeToggle).toHaveAttribute("aria-label", "Dark mode");
-    await expect(themeToggle).toHaveAttribute("aria-pressed", initialPressed);
-    await themeToggle.tap();
-    await expect(themeToggle).toHaveAttribute("aria-pressed", toggledPressed);
-    await themeToggle.tap();
-    await expect(themeToggle).toHaveAttribute("aria-pressed", initialPressed);
+    await screen.getByTestId("theme-toggle-dark").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(
+          () => document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+        ),
+      )
+      .toBe("dark");
+    await screen.getByTestId("theme-toggle-light").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(
+          () => document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+        ),
+      )
+      .toBe("light");
+    await screen.getByTestId("theme-toggle-system").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(
+          () => document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? "",
+        ),
+      )
+      .toBe("light dark");
 
     await createWallet(app, screen, { fund: false });
 
@@ -292,12 +302,18 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     await expect(screen.getByTestId("token-detail-sheet")).toBeVisible();
     await expect(screen.getByTestId("token-detail-balance")).toContainText("100.00");
+    const techDetails = screen.getByTestId("token-detail-tech-details");
+    await expect(techDetails).not.toHaveAttribute("open", "");
+    await expect(screen.getByTestId("token-detail-contract-address")).toBeHidden();
+    await techDetails.getByText("Technical details").tap();
+    await expect(techDetails).toHaveAttribute("open", "");
+    await expect(screen.getByTestId("token-detail-contract-address")).toBeVisible();
     await expect(screen.getByTestId("token-detail-contract-address")).toHaveText(
       NATIVE_XLM_SAC_TESTNET,
     );
   });
 
-  test("renders the 5-tab mobile navigation dock without horizontal overflow", async ({
+  test("renders the 4-tab mobile navigation dock and switches to top segmented nav at md tablet width", async ({
     app,
     browser,
     screen,
@@ -308,12 +324,17 @@ describe("wallet onboarding and shell", { tags: ["onboarding", "shell"] }, () =>
 
     const mobileNav = screen.getByRole("navigation", "Mobile wallet navigation");
     await expect(mobileNav).toBeVisible();
-    await expect(mobileNav.getByRole("link", "Upgrade")).toBeVisible();
+    await expect(mobileNav.getByRole("link", "Apps")).toBeVisible();
+    await expect(mobileNav.getByRole("link", "Assistants")).toBeVisible();
     await expect
       .poll(() =>
         browser.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
       )
       .toBe(true);
+
+    await browser.setViewport({ width: 768, height: 900 });
+    await expect(screen.getByRole("navigation", "Primary wallet navigation")).toBeVisible();
+    await expect(mobileNav).toBeHidden();
   });
 
   test("deterministically restores the same smart account and balance after wiping the vault", async ({

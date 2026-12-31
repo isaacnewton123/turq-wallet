@@ -3,6 +3,7 @@ import {
   describe,
   expect,
   navigatePrimary,
+  navigateToUpgrade,
   openAccountMenu,
   test,
   unlockIfPrompted,
@@ -171,7 +172,7 @@ describe("CSP report-only Trusted Types telemetry", { tags: ["security", "csp"] 
     await screen.getByRole("heading", /Send/i).waitFor();
     await collectCurrentViolations();
 
-    await navigatePrimary(screen, "Explore");
+    await navigatePrimary(screen, "Apps");
     await screen.getByTestId("turq-pulse-featured-card").waitFor();
     await collectCurrentViolations();
 
@@ -179,7 +180,7 @@ describe("CSP report-only Trusted Types telemetry", { tags: ["security", "csp"] 
     await screen.getByTestId("agents-tab-connect").waitFor();
     await collectCurrentViolations();
 
-    await navigatePrimary(screen, "Upgrade");
+    await navigateToUpgrade(screen);
     await screen.getByRole("heading", /Classic Account Audit|Upgrade/i).waitFor();
     await collectCurrentViolations();
 

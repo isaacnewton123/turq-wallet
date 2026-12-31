@@ -21,7 +21,7 @@ export const test = base.extend<{ turqEndpoints: void }, {}, typeof config>({
   ],
 });
 
-export type PrimaryNavLabel = "Wallet" | "Send" | "Explore" | "Assistants" | "Upgrade";
+export type PrimaryNavLabel = "Wallet" | "Send" | "Apps" | "Assistants";
 
 export async function createWallet(
   app: App,
@@ -87,6 +87,11 @@ export async function navigatePrimary(screen: Screen, label: PrimaryNavLabel): P
 export async function openAccountMenu(screen: Screen): Promise<void> {
   await screen.getByTestId("account-menu-trigger").tap();
   await screen.getByTestId("account-menu-dropdown").waitFor();
+}
+
+export async function navigateToUpgrade(screen: Screen): Promise<void> {
+  await openAccountMenu(screen);
+  await screen.getByTestId("menu-upgrade-link").tap();
 }
 
 export async function unlockIfPrompted(screen: Screen): Promise<void> {

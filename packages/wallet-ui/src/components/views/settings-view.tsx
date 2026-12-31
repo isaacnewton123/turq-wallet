@@ -28,13 +28,7 @@ import { PasswordInput } from "../password-input";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
-import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
-
-const THEME_OPTIONS: ReadonlyArray<{ value: TurqThemePreference; label: string }> = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+import { THEME_OPTIONS, useTurqTheme } from "../theme-toggle";
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 5, label: "5m" },
@@ -56,7 +50,7 @@ function isValidHttpUrl(raw: string): boolean {
 
 export function SettingsView() {
   const navigation = usePlatformNavigation();
-  const Link = navigation.Link;
+  const { Link } = navigation;
   const { extension, services } = usePlatformServices();
   const autoLockGroupName = useId();
   const themeGroupName = useId();
@@ -550,6 +544,7 @@ export function SettingsView() {
           </div>
           <Link
             href="/audit"
+            data-testid="settings-upgrade-link"
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary-container px-3.5 py-1.5 text-xs font-semibold text-on-secondary-container transition-opacity duration-150 hover:opacity-90"
           >
             Check account
