@@ -1,7 +1,6 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Account, Address, hash, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import * as realStellarXdr from "@turq/wallet-core/stellar-xdr";
 import {
   NATIVE_XLM_SAC_TESTNET,
@@ -23,10 +22,13 @@ import {
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
 import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
 import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import {
+  TEST_RELAYER_G,
+  TEST_WALLET_C,
+  makeSorobanAuthPreimageB64,
+  makeSorobanTxXdr,
+} from "../../testing/soroban-fixtures";
 import { WalletTestProvider, type WalletTestSlices } from "../../testing/wallet-test-provider";
-
-const WALLET_C = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-const RELAYER_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -36,53 +38,6 @@ function createDeferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
-}
-
-function makePreimageB64(): string {
-  const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
-    new xdr.HashIdPreimageSorobanAuthorization({
-      networkId: hash(new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE)),
-      nonce: 42n,
-      signatureExpirationLedger: 7_000_000,
-      invocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
-            functionName: "transfer",
-            args: [],
-          }),
-        ),
-        subInvocations: [],
-      }),
-    }),
-  );
-  return preimage.toXDR("base64");
-}
-
-function makeTxXdrB64(): string {
-  const op = new xdr.Operation({
-    sourceAccount: null,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(NATIVE_XLM_SAC_TESTNET).toScAddress(),
-            functionName: "transfer",
-            args: [],
-          }),
-        ),
-        auth: [],
-      }),
-    ),
-  });
-  return new TransactionBuilder(new Account(RELAYER_G, "0"), {
-    fee: "100",
-    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  })
-    .addOperation(op)
-    .setTimeout(0)
-    .build()
-    .toXDR();
 }
 
 function createTestAdapter(overrides?: {
@@ -113,7 +68,7 @@ function createTestWallet(overrides?: WalletTestSlices): WalletTestSlices {
   return {
     status: "unlocked",
     identity: {
-      c_address: WALLET_C,
+      c_address: TEST_WALLET_C,
       public_key_sha256_hex: "aa".repeat(32),
       public_key_hex: "bb".repeat(32),
       deploy_salt_hex: "cc".repeat(32),
@@ -221,9 +176,12 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
         <PlatformAdapterProvider adapter={txAdapter}>
           <WalletTestProvider value={wallet}>
             <DappApprovalReview
-              request={{ method: "turq:sign_transaction", unsignedXdr: makeTxXdrB64() }}
+              request={{
+                method: "turq:sign_transaction",
+                unsignedXdr: makeSorobanTxXdr({ outerMethod: "transfer" }),
+              }}
               requestingOrigin="https://pulse.turqwallet.xyz"
-              walletCAddress={WALLET_C}
+              walletCAddress={TEST_WALLET_C}
               busy={false}
               onApprove={() => {}}
               onReject={() => {}}
@@ -273,9 +231,12 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
         <PlatformAdapterProvider adapter={authAdapter}>
           <WalletTestProvider value={wallet}>
             <DappApprovalReview
-              request={{ method: "turq:sign_auth_entry", preimageXdr: makePreimageB64() }}
+              request={{
+                method: "turq:sign_auth_entry",
+                preimageXdr: makeSorobanAuthPreimageB64(),
+              }}
               requestingOrigin="https://pulse.turqwallet.xyz"
-              walletCAddress={WALLET_C}
+              walletCAddress={TEST_WALLET_C}
               busy={false}
               onApprove={() => {}}
               onReject={() => {}}
@@ -393,17 +354,17 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
       approvalDeferred.resolve({
         approval_id: "apr_1",
         token_id: "tok_1",
-        c_address: WALLET_C,
+        c_address: TEST_WALLET_C,
         kind: "transfer",
         asset_or_contract: NATIVE_XLM_SAC_TESTNET,
         method: "transfer",
-        recipient: RELAYER_G,
+        recipient: TEST_RELAYER_G,
         amount_stroops: "10000000",
         summary: "Send 1 XLM",
         args_json: {},
         risk_flags: [],
         status: "PENDING_APPROVAL",
-        unsigned_xdr: makeTxXdrB64(),
+        unsigned_xdr: makeSorobanTxXdr({ outerMethod: "transfer" }),
         ml_dsa_pk_hex: "cd".repeat(32),
         network_passphrase: STELLAR_TESTNET_PASSPHRASE,
         tx_hash: null,
