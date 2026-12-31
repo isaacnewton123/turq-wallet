@@ -54,6 +54,7 @@ pre-commit:
         - ".github/workflows/ci.yml"
         - ".github/workflows/release.yml"
         - ".github/workflows/reusable-rust-build.yml"
+        - ".github/actions/**"
         - "lefthook.yml"
         - "scripts/verify-ci-path-filters.mjs"
         - "scripts/verify-api-docs-parity.mjs"
@@ -61,6 +62,8 @@ pre-commit:
         - "packages/*/package.json"
         - "apps/*/scripts/*.{js,mjs,cjs,ts,mts,cts}"
         - "apps/*/scripts/**/*.{js,mjs,cjs,ts,mts,cts}"
+        - "apps/*/tests/*.{js,mjs,cjs,ts,mts,cts}"
+        - "apps/*/tests/**/*.{js,mjs,cjs,ts,mts,cts}"
       run: node scripts/verify-ci-path-filters.mjs
     api-docs-parity:
       glob:
