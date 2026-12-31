@@ -156,7 +156,14 @@ See [docs/cryptography.md](./docs/cryptography.md) for full parameter sizes, HKD
 
 ---
 
-## Quickstart
+## Current Scope & Limitations
+
+- **Stellar Testnet (Protocol 30) Only:** All live deployments (`app.turqwallet.xyz`, `pulse.turqwallet.xyz`, `api.turqwallet.xyz`), faucet drips, and contract addresses currently run on **Stellar Testnet (Protocol 30)** rather than Stellar Mainnet.
+- **Stage 1 Outer Fee Sponsorship:** Outer transaction fee sponsorship currently uses a classical Ed25519 relayer account (`G...`) until Stellar Stage 2 post-quantum outer signers activate on-network. Account ownership, on-chain `__check_auth` transaction authorization, off-chain message signing, and browser-to-server admin proofs already use NIST FIPS 204 **ML-DSA-65**.
+
+---
+
+## How to Run
 
 Turq runs locally with no paid or external API keys required. On first startup, `turq-server` generates a local Testnet classic `G...` fee-payer/faucet keypair (persisted locally for development) and funds it via Stellar Friendbot. Because Stellar Friendbot only funds classic `G...` accounts and not Soroban `C...` contracts, `turq-server` exposes a rate-limited `POST /api/v1/accounts/{c_address}/fund` endpoint that transfers Testnet XLM to your `C...` Smart Account via the Native XLM SAC.
 
@@ -173,6 +180,17 @@ Turq runs locally with no paid or external API keys required. On first startup, 
 # Installs the pinned Rust 1.101.0 toolchain, WASM targets, rustfmt, and clippy from rust-toolchain.toml
 rustup show active-toolchain
 ```
+
+### Environment Configuration
+
+Local defaults work out of the box without editing any files. To customize runtime settings, copy or export values from [`./.env.example`](./.env.example) (which contains non-secret defaults and placeholder values only):
+
+- **Server & Relayer:** Bind address (`TURQ_BIND_ADDR`), SQLite and local relayer key paths (`TURQ_DB_PATH`, `TURQ_RELAYER_KEY_PATH`), WASM artifact directory (`TURQ_WASM_ARTIFACTS_DIR`), CORS/web/MCP host settings (`TURQ_WALLET_WEB_URL`, `TURQ_PUBLIC_API_URL`, `TURQ_CORS_ORIGINS`, `TURQ_MCP_ALLOWED_HOSTS`), and optional reverse-proxy trust settings (`TURQ_TRUST_PROXY_HEADERS`, `TURQ_TRUSTED_PROXIES`, `TURQ_PROXY_HEADER_MODE`).
+- **Stellar Testnet Endpoints:** Network passphrase and Protocol 30 service URLs (`STELLAR_NETWORK_PASSPHRASE`, `STELLAR_RPC_URL`, `STELLAR_HORIZON_URL`, `STELLAR_FRIENDBOT_URL`, `STELLAR_EXPERT_API_URL`).
+- **Optional Contract ID Overrides:** `TURQ_FACTORY_CONTRACT_ID` and `TURQ_PULSE_CONTRACT_ID` (leave unset locally to auto-bootstrap fresh Testnet contracts, or set them to reuse the live Testnet deployments).
+- **Relayer Fee Ceilings & Faucet Drip:** Stroop-denominated caps and drip size (`TURQ_FAUCET_DRIP_STROOPS`, `TURQ_MAX_RESOURCE_FEE_STROOPS`, `TURQ_MAX_INCLUSION_FEE_STROOPS`).
+- **Rate Limits & Approval TTL:** Per-IP, per-wallet, and global hourly caps (`TURQ_DEPLOY_*`, `TURQ_FUND_*`, `TURQ_SPONSOR_*`, `TURQ_PREPARE_*`, `TURQ_PAIRING_*`) plus `TURQ_APPROVAL_TTL_SECS`.
+- **Frontend & MCP URLs:** Public runtime endpoints for the web wallet (`NEXT_PUBLIC_TURQ_API_URL`, `NEXT_PUBLIC_STELLAR_RPC_URL`), TurqPulse (`VITE_TURQ_API_URL`, `VITE_STELLAR_RPC_URL`, `VITE_WEB_WALLET_URL`), and the headless agent demo CLI (`TURQ_MCP_URL`, `TURQ_AGENT_TOKEN` placeholder, and optional `TURQ_DEMO_RECIPIENT` / `TURQ_DEMO_AUDIT_ADDRESS`).
 
 ### 1. Build Smart Contracts & Browser Crypto WASM
 
