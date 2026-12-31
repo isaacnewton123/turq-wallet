@@ -182,6 +182,7 @@ async fn get_approval_item_reuses_verified_owner_pk_in_single_rpc_round_trip() {
     assert_eq!(resp.status(), 200);
     let body: Value = resp.json().await.expect("approval item json");
     assert_eq!(body["approval_id"], proposal.approval_id);
+    assert_eq!(body["token_label"], "Approval Item Test Agent");
     assert_eq!(body["ml_dsa_pk_hex"], pk_hex);
 
     let rpc_calls = harness.stellar.ledger_entries_calls().await - calls_before;
@@ -189,6 +190,24 @@ async fn get_approval_item_reuses_verified_owner_pk_in_single_rpc_round_trip() {
         rpc_calls, 1,
         "expected GET /api/v1/approvals/item/{{approval_id}} to execute 1 getLedgerEntries call, got {rpc_calls}"
     );
+
+    let list_path = format!("/api/v1/approvals/{c_address}");
+    let list_headers = sign_admin_headers(&kp, &c_address, "GET", &list_path, &[]);
+    let list_resp = apply_headers(
+        harness.http.get(format!("{}{list_path}", harness.base_url)),
+        list_headers,
+    )
+    .send()
+    .await
+    .expect("list approvals");
+    assert_eq!(list_resp.status(), 200);
+    let list_body: Value = list_resp.json().await.expect("list approvals json");
+    let approvals = list_body["approvals"].as_array().expect("approvals array");
+    let matched = approvals
+        .iter()
+        .find(|entry| entry["approval_id"] == proposal.approval_id)
+        .expect("listed approval");
+    assert_eq!(matched["token_label"], "Approval Item Test Agent");
 }
 
 #[tokio::test]

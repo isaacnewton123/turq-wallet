@@ -50,9 +50,6 @@ const mockAdapter = createMockPlatformAdapter({
       listDapps: vi.fn().mockResolvedValue([]),
       listTokens: vi.fn().mockResolvedValue([]),
     },
-    agentPrompt: {
-      buildOneLineAgentPrompt: () => "connect turq",
-    },
     runtime: {
       getWebAppUrl: () => "http://127.0.0.1:3000",
     },
@@ -215,8 +212,8 @@ describe("wallet-ui accessibility semantics", () => {
     expect(sendHtml).toMatch(/<input\b[^>]*id="send-token-search"[^>]*type="search"/);
 
     const exploreHtml = renderWithWallet(React.createElement(ExploreView));
-    expect(exploreHtml).toMatch(/<search\b[^>]*aria-label="Search and open dApp site"/);
-    expect(exploreHtml).not.toMatch(/<section\b[^>]*aria-label="Search and open dApp site"/);
+    expect(exploreHtml).toMatch(/<search\b[^>]*aria-label="Search apps"/);
+    expect(exploreHtml).not.toMatch(/<section\b[^>]*aria-label="Search apps"/);
     expect(exploreHtml).toMatch(/<input\b[^>]*id="dapp-search-input"[^>]*type="search"/);
   });
 
@@ -254,9 +251,6 @@ describe("wallet-ui accessibility semantics", () => {
               created_at: "2026-01-01T00:00:00Z",
             },
           ]),
-        },
-        agentPrompt: {
-          buildOneLineAgentPrompt: () => "connect turq",
         },
         runtime: {
           getWebAppUrl: () => "http://127.0.0.1:3000",

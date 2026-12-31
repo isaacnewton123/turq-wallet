@@ -270,6 +270,40 @@ html[data-turq-surface="popup"] {
 }
 
 @layer components {
+  .turq-brand-logo-light {
+    display: inline-flex;
+  }
+
+  .turq-brand-logo-dark {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .turq-brand-logo-light {
+      display: none;
+    }
+
+    .turq-brand-logo-dark {
+      display: inline-flex;
+    }
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .turq-brand-logo-light {
+    display: none;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .turq-brand-logo-dark {
+    display: inline-flex;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) .turq-brand-logo-light {
+    display: inline-flex;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) .turq-brand-logo-dark {
+    display: none;
+  }
+
   .surface-sheet {
     background-color: var(--surface-card);
     border: 1px solid var(--outline-variant);

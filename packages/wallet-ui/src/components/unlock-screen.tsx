@@ -259,6 +259,7 @@ export function UnlockScreen() {
                 ref={resetAckRef}
                 id="unlock-reset-ack"
                 checked={resetAck}
+                required
                 aria-invalid={Boolean(resetAckError)}
                 aria-describedby={resetAckError ? resetAckErrorId : undefined}
                 onChange={(e) => {

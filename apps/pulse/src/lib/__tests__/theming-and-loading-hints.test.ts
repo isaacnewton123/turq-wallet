@@ -12,6 +12,7 @@ const pulseIndexHtml = readTextFile("../../../index.html");
 const pulseIndexCss = readTextFile("../../index.css");
 const pulseAppTsx = readTextFile("../../App.tsx");
 const walletUiBaseCss = readTextFile("../../../../../packages/wallet-ui/src/styles/base.css");
+const walletUiA11yCss = readTextFile("../../../../../packages/wallet-ui/src/styles/a11y.css");
 const walletUiCheckboxFiles = [
   "../../../../../packages/wallet-ui/src/components/compact-target.tsx",
   "../../../../../packages/wallet-ui/src/components/full-approval-screen.tsx",
@@ -153,5 +154,23 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
         }
       }
     }
+  });
+
+  it("defines CSS logo visibility selectors in wallet-ui base.css and reduced-transparency sticky footer fallback in a11y.css", () => {
+    expect(walletUiBaseCss).toMatch(/\.turq-brand-logo-light\s*\{[^}]*display:\s*inline-flex;/s);
+    expect(walletUiBaseCss).toMatch(/\.turq-brand-logo-dark\s*\{[^}]*display:\s*none;/s);
+    expect(walletUiBaseCss).toMatch(
+      /@media\s*\(\s*prefers-color-scheme:\s*dark\s*\)\s*\{[\s\S]*?\.turq-brand-logo-light\s*\{[^}]*display:\s*none;[^}]*\}[\s\S]*?\.turq-brand-logo-dark\s*\{[^}]*display:\s*inline-flex;/s,
+    );
+    expect(walletUiBaseCss).toMatch(
+      /:root:has\(>\s*head\s*>\s*meta\[name="color-scheme"\]\[content="dark"\]\)\s+\.turq-brand-logo-dark\s*\{[^}]*display:\s*inline-flex;/s,
+    );
+    expect(walletUiBaseCss).toMatch(
+      /:root:has\(>\s*head\s*>\s*meta\[name="color-scheme"\]\[content="light"\]\)\s+\.turq-brand-logo-light\s*\{[^}]*display:\s*inline-flex;/s,
+    );
+
+    expect(walletUiA11yCss).toMatch(
+      /@media\s*\(\s*prefers-reduced-transparency:\s*reduce\s*\)\s*\{[\s\S]*?\.turq-sticky-footer\s*\{[^}]*background-color:\s*var\(--surface-card\);[^}]*backdrop-filter:\s*none;/s,
+    );
   });
 });

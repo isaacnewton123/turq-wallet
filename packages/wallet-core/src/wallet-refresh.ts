@@ -24,7 +24,18 @@ export interface WalletDataRefresher {
   cancel: () => void;
 }
 
-export function createWalletDataRefresher(deps: WalletDataRefresherDeps): WalletDataRefresher {
+export interface LatestRequestHandle {
+  readonly signal: AbortSignal;
+  isCurrent: () => boolean;
+  finish: () => void;
+}
+
+export interface LatestRequestController {
+  start: () => LatestRequestHandle;
+  cancel: () => void;
+}
+
+export function createLatestRequestController(): LatestRequestController {
   let latestSeq = 0;
   let activeController: AbortController | null = null;
 
@@ -36,7 +47,7 @@ export function createWalletDataRefresher(deps: WalletDataRefresherDeps): Wallet
     }
   };
 
-  const refresh = async (cAddress: string): Promise<void> => {
+  const start = (): LatestRequestHandle => {
     const seq = ++latestSeq;
     if (activeController) {
       activeController.abort();
@@ -44,28 +55,52 @@ export function createWalletDataRefresher(deps: WalletDataRefresherDeps): Wallet
     const controller = new AbortController();
     activeController = controller;
 
-    const [acctRes, appRes, activityRes] = await Promise.allSettled([
-      deps.getAccount(cAddress, controller.signal),
-      deps.listApprovals(cAddress, undefined, controller.signal),
-      deps.listAccountActivity(cAddress, 50, controller.signal),
-    ]);
+    return {
+      signal: controller.signal,
+      isCurrent: () => seq === latestSeq && !controller.signal.aborted,
+      finish: () => {
+        if (activeController === controller) {
+          activeController = null;
+        }
+      },
+    };
+  };
 
-    if (activeController === controller) {
-      activeController = null;
-    }
+  return { start, cancel };
+}
 
-    if (seq !== latestSeq || controller.signal.aborted) {
-      return;
-    }
+export function createWalletDataRefresher(deps: WalletDataRefresherDeps): WalletDataRefresher {
+  const requestController = createLatestRequestController();
 
-    if (acctRes.status === "fulfilled") {
-      deps.onAccount(acctRes.value);
-    }
-    if (appRes.status === "fulfilled") {
-      deps.onApprovals(appRes.value);
-    }
-    if (activityRes.status === "fulfilled") {
-      deps.onActivity(activityRes.value);
+  const cancel = () => {
+    requestController.cancel();
+  };
+
+  const refresh = async (cAddress: string): Promise<void> => {
+    const req = requestController.start();
+
+    try {
+      const [acctRes, appRes, activityRes] = await Promise.allSettled([
+        deps.getAccount(cAddress, req.signal),
+        deps.listApprovals(cAddress, undefined, req.signal),
+        deps.listAccountActivity(cAddress, 50, req.signal),
+      ]);
+
+      if (!req.isCurrent()) {
+        return;
+      }
+
+      if (acctRes.status === "fulfilled") {
+        deps.onAccount(acctRes.value);
+      }
+      if (appRes.status === "fulfilled") {
+        deps.onApprovals(appRes.value);
+      }
+      if (activityRes.status === "fulfilled") {
+        deps.onActivity(activityRes.value);
+      }
+    } finally {
+      req.finish();
     }
   };
 

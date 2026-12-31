@@ -11,7 +11,6 @@ import NextImage from "next/image";
 import NextLink from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
-import { buildOneLineAgentPrompt } from "@/lib/agent-setup-prompt";
 import { ApiError, formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl, getTurqApiBaseUrl } from "@/lib/runtime-config";
@@ -52,9 +51,6 @@ const WEB_SERVICES: PlatformAdapter["services"] = createDefaultPlatformServices(
     getTurqApiBaseUrl,
     getWebAppUrl: () =>
       typeof window !== "undefined" ? window.location.origin : "https://app.turqwallet.xyz",
-  },
-  agentPrompt: {
-    buildOneLineAgentPrompt,
   },
 });
 

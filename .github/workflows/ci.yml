@@ -247,7 +247,7 @@ jobs:
       - name: Compute Rust artifact cache key
         id: rust-cache-key
         env:
-          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**') }}
+          RUST_ARTIFACTS_CACHE_KEY: ${{ runner.os }}-turq-rust-artifacts-v1-${{ steps.rust-tool-versions.outputs.stellar-cli-version }}-${{ steps.rust-tool-versions.outputs.wasm-pack-version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'contracts/**', 'crates/**', '.github/actions/rust-artifacts-manifest.txt', '.github/workflows/reusable-rust-build.yml') }}
         run: echo "key=${RUST_ARTIFACTS_CACHE_KEY}" >> "$GITHUB_OUTPUT"
 
       - name: Load Rust artifact paths
@@ -330,7 +330,6 @@ jobs:
     with:
       rust-cache-shared-key: rust-build-artifacts
       save-artifacts-cache-key: ${{ needs.changes.outputs.rust_artifacts_cached != 'true' && needs.changes.outputs.rust_artifacts_cache_key || '' }}
-      artifact-retention-days: 7
 
   rust-lint-and-test:
     name: Rust Lint, Unit & Browser WASM Tests

@@ -23,7 +23,9 @@ import { TokenDetailSheet } from "../token-detail-sheet";
 
 type HomeTab = "tokens" | "activity";
 const HOME_TABS: readonly HomeTab[] = ["tokens", "activity"];
+const EAGER_BALANCE_ROW_COUNT = 8;
 const EAGER_ACTIVITY_ROW_COUNT = 8;
+const ACTIVITY_PAGE_SIZE = 20;
 
 function sourceLabel(source: ActivitySource): string {
   switch (source) {
@@ -32,7 +34,7 @@ function sourceLabel(source: ActivitySource): string {
     case "faucet":
       return "Test funds";
     default:
-      return "On-chain";
+      return "Wallet";
   }
 }
 
@@ -92,6 +94,7 @@ export function PortfolioView() {
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [homeTab, setHomeTab] = useState<HomeTab>("tokens");
   const [selectedTokenSac, setSelectedTokenSac] = useState<string | null>(null);
+  const [visibleActivityCount, setVisibleActivityCount] = useState(ACTIVITY_PAGE_SIZE);
   const walletTabs = useRovingTablist({
     items: HOME_TABS,
     value: homeTab,
@@ -113,7 +116,12 @@ export function PortfolioView() {
     balances.find((b) => b.sac_address === services.stroops.NATIVE_XLM_SAC_TESTNET)
       ?.amount_stroops ?? "0";
 
-  const activityRows = useMemo(() => activity.slice(0, 20), [activity]);
+  const activityRows = useMemo(
+    () => activity.slice(0, visibleActivityCount),
+    [activity, visibleActivityCount],
+  );
+  const remainingActivityCount = Math.max(0, activity.length - activityRows.length);
+  const hasMoreActivity = remainingActivityCount > 0;
 
   if (!identity) return null;
 
@@ -217,7 +225,6 @@ export function PortfolioView() {
       )}
 
       <section
-        data-tour="hero-balance"
         aria-label="Portfolio summary"
         className="surface-sheet min-w-0 space-y-4 p-4 @sm/wallet:space-y-6 @sm/wallet:p-6 @md/wallet:p-7"
       >
@@ -337,7 +344,7 @@ export function PortfolioView() {
             },
             {
               value: "activity",
-              label: `Activity${activityRows.length > 0 ? ` (${activityRows.length})` : ""}`,
+              label: `Activity${activity.length > 0 ? ` (${activity.length})` : ""}`,
               active: homeTab === "activity",
               tabProps: walletTabs.getTabProps("activity"),
               onSelect: () => setHomeTab("activity"),
@@ -352,10 +359,13 @@ export function PortfolioView() {
             })}
           >
             <ul className="m-0 list-none divide-y divide-hairline p-0">
-              {balances.map((entry) => {
+              {balances.map((entry, idx) => {
                 const meta = services.stroops.friendlyAssetMeta(entry.sac_address, entry.asset);
                 return (
-                  <li key={entry.sac_address}>
+                  <li
+                    key={entry.sac_address}
+                    className={idx >= EAGER_BALANCE_ROW_COUNT ? "turq-deferred-row" : undefined}
+                  >
                     <button
                       type="button"
                       data-testid={`balance-card-${entry.sac_address}`}
@@ -397,7 +407,13 @@ export function PortfolioView() {
 
           <div
             {...walletTabs.getTabPanelProps("activity", {
-              hasFocusableContent: activityRows.some((row) => Boolean(row.tx_hash)),
+              hasFocusableContent:
+                hasMoreActivity ||
+                activityRows.some(
+                  (row) =>
+                    Boolean(row.tx_hash) ||
+                    (row.status === "PENDING_APPROVAL" && Boolean(row.approval_id)),
+                ),
             })}
           >
             {activityRows.length === 0 ? (
@@ -435,13 +451,22 @@ export function PortfolioView() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-medium text-ink @sm/wallet:text-sm">
+                          <p className="break-words text-xs font-medium text-ink @sm/wallet:text-sm">
                             {row.summary}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted @sm/wallet:text-xs">
                             <span>{sourceLabel(row.source)}</span>
                             {formattedDate && (
                               <time dateTime={row.created_at}>{formattedDate}</time>
+                            )}
+                            {row.status === "PENDING_APPROVAL" && row.approval_id && (
+                              <Link
+                                href={navigation.approvalHref(row.approval_id)}
+                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                              >
+                                Review
+                                <span className="sr-only"> for {row.summary}</span>
+                              </Link>
                             )}
                             {row.tx_hash && (
                               <a
@@ -477,6 +502,21 @@ export function PortfolioView() {
                   );
                 })}
               </ul>
+            )}
+            {hasMoreActivity && (
+              <div className="pt-3 text-center">
+                <button
+                  type="button"
+                  data-testid="activity-show-more-btn"
+                  onClick={() => setVisibleActivityCount((count) => count + ACTIVITY_PAGE_SIZE)}
+                  className={fluidButtonClassName(
+                    "md-to-lg-wallet",
+                    "rounded-full bg-well px-4 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-container-high",
+                  )}
+                >
+                  Show more ({remainingActivityCount} remaining)
+                </button>
+              </div>
             )}
           </div>
         </div>
