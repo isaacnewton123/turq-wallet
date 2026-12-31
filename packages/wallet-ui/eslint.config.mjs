@@ -19,6 +19,7 @@ export default defineConfig([
   },
   {
     files: [
+      "src/**/*.mjs",
       "src/**/__tests__/**/*.{ts,tsx}",
       "src/test-utils/**/*.{ts,tsx}",
       "*.config.{js,mjs,ts}",

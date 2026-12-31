@@ -8,6 +8,10 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./asset-manifest": {
+      "types": "./src/asset-manifest.d.ts",
+      "default": "./src/asset-manifest.mjs"
+    },
     "./primitives": "./src/primitives.ts",
     "./types": "./src/types.ts",
     "./context/platform-adapter": "./src/context/platform-adapter.tsx",
