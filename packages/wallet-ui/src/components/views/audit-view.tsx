@@ -358,34 +358,36 @@ export function AuditView() {
               </div>
 
               <TechDetails label="Account security details" testId="audit-tech-details">
-                <div
-                  className={`grid grid-cols-1 gap-2.5 ${
+                <dl
+                  className={`m-0 grid grid-cols-1 gap-2.5 ${
                     isCompact ? "" : "sm:grid-cols-2 sm:gap-3"
                   }`}
                 >
                   <div className="min-w-0">
-                    <span className="text-muted">Classification</span>
-                    <p className="mt-0.5 break-all font-mono text-ink">{report.exposure_tier}</p>
+                    <dt className="text-muted">Classification</dt>
+                    <dd className="m-0 mt-0.5 break-all font-mono text-ink">
+                      {report.exposure_tier}
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Master key weight</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Master key weight</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.master_key_weight}
-                    </p>
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Ed25519 signers</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Ed25519 signers</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.ed25519_signers_count}
-                    </p>
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-muted">Thresholds (L/M/H)</span>
-                    <p className="mt-0.5 font-mono tabular-nums text-ink">
+                    <dt className="text-muted">Thresholds (L/M/H)</dt>
+                    <dd className="m-0 mt-0.5 font-mono tabular-nums text-ink">
                       {report.thresholds.low}/{report.thresholds.med}/{report.thresholds.high}
-                    </p>
+                    </dd>
                   </div>
-                </div>
+                </dl>
               </TechDetails>
             </section>
 

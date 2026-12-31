@@ -26,6 +26,7 @@
     "./receive-modal": "./src/components/receive-modal.tsx",
     "./review-card": "./src/components/review-card.tsx",
     "./scrollable-region": "./src/components/scrollable-region.tsx",
+    "./segmented-control": "./src/components/segmented-control.tsx",
     "./skip-link": "./src/components/skip-link.tsx",
     "./soroban-auth-review": "./src/components/soroban-auth-review.tsx",
     "./status-banner": "./src/components/status-banner.tsx",

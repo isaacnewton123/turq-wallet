@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source "../../../packages/wallet-ui/src/components/compact-target.tsx";
+@source "../../../packages/wallet-ui/src/components/segmented-control.tsx";
 @source "../../../packages/wallet-ui/src/components/skip-link.tsx";
 @source "../../../packages/wallet-ui/src/components/status-banner.tsx";
 @import "@turq/wallet-ui/styles/a11y.css";
@@ -48,7 +49,8 @@
   --danger: light-dark(#b91c1c, #f87171);
   --danger-container: light-dark(#fee2e2, #38181b);
   --on-danger-container: light-dark(#991b1b, #fecaca);
-  --tab-active: light-dark(#ffffff, #1d2735);
+  --tab-active: light-dark(#ffffff, #1e293b);
+  --border-tab-active: light-dark(#0369a1, #38bdf8);
   --pulse-scroll-pad-top: 5rem;
 }
 
@@ -82,6 +84,7 @@
   --color-danger-container: var(--danger-container);
   --color-on-danger-container: var(--on-danger-container);
   --color-tab-active: var(--tab-active);
+  --color-tab-active-border: var(--border-tab-active);
 }
 
 @layer base {
@@ -117,6 +120,12 @@
   border-radius: 1.5rem;
   border: 1px solid var(--hairline);
   background-color: var(--card);
+}
+
+.turq-segment-active {
+  background-color: var(--tab-active);
+  border-color: var(--border-tab-active);
+  color: var(--ink);
 }
 
 input:user-invalid,
