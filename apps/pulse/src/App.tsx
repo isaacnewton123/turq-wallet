@@ -22,6 +22,7 @@ import {
   restoreFocus,
   showNativePopover,
 } from "@turq/wallet-ui/primitives";
+import { useTurqTheme } from "@turq/wallet-ui/theme-toggle";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   DEFAULT_PULSE_CONTRACT_ID,
@@ -42,7 +43,6 @@ import {
   truncateAddress,
 } from "./lib/format";
 import type { PulseBalances, PulseHealthInfo } from "./lib/pulse-chain";
-import { usePulseTheme } from "./lib/theme";
 import {
   connectWallet,
   isExtensionInstalled,
@@ -71,7 +71,10 @@ const ZERO_BALANCES: PulseBalances = {
 };
 
 export default function App() {
-  const { theme, toggleTheme } = usePulseTheme();
+  const { theme, toggleTheme } = useTurqTheme({
+    storageKey: "turq_pulse_theme",
+    changeEvent: "turq-pulse-theme-change",
+  });
   const [health, setHealth] = useState<PulseHealthInfo | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 

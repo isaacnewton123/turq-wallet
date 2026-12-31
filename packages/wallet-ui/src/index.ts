@@ -125,6 +125,7 @@ export {
   useTurqTheme,
   type TurqTheme,
   type TurqThemePreference,
+  type TurqThemeStoreOptions,
 } from "./components/theme-toggle";
 export {
   REPEAT_ANNOUNCE_DELAY_MS,
