@@ -802,6 +802,7 @@ export function AuditView() {
                         ? migrationAmountError
                         : null
                     }
+                    required
                   >
                     {(fieldProps) => (
                       <input

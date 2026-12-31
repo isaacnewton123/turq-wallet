@@ -32,7 +32,36 @@ describe("FormField", () => {
     expect(html).toContain('aria-describedby="recipient-input-hint"');
     expect(html).toContain('id="recipient-input-hint"');
     expect(html).toContain("Enter a Stellar G… or C… address.");
+    expect(html.indexOf('id="recipient-input-hint"')).toBeLessThan(html.indexOf("<input"));
+    expect(html).not.toContain("required");
     expect(html).not.toContain('id="recipient-input-error"');
+  });
+
+  it("forwards required through FormFieldControlProps when configured while keeping aria-invalid false", () => {
+    const requiredHtml = renderFormField({
+      id: "required-input",
+      label: "Token address",
+      hint: "56-character Stellar token contract address.",
+      required: true,
+      children: (props) => React.createElement("input", { ...props, type: "text" }),
+    });
+
+    expect(requiredHtml).toContain('id="required-input"');
+    expect(requiredHtml).toContain('aria-invalid="false"');
+    expect(requiredHtml).toMatch(/<input[^>]*\srequired(?:=""|(?=\s|\/?>))/);
+    expect(requiredHtml.indexOf('id="required-input-hint"')).toBeLessThan(
+      requiredHtml.indexOf("<input"),
+    );
+
+    const optionalHtml = renderFormField({
+      id: "optional-input",
+      label: "Memo (Optional)",
+      required: false,
+      children: (props) => React.createElement("input", { ...props, type: "text" }),
+    });
+
+    expect(optionalHtml).toContain('aria-invalid="false"');
+    expect(optionalHtml).not.toContain("required");
   });
 
   it("sets aria-invalid and links persistent inline error text without role=alert", () => {
