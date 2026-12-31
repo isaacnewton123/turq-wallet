@@ -46,16 +46,33 @@ export function OnboardingStudio() {
     "password" | "confirm" | "backup" | "restore" | null
   >(null);
 
+  const stepLabelId = useId();
   const passwordHintId = useId();
   const passwordErrorId = useId();
   const backupErrorId = useId();
   const importErrorId = useId();
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const prevStepRef = useRef<1 | 2 | 3 | 4 | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const backupCheckboxRef = useRef<HTMLInputElement>(null);
   const restoreTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const effectiveStep: 1 | 2 | 3 | 4 = onboardingCompletePending ? 4 : step;
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    if (prevStepRef.current === null) {
+      prevStepRef.current = effectiveStep;
+      return;
+    }
+    if (prevStepRef.current !== effectiveStep) {
+      const heading = stepHeadingRef.current;
+      if (!heading) return;
+      prevStepRef.current = effectiveStep;
+      heading.focus();
+    }
+  }, [draftHydrated, effectiveStep, identity]);
 
   useEffect(() => {
     let active = true;
@@ -284,7 +301,10 @@ export function OnboardingStudio() {
       <header className="mx-auto flex h-14 w-full min-w-0 max-w-[1040px] shrink-0 items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
         <BrandLogo size={isCompact ? 24 : 26} />
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          <span className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-medium text-muted sm:px-3 sm:py-1 sm:text-xs">
+          <span
+            id={stepLabelId}
+            className="rounded-full border border-hairline bg-well px-2.5 py-0.5 text-caption font-medium text-muted sm:px-3 sm:py-1 sm:text-xs"
+          >
             Step {effectiveStep} of 4
           </span>
           {showOpenFullTab && (
@@ -308,23 +328,23 @@ export function OnboardingStudio() {
         className="@container/wallet flex flex-1 items-center justify-center px-3.5 py-4 sm:px-6 sm:py-8"
       >
         <div className="w-full min-w-0 max-w-[500px] space-y-4 @sm/wallet:space-y-5">
-          <div aria-hidden="true" className="grid grid-cols-4 gap-1.5 px-1 @sm/wallet:gap-2">
-            {[1, 2, 3, 4].map((idx) => (
-              <div
-                key={idx}
-                className={`h-1 rounded-full transition-colors duration-150 ${
-                  idx <= effectiveStep ? "bg-primary" : "bg-hairline"
-                }`}
-              />
-            ))}
-          </div>
+          <progress
+            value={effectiveStep}
+            max={4}
+            aria-labelledby={stepLabelId}
+            className="turq-progress block h-1.5 w-full"
+          />
 
           <article className="surface-sheet min-w-0 overflow-hidden p-5 @sm/wallet:p-7 @md/wallet:p-9">
             {effectiveStep === 1 && (
               <div className="space-y-6 @sm/wallet:space-y-7">
                 <header className="flex flex-col items-center space-y-2.5 text-center @sm/wallet:space-y-3">
                   <BrandLogo size={isCompact ? 38 : 40} />
-                  <h1 className="pt-1 text-xl font-semibold tracking-tight text-ink @md/wallet:text-display-sm">
+                  <h1
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="pt-1 text-xl font-semibold tracking-tight text-ink @md/wallet:text-display-sm"
+                  >
                     Your quantum-safe Stellar wallet
                   </h1>
                   <p className="max-w-sm text-xs leading-relaxed text-muted @sm/wallet:text-sm">
@@ -385,7 +405,11 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
+                  <h1
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-lg font-semibold text-ink @sm/wallet:text-xl"
+                  >
                     {flow === "create" ? "Create a password" : "Create a password for this device"}
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
@@ -515,7 +539,11 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
+                  <h1
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-lg font-semibold text-ink @sm/wallet:text-xl"
+                  >
                     Save your recovery phrase
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
@@ -636,7 +664,11 @@ export function OnboardingStudio() {
                 </CompactTextButton>
 
                 <div>
-                  <h1 className="text-lg font-semibold text-ink @sm/wallet:text-xl">
+                  <h1
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-lg font-semibold text-ink @sm/wallet:text-xl"
+                  >
                     Import your wallet
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">
@@ -730,7 +762,11 @@ export function OnboardingStudio() {
                 </div>
 
                 <div>
-                  <h1 className="text-xl font-semibold text-ink @sm/wallet:text-2xl">
+                  <h1
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-xl font-semibold text-ink @sm/wallet:text-2xl"
+                  >
                     {flow === "import" ? "Wallet restored" : "Your wallet is ready"}
                   </h1>
                   <p className="mt-1 text-xs text-muted @sm/wallet:mt-1.5 @sm/wallet:text-sm">

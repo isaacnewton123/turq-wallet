@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ChevronRight, Plus, Search, Send, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
@@ -36,9 +36,11 @@ export function SendSignView() {
   const { errors, setErrors, clearError, clearAllErrors } = useFormErrors<
     "customSac" | "recipient" | "amount"
   >();
+  const tokenSearchRef = useRef<HTMLInputElement>(null);
   const customSacRef = useRef<HTMLInputElement>(null);
   const recipientRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const prevIsStepFormRef = useRef<boolean | null>(null);
 
   const accountBalances = accountInfo?.balances;
   const tokenOptions = useMemo<BalanceEntry[]>(
@@ -108,10 +110,31 @@ export function SendSignView() {
     return set;
   }, [approvals]);
 
+  const isStepForm = activeChoice !== null;
+
+  useEffect(() => {
+    if (!identity) return;
+    if (prevIsStepFormRef.current === null) {
+      prevIsStepFormRef.current = isStepForm;
+      return;
+    }
+    if (prevIsStepFormRef.current !== isStepForm) {
+      prevIsStepFormRef.current = isStepForm;
+      if (isStepForm) {
+        if (activeChoice === "custom") {
+          customSacRef.current?.focus();
+        } else {
+          recipientRef.current?.focus();
+        }
+      } else {
+        tokenSearchRef.current?.focus();
+      }
+    }
+  }, [activeChoice, identity, isStepForm]);
+
   if (!identity) return null;
 
   const availableStroops = BigInt(selectedBalance || "0");
-  const isStepForm = activeChoice !== null;
 
   const handleSelectKnownToken = (sac: string) => {
     setSelectedChoice(sac);
@@ -228,6 +251,7 @@ export function SendSignView() {
               Search tokens
             </label>
             <input
+              ref={tokenSearchRef}
               id="send-token-search"
               name="tokenSearch"
               data-testid="send-token-search"
