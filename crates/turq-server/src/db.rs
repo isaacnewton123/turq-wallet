@@ -332,6 +332,9 @@ pub struct ApprovalSummary {
     pub c_address: String,
     /// Originating public token ID (`tok_...`).
     pub token_id: String,
+    /// Human-readable label of the originating scoped token, if available.
+    #[serde(default)]
+    pub token_label: Option<String>,
     /// Action kind (`transfer` or `contract_call`).
     pub kind: ApprovalKind,
     /// Current lifecycle state.
@@ -369,6 +372,9 @@ pub struct ApprovalRecord {
     pub c_address: String,
     /// Originating public token ID (`tok_...`).
     pub token_id: String,
+    /// Human-readable label of the originating scoped token, if available.
+    #[serde(default)]
+    pub token_label: Option<String>,
     /// Action kind (`transfer` or `contract_call`).
     pub kind: ApprovalKind,
     /// Current lifecycle state.
@@ -1527,12 +1533,18 @@ impl TurqDb {
             &now_str,
         )
         .await?;
+        let token_label: Option<String> =
+            sqlx::query_scalar("SELECT label FROM scoped_tokens WHERE token_id = ?")
+                .bind(&params.token_id)
+                .fetch_optional(&mut *tx)
+                .await?;
         tx.commit().await?;
 
         Ok(ApprovalRecord {
             approval_id,
             c_address: params.c_address,
             token_id: params.token_id,
+            token_label,
             kind: params.kind,
             status: ApprovalStatus::PendingApproval,
             asset_or_contract: params.asset_or_contract,
@@ -1557,10 +1569,15 @@ impl TurqDb {
         approval_id: &str,
     ) -> Result<Option<ApprovalRecord>, AppError> {
         let now = Utc::now();
-        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
-            .bind(approval_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.approval_id = ?",
+        )
+        .bind(approval_id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         let Some(row) = row else {
             return Ok(None);
@@ -1590,10 +1607,15 @@ impl TurqDb {
         &self,
         approval_id: &str,
     ) -> Result<Option<ApprovalRecord>, AppError> {
-        let row = sqlx::query("SELECT * FROM approval_requests WHERE approval_id = ?")
-            .bind(approval_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.approval_id = ?",
+        )
+        .bind(approval_id)
+        .fetch_optional(&self.pool)
+        .await?;
         row.as_ref()
             .map(|r| ApprovalRecord::from_reader(&ApprovalRowReader::new(r)))
             .transpose()
@@ -1612,13 +1634,17 @@ impl TurqDb {
 
         let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
         qb.push(T::COLUMNS);
-        qb.push(" FROM approval_requests WHERE c_address = ");
+        qb.push(" FROM approval_requests ar");
+        if T::JOIN_SCOPED_TOKENS {
+            qb.push(" LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id");
+        }
+        qb.push(" WHERE ar.c_address = ");
         qb.push_bind(c_address);
         if let Some(status) = status_filter {
-            qb.push(" AND status = ");
+            qb.push(" AND ar.status = ");
             qb.push_bind(status.as_str());
         }
-        qb.push(" ORDER BY created_at DESC LIMIT ");
+        qb.push(" ORDER BY ar.created_at DESC LIMIT ");
         qb.push_bind(bounded_limit);
 
         let rows = qb.build().fetch_all(&self.pool).await?;
@@ -1844,9 +1870,11 @@ impl TurqDb {
     /// Returns all approval requests currently left in `SUBMITTING` state (used by startup recovery).
     pub async fn list_submitting_approvals(&self) -> Result<Vec<ApprovalRecord>, AppError> {
         let rows = sqlx::query(
-            "SELECT * FROM approval_requests
-             WHERE status = 'SUBMITTING'
-             ORDER BY updated_at ASC",
+            "SELECT ar.*, st.label AS token_label
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.status = 'SUBMITTING'
+             ORDER BY ar.updated_at ASC",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -2523,6 +2551,14 @@ impl<'a> ApprovalRowReader<'a> {
         self.string("token_id")
     }
 
+    fn token_label(&self) -> Result<Option<String>, AppError> {
+        match self.0.try_get("token_label") {
+            Ok(label) => Ok(label),
+            Err(sqlx::Error::ColumnNotFound(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn kind(&self) -> Result<ApprovalKind, AppError> {
         let raw: String = self.0.try_get("kind")?;
         str_to_approval_kind(&raw)
@@ -2593,18 +2629,21 @@ impl<'a> ApprovalRowReader<'a> {
 
 trait ApprovalProjection: Sized {
     const COLUMNS: &'static str;
+    const JOIN_SCOPED_TOKENS: bool;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError>;
 }
 
 impl ApprovalProjection for ApprovalRecord {
-    const COLUMNS: &'static str = "*";
+    const COLUMNS: &'static str = "ar.*, st.label AS token_label";
+    const JOIN_SCOPED_TOKENS: bool = true;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {
             approval_id: reader.approval_id()?,
             c_address: reader.c_address()?,
             token_id: reader.token_id()?,
+            token_label: reader.token_label()?,
             kind: reader.kind()?,
             status: reader.status()?,
             asset_or_contract: reader.asset_or_contract()?,
@@ -2625,15 +2664,18 @@ impl ApprovalProjection for ApprovalRecord {
 }
 
 impl ApprovalProjection for ApprovalSummary {
-    const COLUMNS: &'static str = "approval_id, c_address, token_id, kind, status, \
-        asset_or_contract, method, recipient, amount_stroops, risk_flags_json, summary, \
-        tx_hash, error_message, expires_at, created_at, updated_at";
+    const COLUMNS: &'static str = "ar.approval_id, ar.c_address, ar.token_id, \
+        st.label AS token_label, ar.kind, ar.status, ar.asset_or_contract, ar.method, \
+        ar.recipient, ar.amount_stroops, ar.risk_flags_json, ar.summary, ar.tx_hash, \
+        ar.error_message, ar.expires_at, ar.created_at, ar.updated_at";
+    const JOIN_SCOPED_TOKENS: bool = true;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {
             approval_id: reader.approval_id()?,
             c_address: reader.c_address()?,
             token_id: reader.token_id()?,
+            token_label: reader.token_label()?,
             kind: reader.kind()?,
             status: reader.status()?,
             asset_or_contract: reader.asset_or_contract()?,
@@ -2652,8 +2694,10 @@ impl ApprovalProjection for ApprovalSummary {
 }
 
 impl ApprovalProjection for ApprovalActivityRow {
-    const COLUMNS: &'static str = "approval_id, kind, status, asset_or_contract, method, \
-        recipient, amount_stroops, summary, tx_hash, created_at, updated_at";
+    const COLUMNS: &'static str = "ar.approval_id, ar.kind, ar.status, ar.asset_or_contract, \
+        ar.method, ar.recipient, ar.amount_stroops, ar.summary, ar.tx_hash, ar.created_at, \
+        ar.updated_at";
+    const JOIN_SCOPED_TOKENS: bool = false;
 
     fn from_reader(reader: &ApprovalRowReader<'_>) -> Result<Self, AppError> {
         Ok(Self {

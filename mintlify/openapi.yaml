@@ -680,6 +680,9 @@ components:
           type: string
         token_id:
           type: string
+        token_label:
+          type: string
+          nullable: true
         kind:
           $ref: "#/components/schemas/ApprovalKind"
         status:
@@ -737,6 +740,9 @@ components:
           type: string
         token_id:
           type: string
+        token_label:
+          type: string
+          nullable: true
         kind:
           $ref: "#/components/schemas/ApprovalKind"
         status:
