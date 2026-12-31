@@ -38,6 +38,8 @@ pre-commit:
       glob:
         - "scripts/*.{js,mjs}"
         - "scripts/**/*.{js,mjs}"
+        - "packages/eslint-config/*.{js,mjs}"
+        - "packages/eslint-config/**/*.{js,mjs}"
         - "eslint.config.mjs"
       run: pnpm exec eslint --no-warn-ignored --max-warnings=0 {staged_files}
     scripts-test:

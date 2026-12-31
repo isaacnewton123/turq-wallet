@@ -1,27 +1,24 @@
-import js from "@eslint/js";
-import { defineConfig, globalIgnores } from "eslint/config";
-import globals from "globals";
-import tseslint from "typescript-eslint";
+import { createBaseConfig, globals } from "@turq/eslint-config";
 
-export default defineConfig([
-  globalIgnores(["node_modules/**", "wasm/**"]),
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
-  {
-    files: ["src/**/*.ts"],
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        ...globals.worker,
+export default createBaseConfig({
+  ignores: ["wasm/**"],
+  configs: [
+    {
+      files: ["src/**/*.ts"],
+      languageOptions: {
+        globals: {
+          ...globals.browser,
+          ...globals.worker,
+        },
       },
     },
-  },
-  {
-    files: ["src/**/__tests__/**/*.ts", "*.config.{js,mjs,ts}"],
-    languageOptions: {
-      globals: {
-        ...globals.node,
+    {
+      files: ["src/**/__tests__/**/*.ts", "*.config.{js,mjs,ts}"],
+      languageOptions: {
+        globals: {
+          ...globals.node,
+        },
       },
     },
-  },
-]);
+  ],
+});
