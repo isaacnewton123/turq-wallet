@@ -95,6 +95,7 @@ interface BackgroundHarness {
   sessionArea: ReturnType<typeof makeStorageArea>;
   alarmsCreate: ReturnType<typeof vi.fn>;
   alarmsClear: ReturnType<typeof vi.fn>;
+  actionSetBadgeText: ReturnType<typeof vi.fn>;
   createdWindows: Array<{ id: number; url: string; reqId: string }>;
   removedWindowIds: number[];
   sendMessage: (
@@ -102,6 +103,7 @@ interface BackgroundHarness {
     sender: Record<string, unknown>,
   ) => Promise<RpcResponse>;
   triggerAlarm: (name: string) => void;
+  triggerInstalled: () => void;
   triggerStartup: () => void;
   closeWindow: (windowId: number) => void;
   closeAllOpenWindows: () => void;
@@ -172,6 +174,7 @@ async function createBackgroundHarness(options?: {
   const messageListeners: MessageListener[] = [];
   const windowRemovedListeners: Array<(windowId: number) => void> = [];
   const alarmListeners: Array<(alarm: { name: string }) => void> = [];
+  const installedListeners: Array<() => void> = [];
   const startupListeners: Array<() => void> = [];
   const createdWindows: Array<{ id: number; url: string; reqId: string }> = [];
   const removedWindowIds: number[] = [];
@@ -181,13 +184,18 @@ async function createBackgroundHarness(options?: {
   const sessionArea = makeStorageArea(sessionStore);
   const alarmsCreate = vi.fn();
   const alarmsClear = vi.fn(async () => true);
+  const actionSetBadgeText = vi.fn(async () => {});
 
   const mockBrowser = {
     runtime: {
       id: "turq-test-ext",
       getURL: vi.fn((path: string) => `chrome-extension://turq-test-ext${path}`),
       sendMessage: vi.fn(async () => ({})),
-      onInstalled: { addListener: vi.fn() },
+      onInstalled: {
+        addListener: vi.fn((fn: () => void) => {
+          installedListeners.push(fn);
+        }),
+      },
       onStartup: {
         addListener: vi.fn((fn: () => void) => {
           startupListeners.push(fn);
@@ -213,7 +221,7 @@ async function createBackgroundHarness(options?: {
       },
     },
     action: {
-      setBadgeText: vi.fn(async () => {}),
+      setBadgeText: actionSetBadgeText,
       setBadgeBackgroundColor: vi.fn(async () => {}),
     },
     tabs: {
@@ -283,6 +291,12 @@ async function createBackgroundHarness(options?: {
     }
   };
 
+  const triggerInstalled = () => {
+    for (const fn of installedListeners) {
+      fn();
+    }
+  };
+
   const triggerStartup = () => {
     for (const fn of startupListeners) {
       fn();
@@ -296,10 +310,12 @@ async function createBackgroundHarness(options?: {
     sessionArea,
     alarmsCreate,
     alarmsClear,
+    actionSetBadgeText,
     createdWindows,
     removedWindowIds,
     sendMessage,
     triggerAlarm,
+    triggerInstalled,
     triggerStartup,
     closeWindow,
     closeAllOpenWindows,
@@ -1080,5 +1096,108 @@ describe("session touch throttling, reseal gating, and mutation serialization", 
     )) as RpcResponse & { unlocked?: boolean; passphrase?: string | null };
     expect(state.unlocked).toBe(false);
     expect(state.passphrase).toBeNull();
+  });
+});
+
+describe("background badge alarm removal and event-driven badge sync", () => {
+  const harnesses: BackgroundHarness[] = [];
+
+  afterEach(() => {
+    for (const h of harnesses) {
+      h.closeAllOpenWindows();
+    }
+    harnesses.length = 0;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("never schedules a periodic badge poll alarm and performs zero storage reads or AES-GCM decryptions on startup", async () => {
+    const decryptSpy = vi.spyOn(crypto.subtle, "decrypt");
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+    await flushMicrotasks();
+
+    expect(h.alarmsCreate).not.toHaveBeenCalled();
+    expect(h.sessionArea.get).not.toHaveBeenCalled();
+    expect(h.localArea.get).not.toHaveBeenCalled();
+    expect(decryptSpy).not.toHaveBeenCalled();
+
+    // A stray legacy badge poll alarm firing does nothing
+    h.triggerAlarm("turq-badge-poll");
+    await flushMicrotasks();
+    expect(h.sessionArea.get).not.toHaveBeenCalled();
+    expect(h.localArea.get).not.toHaveBeenCalled();
+    expect(decryptSpy).not.toHaveBeenCalled();
+  });
+
+  it("clears the legacy turq-badge-poll alarm on install/update and browser startup", async () => {
+    const h = await createBackgroundHarness();
+    harnesses.push(h);
+
+    h.alarmsClear.mockClear();
+    h.triggerInstalled();
+    await flushMicrotasks();
+    expect(h.alarmsClear).toHaveBeenCalledWith("turq-badge-poll");
+    expect(h.alarmsCreate).not.toHaveBeenCalled();
+    expect(h.sessionArea.get).not.toHaveBeenCalled();
+
+    h.alarmsClear.mockClear();
+    h.triggerStartup();
+    await flushMicrotasks(12);
+    expect(h.alarmsClear).toHaveBeenCalledWith("turq-badge-poll");
+    expect(h.alarmsClear).toHaveBeenCalledWith("turq-auto-lock");
+    expect(h.alarmsCreate).not.toHaveBeenCalled();
+  });
+
+  it("syncs badge counts via TURQ_INTERNAL_SYNC_BADGE and dApp popups, and clears on lock, auto-lock, and startup", async () => {
+    const origin = "https://badge-sync.example";
+    const h = await createBackgroundHarness({ connectedOrigins: [origin] });
+    harnesses.push(h);
+
+    // Sync server pending count to 3
+    await h.sendMessage(
+      { type: "TURQ_INTERNAL_SYNC_BADGE", pendingApprovalsCount: 3 },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "3" });
+
+    // Queuing a dApp approval popup adds waitingDappRequests.size (3 + 1 = 4)
+    const signPromise = h.sendMessage(
+      { type: "TURQ_DAPP_RPC", method: "turq:sign_message", params: { message: "badge-test" } },
+      { id: "turq-test-ext", tab: { id: 21, url: `${origin}/sign` } },
+    );
+    await flushMicrotasks();
+    expect(h.createdWindows).toHaveLength(1);
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "4" });
+
+    // Closing the popup drops badge back to server count (3)
+    h.closeWindow(h.createdWindows[0]!.id);
+    await signPromise;
+    await flushMicrotasks();
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "3" });
+
+    // Manual lock clears server pending count and badge
+    await h.sendMessage({ type: "TURQ_INTERNAL_SESSION_CLEAR" }, TRUSTED_EXTENSION_SENDER);
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "" });
+
+    // Auto-lock alarm clears server pending count and badge
+    await h.sendMessage(
+      { type: "TURQ_INTERNAL_SYNC_BADGE", pendingApprovalsCount: 2 },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "2" });
+    h.triggerAlarm("turq-auto-lock");
+    await flushMicrotasks(12);
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "" });
+
+    // Browser startup clears server pending count and badge
+    await h.sendMessage(
+      { type: "TURQ_INTERNAL_SYNC_BADGE", pendingApprovalsCount: 5 },
+      TRUSTED_EXTENSION_SENDER,
+    );
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "5" });
+    h.triggerStartup();
+    await flushMicrotasks(12);
+    expect(h.actionSetBadgeText).toHaveBeenLastCalledWith({ text: "" });
   });
 });
