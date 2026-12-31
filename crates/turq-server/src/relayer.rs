@@ -335,23 +335,24 @@ impl Relayer {
         self.ensure_funded_locked(&mut submit_state).await
     }
 
-    /// Returns the relayer's on-chain sequence number without locking `submit_mutex` in steady
-    /// state, falling back to locked `ensure_funded_locked` only when the account is absent or reset.
-    async fn resolve_funded_sequence_unlocked(&self) -> Result<i64, AppError> {
+    /// Returns `(onchain_seq, freshly_funded)` for the relayer without locking `submit_mutex`
+    /// in steady state, falling back to locked `ensure_funded_locked` only when the account is
+    /// absent or reset. `freshly_funded` is `true` when the locked funding path was traversed.
+    async fn resolve_funded_sequence_unlocked(&self) -> Result<(i64, bool), AppError> {
         if self.funded.load(Ordering::Acquire) {
             if let Some((seq, _)) = self
                 .rpc
                 .get_account_seq_and_balance(&self.relayer_g_address)
                 .await?
             {
-                return Ok(seq);
+                return Ok((seq, false));
             }
             self.funded.store(false, Ordering::Release);
         }
 
         let mut submit_state = self.submit_mutex.lock().await;
         let (seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
-        Ok(seq)
+        Ok((seq, true))
     }
 
     /// Returns the relayer `G...` account's current sequence number and balance, if funded.
@@ -691,8 +692,6 @@ impl Relayer {
             .try_into()
             .map_err(|_| AppError::Internal("failed to reset signatures".into()))?;
 
-        let mut onchain_seq = self.resolve_funded_sequence_unlocked().await?;
-
         let is_footprint_op = env.tx.operations.first().is_some_and(|op| {
             matches!(
                 op.body,
@@ -714,10 +713,39 @@ impl Relayer {
         let TransactionEnvelope::Tx(mut env) = tx_env else {
             unreachable!("just constructed TransactionEnvelope::Tx");
         };
-        let sim = self
-            .rpc
-            .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
-            .await?;
+
+        let (mut onchain_seq, sim) = if self.funded.load(Ordering::Acquire) {
+            let ((seq, freshly_funded), sim_result) =
+                tokio::try_join!(self.resolve_funded_sequence_unlocked(), async {
+                    Ok::<_, AppError>(
+                        self.rpc
+                            .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                            .await,
+                    )
+                },)?;
+            let sim = match (sim_result, freshly_funded) {
+                (Ok(sim), false) => sim,
+                (Ok(sim), true) if sim.error.is_none() => sim,
+                (Ok(_) | Err(_), true) => {
+                    tracing::info!(
+                        relayer = %self.relayer_g_address,
+                        "retrying simulation once after relayer account was freshly funded"
+                    );
+                    self.rpc
+                        .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                        .await?
+                }
+                (Err(err), false) => return Err(err),
+            };
+            (seq, sim)
+        } else {
+            let (seq, _) = self.resolve_funded_sequence_unlocked().await?;
+            let sim = self
+                .rpc
+                .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                .await?;
+            (seq, sim)
+        };
 
         if let Some(err) = sim.error {
             return Err(AppError::Unprocessable {
