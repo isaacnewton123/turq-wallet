@@ -1,4 +1,5 @@
 import React, { act, memo, Profiler, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   WalletProvider,
@@ -7,10 +8,7 @@ import {
   usePlatformServices,
   type PlatformServicesContextValue,
 } from "@turq/wallet-ui";
-import {
-  setupFakeDom,
-  type TestDomEnv,
-} from "../../../../../packages/wallet-ui/src/test-utils/react-dom-shim";
+import { setupFakeDom as installFakeDom } from "@turq/wallet-ui/testing/dom-shim";
 
 let mockPathname = "/";
 let mockSearchParams = new URLSearchParams();
@@ -78,6 +76,30 @@ vi.mock("@/lib/api-client", () => ({
 
 import { WebPlatformProvider } from "@/components/web-platform-provider";
 
+interface TestDomEnv {
+  root: Root;
+  cleanup: () => Promise<void>;
+}
+
+function setupFakeDom(): TestDomEnv {
+  const dom = installFakeDom({
+    windowOverrides: {
+      location: { origin: "http://localhost:3000" },
+    },
+  });
+  const root = createRoot(dom.container as unknown as Element);
+
+  return {
+    root,
+    cleanup: async () => {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    },
+  };
+}
+
 describe("WebPlatformProvider render isolation", () => {
   let env: TestDomEnv;
 
@@ -86,7 +108,6 @@ describe("WebPlatformProvider render isolation", () => {
     mockSearchParams = new URLSearchParams();
     mockParams = {};
     env = setupFakeDom();
-    env.win.location = { origin: "http://localhost:3000" };
   });
 
   afterEach(async () => {

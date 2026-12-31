@@ -25,14 +25,18 @@ describe("ToastViewport", () => {
     vi.useRealTimers();
   });
 
-  it("renders a region landmark with pre-mounted polite and assertive sr-only live regions when empty", () => {
+  it("renders a region landmark with pre-mounted polite and assertive sr-only live regions outside the manual popover when empty", () => {
     const html = renderToStaticMarkup(
       createElement(ToastViewport, { toasts: [], onDismiss: () => {} }),
     );
 
-    expect(html).toMatch(
-      /<section[^>]*popover="manual"[^>]*role="region"[^>]*data-testid="toast-viewport"[^>]*aria-label="Notifications"/,
+    const sectionMatch = html.match(
+      /<section[^>]*popover="manual"[^>]*role="region"[^>]*data-testid="toast-viewport"[^>]*aria-label="Notifications"[^>]*>([\s\S]*?)<\/section>/,
     );
+    expect(sectionMatch).not.toBeNull();
+    expect(sectionMatch![1]).toBe("");
+    expect(sectionMatch![1]).not.toContain('data-testid="toast-live-polite"');
+    expect(sectionMatch![1]).not.toContain('data-testid="toast-live-assertive"');
     expect(html).not.toContain("z-[70]");
     expect(html).toMatch(
       /<div[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"[^>]*data-testid="toast-live-polite"[^>]*class="sr-only"/,
@@ -42,7 +46,7 @@ describe("ToastViewport", () => {
     );
   });
 
-  it("omits live-region roles and aria-live attributes from individual toast cards", () => {
+  it("omits live-region roles and aria-live attributes from individual toast cards and keeps live regions outside the popover", () => {
     const toasts: ToastMessage[] = [
       makeToast({ id: "t-err", kind: "error", text: "Transfer failed." }),
       makeToast({ id: "t-ok", kind: "success", text: "Wallet address copied." }),
@@ -52,6 +56,13 @@ describe("ToastViewport", () => {
     const html = renderToStaticMarkup(
       createElement(ToastViewport, { toasts, onDismiss: () => {} }),
     );
+
+    const sectionMatch = html.match(
+      /<section[^>]*popover="manual"[^>]*data-testid="toast-viewport"[^>]*>([\s\S]*?)<\/section>/,
+    );
+    expect(sectionMatch).not.toBeNull();
+    expect(sectionMatch![1]).not.toContain('data-testid="toast-live-polite"');
+    expect(sectionMatch![1]).not.toContain('data-testid="toast-live-assertive"');
 
     const cardTags = html.match(/<div[^>]*data-testid="toast-(?:error|success|info)"[^>]*>/g) ?? [];
     expect(cardTags).toHaveLength(3);

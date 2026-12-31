@@ -1933,3 +1933,233 @@ async fn propose_contract_call_enforces_recorded_auth_and_daily_limits_with_sing
         .unwrap();
     assert_eq!(rec3.amount_stroops, StroopAmount(70_000_000));
 }
+
+#[tokio::test]
+async fn try_again_later_backoff_does_not_block_second_send_transaction() {
+    let harness = Arc::new(spawn_test_server(|_| {}).await);
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let signed1 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+    let signed2 =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+
+    let (seq_before, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+
+    harness.stellar.clear_send_tx_timestamps().await;
+    let try_again_started = Arc::new(tokio::sync::Notify::new());
+    harness
+        .stellar
+        .inject_try_again_later_for_first_tx(3, Some(try_again_started.clone()))
+        .await;
+
+    // Launch Tx 1, which will hit TRY_AGAIN_LATER on its first 3 attempts (400ms + 800ms + 1200ms).
+    let h1 = harness.clone();
+    let tx1_handle = tokio::spawn(async move {
+        let resp = h1
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", h1.base_url))
+            .json(&json!({ "signed_tx_xdr": signed1 }))
+            .send()
+            .await
+            .expect("tx1");
+        assert_eq!(resp.status(), 200);
+        resp.json::<Value>().await.expect("tx1 json")
+    });
+
+    tokio::time::timeout(Duration::from_secs(2), try_again_started.notified())
+        .await
+        .expect("tx1 did not hit TRY_AGAIN_LATER in time");
+
+    // Immediately launch Tx 2 while Tx 1 is backing off after TRY_AGAIN_LATER.
+    let tx2_started = tokio::time::Instant::now();
+    let h2 = harness.clone();
+    let tx2_handle = tokio::spawn(async move {
+        let resp = h2
+            .http
+            .post(format!("{}/api/v1/tx/sponsor", h2.base_url))
+            .json(&json!({ "signed_tx_xdr": signed2 }))
+            .send()
+            .await
+            .expect("tx2");
+        assert_eq!(resp.status(), 200);
+        resp.json::<Value>().await.expect("tx2 json")
+    });
+
+    // If `send_transaction` sleeps inside `submit_mutex`, Tx 2 cannot reach `sendTransaction`
+    // until Tx 1 finishes its 400ms + 800ms + 1200ms = 2.4s backoff loop.
+    let wait_tx2 = tokio::time::timeout(Duration::from_millis(300), async {
+        while harness.stellar.send_tx_count().await < 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let tx2_reached_send_elapsed = tx2_started.elapsed();
+    eprintln!(
+        "[benchmark] tx2 reached sendTransaction in {:?} while tx1 was backing off on TRY_AGAIN_LATER",
+        tx2_reached_send_elapsed
+    );
+
+    assert!(
+        wait_tx2.is_ok(),
+        "tx2 was blocked from reaching sendTransaction while tx1 backed off on TRY_AGAIN_LATER (elapsed={tx2_reached_send_elapsed:?})"
+    );
+    assert!(
+        !tx1_handle.is_finished(),
+        "tx2 should reach sendTransaction before tx1 finishes its TRY_AGAIN_LATER backoff"
+    );
+
+    let r2 = tx2_handle.await.expect("tx2 join");
+    let tx2_total_elapsed = tx2_started.elapsed();
+    eprintln!(
+        "[benchmark] tx2 settled in {:?} (tx1_finished={})",
+        tx2_total_elapsed,
+        tx1_handle.is_finished()
+    );
+    assert_eq!(r2["status"], "SUCCESS");
+
+    let r1 = tx1_handle.await.expect("tx1 join");
+    assert_eq!(r1["status"], "SUCCESS");
+
+    let (seq_after, _) = harness
+        .state
+        .rpc
+        .get_account_seq_and_balance(harness.state.relayer.g_address())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        seq_after,
+        seq_before + 2,
+        "both concurrent transactions must settle with distinct sequential relayer sequence numbers"
+    );
+}
+
+#[tokio::test]
+async fn send_transaction_returns_try_again_later_in_single_rpc_call_without_sleeping() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let signed =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+
+    let calls_before = harness.stellar.send_tx_rpc_calls().await;
+    harness
+        .stellar
+        .inject_try_again_later_for_first_tx(5, None)
+        .await;
+
+    let started = tokio::time::Instant::now();
+    let res = harness
+        .state
+        .rpc
+        .send_transaction(&signed)
+        .await
+        .expect("single-attempt send_transaction should return SendTransactionResult");
+    let elapsed = started.elapsed();
+    let calls_after = harness.stellar.send_tx_rpc_calls().await;
+
+    assert_eq!(res.status, "TRY_AGAIN_LATER");
+    assert_eq!(
+        calls_after - calls_before,
+        1,
+        "StellarRpcClient::send_transaction must issue exactly one sendTransaction RPC call"
+    );
+    assert!(
+        elapsed < Duration::from_millis(250),
+        "StellarRpcClient::send_transaction must return immediately without sleeping (took {elapsed:?})"
+    );
+}
+
+#[tokio::test]
+async fn try_again_later_exhaustion_is_bounded_to_four_attempts() {
+    let harness = spawn_test_server(|_| {}).await;
+    let kp = generate_test_keypair();
+    let dep: Value = harness
+        .http
+        .post(format!("{}/api/v1/accounts/deploy", harness.base_url))
+        .json(&json!({ "ml_dsa_public_key_hex": hex::encode(kp.public_key_bytes()) }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c_address = dep["c_address"].as_str().unwrap().to_owned();
+    harness
+        .stellar
+        .set_sac_balance(NATIVE_XLM_SAC_TESTNET, &c_address, 5_000_000_000)
+        .await;
+
+    let recipient = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    let signed =
+        prepare_signed_transfer_xdr(&harness, &kp, &c_address, recipient, 10_000_000).await;
+
+    let calls_before = harness.stellar.send_tx_rpc_calls().await;
+    harness
+        .stellar
+        .inject_try_again_later_for_first_tx(10, None)
+        .await;
+
+    let resp = harness
+        .http
+        .post(format!("{}/api/v1/tx/sponsor", harness.base_url))
+        .json(&json!({ "signed_tx_xdr": signed }))
+        .send()
+        .await
+        .expect("sponsor request");
+    assert_eq!(resp.status(), 502);
+    let body: Value = resp.json().await.expect("error json");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("TRY_AGAIN_LATER"),
+        "expected TRY_AGAIN_LATER in error message, got {body}"
+    );
+
+    let calls_after = harness.stellar.send_tx_rpc_calls().await;
+    assert_eq!(
+        calls_after - calls_before,
+        4,
+        "relayer must cap TRY_AGAIN_LATER retries at 4 total attempts (not nested 4x4)"
+    );
+}

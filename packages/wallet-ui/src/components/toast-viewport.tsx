@@ -249,18 +249,7 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
   }, []);
 
   return (
-    <section
-      ref={viewportRef}
-      popover="manual"
-      role="region"
-      data-testid="toast-viewport"
-      aria-label="Notifications"
-      className={
-        compact
-          ? "turq-toast-viewport pointer-events-none fixed inset-x-3 top-14 flex-col items-center gap-2"
-          : "turq-toast-viewport pointer-events-none fixed inset-x-4 top-[4.5rem] flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"
-      }
-    >
+    <>
       <div
         ref={politeRef}
         role="status"
@@ -277,9 +266,22 @@ export function ToastViewport({ toasts, onDismiss, compact = false }: ToastViewp
         data-testid="toast-live-assertive"
         className="sr-only"
       />
-      {toasts.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />
-      ))}
-    </section>
+      <section
+        ref={viewportRef}
+        popover="manual"
+        role="region"
+        data-testid="toast-viewport"
+        aria-label="Notifications"
+        className={
+          compact
+            ? "turq-toast-viewport pointer-events-none fixed inset-x-3 top-14 flex-col items-center gap-2"
+            : "turq-toast-viewport pointer-events-none fixed inset-x-4 top-[4.5rem] flex-col items-center gap-2.5 sm:left-auto sm:right-6 sm:top-20 sm:w-[380px] sm:items-end"
+        }
+      >
+        {toasts.map((toast) => (
+          <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />
+        ))}
+      </section>
+    </>
   );
 }

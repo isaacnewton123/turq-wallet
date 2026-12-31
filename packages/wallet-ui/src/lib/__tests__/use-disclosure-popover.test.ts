@@ -320,6 +320,248 @@ describe("Native disclosure popover", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
+  it("moves focus to first enabled option on programmatic showNativePopover, falls back to popover container, and restores focus cleanly", () => {
+    class MockDomElement {
+      tagName: string;
+      attributes = new Map<string, string>();
+      children: MockDomElement[] = [];
+      parentElement: MockDomElement | null = null;
+      ownerDocument: MockDomDocument;
+      isConnected = true;
+      disabled = false;
+      computedStyle = { display: "block", visibility: "visible" };
+      style = {
+        position: "",
+        inset: "",
+        margin: "",
+        top: "",
+        right: "",
+        bottom: "",
+        left: "",
+      };
+      private listeners = new Map<string, Set<EventListener>>();
+      private open = false;
+
+      constructor(tagName: string, doc: MockDomDocument, attrs: Record<string, string> = {}) {
+        this.tagName = tagName.toUpperCase();
+        this.ownerDocument = doc;
+        for (const [k, v] of Object.entries(attrs)) {
+          this.setAttribute(k, v);
+        }
+      }
+
+      appendChild(child: MockDomElement): MockDomElement {
+        child.parentElement = this;
+        child.isConnected = this.isConnected;
+        this.children.push(child);
+        return child;
+      }
+
+      remove(): void {
+        if (this.parentElement) {
+          this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+          this.parentElement = null;
+        }
+        this.isConnected = false;
+      }
+
+      setAttribute(name: string, value: string): void {
+        const key = name.toLowerCase();
+        this.attributes.set(key, value);
+        if (key === "disabled") this.disabled = true;
+      }
+
+      getAttribute(name: string): string | null {
+        return this.attributes.get(name.toLowerCase()) ?? null;
+      }
+
+      hasAttribute(name: string): boolean {
+        return this.attributes.has(name.toLowerCase());
+      }
+
+      contains(target: unknown): boolean {
+        if (target === this) return true;
+        return this.children.some((child) => child.contains(target));
+      }
+
+      closest(selector: string): MockDomElement | null {
+        const matches = (el: MockDomElement) =>
+          (selector.includes("[hidden]") && el.hasAttribute("hidden")) ||
+          (selector.includes("[inert]") && el.hasAttribute("inert"));
+        if (matches(this)) return this;
+        let cur = this.parentElement;
+        while (cur) {
+          if (matches(cur)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      }
+
+      querySelectorAll(): MockDomElement[] {
+        const results: MockDomElement[] = [];
+        const visit = (node: MockDomElement) => {
+          for (const child of node.children) {
+            if (
+              (child.tagName === "BUTTON" && !child.hasAttribute("disabled")) ||
+              (child.tagName === "A" && child.hasAttribute("href"))
+            ) {
+              results.push(child);
+            }
+            visit(child);
+          }
+        };
+        visit(this);
+        return results;
+      }
+
+      focus(): void {
+        this.ownerDocument.activeElement = this;
+      }
+
+      getBoundingClientRect(): PopoverRectLike {
+        return { top: 0, right: 288, bottom: 160, left: 0, width: 288, height: 160 };
+      }
+
+      addEventListener(type: string, listener: EventListener): void {
+        let set = this.listeners.get(type);
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
+        set.add(listener);
+      }
+
+      removeEventListener(type: string, listener: EventListener): void {
+        this.listeners.get(type)?.delete(listener);
+      }
+
+      matches(selector: string): boolean {
+        return selector === ":popover-open" ? this.open : false;
+      }
+
+      showPopover(): void {
+        this.open = true;
+      }
+
+      hidePopover(): void {
+        this.open = false;
+      }
+
+      dispatch(type: string, event: Record<string, unknown>): void {
+        for (const listener of [...(this.listeners.get(type) ?? [])]) {
+          listener(event as unknown as Event);
+        }
+      }
+    }
+
+    class MockDomDocument {
+      documentElement: MockDomElement;
+      body: MockDomElement;
+      activeElement: MockDomElement | null = null;
+      defaultView = {
+        getComputedStyle: (el: unknown) => (el as MockDomElement).computedStyle,
+      };
+
+      constructor() {
+        this.documentElement = new MockDomElement("html", this);
+        this.body = new MockDomElement("body", this);
+        this.documentElement.appendChild(this.body);
+        this.activeElement = this.body;
+      }
+
+      querySelector(selector: string): MockDomElement | null {
+        const find = (
+          node: MockDomElement,
+          predicate: (el: MockDomElement) => boolean,
+        ): MockDomElement | null => {
+          for (const child of node.children) {
+            if (predicate(child)) return child;
+            const nested = find(child, predicate);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        if (selector === "main h1") {
+          const main = find(this.body, (el) => el.tagName === "MAIN");
+          return main ? find(main, (el) => el.tagName === "H1") : null;
+        }
+        return null;
+      }
+    }
+
+    const doc = new MockDomDocument();
+    const headerTrigger = new MockDomElement("button", doc);
+    const popover = new MockDomElement("div", doc);
+    const extBtn = new MockDomElement("button", doc, { disabled: "" });
+    const webBtn = new MockDomElement("button", doc);
+    popover.appendChild(extBtn);
+    popover.appendChild(webBtn);
+
+    const main = new MockDomElement("main", doc);
+    const heading = new MockDomElement("h1", doc);
+    const bodyCta = new MockDomElement("button", doc);
+    const outsideBtn = new MockDomElement("button", doc);
+    main.appendChild(heading);
+    main.appendChild(bodyCta);
+    main.appendChild(outsideBtn);
+
+    doc.body.appendChild(headerTrigger);
+    doc.body.appendChild(popover);
+    doc.body.appendChild(main);
+
+    let trackedInvoker: MockDomElement | null = bodyCta;
+    const cleanup = bindPopoverFallbackPositioning({
+      popover: popover as unknown as FallbackPopoverElement,
+      trigger: headerTrigger,
+      supportsAnchorPositioning: () => true,
+      onOpenChange: (open) => {
+        if (!open) trackedInvoker = null;
+      },
+      getRestoreFocusTarget: () => trackedInvoker as unknown as Element | null,
+    });
+
+    // 1. Programmatic open skips disabled extension button and focuses Web Wallet button
+    const focused = showNativePopover(popover as unknown as FallbackPopoverElement, {
+      focusOnOpen: true,
+    });
+    expect(focused).toBe(webBtn);
+    expect(doc.activeElement).toBe(webBtn);
+
+    // 2. Closing via Escape (focus dropped to body) restores focus to in-body CTA
+    doc.activeElement = doc.body;
+    popover.hidePopover();
+    popover.dispatch("toggle", { newState: "closed" });
+    expect(doc.activeElement).toBe(bodyCta);
+    expect(trackedInvoker).toBeNull();
+
+    // 3. Light-dismiss onto another interactive element must not steal focus
+    trackedInvoker = bodyCta;
+    showNativePopover(popover as unknown as FallbackPopoverElement, { focusOnOpen: true });
+    expect(doc.activeElement).toBe(webBtn);
+    doc.activeElement = outsideBtn;
+    popover.hidePopover();
+    popover.dispatch("toggle", { newState: "closed" });
+    expect(doc.activeElement).toBe(outsideBtn);
+
+    // 4. Fallback to popover container with tabindex="-1" when no enabled controls exist
+    webBtn.disabled = true;
+    trackedInvoker = bodyCta;
+    const containerFocused = showNativePopover(popover as unknown as FallbackPopoverElement, {
+      focusOnOpen: true,
+    });
+    expect(containerFocused).toBe(popover);
+    expect(popover.getAttribute("tabindex")).toBe("-1");
+    expect(doc.activeElement).toBe(popover);
+
+    // 5. Programmatic close after invoker unmounts falls back cleanly to main h1
+    bodyCta.remove();
+    hideNativePopover(popover as unknown as FallbackPopoverElement, bodyCta as unknown as Element);
+    expect(doc.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+
+    cleanup();
+  });
+
   it("ensures AccountMenu uses native popover='auto' and gated CSS Anchor Positioning without custom listeners", () => {
     const source = readFileSync(resolve(currentDir, "../../components/account-menu.tsx"), "utf8");
     expect(source).toContain('popover="auto"');

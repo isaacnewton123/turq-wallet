@@ -1,6 +1,73 @@
 /* @ts-self-types="./turq_crypto.d.ts" */
 
 /**
+ * Result of importing and encrypting a 24-word mnemonic in a single Argon2id + ML-DSA-65 pass.
+ *
+ * Holds both serialized public vault metadata JSON and the ready-to-use [`WasmUnlockedSigner`]
+ * handle without re-decrypting the vault.
+ */
+export class WasmImportedVault {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmImportedVault.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmImportedVaultFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmImportedVaultFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmimportedvault_free(ptr, 0);
+    }
+    /**
+     * Returns the serialized public identity and encrypted `vault_json` metadata JSON.
+     * @returns {string}
+     */
+    metadata_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.wasmimportedvault_metadata_json(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Takes ownership of the unlocked [`WasmUnlockedSigner`] handle.
+     *
+     * Can only be called once; subsequent calls return an error.
+     * @returns {WasmUnlockedSigner}
+     */
+    take_signer() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.wasmimportedvault_take_signer(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return WasmUnlockedSigner.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) WasmImportedVault.prototype[Symbol.dispose] = WasmImportedVault.prototype.free;
+
+/**
  * Unlocked in-memory ML-DSA-65 signer handle kept inside WASM linear memory.
  *
  * Holds an expanded `TurqKeypair` and bound `c_address` so repeated signing calls avoid
@@ -25,10 +92,32 @@ export class WasmUnlockedSigner {
         wasm.__wbg_wasmunlockedsigner_free(ptr, 0);
     }
     /**
+     * Discards any pending `c_address` staged by [`WasmUnlockedSigner::rebind_factory`].
+     */
+    abort_rebind() {
+        wasm.wasmunlockedsigner_abort_rebind(this.__wbg_ptr);
+    }
+    /**
      * Drops and zeroizes any cached 32-byte seed without locking the expanded signer.
      */
     clear_seed() {
         wasm.wasmunlockedsigner_clear_seed(this.__wbg_ptr);
+    }
+    /**
+     * Commits the `c_address` staged by [`WasmUnlockedSigner::rebind_factory`] onto this signer.
+     */
+    commit_rebind() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.wasmunlockedsigner_commit_rebind(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * Expands a cached signer handle directly from a 32-byte ML-DSA-65 seed (`ξ`) without
@@ -59,6 +148,47 @@ export class WasmUnlockedSigner {
                 throw takeFromExternrefTable0(r1);
             }
             return WasmUnlockedSigner.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Imports a 24-word BIP-39 phrase, derives ML-DSA-65 + `C...` once, encrypts the vault once
+     * with default Argon2id parameters, and returns both vault metadata and an unlocked signer.
+     * @param {string} mnemonic_phrase
+     * @param {string} passphrase
+     * @param {string} factory_c_address
+     * @param {string} network_passphrase
+     * @returns {WasmImportedVault}
+     */
+    static import_and_unlock(mnemonic_phrase, passphrase, factory_c_address, network_passphrase) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+            try {
+                ptr0 = passStringToWasm0(mnemonic_phrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(factory_c_address, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = passStringToWasm0(network_passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len3 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.wasmunlockedsigner_import_and_unlock(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return WasmImportedVault.__wrap(r0);
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
@@ -95,6 +225,58 @@ export class WasmUnlockedSigner {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * Decrypts `vault_json` once inside WASM, verifies it matches this active signer,
+     * re-encrypts it for the Soroban Smart Account derived from `factory_c_address` and
+     * `network_passphrase`, and stages the new `c_address` until
+     * [`WasmUnlockedSigner::commit_rebind`] is called after durable storage succeeds.
+     * @param {string} vault_json
+     * @param {string} passphrase
+     * @param {string} factory_c_address
+     * @param {string} network_passphrase
+     * @returns {string}
+     */
+    rebind_factory(vault_json, passphrase, factory_c_address, network_passphrase) {
+        let deferred6_0;
+        let deferred6_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+            try {
+                ptr0 = passStringToWasm0(vault_json, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(factory_c_address, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = passStringToWasm0(network_passphrase, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len3 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.wasmunlockedsigner_rebind_factory(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr5 = r0;
+            var len5 = r1;
+            if (r3) {
+                ptr5 = 0; len5 = 0;
+                throw takeFromExternrefTable0(r2);
+            }
+            deferred6_0 = ptr5;
+            deferred6_1 = len5;
+            return getStringFromWasm0(ptr5, len5);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred6_0, deferred6_1, 1);
         }
     }
     /**
@@ -637,6 +819,9 @@ function __wbg_get_imports() {
     };
 }
 
+const WasmImportedVaultFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmimportedvault_free(ptr, 1));
 const WasmUnlockedSignerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmunlockedsigner_free(ptr, 1));

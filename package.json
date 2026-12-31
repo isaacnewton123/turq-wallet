@@ -25,6 +25,7 @@
     "pulse:typecheck": "pnpm --filter turq-pulse typecheck",
     "pulse:test": "pnpm --filter turq-pulse test",
     "pulse:build": "pnpm --filter turq-pulse build",
+    "verify:api-docs": "node scripts/verify-api-docs-parity.mjs",
     "verify:bundles": "node scripts/verify-bundle-guardrails.mjs",
     "verify:ci-filters": "node scripts/verify-ci-path-filters.mjs",
     "stitch:sync": "node scripts/stitch-loop-sync.mjs",

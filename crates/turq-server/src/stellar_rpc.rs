@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
-use stellar_xdr::{LedgerEntryData, ReadXdr, ScVal};
+use stellar_xdr::{LedgerEntryData, ReadXdr, ScMapEntry, ScVal};
 use turq_crypto::ML_DSA_65_PK_LEN;
 use turq_types::StroopAmount;
 
@@ -392,6 +392,52 @@ impl StellarRpcClient {
         Ok(Some(pk))
     }
 
+    /// Fetches raw contract instance [`LedgerEntryItem`]s for one or more Soroban `C...`
+    /// addresses using batched `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`]
+    /// keys each.
+    ///
+    /// Input addresses are deduplicated before querying. Fails closed on invalid addresses or
+    /// upstream RPC errors.
+    pub async fn get_contract_instance_entries(
+        &self,
+        c_addresses: &[&str],
+    ) -> Result<HashMap<String, LedgerEntryItem>, AppError> {
+        let mut addr_to_key: HashMap<String, String> = HashMap::new();
+        let mut encoded = Vec::new();
+
+        for &addr in c_addresses {
+            if addr_to_key.contains_key(addr) {
+                continue;
+            }
+            let key_b64 = contract_instance_ledger_key_b64(addr)?;
+            addr_to_key.insert(addr.to_owned(), key_b64.clone());
+            encoded.push(key_b64);
+        }
+
+        if encoded.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut key_to_item: HashMap<String, LedgerEntryItem> = HashMap::new();
+        for chunk in encoded.chunks(MAX_LEDGER_ENTRIES_BATCH) {
+            let batch = self.get_ledger_entries(chunk).await?;
+            if let Some(entries) = batch.entries {
+                for item in entries {
+                    key_to_item.insert(item.key.clone(), item);
+                }
+            }
+        }
+
+        let mut found = HashMap::new();
+        for (addr, key_b64) in addr_to_key {
+            if let Some(item) = key_to_item.get(&key_b64) {
+                found.insert(addr, item.clone());
+            }
+        }
+
+        Ok(found)
+    }
+
     /// Checks whether multiple Soroban `C...` contract instances exist on ledger using batched
     /// `getLedgerEntries` RPC calls of up to [`MAX_LEDGER_ENTRIES_BATCH`] keys each.
     ///
@@ -474,32 +520,23 @@ impl StellarRpcClient {
         .await
     }
 
-    /// Submits a signed `TransactionEnvelope` XDR with bounded retries on `TRY_AGAIN_LATER`.
+    /// Submits a signed `TransactionEnvelope` XDR with a single `sendTransaction` JSON-RPC attempt.
+    ///
+    /// Callers are responsible for handling `TRY_AGAIN_LATER` backoff and retries outside any
+    /// shared submission lock.
     pub async fn send_transaction(&self, tx_xdr: &str) -> Result<SendTransactionResult, AppError> {
         #[derive(Serialize)]
         struct Params<'a> {
             transaction: &'a str,
         }
 
-        for attempt in 0..4u8 {
-            let res: SendTransactionResult = self
-                .call_rpc(
-                    "sendTransaction",
-                    Params {
-                        transaction: tx_xdr,
-                    },
-                )
-                .await?;
-            if res.status == "TRY_AGAIN_LATER" && attempt < 3 {
-                tokio::time::sleep(Duration::from_millis(400 * u64::from(attempt + 1))).await;
-                continue;
-            }
-            return Ok(res);
-        }
-
-        Err(AppError::UpstreamRpc(
-            "Soroban RPC sendTransaction remained TRY_AGAIN_LATER".to_owned(),
-        ))
+        self.call_rpc(
+            "sendTransaction",
+            Params {
+                transaction: tx_xdr,
+            },
+        )
+        .await
     }
 
     /// Queries a single transaction status (`getTransaction`) without polling.
@@ -646,11 +683,7 @@ impl StellarRpcClient {
     }
 }
 
-/// Extracts and validates the 1,952-byte non-zero `DataKey::OwnerPk` value from a decoded
-/// `TurqAccount` contract instance `LedgerEntryData`.
-pub fn extract_owner_pk_from_ledger_entry(
-    data: &LedgerEntryData,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+fn contract_instance_storage(data: &LedgerEntryData) -> Result<&[ScMapEntry], AppError> {
     let LedgerEntryData::ContractData(cd) = data else {
         return Err(AppError::UpstreamRpc(
             "unexpected LedgerEntryData variant for contract instance key".to_owned(),
@@ -666,28 +699,40 @@ pub fn extract_owner_pk_from_ledger_entry(
             "contract instance storage is empty; missing DataKey::OwnerPk".to_owned(),
         ));
     };
+    Ok(storage.0.as_slice())
+}
 
-    for entry in storage.0.iter() {
-        if !is_owner_pk_data_key(&entry.key) {
-            continue;
+fn parse_owner_pk_scval(val: &ScVal) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let ScVal::Bytes(pk_bytes) = val else {
+        return Err(AppError::UpstreamRpc(
+            "on-chain DataKey::OwnerPk value is not ScVal::Bytes".to_owned(),
+        ));
+    };
+    let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().map_err(|_| {
+        AppError::UpstreamRpc(format!(
+            "on-chain DataKey::OwnerPk has invalid length {} (expected {ML_DSA_65_PK_LEN})",
+            pk_bytes.len()
+        ))
+    })?;
+    if pk_arr.iter().all(|&b| b == 0) {
+        return Err(AppError::UpstreamRpc(
+            "on-chain DataKey::OwnerPk is all zeros".to_owned(),
+        ));
+    }
+    Ok(pk_arr)
+}
+
+/// Extracts and validates the 1,952-byte non-zero `DataKey::OwnerPk` value from a decoded
+/// `TurqAccount` contract instance `LedgerEntryData`.
+pub fn extract_owner_pk_from_ledger_entry(
+    data: &LedgerEntryData,
+) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
+    let storage = contract_instance_storage(data)?;
+
+    for entry in storage {
+        if is_owner_pk_data_key(&entry.key) {
+            return parse_owner_pk_scval(&entry.val);
         }
-        let ScVal::Bytes(pk_bytes) = &entry.val else {
-            return Err(AppError::UpstreamRpc(
-                "on-chain DataKey::OwnerPk value is not ScVal::Bytes".to_owned(),
-            ));
-        };
-        let pk_arr: [u8; ML_DSA_65_PK_LEN] = pk_bytes.as_slice().try_into().map_err(|_| {
-            AppError::UpstreamRpc(format!(
-                "on-chain DataKey::OwnerPk has invalid length {} (expected {ML_DSA_65_PK_LEN})",
-                pk_bytes.len()
-            ))
-        })?;
-        if pk_arr.iter().all(|&b| b == 0) {
-            return Err(AppError::UpstreamRpc(
-                "on-chain DataKey::OwnerPk is all zeros".to_owned(),
-            ));
-        }
-        return Ok(pk_arr);
     }
 
     Err(AppError::UpstreamRpc(
@@ -724,13 +769,7 @@ pub struct ContractInstanceInspection {
 pub fn decode_contract_instance_from_ledger_entry(
     data: &LedgerEntryData,
 ) -> (Option<[u8; ML_DSA_65_PK_LEN]>, Option<DecodedAccountPolicy>) {
-    let LedgerEntryData::ContractData(cd) = data else {
-        return (None, None);
-    };
-    let ScVal::ContractInstance(instance) = &cd.val else {
-        return (None, None);
-    };
-    let Some(storage) = &instance.storage else {
+    let Ok(storage) = contract_instance_storage(data) else {
         return (None, None);
     };
 
@@ -739,15 +778,11 @@ pub fn decode_contract_instance_from_ledger_entry(
     let mut max_per_tx: Option<StroopAmount> = None;
     let mut policy_malformed = false;
 
-    for entry in storage.0.iter() {
+    for entry in storage {
         match data_key_symbol(&entry.key) {
             Some(b"OwnerPk") => {
-                if let ScVal::Bytes(pk_bytes) = &entry.val {
-                    if let Ok(pk_arr) = <[u8; ML_DSA_65_PK_LEN]>::try_from(pk_bytes.as_slice()) {
-                        if !pk_arr.iter().all(|&b| b == 0) {
-                            owner_pk = Some(pk_arr);
-                        }
-                    }
+                if let Ok(pk_arr) = parse_owner_pk_scval(&entry.val) {
+                    owner_pk = Some(pk_arr);
                 }
             }
             Some(b"Frozen") => match &entry.val {

@@ -2,6 +2,28 @@
 /* eslint-disable */
 
 /**
+ * Result of importing and encrypting a 24-word mnemonic in a single Argon2id + ML-DSA-65 pass.
+ *
+ * Holds both serialized public vault metadata JSON and the ready-to-use [`WasmUnlockedSigner`]
+ * handle without re-decrypting the vault.
+ */
+export class WasmImportedVault {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Returns the serialized public identity and encrypted `vault_json` metadata JSON.
+     */
+    metadata_json(): string;
+    /**
+     * Takes ownership of the unlocked [`WasmUnlockedSigner`] handle.
+     *
+     * Can only be called once; subsequent calls return an error.
+     */
+    take_signer(): WasmUnlockedSigner;
+}
+
+/**
  * Unlocked in-memory ML-DSA-65 signer handle kept inside WASM linear memory.
  *
  * Holds an expanded `TurqKeypair` and bound `c_address` so repeated signing calls avoid
@@ -13,14 +35,27 @@ export class WasmUnlockedSigner {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Discards any pending `c_address` staged by [`WasmUnlockedSigner::rebind_factory`].
+     */
+    abort_rebind(): void;
+    /**
      * Drops and zeroizes any cached 32-byte seed without locking the expanded signer.
      */
     clear_seed(): void;
+    /**
+     * Commits the `c_address` staged by [`WasmUnlockedSigner::rebind_factory`] onto this signer.
+     */
+    commit_rebind(): void;
     /**
      * Expands a cached signer handle directly from a 32-byte ML-DSA-65 seed (`ξ`) without
      * running Argon2id, verifying that the derived public key matches the vault `ml_dsa_pk_hex`.
      */
     static from_seed(vault_json: string, seed_bytes: Uint8Array | number[]): WasmUnlockedSigner;
+    /**
+     * Imports a 24-word BIP-39 phrase, derives ML-DSA-65 + `C...` once, encrypts the vault once
+     * with default Argon2id parameters, and returns both vault metadata and an unlocked signer.
+     */
+    static import_and_unlock(mnemonic_phrase: string, passphrase: string, factory_c_address: string, network_passphrase: string): WasmImportedVault;
     /**
      * Drops and zeroizes the in-memory `TurqKeypair` and expanded `SigningKey<MlDsa65>`.
      */
@@ -29,6 +64,13 @@ export class WasmUnlockedSigner {
      * Returns the public identity JSON metadata for this unlocked signer without exposing secrets.
      */
     public_identity_json(): string;
+    /**
+     * Decrypts `vault_json` once inside WASM, verifies it matches this active signer,
+     * re-encrypts it for the Soroban Smart Account derived from `factory_c_address` and
+     * `network_passphrase`, and stages the new `c_address` until
+     * [`WasmUnlockedSigner::commit_rebind`] is called after durable storage succeeds.
+     */
+    rebind_factory(vault_json: string, passphrase: string, factory_c_address: string, network_passphrase: string): string;
     /**
      * Signs an HTTP administrative proof under `turq:admin-proof:v1` (`turq-admin:v1`).
      */
@@ -96,6 +138,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_wasmimportedvault_free: (a: number, b: number) => void;
     readonly __wbg_wasmunlockedsigner_free: (a: number, b: number) => void;
     readonly turq_crypto_version: (a: number) => void;
     readonly wasm_compute_offchain_digest: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number) => void;
@@ -105,10 +148,16 @@ export interface InitOutput {
     readonly wasm_generate_mnemonic: (a: number) => void;
     readonly wasm_import_wallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly wasm_verify_offchain_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: bigint, i: number, j: number, k: number, l: number) => void;
+    readonly wasmimportedvault_metadata_json: (a: number, b: number) => void;
+    readonly wasmimportedvault_take_signer: (a: number, b: number) => void;
+    readonly wasmunlockedsigner_abort_rebind: (a: number) => void;
     readonly wasmunlockedsigner_clear_seed: (a: number) => void;
+    readonly wasmunlockedsigner_commit_rebind: (a: number, b: number) => void;
     readonly wasmunlockedsigner_from_seed: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly wasmunlockedsigner_import_and_unlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly wasmunlockedsigner_lock: (a: number) => void;
     readonly wasmunlockedsigner_public_identity_json: (a: number, b: number) => void;
+    readonly wasmunlockedsigner_rebind_factory: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly wasmunlockedsigner_sign_admin_proof: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly wasmunlockedsigner_sign_offchain_message: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number) => void;
     readonly wasmunlockedsigner_sign_soroban_auth: (a: number, b: number, c: number, d: number) => void;

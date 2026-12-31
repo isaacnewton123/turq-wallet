@@ -12,10 +12,10 @@ use std::{
 use ed25519_dalek::{Signer, SigningKey};
 use stellar_xdr::{
     ContractIdPreimage, ContractIdPreimageFromAddress, DecoratedSignature, Hash, HashIdPreimage,
-    HashIdPreimageContractId, Limits, Memo, OperationBody, Preconditions, ReadXdr, ScBytes, ScVal,
-    SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData,
-    TransactionEnvelope, TransactionExt, TransactionResult, TransactionResultResult,
-    TransactionV1Envelope, Uint256, WriteXdr,
+    HashIdPreimageContractId, LedgerEntryData, Limits, Memo, OperationBody, Preconditions, ReadXdr,
+    ScBytes, ScVal, SequenceNumber, Signature, SignatureHint, SorobanAuthorizationEntry,
+    SorobanTransactionData, TransactionEnvelope, TransactionExt, TransactionResult,
+    TransactionResultResult, TransactionV1Envelope, Uint256, WriteXdr,
 };
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use turq_crypto::{derive_smart_account_address, ML_DSA_65_PK_LEN};
@@ -26,7 +26,7 @@ use crate::{
     config::ServerConfig,
     db::TurqDb,
     error::AppError,
-    stellar_rpc::StellarRpcClient,
+    stellar_rpc::{extract_owner_pk_from_ledger_entry, StellarRpcClient},
     tx_builder::{
         build_create_contract_envelope_b64, build_create_contract_v2_envelope_b64,
         build_invoke_contract_envelope_b64, build_upload_wasm_envelope_b64, contract_strkey,
@@ -46,6 +46,28 @@ pub struct SponsoredTxReceipt {
     pub fee_stroops: u32,
 }
 
+/// Pre-fetched authoritative on-chain `OwnerPk` and pre-RPC generation snapshot for an
+/// already-deployed `TurqAccount`.
+#[derive(Debug, Clone)]
+pub struct PrefetchedAccountOwnerPk {
+    /// Live on-chain 1,952-byte ML-DSA-65 `DataKey::OwnerPk`.
+    pub owner_pk: [u8; ML_DSA_65_PK_LEN],
+    /// `TurqDb::pk_sync_generation` captured before issuing the Soroban RPC query.
+    pub pk_sync_generation: u64,
+}
+
+/// Result of batched deploy preflight checks for a deterministic `TurqAccount`.
+#[derive(Debug, Clone)]
+pub struct DeployAccountPreflight {
+    /// Deterministic `C...` Smart Account StrKey.
+    pub c_address: String,
+    /// Resolved `TurqFactory` contract ID used to derive/deploy `c_address`.
+    pub factory_contract_id: String,
+    /// Populated when `c_address` already exists on-chain, containing its validated on-chain
+    /// `OwnerPk` and pre-RPC `pk_sync_generation` guard.
+    pub already_deployed: Option<PrefetchedAccountOwnerPk>,
+}
+
 /// Deployment result for a deterministic `TurqAccount`.
 #[derive(Debug, Clone)]
 pub struct DeployAccountOutcome {
@@ -61,9 +83,11 @@ pub struct DeployAccountOutcome {
     pub factory_contract_id: String,
 }
 
-/// Maximum submission attempts when recovering from `tx_bad_seq`, `tx_no_account`, or
-/// exhausted `TRY_AGAIN_LATER` responses.
+/// Maximum submission attempts when recovering from `tx_bad_seq` or `tx_no_account`.
 const MAX_SUBMIT_ATTEMPTS: u32 = 4;
+
+/// Maximum submission attempts when Soroban RPC returns `TRY_AGAIN_LATER`.
+const MAX_TRY_AGAIN_LATER_ATTEMPTS: u32 = 4;
 
 /// Sequence state protected by `Relayer::submit_mutex`.
 #[derive(Debug, Default)]
@@ -72,9 +96,14 @@ struct SubmitState {
     last_accepted_seq: Option<i64>,
 }
 
+enum RetryReason {
+    SequenceOrAccount,
+    TryAgainLater,
+}
+
 enum SubmitOutcome {
     Accepted(String),
-    Retry,
+    Retry(RetryReason),
     Fail(AppError),
 }
 
@@ -335,23 +364,24 @@ impl Relayer {
         self.ensure_funded_locked(&mut submit_state).await
     }
 
-    /// Returns the relayer's on-chain sequence number without locking `submit_mutex` in steady
-    /// state, falling back to locked `ensure_funded_locked` only when the account is absent or reset.
-    async fn resolve_funded_sequence_unlocked(&self) -> Result<i64, AppError> {
+    /// Returns `(onchain_seq, freshly_funded)` for the relayer without locking `submit_mutex`
+    /// in steady state, falling back to locked `ensure_funded_locked` only when the account is
+    /// absent or reset. `freshly_funded` is `true` when the locked funding path was traversed.
+    async fn resolve_funded_sequence_unlocked(&self) -> Result<(i64, bool), AppError> {
         if self.funded.load(Ordering::Acquire) {
             if let Some((seq, _)) = self
                 .rpc
                 .get_account_seq_and_balance(&self.relayer_g_address)
                 .await?
             {
-                return Ok(seq);
+                return Ok((seq, false));
             }
             self.funded.store(false, Ordering::Release);
         }
 
         let mut submit_state = self.submit_mutex.lock().await;
         let (seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
-        Ok(seq)
+        Ok((seq, true))
     }
 
     /// Returns the relayer `G...` account's current sequence number and balance, if funded.
@@ -455,17 +485,142 @@ impl Relayer {
             .await
     }
 
+    /// Performs batched deploy preflight checks (verifying `TurqFactory`, any required unpinned
+    /// `TurqPulse`, and `c_address` in a single `getLedgerEntries` RPC call in steady state),
+    /// falling back to locked `ensure_contracts_bootstrapped` only when bootstrap metadata is
+    /// missing or stale on-chain.
+    ///
+    /// When `c_address` is already deployed, its authoritative 1,952-byte `DataKey::OwnerPk` is
+    /// decoded directly from the same batched response (failing closed on missing, malformed, or
+    /// all-zero keys) alongside the pre-RPC `pk_sync_generation` guard.
+    pub async fn preflight_deploy_account(
+        &self,
+        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
+    ) -> Result<DeployAccountPreflight, AppError> {
+        enum PulsePreflight {
+            Pinned,
+            Unpinned(String),
+            NotRequired,
+            NeedsBootstrap,
+        }
+
+        let pulse_wasm_exists = self
+            .config
+            .wasm_artifacts_dir
+            .join("turq_pulse.wasm")
+            .exists();
+
+        let factory_candidate = if let Some(pinned_factory) = &self.config.factory_contract_id {
+            Some((pinned_factory.clone(), true))
+        } else {
+            self.db
+                .get_meta("factory_contract_id")
+                .await?
+                .map(|fid| (fid, false))
+        };
+
+        let pulse_preflight = if self.config.pulse_contract_id.is_some() {
+            PulsePreflight::Pinned
+        } else {
+            match self.db.get_meta("pulse_contract_id").await? {
+                Some(pid) => PulsePreflight::Unpinned(pid),
+                None if !pulse_wasm_exists => PulsePreflight::NotRequired,
+                None => PulsePreflight::NeedsBootstrap,
+            }
+        };
+
+        if let (Some((factory_id, factory_is_pinned)), false) = (
+            factory_candidate,
+            matches!(pulse_preflight, PulsePreflight::NeedsBootstrap),
+        ) {
+            let c_address =
+                derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                    .map_err(|e| {
+                        AppError::invalid_input(format!("failed to derive c_address: {e}"))
+                    })?;
+            let pk_sync_generation = self.db.pk_sync_generation(&c_address);
+
+            let mut keys = Vec::with_capacity(3);
+            keys.push(factory_id.as_str());
+            if let PulsePreflight::Unpinned(ref pid) = pulse_preflight {
+                keys.push(pid.as_str());
+            }
+            keys.push(c_address.as_str());
+
+            let entries = self.rpc.get_contract_instance_entries(&keys).await?;
+
+            if !entries.contains_key(&factory_id) {
+                if factory_is_pinned {
+                    return Err(AppError::UpstreamRpc(format!(
+                        "configured TURQ_FACTORY_CONTRACT_ID ({factory_id}) is not deployed on the target Stellar RPC"
+                    )));
+                }
+            } else {
+                let pulse_ok = match &pulse_preflight {
+                    PulsePreflight::Unpinned(pid) => entries.contains_key(pid),
+                    PulsePreflight::Pinned | PulsePreflight::NotRequired => true,
+                    PulsePreflight::NeedsBootstrap => false,
+                };
+
+                if pulse_ok {
+                    let already_deployed = match entries.get(&c_address) {
+                        Some(item) => {
+                            let data = LedgerEntryData::from_xdr_base64(&item.xdr, Limits::none())
+                                .map_err(|e| {
+                                    AppError::UpstreamRpc(format!(
+                                        "invalid ContractDataEntry XDR: {e}"
+                                    ))
+                                })?;
+                            let owner_pk = extract_owner_pk_from_ledger_entry(&data)?;
+                            Some(PrefetchedAccountOwnerPk {
+                                owner_pk,
+                                pk_sync_generation,
+                            })
+                        }
+                        None => None,
+                    };
+
+                    return Ok(DeployAccountPreflight {
+                        c_address,
+                        factory_contract_id: factory_id,
+                        already_deployed,
+                    });
+                }
+            }
+        }
+
+        let (factory_id, _) = self.ensure_contracts_bootstrapped().await?;
+        let c_address =
+            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
+                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
+        let pk_sync_generation = self.db.pk_sync_generation(&c_address);
+        let already_deployed = self
+            .rpc
+            .get_account_owner_pk(&c_address)
+            .await?
+            .map(|owner_pk| PrefetchedAccountOwnerPk {
+                owner_pk,
+                pk_sync_generation,
+            });
+
+        Ok(DeployAccountPreflight {
+            c_address,
+            factory_contract_id: factory_id,
+            already_deployed,
+        })
+    }
+
     /// Checks whether a deterministic `TurqAccount` already exists on-chain without touching rate limits.
     pub async fn check_account_deployed_or_resolve(
         &self,
         ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
     ) -> Result<(String, String, bool), AppError> {
-        let (factory_id, _) = self.ensure_contracts_bootstrapped().await?;
-        let c_address =
-            derive_smart_account_address(&factory_id, &self.network_passphrase, ml_dsa_pk)
-                .map_err(|e| AppError::invalid_input(format!("failed to derive c_address: {e}")))?;
-        let deployed = self.rpc.is_contract_deployed(&c_address).await?;
-        Ok((c_address, factory_id, deployed))
+        let preflight = self.preflight_deploy_account(ml_dsa_pk).await?;
+        Ok((
+            preflight.c_address,
+            preflight.factory_contract_id,
+            preflight.already_deployed.is_some(),
+        ))
     }
 
     /// Deploys a deterministic `TurqAccount` via `TurqFactory::deploy_account` and registers it in SQLite.
@@ -479,22 +634,31 @@ impl Relayer {
             ));
         }
 
-        let (c_address, factory_id, already_deployed) =
-            self.check_account_deployed_or_resolve(ml_dsa_pk).await?;
+        let preflight = self.preflight_deploy_account(ml_dsa_pk).await?;
 
-        if already_deployed {
-            crate::auth::sync_deployed_wallet_pk(&self.db, &self.rpc, &c_address).await?;
+        if let Some(prefetched) = preflight.already_deployed {
+            crate::auth::sync_deployed_wallet_pk_from_onchain(
+                &self.db,
+                &preflight.c_address,
+                &prefetched.owner_pk,
+                prefetched.pk_sync_generation,
+            )
+            .await?;
             return Ok(DeployAccountOutcome {
-                c_address,
+                c_address: preflight.c_address,
                 deployed: true,
                 already_deployed: true,
                 tx_hash: None,
-                factory_contract_id: factory_id,
+                factory_contract_id: preflight.factory_contract_id,
             });
         }
 
-        self.deploy_resolved_account(ml_dsa_pk, c_address, factory_id)
-            .await
+        self.deploy_resolved_account(
+            ml_dsa_pk,
+            preflight.c_address,
+            preflight.factory_contract_id,
+        )
+        .await
     }
 
     /// Deploys an already-resolved absent `TurqAccount` without repeating the RPC existence check.
@@ -691,8 +855,6 @@ impl Relayer {
             .try_into()
             .map_err(|_| AppError::Internal("failed to reset signatures".into()))?;
 
-        let mut onchain_seq = self.resolve_funded_sequence_unlocked().await?;
-
         let is_footprint_op = env.tx.operations.first().is_some_and(|op| {
             matches!(
                 op.body,
@@ -714,10 +876,39 @@ impl Relayer {
         let TransactionEnvelope::Tx(mut env) = tx_env else {
             unreachable!("just constructed TransactionEnvelope::Tx");
         };
-        let sim = self
-            .rpc
-            .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
-            .await?;
+
+        let (mut onchain_seq, sim) = if self.funded.load(Ordering::Acquire) {
+            let ((seq, freshly_funded), sim_result) =
+                tokio::try_join!(self.resolve_funded_sequence_unlocked(), async {
+                    Ok::<_, AppError>(
+                        self.rpc
+                            .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                            .await,
+                    )
+                },)?;
+            let sim = match (sim_result, freshly_funded) {
+                (Ok(sim), false) => sim,
+                (Ok(sim), true) if sim.error.is_none() => sim,
+                (Ok(_) | Err(_), true) => {
+                    tracing::info!(
+                        relayer = %self.relayer_g_address,
+                        "retrying simulation once after relayer account was freshly funded"
+                    );
+                    self.rpc
+                        .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                        .await?
+                }
+                (Err(err), false) => return Err(err),
+            };
+            (seq, sim)
+        } else {
+            let (seq, _) = self.resolve_funded_sequence_unlocked().await?;
+            let sim = self
+                .rpc
+                .simulate_transaction(&prep_b64, auth_mode, !enforce_existing_auth)
+                .await?;
+            (seq, sim)
+        };
 
         if let Some(err) = sim.error {
             return Err(AppError::Unprocessable {
@@ -775,21 +966,30 @@ impl Relayer {
             .map_err(|_| AppError::forbidden("RELAYER_FEE_CEILING_EXCEEDED", "fee exceeds u32"))?;
         env.tx.fee = total_fee;
 
-        // Phase 2 (locked): assign next sequence number, sign with Ed25519, and call
-        // `send_transaction`. The lock is released immediately upon acceptance or before backoff.
-        let mut accepted_hash: Option<String> = None;
+        // Phase 2 (locked): assign next sequence number, sign with Ed25519, record approval
+        // submission hash (if any), and issue a single `send_transaction` attempt. All retry
+        // backoff sleeps and steady-state sequence refreshes run outside `submit_mutex` so
+        // concurrent writes do not stall behind one retried submission.
+        let mut seq_retries: u32 = 0;
+        let mut try_again_later_retries: u32 = 0;
+        let mut pending_retry: Option<RetryReason> = None;
 
-        for attempt in 0..MAX_SUBMIT_ATTEMPTS {
-            if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt))).await;
+        let tx_hash_hex = loop {
+            if let Some(reason) = pending_retry.take() {
+                let backoff = match reason {
+                    RetryReason::SequenceOrAccount => {
+                        Duration::from_millis(100 * u64::from(seq_retries))
+                    }
+                    RetryReason::TryAgainLater => {
+                        Duration::from_millis(400 * u64::from(try_again_later_retries))
+                    }
+                };
+                tokio::time::sleep(backoff).await;
+                onchain_seq = self.resolve_funded_sequence_unlocked().await?;
             }
 
             let outcome = {
                 let mut submit_state = self.submit_mutex.lock().await;
-                if attempt > 0 {
-                    let (refreshed_seq, _) = self.ensure_funded_locked(&mut submit_state).await?;
-                    onchain_seq = refreshed_seq;
-                }
 
                 let next_seq = match submit_state.last_accepted_seq {
                     Some(last) => (onchain_seq + 1).max(last + 1),
@@ -830,13 +1030,14 @@ impl Relayer {
                             if is_no_account {
                                 self.funded.store(false, Ordering::Release);
                             }
-                            if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                            if seq_retries + 1 < MAX_SUBMIT_ATTEMPTS {
+                                seq_retries += 1;
                                 tracing::warn!(
-                                    attempt = attempt + 1,
+                                    attempt = seq_retries,
                                     error = %err_xdr,
                                     "sendTransaction sequence/account error; refreshing on-chain sequence and retrying"
                                 );
-                                SubmitOutcome::Retry
+                                SubmitOutcome::Retry(RetryReason::SequenceOrAccount)
                             } else {
                                 SubmitOutcome::Fail(AppError::Unprocessable {
                                     code: "TX_REJECTED_BY_RPC",
@@ -851,13 +1052,17 @@ impl Relayer {
                         }
                     }
                     "TRY_AGAIN_LATER" => {
-                        submit_state.last_accepted_seq = None;
-                        if attempt + 1 < MAX_SUBMIT_ATTEMPTS {
+                        // Do not clear `last_accepted_seq`: `next_seq` was never recorded as
+                        // accepted, and clearing would clobber higher sequences accepted by
+                        // concurrent submissions.
+                        if try_again_later_retries + 1 < MAX_TRY_AGAIN_LATER_ATTEMPTS {
+                            try_again_later_retries += 1;
                             tracing::warn!(
-                                attempt = attempt + 1,
-                                "sendTransaction exhausted TRY_AGAIN_LATER; refreshing sequence and retrying"
+                                attempt = try_again_later_retries,
+                                max_attempts = MAX_TRY_AGAIN_LATER_ATTEMPTS,
+                                "sendTransaction returned TRY_AGAIN_LATER; releasing lock, backing off, and retrying"
                             );
-                            SubmitOutcome::Retry
+                            SubmitOutcome::Retry(RetryReason::TryAgainLater)
                         } else {
                             SubmitOutcome::Fail(AppError::UpstreamRpc(
                                 "Soroban RPC sendTransaction remained TRY_AGAIN_LATER".to_owned(),
@@ -871,18 +1076,13 @@ impl Relayer {
             };
 
             match outcome {
-                SubmitOutcome::Accepted(hash) => {
-                    accepted_hash = Some(hash);
-                    break;
+                SubmitOutcome::Accepted(hash) => break hash,
+                SubmitOutcome::Retry(reason) => {
+                    pending_retry = Some(reason);
                 }
-                SubmitOutcome::Retry => {}
                 SubmitOutcome::Fail(err) => return Err(err),
             }
-        }
-
-        let tx_hash_hex = accepted_hash.ok_or_else(|| {
-            AppError::UpstreamRpc("Soroban RPC sendTransaction exhausted retry budget".to_owned())
-        })?;
+        };
 
         // Phase 3 (unlocked): poll finality concurrently outside `submit_mutex`.
         let polled = self

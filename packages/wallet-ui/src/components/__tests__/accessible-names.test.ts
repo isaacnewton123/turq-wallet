@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as stroops from "@turq/wallet-core/stroops";
@@ -22,9 +23,10 @@ import {
 import {
   FakeElement,
   FakeText,
+  findElement,
   setupFakeDom,
   type FakeNode,
-} from "../../test-utils/react-dom-shim";
+} from "../../testing/dom-shim";
 
 const TEST_C_ADDRESS = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 
@@ -227,12 +229,14 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
 
   it("exposes Label in Name compliant accessible names for open AccountMenu Explorer link and Copy/Copied button", async () => {
     vi.useFakeTimers();
+    const dom = setupFakeDom();
     const writeText = vi.fn().mockResolvedValue(undefined);
-    const dom = setupFakeDom({ navigator: { clipboard: { writeText } } });
-
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    let root: Root | null = null;
     try {
       await act(async () => {
-        dom.root.render(
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
           createElement(
             PlatformAdapterProvider,
             { adapter: mockAdapter },
@@ -241,7 +245,8 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
         );
       });
 
-      const trigger = dom.container.findFirst(
+      const trigger = findElement(
+        dom.container,
         (el) => el.getAttribute("data-testid") === "account-menu-trigger",
       );
       expect(trigger).not.toBeNull();
@@ -250,12 +255,14 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
         trigger?.click();
       });
 
-      const dropdown = dom.container.findFirst(
+      const dropdown = findElement(
+        dom.container,
         (el) => el.getAttribute("data-testid") === "account-menu-dropdown",
       );
       expect(dropdown).not.toBeNull();
 
-      const explorerLink = dropdown!.findFirst(
+      const explorerLink = findElement(
+        dropdown!,
         (el) => el.tagName === "A" && (el.getAttribute("href") ?? "").includes("stellar.expert"),
       );
       expect(explorerLink).not.toBeNull();
@@ -265,7 +272,8 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       expect(explorerInfo.accessibleName.startsWith("Explorer")).toBe(true);
       expect(explorerInfo.accessibleName).toContain("StellarExpert");
 
-      const copyButton = dropdown!.findFirst(
+      const copyButton = findElement(
+        dropdown!,
         (el) => el.getAttribute("data-testid") === "account-menu-copy",
       );
       expect(copyButton).not.toBeNull();
@@ -287,7 +295,12 @@ describe("WCAG 2.5.3 Label in Name for AddressPill and AccountMenu", () => {
       expect(copyAfter.accessibleName).toBe(`Copied wallet address ${TEST_C_ADDRESS}`);
       expect(copyAfter.accessibleName.startsWith(copyAfter.visibleLabel)).toBe(true);
     } finally {
-      await dom.cleanup();
+      if (root) {
+        await act(async () => {
+          root?.unmount();
+        });
+      }
+      dom.cleanup();
       vi.clearAllTimers();
     }
   });

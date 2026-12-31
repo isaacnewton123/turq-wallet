@@ -15,14 +15,22 @@ Explore Turq Wallet's REST/SSE endpoints interactively under **REST Endpoints** 
 
 ## Administrative proof headers
 
-Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` transactions) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `ctx = b"turq:admin-proof:v1"` (`domain = "turq-admin:v1"`). Signatures are verified against the wallet's live on-chain `OwnerPk` before the nonce is consumed:
+Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{target}`, `GET /api/v1/approvals/{target}`, `GET /api/v1/approvals/{target}/stream`, `GET /api/v1/approvals/item/{approval_id}`, `POST /api/v1/approvals/{target}/reject`, `POST /api/v1/wallets/{c_address}/freeze`, `POST /api/v1/pairing/{pairing_id}/approve`, `POST /api/v1/pairing/{pairing_id}/reject`, and `POST /api/v1/tx/sponsor` when sponsoring footprint-only `ExtendFootprintTtl` or `RestoreFootprint` transactions) require single-use, replay-protected ML-DSA-65 headers signed client-side in the Web Worker under `CONTEXT_ADMIN_PROOF = b"turq:admin-proof:v1"` (`ADMIN_PROOF_DOMAIN = "turq-admin:v1"`). Signatures are verified against the wallet's live on-chain `OwnerPk` before the nonce is consumed:
 
 | Header | Format & Constraints |
 | :--- | :--- |
 | `X-Turq-Address` | Owner `C...` Smart Account StrKey |
 | `X-Turq-Timestamp` | Unix epoch seconds (`±60s` server skew window) |
 | `X-Turq-Nonce` | 8–128 printable ASCII chars (`admin_nonces` table rejects replay within the 60s window) |
-| `X-Turq-Signature` | 3,309-byte ML-DSA-65 signature (base64 or hex) over `METHOD\nPATH_AND_QUERY\nSHA256(BODY)\nNONCE` |
+| `X-Turq-Signature` | 3,309-byte ML-DSA-65 signature (base64 or hex) under `CONTEXT_ADMIN_PROOF` (`b"turq:admin-proof:v1"`) over the 32-byte `compute_offchain_message_digest` output (see two-step signing flow below) |
+
+### Signing flow (`compute_offchain_message_digest`)
+
+1. **Canonical request payload (`build_admin_proof_payload`):** Construct UTF-8 bytes `payload = UPPERCASE(METHOD) || "\n" || PATH_AND_QUERY || "\n" || hex(SHA256(RAW_BODY)) || "\n" || NONCE`.
+2. **Domain-bound 32-byte digest (`compute_offchain_message_digest`):** Hash the length-prefixed envelope with SHA-256:
+   `digest = SHA256(OFFCHAIN_MSG_PREFIX || u16_be(len(ADMIN_PROOF_DOMAIN)) || ADMIN_PROOF_DOMAIN || c_address || u64_be(timestamp_unix_secs) || u32_be(len(payload)) || payload)`
+   where `OFFCHAIN_MSG_PREFIX = b"Turq Signed Message:\n"`, `ADMIN_PROOF_DOMAIN = "turq-admin:v1"`, `c_address` is the `X-Turq-Address` UTF-8 string, `timestamp_unix_secs` is the `u64` value of `X-Turq-Timestamp`, and `len(payload)` is the `u32` byte length of `payload`.
+3. **ML-DSA-65 signature:** Sign the 32-byte `digest` with FIPS 204 ML-DSA-65 using context `CONTEXT_ADMIN_PROOF = b"turq:admin-proof:v1"`, then encode the 3,309-byte signature as base64 or hex in `X-Turq-Signature`.
 
 ---
 
@@ -33,7 +41,7 @@ Privileged owner endpoints (`POST /api/v1/tokens`, `GET/DELETE /api/v1/tokens/{t
 | `GET /api/v1/health` | Public | Server readiness, RPC health, Protocol 30 status, relayer `G...` balance, and active contract IDs |
 | `POST /api/v1/accounts/deploy` | Public (rate-limited) | Resolves existing or deterministically deploys `TurqAccount` from 1,952-byte `ml_dsa_public_key_hex` |
 | `POST /api/v1/accounts/{c_address}/fund` | Public (cooldown + rate limit) | Drips `100 XLM` (`1,000,000,000` stroops) to deployed `C...` via Native XLM SAC |
-| `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx` |
+| `GET /api/v1/accounts/{c_address}` | Public | Reads on-chain deployment state, SAC balances, `is_frozen`, and `max_per_tx_stroops` |
 | `GET /api/v1/accounts/{c_address}/activity` | Public | Returns unified blockchain-first Activity history merged from StellarExpert, Soroban RPC `getEvents`, owner `activity_log`, and AI approval records |
 | `POST /api/v1/tx/prepare` | Public (rate-limited: `60/h` per IP, `300/h` global) | Runs Recording Mode simulation for a single Soroban contract call and returns validated unsigned XDR (supports typed args including `void` and `bytes_n_32`; enforces max `16` args, depth `8`, `vec` length `128`, and `256` total nodes) |
 | `POST /api/v1/tx/sponsor` | Validated XDR + ML-DSA auth (or admin proof for footprint ops) | Validates `InvokeHostFunction` (`InvokeContract`), `ExtendFootprintTtl`, or `RestoreFootprint` XDR (accepts `signed_tx_xdr` or `signed_xdr` alias; footprint-only operations require the 4 ML-DSA-65 admin proof headers and reject frozen wallets with `403 WALLET_FROZEN`), runs Enforcing simulation, sponsors fee, submits to RPC, and returns `stellar_lab_url` pointing to StellarExpert Testnet |

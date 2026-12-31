@@ -1,4 +1,5 @@
 import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateQrMatrix, generateQrSvg } from "@turq/wallet-core/qr";
@@ -16,7 +17,7 @@ import {
   type PlatformLinkProps,
 } from "../../context/platform-adapter";
 import { WalletContext, type WalletContextValue } from "../../context/wallet-context";
-import { setupFakeDom } from "../../test-utils/react-dom-shim";
+import { setupFakeDom } from "../../testing/dom-shim";
 
 const TEST_C_ADDRESS = "CC7FHKONJUHQI4WORQ5EUFMYOCJ27W4P5ROEFXI3UTDQYVRL2FGUCB2Z";
 
@@ -207,7 +208,9 @@ describe("wallet-ui accessibility semantics", () => {
   });
 
   it("renders a native progress element with accessible label for agent daily budget in AgentsView", async () => {
-    const env = setupFakeDom();
+    const dom = setupFakeDom();
+    const { container } = dom;
+    const root = createRoot(container as unknown as Element);
 
     const agentsAdapter = {
       ...mockAdapter,
@@ -239,7 +242,7 @@ describe("wallet-ui accessibility semantics", () => {
 
     try {
       await act(async () => {
-        env.root.render(
+        root.render(
           React.createElement(
             PlatformAdapterProvider,
             { adapter: agentsAdapter },
@@ -252,13 +255,16 @@ describe("wallet-ui accessibility semantics", () => {
         );
       });
 
-      const progressBars = env.container.findAll((el) => el.tagName === "PROGRESS");
+      const progressBars = container.findAll((el) => el.tagName === "PROGRESS");
       expect(progressBars).toHaveLength(1);
       expect(progressBars[0]!.getAttribute("value")).toBe("35");
       expect(progressBars[0]!.getAttribute("max")).toBe("100");
       expect(progressBars[0]!.getAttribute("aria-label")).toBe("Claude Desktop daily budget used");
     } finally {
-      await env.cleanup();
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
     }
   });
 });

@@ -1,4 +1,5 @@
 import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AccountInfoResponse,
@@ -28,7 +29,12 @@ import {
   type WalletContextValue,
   type WalletSurface,
 } from "../../index";
-import { FakeEvent, setupFakeDom, type TestDomEnv } from "../../test-utils/react-dom-shim";
+import {
+  FakeEvent,
+  setupFakeDom as installFakeDom,
+  type FakeDocument,
+  type FakeElement,
+} from "../../testing/dom-shim";
 
 const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TEST_C_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ7Q7";
@@ -45,6 +51,29 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
+interface TestDomEnv {
+  doc: FakeDocument;
+  container: FakeElement;
+  root: Root;
+  cleanup: () => Promise<void>;
+}
+
+function setupFakeDom(): TestDomEnv {
+  const dom = installFakeDom();
+  const root = createRoot(dom.container as unknown as Element);
+
+  return {
+    doc: dom.doc,
+    container: dom.container,
+    root,
+    cleanup: async () => {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    },
+  };
+}
 function makeIdentity(cAddress: string, factoryId = TEST_FACTORY): PublicWalletIdentity {
   return {
     c_address: cAddress,

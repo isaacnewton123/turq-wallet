@@ -143,11 +143,12 @@ turq-wallet/
 
 Turq follows Stage 1 of Stellar's [Quantum Preparedness Plan](https://developers.stellar.org/docs/build/quantum-readiness):
 
-| Layer                              | Identifier              | Signature Algorithm                       | Quantum Resistance            | Role & Trust Boundary                                                                                                        |
-| :--------------------------------- | :---------------------- | :---------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| **Smart Account Ownership & Auth** | `C...` Contract Address | **ML-DSA-65** (NIST FIPS 204, Category 3) | **Post-Quantum** (`CAP-0087`) | Authorizes all transfers, Soroban dApp calls, signer rotations, and freezes via `TurqAccount::__check_auth`.                 |
-| **Off-Chain Message Signing**      | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:message:v1`)   | **Post-Quantum**              | Verifiable proof of account ownership and dApp challenges without touching on-chain state.                                   |
-| **Outer Tx Fee Sponsorship**       | `G...` Relayer Account  | **Ed25519** (Stellar Classic)             | **Classical** (until Stage 2) | Pays XLM resource/inclusion fees and supplies sequence numbers only. Holds **zero** signer authority over any `TurqAccount`. |
+| Layer                              | Identifier              | Signature Algorithm                          | Quantum Resistance            | Role & Trust Boundary                                                                                                              |
+| :--------------------------------- | :---------------------- | :------------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| **Smart Account Ownership & Auth** | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:soroban-auth:v1`) | **Post-Quantum** (`CAP-0087`) | Authorizes all transfers, Soroban dApp calls, signer rotations, and freezes via `TurqAccount::__check_auth`.                       |
+| **Off-Chain Message Signing**      | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:message:v1`)      | **Post-Quantum**              | Verifiable proof of account ownership and dApp challenges without touching on-chain state.                                         |
+| **Browser-to-Server Admin Proofs** | `C...` Contract Address | **ML-DSA-65** (`ctx = turq:admin-proof:v1`)  | **Post-Quantum**              | Authenticates browser-to-server administrative actions (`domain = "turq-admin:v1"`) isolated from on-chain auth and dApp messages. |
+| **Outer Tx Fee Sponsorship**       | `G...` Relayer Account  | **Ed25519** (Stellar Classic)                | **Classical** (until Stage 2) | Pays XLM resource/inclusion fees and supplies sequence numbers only. Holds **zero** signer authority over any `TurqAccount`.       |
 
 Even a hypothetical attacker capable of breaking the relayer's Ed25519 key **cannot** move funds, call contracts on behalf of, or alter the signers or policy of a Turq `C...` Smart Account. Outer transaction sponsorship will migrate to post-quantum account signers once Stellar Stage 2 activates on-network.
 
@@ -161,16 +162,16 @@ Turq runs locally with no paid or external API keys required. On first startup, 
 
 ### Prerequisites
 
-| Tool               | Minimum Version                           | Purpose                                                              |
-| :----------------- | :---------------------------------------- | :------------------------------------------------------------------- |
-| **Rust & Cargo**   | `1.91+`                                   | Smart contracts, crypto core, backend, and CLI client                |
-| **Rust Targets**   | `wasm32v1-none`, `wasm32-unknown-unknown` | Soroban WASM contracts and browser `turq-crypto` WASM                |
-| **Stellar CLI**    | `30.0.0+`                                 | Building and deploying Protocol 30 (`CAP-0087`) contracts            |
-| **wasm-pack**      | `0.13+`                                   | Packaging `crates/turq-crypto` for Next.js browser execution         |
-| **Node.js & pnpm** | Node `22+`, pnpm `12+`                    | Managing all workspace packages and apps (`packages/*` and `apps/*`) |
+| Tool                  | Version / Source                                                     | Purpose                                                                                                   |
+| :-------------------- | :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| **Rust via `rustup`** | `1.101.0` (pinned in [`rust-toolchain.toml`](./rust-toolchain.toml)) | Automatically installs Rust `1.101.0`, `wasm32v1-none`, `wasm32-unknown-unknown`, `rustfmt`, and `clippy` |
+| **Stellar CLI**       | `30.0.0+`                                                            | Building and deploying Protocol 30 (`CAP-0087`) contracts                                                 |
+| **wasm-pack**         | `0.13+`                                                              | Packaging `crates/turq-crypto` for Next.js browser execution                                              |
+| **Node.js & pnpm**    | Node `22+`, pnpm `12+`                                               | Managing all workspace packages and apps (`packages/*` and `apps/*`)                                      |
 
 ```bash
-rustup target add wasm32v1-none wasm32-unknown-unknown
+# Installs the pinned Rust 1.101.0 toolchain, WASM targets, rustfmt, and clippy from rust-toolchain.toml
+rustup show active-toolchain
 ```
 
 ### 1. Build Smart Contracts & Browser Crypto WASM
@@ -212,6 +213,8 @@ TURQ_AGENT_TOKEN="turq_tok_..." cargo run -p turq-agent-demo
 ```
 
 The CLI client authenticates against `http://127.0.0.1:4000/mcp`, inspects wallet policy and balances, audits a classic `G...` address, proposes a transfer into the Approval Queue, prints the interactive browser **Approval Link**, polls until you sign with ML-DSA-65 in the browser, and displays the resulting Stellar Testnet transaction hash.
+
+Before opening a pull request, see [`CONTRIBUTING.md`](./CONTRIBUTING.md#verification-before-opening-a-pr) for the full pre-PR verification commands and Lefthook setup.
 
 ---
 

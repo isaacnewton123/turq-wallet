@@ -1,4 +1,5 @@
 import React, { act, memo } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AccountInfoResponse,
@@ -28,7 +29,31 @@ import {
   type WalletActionsContextValue,
   type WalletContextValue,
 } from "../../index";
-import { setupFakeDom, type TestDomEnv } from "../../test-utils/react-dom-shim";
+import { setupFakeDom as installFakeDom } from "../../testing/dom-shim";
+
+interface TestDomEnv {
+  root: Root;
+  cleanup: () => Promise<void>;
+}
+
+function setupFakeDom(): TestDomEnv {
+  const dom = installFakeDom({
+    windowOverrides: {
+      location: { origin: "http://localhost:3000" },
+    },
+  });
+  const root = createRoot(dom.container as unknown as Element);
+
+  return {
+    root,
+    cleanup: async () => {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    },
+  };
+}
 
 const TEST_C_ADDR = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const TEST_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCTY";
@@ -231,7 +256,6 @@ describe("Wallet context render isolation", () => {
 
   beforeEach(() => {
     env = setupFakeDom();
-    env.win.location = { origin: "http://localhost:3000" };
   });
 
   afterEach(async () => {

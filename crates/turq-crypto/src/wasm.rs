@@ -22,6 +22,13 @@ struct CreatedWalletResult<'a> {
 }
 
 #[derive(Serialize)]
+struct ImportedVaultMetadata {
+    #[serde(flatten)]
+    identity: PublicIdentityResult,
+    vault_json: String,
+}
+
+#[derive(Serialize)]
 struct PublicIdentityResult {
     public_key_hex: String,
     public_key_sha256_hex: String,
@@ -66,6 +73,36 @@ struct UnlockedSignerState {
     keypair: TurqKeypair,
     c_address: String,
     seed: Option<MlDsaSeed>,
+    pending_c_address: Option<String>,
+}
+
+/// Result of importing and encrypting a 24-word mnemonic in a single Argon2id + ML-DSA-65 pass.
+///
+/// Holds both serialized public vault metadata JSON and the ready-to-use [`WasmUnlockedSigner`]
+/// handle without re-decrypting the vault.
+#[wasm_bindgen]
+pub struct WasmImportedVault {
+    metadata_json: String,
+    signer: Option<WasmUnlockedSigner>,
+}
+
+#[wasm_bindgen]
+impl WasmImportedVault {
+    /// Returns the serialized public identity and encrypted `vault_json` metadata JSON.
+    #[wasm_bindgen]
+    pub fn metadata_json(&self) -> String {
+        self.metadata_json.clone()
+    }
+
+    /// Takes ownership of the unlocked [`WasmUnlockedSigner`] handle.
+    ///
+    /// Can only be called once; subsequent calls return an error.
+    #[wasm_bindgen]
+    pub fn take_signer(&mut self) -> Result<WasmUnlockedSigner, JsValue> {
+        self.signer
+            .take()
+            .ok_or_else(|| JsValue::from_str("imported signer already taken"))
+    }
 }
 
 /// Unlocked in-memory ML-DSA-65 signer handle kept inside WASM linear memory.
@@ -94,6 +131,54 @@ impl WasmUnlockedSigner {
 
 #[wasm_bindgen]
 impl WasmUnlockedSigner {
+    /// Imports a 24-word BIP-39 phrase, derives ML-DSA-65 + `C...` once, encrypts the vault once
+    /// with default Argon2id parameters, and returns both vault metadata and an unlocked signer.
+    #[wasm_bindgen]
+    pub fn import_and_unlock(
+        mnemonic_phrase: &str,
+        passphrase: &str,
+        factory_c_address: &str,
+        network_passphrase: &str,
+    ) -> Result<WasmImportedVault, JsValue> {
+        let mnemonic = SecretMnemonic::parse_24_words(mnemonic_phrase).map_err(to_js_error)?;
+        let seed = MlDsaSeed::from_mnemonic(&mnemonic).map_err(to_js_error)?;
+        let keypair = TurqKeypair::from_seed(&seed);
+        let c_address = derive_smart_account_address(
+            factory_c_address,
+            network_passphrase,
+            keypair.public_key_bytes(),
+        )
+        .map_err(to_js_error)?;
+        let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
+            &mnemonic,
+            &keypair,
+            passphrase,
+            &c_address,
+            VaultParams::default(),
+        )
+        .map_err(to_js_error)?;
+        let vault_json =
+            serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let metadata = ImportedVaultMetadata {
+            identity: PublicIdentityResult::from_keypair(&keypair, c_address.clone()),
+            vault_json,
+        };
+        let metadata_json =
+            serde_json::to_string(&metadata).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let signer = Self {
+            inner: Some(UnlockedSignerState {
+                keypair,
+                c_address,
+                seed: Some(seed),
+                pending_c_address: None,
+            }),
+        };
+        Ok(WasmImportedVault {
+            metadata_json,
+            signer: Some(signer),
+        })
+    }
+
     /// Decrypts the encrypted vault once and constructs a cached signer handle in WASM memory.
     #[wasm_bindgen]
     pub fn unlock(vault_json: &str, passphrase: &str) -> Result<WasmUnlockedSigner, JsValue> {
@@ -103,6 +188,7 @@ impl WasmUnlockedSigner {
                 keypair,
                 c_address: vault.c_address,
                 seed: Some(seed),
+                pending_c_address: None,
             }),
         })
     }
@@ -126,8 +212,73 @@ impl WasmUnlockedSigner {
                 keypair,
                 c_address: vault.c_address,
                 seed: None,
+                pending_c_address: None,
             }),
         })
+    }
+
+    /// Decrypts `vault_json` once inside WASM, verifies it matches this active signer,
+    /// re-encrypts it for the Soroban Smart Account derived from `factory_c_address` and
+    /// `network_passphrase`, and stages the new `c_address` until
+    /// [`WasmUnlockedSigner::commit_rebind`] is called after durable storage succeeds.
+    #[wasm_bindgen]
+    pub fn rebind_factory(
+        &mut self,
+        vault_json: &str,
+        passphrase: &str,
+        factory_c_address: &str,
+        network_passphrase: &str,
+    ) -> Result<String, JsValue> {
+        let state = self.active_state_mut()?;
+        state.pending_c_address = None;
+
+        let vault: EncryptedVault =
+            serde_json::from_str(vault_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        if vault.ml_dsa_pk_hex != state.keypair.public_key_hex()
+            || vault.c_address != state.c_address
+        {
+            return Err(to_js_error(CryptoError::VaultIntegrityMismatch));
+        }
+
+        let new_c_address = derive_smart_account_address(
+            factory_c_address,
+            network_passphrase,
+            state.keypair.public_key_bytes(),
+        )
+        .map_err(to_js_error)?;
+        let rebound_vault = vault
+            .rebind_c_address(passphrase, &new_c_address)
+            .map_err(to_js_error)?;
+        let new_vault_json =
+            serde_json::to_string(&rebound_vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let metadata = ImportedVaultMetadata {
+            identity: PublicIdentityResult::from_keypair(&state.keypair, new_c_address.clone()),
+            vault_json: new_vault_json,
+        };
+        let metadata_json =
+            serde_json::to_string(&metadata).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        state.pending_c_address = Some(new_c_address);
+        Ok(metadata_json)
+    }
+
+    /// Commits the `c_address` staged by [`WasmUnlockedSigner::rebind_factory`] onto this signer.
+    #[wasm_bindgen]
+    pub fn commit_rebind(&mut self) -> Result<(), JsValue> {
+        let state = self.active_state_mut()?;
+        let new_c_address = state
+            .pending_c_address
+            .take()
+            .ok_or_else(|| JsValue::from_str("no pending factory rebind to commit"))?;
+        state.c_address = new_c_address;
+        Ok(())
+    }
+
+    /// Discards any pending `c_address` staged by [`WasmUnlockedSigner::rebind_factory`].
+    #[wasm_bindgen]
+    pub fn abort_rebind(&mut self) {
+        if let Some(state) = self.inner.as_mut() {
+            state.pending_c_address = None;
+        }
     }
 
     /// Returns the 32-byte ML-DSA-65 seed once after [`WasmUnlockedSigner::unlock`] and
@@ -298,9 +449,14 @@ pub fn wasm_import_wallet(
         keypair.public_key_bytes(),
     )
     .map_err(to_js_error)?;
-    let vault =
-        EncryptedVault::encrypt_mnemonic(&mnemonic, passphrase, &c_address, VaultParams::default())
-            .map_err(to_js_error)?;
+    let vault = EncryptedVault::encrypt_mnemonic_with_keypair(
+        &mnemonic,
+        &keypair,
+        passphrase,
+        &c_address,
+        VaultParams::default(),
+    )
+    .map_err(to_js_error)?;
     let vault_json =
         serde_json::to_string(&vault).map_err(|e| JsValue::from_str(&e.to_string()))?;
 

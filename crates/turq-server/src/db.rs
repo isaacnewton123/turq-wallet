@@ -2325,6 +2325,24 @@ impl TurqDb {
         now: DateTime<Utc>,
     ) -> Result<(), AppError> {
         let now_str = format_rfc3339(now);
+        let has_expired: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1
+                 FROM approval_requests
+                 WHERE c_address = ?
+                   AND status = 'PENDING_APPROVAL'
+                   AND expires_at <= ?
+             )",
+        )
+        .bind(c_address)
+        .bind(&now_str)
+        .fetch_one(&self.pool)
+        .await?;
+
+        if has_expired == 0 {
+            return Ok(());
+        }
+
         sqlx::query(
             "UPDATE approval_requests
              SET status = 'EXPIRED',

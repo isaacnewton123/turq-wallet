@@ -5,7 +5,6 @@ import initWasm, {
   wasm_derive_public_identity,
   wasm_export_mnemonic,
   wasm_generate_mnemonic,
-  wasm_import_wallet,
 } from "../../wasm/turq_crypto";
 import {
   deleteStoredVault,
@@ -197,89 +196,107 @@ export function createCryptoWorkerHandler(options: CryptoWorkerOptions = {}) {
       }
 
       case "CREATE_OR_IMPORT_VAULT": {
-        const createdJson = wasm_import_wallet(
+        const imported = WasmUnlockedSigner.import_and_unlock(
           msg.mnemonicPhrase,
           msg.passphrase,
           msg.factoryCAddress,
           msg.networkPassphrase,
         );
-        const parsed = JSON.parse(createdJson) as {
-          public_key_hex: string;
-          public_key_sha256_hex: string;
-          deploy_salt_hex: string;
-          c_address: string;
-          vault_json: string;
-        };
-        const record = await writeStoredVault({
-          vaultJson: parsed.vault_json,
-          cAddress: parsed.c_address,
-          publicKeyHex: parsed.public_key_hex,
-          publicKeySha256Hex: parsed.public_key_sha256_hex,
-          deploySaltHex: parsed.deploy_salt_hex,
-          factoryContractId: msg.factoryCAddress,
-          createdAt: new Date().toISOString(),
-        });
-        const identity: PublicWalletIdentity = {
-          c_address: record.cAddress,
-          public_key_hex: record.publicKeyHex,
-          public_key_sha256_hex: record.publicKeySha256Hex,
-          deploy_salt_hex: record.deploySaltHex,
-          factory_contract_id: record.factoryContractId,
-        };
-        const signer = WasmUnlockedSigner.unlock(parsed.vault_json, msg.passphrase);
+        let metadataJson: string;
+        let signer: WasmUnlockedSigner;
+        try {
+          metadataJson = imported.metadata_json();
+          signer = imported.take_signer();
+        } finally {
+          imported.free();
+        }
+
         let signingSeed: Uint8Array | undefined;
         try {
+          const parsed = JSON.parse(metadataJson) as {
+            public_key_hex: string;
+            public_key_sha256_hex: string;
+            deploy_salt_hex: string;
+            c_address: string;
+            vault_json: string;
+          };
+          const record = await writeStoredVault({
+            vaultJson: parsed.vault_json,
+            cAddress: parsed.c_address,
+            publicKeyHex: parsed.public_key_hex,
+            publicKeySha256Hex: parsed.public_key_sha256_hex,
+            deploySaltHex: parsed.deploy_salt_hex,
+            factoryContractId: msg.factoryCAddress,
+            createdAt: new Date().toISOString(),
+          });
+          const identity: PublicWalletIdentity = {
+            c_address: record.cAddress,
+            public_key_hex: record.publicKeyHex,
+            public_key_sha256_hex: record.publicKeySha256Hex,
+            deploy_salt_hex: record.deploySaltHex,
+            factory_contract_id: record.factoryContractId,
+          };
           if (msg.includeSigningSeed) {
             signingSeed = signer.take_seed();
           } else {
             signer.clear_seed();
           }
+          replaceUnlockedSession({ record, passphrase: msg.passphrase, identity, signer });
         } catch (err) {
           signingSeed?.fill(0);
           signer.lock();
           signer.free();
           throw err;
         }
-        replaceUnlockedSession({ record, passphrase: msg.passphrase, identity, signer });
         const snap = await buildStatusSnapshot();
         return signingSeed ? { ...snap, signingSeed } : snap;
       }
 
       case "REBIND_FACTORY": {
         const session = requireUnlocked();
-        const mnemonicPhrase = wasm_export_mnemonic(session.record.vaultJson, session.passphrase);
-        const createdJson = wasm_import_wallet(
-          mnemonicPhrase,
+        const reboundJson = session.signer.rebind_factory(
+          session.record.vaultJson,
           session.passphrase,
           msg.factoryCAddress,
           msg.networkPassphrase,
         );
-        const parsed = JSON.parse(createdJson) as {
-          public_key_hex: string;
-          public_key_sha256_hex: string;
-          deploy_salt_hex: string;
-          c_address: string;
-          vault_json: string;
-        };
-        const record = await writeStoredVault({
-          vaultJson: parsed.vault_json,
-          cAddress: parsed.c_address,
-          publicKeyHex: parsed.public_key_hex,
-          publicKeySha256Hex: parsed.public_key_sha256_hex,
-          deploySaltHex: parsed.deploy_salt_hex,
-          factoryContractId: msg.factoryCAddress,
-          createdAt: session.record.createdAt,
-        });
-        const identity: PublicWalletIdentity = {
-          c_address: record.cAddress,
-          public_key_hex: record.publicKeyHex,
-          public_key_sha256_hex: record.publicKeySha256Hex,
-          deploy_salt_hex: record.deploySaltHex,
-          factory_contract_id: record.factoryContractId,
-        };
-        const signer = WasmUnlockedSigner.unlock(parsed.vault_json, session.passphrase);
-        signer.clear_seed();
-        replaceUnlockedSession({ record, passphrase: session.passphrase, identity, signer });
+        try {
+          const parsed = JSON.parse(reboundJson) as {
+            public_key_hex: string;
+            public_key_sha256_hex: string;
+            deploy_salt_hex: string;
+            c_address: string;
+            vault_json: string;
+          };
+          const record = await writeStoredVault({
+            vaultJson: parsed.vault_json,
+            cAddress: parsed.c_address,
+            publicKeyHex: parsed.public_key_hex,
+            publicKeySha256Hex: parsed.public_key_sha256_hex,
+            deploySaltHex: parsed.deploy_salt_hex,
+            factoryContractId: msg.factoryCAddress,
+            createdAt: session.record.createdAt,
+          });
+          if (unlockedSession !== session) {
+            throw new Error(lockedError);
+          }
+          const identity: PublicWalletIdentity = {
+            c_address: record.cAddress,
+            public_key_hex: record.publicKeyHex,
+            public_key_sha256_hex: record.publicKeySha256Hex,
+            deploy_salt_hex: record.deploySaltHex,
+            factory_contract_id: record.factoryContractId,
+          };
+          session.signer.commit_rebind();
+          session.record = record;
+          session.identity = identity;
+          resetAutoLockTimer();
+        } catch (err) {
+          if (unlockedSession === session) {
+            session.signer.abort_rebind();
+          }
+          throw err;
+        }
         return buildStatusSnapshot();
       }
 
