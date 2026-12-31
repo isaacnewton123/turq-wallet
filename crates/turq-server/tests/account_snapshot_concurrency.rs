@@ -4,7 +4,6 @@
 mod common;
 
 use std::{
-    net::SocketAddr,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -13,21 +12,14 @@ use std::{
 };
 
 use axum::{extract::State, response::IntoResponse, routing::post, Json, Router};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
     ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
     HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScMap, ScMapEntry,
     ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
-use tempfile::TempDir;
 use tokio::sync::{Barrier, RwLock};
-use turq_server::{
-    build_router,
-    config::ServerConfig,
-    tx_builder::{i128_to_scval, sc_address_to_strkey},
-    AppState,
-};
+use turq_server::tx_builder::{i128_to_scval, sc_address_to_strkey};
 use turq_types::{NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET};
 
 #[derive(Clone, Debug)]
@@ -96,14 +88,6 @@ impl MockRpcState {
     }
 }
 
-#[derive(Deserialize)]
-struct RpcReq {
-    id: Value,
-    method: String,
-    #[serde(default)]
-    params: Value,
-}
-
 fn mock_data_key(variant: &str) -> ScVal {
     ScVal::Vec(Some(ScVec(
         vec![ScVal::Symbol(ScSymbol(variant.try_into().expect("sym")))]
@@ -114,7 +98,7 @@ fn mock_data_key(variant: &str) -> ScVal {
 
 async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
-    Json(req): Json<RpcReq>,
+    Json(req): Json<common::RpcReq>,
 ) -> impl IntoResponse {
     rpc_state.total_calls.fetch_add(1, Ordering::SeqCst);
     let _guard =
@@ -269,82 +253,21 @@ async fn delayed_mock_rpc_handler(
         other => Err((-32601, format!("unknown RPC method {other}"))),
     };
 
-    match result {
-        Ok(res) => Json(json!({ "jsonrpc": "2.0", "id": req.id, "result": res })),
-        Err((code, message)) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": req.id,
-            "error": { "code": code, "message": message }
-        })),
-    }
+    common::json_rpc_response(req.id, result)
 }
 
-struct SnapshotHarness {
-    base_url: String,
-    state: Arc<AppState>,
-    rpc_state: Arc<MockRpcState>,
-    http: reqwest::Client,
-    _tmp: TempDir,
-}
-
-async fn spawn_snapshot_harness(behavior: MockRpcBehavior) -> SnapshotHarness {
+async fn spawn_snapshot_harness(
+    behavior: MockRpcBehavior,
+) -> common::CustomMockHarness<Arc<MockRpcState>> {
     let rpc_state = Arc::new(MockRpcState::new(behavior));
     let rpc_app = Router::new()
         .route("/rpc", post(delayed_mock_rpc_handler))
         .with_state(rpc_state.clone());
 
-    let rpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    common::CustomMockHarnessBuilder::new(rpc_app, rpc_state)
+        .db_filename("turq-snapshot-test.db")
+        .spawn()
         .await
-        .expect("bind mock rpc");
-    let rpc_addr = rpc_listener.local_addr().expect("mock rpc addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(rpc_listener, rpc_app).await;
-    });
-
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cfg = ServerConfig {
-        db_path: tmp
-            .path()
-            .join("turq-snapshot-test.db")
-            .to_string_lossy()
-            .into_owned(),
-        relayer_key_path: tmp.path().join("relayer.key"),
-        stellar_rpc_url: format!("http://127.0.0.1:{}/rpc", rpc_addr.port()),
-        stellar_horizon_url: format!("http://127.0.0.1:{}", rpc_addr.port()),
-        friendbot_url: None,
-        wallet_web_url: "http://localhost:3000".to_owned(),
-        ..ServerConfig::default()
-    };
-
-    let state = AppState::initialize(cfg).await.expect("AppState init");
-    let app = build_router(state.clone());
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind api server");
-    let addr = listener.local_addr().expect("api addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await;
-    });
-
-    SnapshotHarness {
-        base_url: format!("http://127.0.0.1:{}", addr.port()),
-        state,
-        rpc_state,
-        http: reqwest::Client::new(),
-        _tmp: tmp,
-    }
-}
-
-fn test_c_address(seed: u8) -> String {
-    stellar_strkey::Contract([seed; 32])
-        .to_string()
-        .as_str()
-        .to_owned()
 }
 
 #[tokio::test]
@@ -363,7 +286,7 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
     })
     .await;
 
-    let c_address = test_c_address(0x10);
+    let c_address = common::dummy_c_address(0x10);
     let pk_hex = "aa".repeat(32);
     harness
         .state
@@ -376,7 +299,10 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
     harness.rpc_state.reset_metrics();
     let resp: Value = harness
         .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .get(format!(
+            "{}/api/v1/accounts/{c_address}",
+            harness.base_url()
+        ))
         .send()
         .await
         .expect("GET account")
@@ -435,7 +361,10 @@ async fn deployed_account_with_instance_storage_skips_policy_simulations() {
     harness.rpc_state.reset_metrics();
     let resp_no_cap: Value = harness
         .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .get(format!(
+            "{}/api/v1/accounts/{c_address}",
+            harness.base_url()
+        ))
         .send()
         .await
         .expect("GET account no cap")
@@ -462,7 +391,7 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
     })
     .await;
 
-    let c_address = test_c_address(0x11);
+    let c_address = common::dummy_c_address(0x11);
     let pk_hex = "ab".repeat(32);
     harness
         .state
@@ -476,7 +405,10 @@ async fn deployed_account_snapshot_runs_policy_and_balance_rpcs_concurrently() {
         Duration::from_secs(5),
         harness
             .http
-            .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+            .get(format!(
+                "{}/api/v1/accounts/{c_address}",
+                harness.base_url()
+            ))
             .send(),
     )
     .await
@@ -520,7 +452,7 @@ async fn balance_ordering_is_deterministic_even_when_usdc_finishes_before_xlm() 
     })
     .await;
 
-    let c_address = test_c_address(0x22);
+    let c_address = common::dummy_c_address(0x22);
     let overview = harness
         .state
         .fetch_wallet_overview(&c_address)
@@ -545,7 +477,7 @@ async fn undeployed_wallet_executes_only_deployment_check_and_preserves_local_fr
     })
     .await;
 
-    let c_address = test_c_address(0x33);
+    let c_address = common::dummy_c_address(0x33);
     harness
         .state
         .db
@@ -562,7 +494,10 @@ async fn undeployed_wallet_executes_only_deployment_check_and_preserves_local_fr
     harness.rpc_state.reset_metrics();
     let resp: Value = harness
         .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .get(format!(
+            "{}/api/v1/accounts/{c_address}",
+            harness.base_url()
+        ))
         .send()
         .await
         .expect("GET account")
@@ -591,7 +526,7 @@ async fn failed_policy_simulation_preserves_local_freeze_and_returns_balances() 
     })
     .await;
 
-    let c_address = test_c_address(0x44);
+    let c_address = common::dummy_c_address(0x44);
     harness
         .state
         .db
@@ -608,7 +543,10 @@ async fn failed_policy_simulation_preserves_local_freeze_and_returns_balances() 
     // Case 1: get_max_per_tx fails while local wallet is frozen.
     let resp: Value = harness
         .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .get(format!(
+            "{}/api/v1/accounts/{c_address}",
+            harness.base_url()
+        ))
         .send()
         .await
         .expect("GET account")
@@ -638,7 +576,10 @@ async fn failed_policy_simulation_preserves_local_freeze_and_returns_balances() 
 
     let resp2: Value = harness
         .http
-        .get(format!("{}/api/v1/accounts/{c_address}", harness.base_url))
+        .get(format!(
+            "{}/api/v1/accounts/{c_address}",
+            harness.base_url()
+        ))
         .send()
         .await
         .expect("GET account")
@@ -662,7 +603,7 @@ async fn failed_xlm_read_omits_xlm_and_keeps_positive_usdc() {
     })
     .await;
 
-    let c_address = test_c_address(0x55);
+    let c_address = common::dummy_c_address(0x55);
     let overview = harness
         .state
         .fetch_wallet_overview(&c_address)
@@ -685,7 +626,7 @@ async fn zero_or_failed_usdc_read_omits_usdc_and_keeps_xlm() {
     })
     .await;
 
-    let c_address = test_c_address(0x66);
+    let c_address = common::dummy_c_address(0x66);
     let overview_zero = harness
         .state
         .fetch_wallet_overview(&c_address)
@@ -732,7 +673,7 @@ async fn bench_account_snapshot_25ms_mock_rtt() {
     })
     .await;
 
-    let c_address = test_c_address(0x77);
+    let c_address = common::dummy_c_address(0x77);
     harness
         .state
         .db

@@ -31,10 +31,9 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
     expect(pulseIndexHtml).toContain('<meta name="color-scheme" content="light dark" />');
   });
 
-  it("preloads all three self-hosted woff2 fonts with crossorigin in apps/pulse/index.html", () => {
+  it("preloads the two self-hosted variable woff2 fonts with crossorigin in apps/pulse/index.html", () => {
     const fonts = [
       "/fonts/plus-jakarta-sans-400-normal.woff2",
-      "/fonts/plus-jakarta-sans-600-normal.woff2",
       "/fonts/jetbrains-mono-400-normal.woff2",
     ];
     for (const href of fonts) {
@@ -45,6 +44,7 @@ describe("TurqPulse and wallet-ui theming and loading hints", () => {
       );
       expect(pulseIndexHtml, `Expected preload link for ${href}`).toMatch(preloadRegex);
     }
+    expect(pulseIndexHtml).not.toContain("/fonts/plus-jakarta-sans-600-normal.woff2");
   });
 
   it("preconnects to Turq API and Stellar Testnet RPC origins with crossorigin in apps/pulse/index.html", () => {

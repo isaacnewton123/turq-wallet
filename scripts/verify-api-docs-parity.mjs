@@ -21,7 +21,8 @@
  *     projected summary wording in `mintlify/api-reference.mdx`.
  * 11. `CLIENT_XDR_LIMITS` (depth & byte cap, HTTP 400 `INVALID_INPUT`) in `sponsorTx` and
  *     `submitApproval`.
- * 12. `sep41_amount_arg_index` SEP-41 method coverage across MCP policy & setup docs.
+ * 12. `sep41_amount_arg_index` and `sep41_recipient_arg_index` SEP-41 method and `allowed_recipients`
+ *     coverage across MCP policy & setup docs.
  * 13. `mintlify/skill.md` frontmatter `metadata.version` parity with `apps/extension/package.json`.
  *
  * Usage:
@@ -697,8 +698,9 @@ function verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors) {
   }
 }
 
-function extractSep41Methods(stateRs) {
-  const fnMatch = stateRs.match(/fn\s+sep41_amount_arg_index\b[\s\S]*?\{([\s\S]*?)\n\}/);
+function extractSep41Methods(stateRs, fnName = "sep41_amount_arg_index") {
+  const fnRe = new RegExp(`fn\\s+${fnName}\\b[\\s\\S]*?\\{([\\s\\S]*?)\\n\\}`);
+  const fnMatch = stateRs.match(fnRe);
   if (!fnMatch) return null;
 
   const matchBlock = fnMatch[1].match(/match\s+method\s*\{([\s\S]*?)\}/);
@@ -723,16 +725,39 @@ function extractSep41Methods(stateRs) {
 }
 
 function verifySep41DocsParity(stateRs, errors) {
-  const methods = extractSep41Methods(stateRs);
-  if (!methods) {
+  const amountMethods = extractSep41Methods(stateRs, "sep41_amount_arg_index");
+  if (!amountMethods) {
     errors.push(
       "[state.rs] Could not extract SEP-41 methods from sep41_amount_arg_index in crates/turq-server/src/state.rs.",
     );
-    return [];
   }
 
-  const expectedCountWord = NUMBER_WORDS[methods.length] ?? String(methods.length);
-  const expectedCountLabels = new Set([expectedCountWord, String(methods.length)]);
+  const recipientMethods = extractSep41Methods(stateRs, "sep41_recipient_arg_index");
+  if (!recipientMethods) {
+    errors.push(
+      "[state.rs] Could not extract SEP-41 recipient methods from sep41_recipient_arg_index in crates/turq-server/src/state.rs.",
+    );
+  }
+
+  if (!amountMethods || !recipientMethods) {
+    return {
+      amountMethods: amountMethods ?? [],
+      recipientMethods: recipientMethods ?? [],
+    };
+  }
+
+  const expectedAmountCountWord =
+    NUMBER_WORDS[amountMethods.length] ?? String(amountMethods.length);
+  const expectedAmountCountLabels = new Set([
+    expectedAmountCountWord,
+    String(amountMethods.length),
+  ]);
+  const expectedRecipientCountWord =
+    NUMBER_WORDS[recipientMethods.length] ?? String(recipientMethods.length);
+  const expectedRecipientCountLabels = new Set([
+    expectedRecipientCountWord,
+    String(recipientMethods.length),
+  ]);
 
   for (const relPath of MCP_SEP41_DOC_PATHS) {
     const content = readRepoFile(relPath);
@@ -740,7 +765,7 @@ function verifySep41DocsParity(stateRs, errors) {
     const hasStaleSix = /\bsix\s+SEP-41\s+methods\b/i.test(content);
     if (hasStaleSix) {
       errors.push(
-        `[${relPath}] Still states "six SEP-41 methods" (expected ${expectedCountWord} SEP-41 methods matching sep41_amount_arg_index).`,
+        `[${relPath}] Still states "six SEP-41 methods" (expected ${expectedAmountCountWord} SEP-41 methods matching sep41_amount_arg_index).`,
       );
     }
 
@@ -749,27 +774,74 @@ function verifySep41DocsParity(stateRs, errors) {
       errors.push(
         `[${relPath}] Missing "<count> SEP-41 methods (...)" summary listing sep41_amount_arg_index methods.`,
       );
-      continue;
-    }
-
-    const documentedCount = listMatch[1].toLowerCase();
-    if (!expectedCountLabels.has(documentedCount) && !(hasStaleSix && documentedCount === "six")) {
-      errors.push(
-        `[${relPath}] States "${listMatch[1]} SEP-41 methods" (expected "${expectedCountWord}" or "${methods.length}" matching sep41_amount_arg_index).`,
-      );
-    }
-
-    const listText = listMatch[2];
-    for (const method of methods) {
-      if (!listText.includes(`\`${method}\``)) {
+    } else {
+      const documentedCount = listMatch[1].toLowerCase();
+      if (
+        !expectedAmountCountLabels.has(documentedCount) &&
+        !(hasStaleSix && documentedCount === "six")
+      ) {
         errors.push(
-          `[${relPath}] SEP-41 methods list is missing \`${method}\` from sep41_amount_arg_index.`,
+          `[${relPath}] States "${listMatch[1]} SEP-41 methods" (expected "${expectedAmountCountWord}" or "${amountMethods.length}" matching sep41_amount_arg_index).`,
+        );
+      }
+
+      const listText = listMatch[2];
+      for (const method of amountMethods) {
+        if (!listText.includes(`\`${method}\``)) {
+          errors.push(
+            `[${relPath}] SEP-41 methods list is missing \`${method}\` from sep41_amount_arg_index.`,
+          );
+        }
+      }
+    }
+
+    const recipientListMatch = content.match(
+      /\b([a-z0-9]+)\s+SEP-41\s+recipient(?:\/spender)?\s+methods\s*\(([^)]+)\)/i,
+    );
+    if (!recipientListMatch) {
+      errors.push(
+        `[${relPath}] Missing "<count> SEP-41 recipient methods (...)" summary listing sep41_recipient_arg_index methods.`,
+      );
+    } else {
+      const documentedRecipientCount = recipientListMatch[1].toLowerCase();
+      if (!expectedRecipientCountLabels.has(documentedRecipientCount)) {
+        errors.push(
+          `[${relPath}] States "${recipientListMatch[1]} SEP-41 recipient methods" (expected "${expectedRecipientCountWord}" or "${recipientMethods.length}" matching sep41_recipient_arg_index).`,
+        );
+      }
+
+      const recipientListText = recipientListMatch[2];
+      for (const method of recipientMethods) {
+        if (!recipientListText.includes(`\`${method}\``)) {
+          errors.push(
+            `[${relPath}] SEP-41 recipient methods list is missing \`${method}\` from sep41_recipient_arg_index.`,
+          );
+        }
+      }
+
+      const matchIndex = recipientListMatch.index ?? 0;
+      const contextWindow = content.slice(
+        Math.max(0, matchIndex - 500),
+        Math.min(content.length, matchIndex + recipientListMatch[0].length + 500),
+      );
+      if (
+        !contextWindow.includes("allowed_recipients") ||
+        !contextWindow.includes("RECIPIENT_NOT_ALLOWLISTED")
+      ) {
+        errors.push(
+          `[${relPath}] Must document allowed_recipients and RECIPIENT_NOT_ALLOWLISTED enforcement alongside turq_propose_contract_call SEP-41 recipient methods.`,
         );
       }
     }
+
+    if (!content.includes("turq_propose_contract_call")) {
+      errors.push(
+        `[${relPath}] Missing turq_propose_contract_call reference for SEP-41 policy enforcement.`,
+      );
+    }
   }
 
-  return methods;
+  return { amountMethods, recipientMethods };
 }
 
 function verifySkillVersionParity(errors) {
@@ -836,7 +908,8 @@ function verify() {
   verifyAuditFlagsAndApprovalsLimit(auditRs, routesRs, openapiYaml, errors);
   verifyApprovalSummaryParity(dbRs, routesRs, openapiYaml, apiRefMdx, errors);
   verifyClientXdrLimitsParity(xdrGuardRs, openapiYaml, errors);
-  const sep41Methods = verifySep41DocsParity(stateRs, errors);
+  const { amountMethods: sep41Methods, recipientMethods: sep41RecipientMethods } =
+    verifySep41DocsParity(stateRs, errors);
   const skillVersion = verifySkillVersionParity(errors);
 
   if (errors.length > 0) {
@@ -848,7 +921,7 @@ function verify() {
   }
 
   console.log(
-    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 methods [${sep41Methods.join(", ")}], and skill version ${skillVersion} verified).`,
+    `API docs / OpenAPI parity check passed (${errorCodesChecked} live AppError codes, signing constants, response/request schemas, ${sep41Methods.length} SEP-41 amount methods [${sep41Methods.join(", ")}], ${sep41RecipientMethods.length} SEP-41 recipient methods [${sep41RecipientMethods.join(", ")}], and skill version ${skillVersion} verified).`,
   );
 }
 

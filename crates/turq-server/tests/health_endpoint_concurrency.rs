@@ -1,8 +1,9 @@
 //! Concurrency, latency regression, and partial-failure fallback tests for
 //! `GET /api/v1/health` (`health_handler`).
 
+mod common;
+
 use std::{
-    net::SocketAddr,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -11,15 +12,9 @@ use std::{
 };
 
 use axum::{extract::State, response::IntoResponse, routing::post, Json, Router};
-use serde::Deserialize;
 use serde_json::{json, Value};
-use stellar_xdr::{
-    AccountEntry, AccountEntryExt, LedgerEntryData, LedgerKey, Limits, ReadXdr, SequenceNumber,
-    String32, Thresholds, WriteXdr,
-};
-use tempfile::TempDir;
+use stellar_xdr::{LedgerKey, Limits, ReadXdr};
 use tokio::sync::RwLock;
-use turq_server::{build_router, config::ServerConfig, AppState};
 use turq_types::STELLAR_TESTNET_CAIP2;
 
 #[derive(Clone, Debug)]
@@ -54,7 +49,7 @@ impl Default for MockRpcBehavior {
 struct MockRpcState {
     behavior: RwLock<MockRpcBehavior>,
     total_calls: AtomicUsize,
-    in_flight: AtomicUsize,
+    in_flight: Arc<AtomicUsize>,
     max_in_flight: AtomicUsize,
 }
 
@@ -63,7 +58,7 @@ impl MockRpcState {
         Self {
             behavior: RwLock::new(behavior),
             total_calls: AtomicUsize::new(0),
-            in_flight: AtomicUsize::new(0),
+            in_flight: Arc::new(AtomicUsize::new(0)),
             max_in_flight: AtomicUsize::new(0),
         }
     }
@@ -75,38 +70,13 @@ impl MockRpcState {
     }
 }
 
-struct InFlightGuard {
-    state: Arc<MockRpcState>,
-}
-
-impl InFlightGuard {
-    fn enter(state: Arc<MockRpcState>) -> Self {
-        state.total_calls.fetch_add(1, Ordering::SeqCst);
-        let current = state.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        state.max_in_flight.fetch_max(current, Ordering::SeqCst);
-        Self { state }
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        self.state.in_flight.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-#[derive(Deserialize)]
-struct RpcReq {
-    id: Value,
-    method: String,
-    #[serde(default)]
-    params: Value,
-}
-
 async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
-    Json(req): Json<RpcReq>,
+    Json(req): Json<common::RpcReq>,
 ) -> impl IntoResponse {
-    let _guard = InFlightGuard::enter(rpc_state.clone());
+    rpc_state.total_calls.fetch_add(1, Ordering::SeqCst);
+    let _guard =
+        common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
     let cfg = rpc_state.behavior.read().await.clone();
 
     if !cfg.base_delay.is_zero() {
@@ -154,19 +124,12 @@ async fn delayed_mock_rpc_handler(
                     if let Ok(LedgerKey::Account(acct_key)) =
                         LedgerKey::from_xdr_base64(key_b64, Limits::none())
                     {
-                        let entry = LedgerEntryData::Account(AccountEntry {
-                            account_id: acct_key.account_id,
-                            balance: cfg.relayer_balance_stroops,
-                            seq_num: SequenceNumber(42),
-                            num_sub_entries: 0,
-                            inflation_dest: None,
-                            flags: 0,
-                            home_domain: String32::default(),
-                            thresholds: Thresholds([1, 0, 0, 0]),
-                            signers: Vec::new().try_into().expect("signers"),
-                            ext: AccountEntryExt::V0,
-                        });
-                        let xdr = entry.to_xdr_base64(Limits::none()).expect("entry xdr");
+                        let xdr = common::encode_account_entry_xdr(
+                            acct_key.account_id,
+                            cfg.relayer_balance_stroops,
+                            42,
+                        )
+                        .expect("entry xdr");
                         entries.push(json!({
                             "key": key_b64,
                             "xdr": xdr,
@@ -183,75 +146,21 @@ async fn delayed_mock_rpc_handler(
         other => Err((-32601, format!("unknown RPC method {other}"))),
     };
 
-    match result {
-        Ok(res) => Json(json!({ "jsonrpc": "2.0", "id": req.id, "result": res })),
-        Err((code, message)) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": req.id,
-            "error": { "code": code, "message": message }
-        })),
-    }
+    common::json_rpc_response(req.id, result)
 }
 
-struct HealthHarness {
-    base_url: String,
-    state: Arc<AppState>,
-    rpc_state: Arc<MockRpcState>,
-    http: reqwest::Client,
-    _tmp: TempDir,
-}
-
-async fn spawn_health_harness(behavior: MockRpcBehavior) -> HealthHarness {
+async fn spawn_health_harness(
+    behavior: MockRpcBehavior,
+) -> common::CustomMockHarness<Arc<MockRpcState>> {
     let rpc_state = Arc::new(MockRpcState::new(behavior));
     let rpc_app = Router::new()
         .route("/rpc", post(delayed_mock_rpc_handler))
         .with_state(rpc_state.clone());
 
-    let rpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    common::CustomMockHarnessBuilder::new(rpc_app, rpc_state)
+        .db_filename("turq-health-test.db")
+        .spawn()
         .await
-        .expect("bind mock rpc");
-    let rpc_addr = rpc_listener.local_addr().expect("mock rpc addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(rpc_listener, rpc_app).await;
-    });
-
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cfg = ServerConfig {
-        db_path: tmp
-            .path()
-            .join("turq-health-test.db")
-            .to_string_lossy()
-            .into_owned(),
-        relayer_key_path: tmp.path().join("relayer.key"),
-        stellar_rpc_url: format!("http://127.0.0.1:{}/rpc", rpc_addr.port()),
-        stellar_horizon_url: format!("http://127.0.0.1:{}", rpc_addr.port()),
-        friendbot_url: None,
-        wallet_web_url: "http://localhost:3000".to_owned(),
-        ..ServerConfig::default()
-    };
-
-    let state = AppState::initialize(cfg).await.expect("AppState init");
-    let app = build_router(state.clone());
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind api server");
-    let addr = listener.local_addr().expect("api addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await;
-    });
-
-    HealthHarness {
-        base_url: format!("http://127.0.0.1:{}", addr.port()),
-        state,
-        rpc_state,
-        http: reqwest::Client::new(),
-        _tmp: tmp,
-    }
 }
 
 #[tokio::test]
@@ -268,14 +177,8 @@ async fn health_endpoint_runs_rpc_calls_concurrently_within_one_rtt() {
     })
     .await;
 
-    let factory_id = stellar_strkey::Contract([0x11; 32])
-        .to_string()
-        .as_str()
-        .to_owned();
-    let pulse_id = stellar_strkey::Contract([0x22; 32])
-        .to_string()
-        .as_str()
-        .to_owned();
+    let factory_id = common::dummy_c_address(0x11);
+    let pulse_id = common::dummy_c_address(0x22);
     harness
         .state
         .db
@@ -293,7 +196,7 @@ async fn health_endpoint_runs_rpc_calls_concurrently_within_one_rtt() {
     let started = Instant::now();
     let http_resp = harness
         .http
-        .get(format!("{}/api/v1/health", harness.base_url))
+        .get(format!("{}/api/v1/health", harness.base_url()))
         .send()
         .await
         .expect("GET /api/v1/health");
@@ -346,7 +249,7 @@ async fn health_endpoint_falls_back_to_rpc_health_latest_ledger_when_get_latest_
     harness.rpc_state.reset_metrics();
     let http_resp = harness
         .http
-        .get(format!("{}/api/v1/health", harness.base_url))
+        .get(format!("{}/api/v1/health", harness.base_url()))
         .send()
         .await
         .expect("GET /api/v1/health");
@@ -378,7 +281,7 @@ async fn health_endpoint_sets_rpc_healthy_false_when_get_health_fails() {
     harness.rpc_state.reset_metrics();
     let http_resp = harness
         .http
-        .get(format!("{}/api/v1/health", harness.base_url))
+        .get(format!("{}/api/v1/health", harness.base_url()))
         .send()
         .await
         .expect("GET /api/v1/health");
@@ -409,7 +312,7 @@ async fn health_endpoint_preserves_partial_fields_when_relayer_status_fails() {
     harness.rpc_state.reset_metrics();
     let http_resp = harness
         .http
-        .get(format!("{}/api/v1/health", harness.base_url))
+        .get(format!("{}/api/v1/health", harness.base_url()))
         .send()
         .await
         .expect("GET /api/v1/health");
