@@ -598,23 +598,26 @@ export function OnboardingStudio() {
                   </button>
                 </div>
 
-                <div
+                <ol
                   data-testid="mnemonic-grid"
-                  className="grid grid-cols-2 gap-1.5 @xs/wallet:grid-cols-3 @md/wallet:grid-cols-4"
+                  className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 @xs/wallet:grid-cols-3 @md/wallet:grid-cols-4"
                 >
                   {generatedWords.map((word, idx) => (
-                    <div
+                    <li
                       key={`${idx}-${word}`}
                       className="flex min-w-0 items-center gap-1 rounded-xl bg-well px-2 py-1.5 font-mono text-caption @sm/wallet:gap-1.5 @sm/wallet:px-2.5 @sm/wallet:py-2 @sm/wallet:text-xs"
                       translate="no"
                     >
-                      <span className="shrink-0 text-2xs text-muted @sm/wallet:text-caption">
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-2xs text-muted @sm/wallet:text-caption"
+                      >
                         {idx + 1}.
                       </span>
                       <span className="min-w-0 truncate font-medium text-ink">{word}</span>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ol>
 
                 <label
                   htmlFor="confirm-mnemonic-backup"

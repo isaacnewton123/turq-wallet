@@ -8,12 +8,23 @@ type ScrollableRegionBaseProps = Omit<
   HTMLAttributes<HTMLElement>,
   "role" | "tabIndex" | "aria-label" | "aria-labelledby"
 > & {
-  as?: ScrollableRegionElement;
   children?: ReactNode;
   "data-testid"?: string;
 };
 
+type ScrollableRegionElementProps =
+  | {
+      as?: "div";
+      code?: never;
+    }
+  | {
+      as: "pre";
+      /** Wrap children in `<code translate="no">` for machine-readable payloads. */
+      code?: boolean;
+    };
+
 export type ScrollableRegionProps = ScrollableRegionBaseProps &
+  ScrollableRegionElementProps &
   (
     | {
         /** Accessible name for the scrollable region (mapped to aria-label). */
@@ -41,6 +52,7 @@ export type ScrollableRegionProps = ScrollableRegionBaseProps &
  */
 export function ScrollableRegion({
   as = "div",
+  code = false,
   label,
   labelledBy,
   className,
@@ -65,7 +77,7 @@ export function ScrollableRegion({
       aria-labelledby={labelledBy}
       className={mergedClassName}
     >
-      {children}
+      {as === "pre" && code ? <code translate="no">{children}</code> : children}
     </Tag>
   );
 }

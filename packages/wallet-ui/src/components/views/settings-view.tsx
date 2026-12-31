@@ -894,6 +894,7 @@ export function SettingsView() {
               </summary>
               <ScrollableRegion
                 as="pre"
+                code
                 id="full-public-key-hex"
                 label="Full ML-DSA-65 public key hex"
                 className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-2xs text-muted"
