@@ -8,6 +8,24 @@ icon: "history"
 Release notes for Turq Wallet web app, browser extension, TurqPulse, and `turq-server` on Stellar Testnet Protocol 30.
 
 <Update
+  label="2027-01-01"
+  description="CSP & Session Key Security, Streamlined Wallet & TurqPulse UX, Accessibility & Fonts, and CI Governance"
+  tags={["Security", "UI", "TurqPulse", "Accessibility", "Performance", "CI"]}
+  rss={{
+    title: "CSP & Session Key Security, Streamlined Wallet & TurqPulse UX, Accessibility & Fonts, and CI Governance",
+    description: "Moved the extension session seal key to IndexedDB, hardened extension CSP, TurqPulse Trusted Types, and web CSP reporting, shipped plain-language approval summaries, 4-tab navigation, and deep black dark mode, centralized overlay focus handoffs with variable JetBrains Mono fonts, and codified main branch ruleset and CI governance tests.",
+    date: "2027-01-01"
+  }}
+>
+  Consolidated 38 commits on `main` across the web wallet, browser extension, TurqPulse, shared packages, `turq-server`, docs, and CI/release governance (`0881128..58698f6`, PRs `#234`–`#271`):
+
+  - **Security:** Stored the extension v3 non-extractable session seal key in IndexedDB (`#264`), hardened extension CSP, enforced TurqPulse Trusted Types, and added sanitized web CSP report logging (`#269`), and centralized baseline security headers in `@turq/wallet-core` (`#246`).
+  - **Wallet & TurqPulse UX:** Added plain-language approval summaries with progressive technical disclosure (`#270`), streamlined send flow and token detail views (`#268`), moved primary navigation to a streamlined 4-tab shell chrome (`#266`), consolidated deep black dark mode with sky blue accents and `theme-color` sync (`#262`), shared a declarative asset manifest and `BrandLogoPicture` primitive (`#260`), added a shared `TestnetBadge` popover with plain-language warnings (`#250`), simplified upgrade, settings, AI Assistant, and split activation flows with tour targeting fixes (`#255`, `#257`), and overhauled TurqPulse copy, completion feedback, error handling, and shared `base.css` token overrides (`#248`, `#256`).
+  - **Accessibility & Fonts:** Centralized overlay focus handoff in `WalletShell` and `FullReviewScaffold` (`#271`), fixed semantic HTML and control gaps across wallet views (`#259`), adopted `useFocusTransition` and ref handoffs across inline controls (`#252`), kept `StatusBanner` and `ReviewErrorBox` live regions mounted when empty (`#249`), added `text-scale` meta tags across HTML entrypoints (`#243`), and shipped variable JetBrains Mono with Next.js variable font support (`#247`).
+  - **CI, Performance & Governance:** Wired release governance tests into CI and pre-commit hooks (`#242`), codified the `main` branch ruleset in release governance policy (`#253`), extracted a shared `setup-node-pnpm` composite action (`#240`), adopted worker-side `autoInitWasm` with streaming instantiation in the extension (`#241`), added low fetch priority for background SSE/health requests with abort support (`#244`), removed legacy WASM wallet exports, replaced `fileURLToPath` shims with native `import.meta.dirname`/`import.meta.filename`, and cleaned up `@stellar/stellar-sdk` dependency placement (`#245`, `#251`, `#265`), extracted shared server and UI test helpers and harnesses (`#254`, `#258`, `#261`, `#263`, `#267`), and synchronized Mintlify, MCP, asset, design-system, extension security, and CI docs (`#234`–`#239`).
+</Update>
+
+<Update
   label="2026-12-31"
   description="MCP & Extension Security, UI & Accessibility Hardening, Asset Optimization & CI Governance"
   tags={["Security", "MCP", "Accessibility", "UI", "Performance", "CI"]}

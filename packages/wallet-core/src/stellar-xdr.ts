@@ -1345,7 +1345,7 @@ export function inspectSorobanTransactionAuthXdr(
         severity: "warning",
         title: "Nested sub-invocations detected",
         description:
-          "This request authorizes nested contract calls in addition to the top-level action. Inspect every sub-invocation below before signing.",
+          "This request authorizes nested contract calls in addition to the top-level action. Review every action in the Bundled actions breakdown below before signing.",
       });
     }
 
@@ -1354,7 +1354,7 @@ export function inspectSorobanTransactionAuthXdr(
         code: "MULTIPLE_WALLET_AUTHS",
         severity: "warning",
         title: `Multiple wallet authorizations (${walletAuthCount})`,
-        description: `Approving signs ${walletAuthCount} separate authorization entries with your Smart Account. Review every entry below before signing.`,
+        description: `Approving signs ${walletAuthCount} separate authorization entries with your Smart Account. Review every action in the Bundled actions breakdown below before signing.`,
       });
     }
 

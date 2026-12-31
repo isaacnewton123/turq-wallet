@@ -632,10 +632,14 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
     });
 
     const txHtml = container.childNodes.map(serializeFakeNode).join("");
-    const [txAboveFold, txTechDetails = ""] = txHtml.split("<details");
+    const techDetailsIdx = txHtml.indexOf('data-testid="dapp-tech-details"');
+    expect(techDetailsIdx).toBeGreaterThan(-1);
+    const txAboveFold = txHtml.slice(0, techDetailsIdx);
+    const txTechDetails = txHtml.slice(techDetailsIdx);
 
     expect(txAboveFold).toContain("soroban-auth-risk-banners");
     expect(txAboveFold).toContain("soroban-auth-risk-self_call_rotate_signer");
+    expect(txAboveFold).toContain("approval-bundled-actions");
     expect(txAboveFold).toContain("App-provided note (unverified)");
     expect(txAboveFold).not.toContain("soroban-tx-auth-entries");
     expect(txTechDetails).toContain("soroban-tx-auth-entries");
