@@ -177,54 +177,58 @@ enum PolicyAction {
     RotateSigner,
 }
 
+fn build_pulse_transfer_activity(
+    contract_id: &str,
+    token: Option<String>,
+    raw_amount: i128,
+    direction: ActivityDirection,
+    method: &str,
+    verb: &str,
+    preposition: &str,
+) -> ParsedTxActivity {
+    let amt = raw_amount.max(0);
+    let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
+    let label = token
+        .as_deref()
+        .map(|t| sac_asset_label(t, sym.as_deref()))
+        .unwrap_or_else(|| "token".to_owned());
+    ParsedTxActivity {
+        kind: WalletActivityKind::ContractCall,
+        direction,
+        source: ActivitySource::OnChain,
+        summary: format!(
+            "{verb} {} {label} {preposition} TurqPulse",
+            format_display_amount(amt)
+        ),
+        amount_stroops: StroopAmount(amt),
+        asset_sac: token,
+        symbol: sym,
+        contract_id: Some(contract_id.to_owned()),
+        method: Some(method.to_owned()),
+        counterparty: Some(contract_id.to_owned()),
+    }
+}
+
 fn build_pulse_activity(contract_id: &str, action: PulseAction) -> ParsedTxActivity {
     match action {
-        PulseAction::Deposit { token, raw_amount } => {
-            let amt = raw_amount.max(0);
-            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-            let label = token
-                .as_deref()
-                .map(|t| sac_asset_label(t, sym.as_deref()))
-                .unwrap_or_else(|| "token".to_owned());
-            ParsedTxActivity {
-                kind: WalletActivityKind::ContractCall,
-                direction: ActivityDirection::Out,
-                source: ActivitySource::OnChain,
-                summary: format!(
-                    "Deposited {} {label} to TurqPulse",
-                    format_display_amount(amt)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: token,
-                symbol: sym,
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("deposit".to_owned()),
-                counterparty: Some(contract_id.to_owned()),
-            }
-        }
-        PulseAction::Withdraw { token, raw_amount } => {
-            let amt = raw_amount.max(0);
-            let sym = token.as_deref().and_then(known_symbol).map(str::to_owned);
-            let label = token
-                .as_deref()
-                .map(|t| sac_asset_label(t, sym.as_deref()))
-                .unwrap_or_else(|| "token".to_owned());
-            ParsedTxActivity {
-                kind: WalletActivityKind::ContractCall,
-                direction: ActivityDirection::In,
-                source: ActivitySource::OnChain,
-                summary: format!(
-                    "Withdrew {} {label} from TurqPulse",
-                    format_display_amount(amt)
-                ),
-                amount_stroops: StroopAmount(amt),
-                asset_sac: token,
-                symbol: sym,
-                contract_id: Some(contract_id.to_owned()),
-                method: Some("withdraw".to_owned()),
-                counterparty: Some(contract_id.to_owned()),
-            }
-        }
+        PulseAction::Deposit { token, raw_amount } => build_pulse_transfer_activity(
+            contract_id,
+            token,
+            raw_amount,
+            ActivityDirection::Out,
+            "deposit",
+            "Deposited",
+            "to",
+        ),
+        PulseAction::Withdraw { token, raw_amount } => build_pulse_transfer_activity(
+            contract_id,
+            token,
+            raw_amount,
+            ActivityDirection::In,
+            "withdraw",
+            "Withdrew",
+            "from",
+        ),
         PulseAction::Attest => ParsedTxActivity {
             kind: WalletActivityKind::ContractCall,
             direction: ActivityDirection::SelfAction,
