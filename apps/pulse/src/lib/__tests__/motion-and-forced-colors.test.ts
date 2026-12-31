@@ -19,4 +19,10 @@ describe("apps/pulse reduced-motion and forced-colors styling", () => {
     expect(motionSafeSpinMatches).toHaveLength(2);
     expect(appTsx).not.toMatch(/(?<!motion-safe:)animate-spin/);
   });
+
+  it("strengthens --hairline and --muted tokens on :root under prefers-contrast: more", () => {
+    expect(indexCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--hairline:\s*light-dark\([^)]+\);[^}]*--muted:\s*light-dark\([^)]+\);/s,
+    );
+  });
 });

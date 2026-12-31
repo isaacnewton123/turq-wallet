@@ -1,7 +1,20 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+
+function collectComponentTsxFiles(dir: string, rootDir: string = dir): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name === "__tests__") continue;
+      results.push(...collectComponentTsxFiles(resolve(dir, entry.name), rootDir));
+    } else if (entry.isFile() && entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx")) {
+      results.push(relative(rootDir, resolve(dir, entry.name)));
+    }
+  }
+  return results.sort();
+}
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const stylesDir = resolve(currentDir, "../../styles");
@@ -49,15 +62,10 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
     expect(a11yCss).not.toContain("forced-color-adjust: none");
   });
 
-  it("gates animate-spin and spatial/transform transitions with motion-safe: across wallet-ui components", () => {
-    const componentFiles = [
-      "views/portfolio-view.tsx",
-      "views/agents-view.tsx",
-      "views/agent-pair-view.tsx",
-      "wallet-tour.tsx",
-      "tech-details.tsx",
-      "account-menu.tsx",
-    ];
+  it("gates animate-spin and spatial/transform transitions with motion-safe: across all wallet-ui components", () => {
+    const componentFiles = collectComponentTsxFiles(componentsDir);
+    expect(componentFiles.length).toBeGreaterThan(0);
+    expect(componentFiles).toContain("views/settings-view.tsx");
 
     for (const relPath of componentFiles) {
       const source = readFileSync(resolve(componentsDir, relPath), "utf8");
@@ -72,6 +80,35 @@ describe("packages/wallet-ui reduced-motion and forced-colors styling", () => {
         `${relPath} should not animate layout properties with transition-[top,left,width,height]`,
       ).not.toContain("transition-[top,left,width,height]");
     }
+  });
+
+  it("styles root html scrollbars while keeping scrollbar-gutter: auto on popup surfaces", () => {
+    expect(baseCss).toMatch(
+      /html\s*\{[^}]*--scrollbar-thumb:\s*var\(--input-border\);[^}]*--scrollbar-track:\s*transparent;[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*scrollbar-gutter:\s*stable;/s,
+    );
+    expect(baseCss).toMatch(
+      /html\[data-turq-surface="popup"\]\s*\{[^}]*scrollbar-gutter:\s*auto;/s,
+    );
+  });
+
+  it("contains nested scrolling with overscroll-behavior: contain on scrollable regions and disclosure popovers", () => {
+    expect(a11yCss).toMatch(/\.turq-scrollable-region\s*\{[^}]*overscroll-behavior:\s*contain;/s);
+    expect(a11yCss).toMatch(
+      /\[popover\]\.turq-disclosure-popover\s*\{[^}]*overscroll-behavior:\s*contain;/s,
+    );
+  });
+
+  it("restores Forced Colors Mode boundaries and fill for .turq-progress without forced-color-adjust: none", () => {
+    expect(baseCss).toMatch(
+      /@media\s*\(\s*forced-colors:\s*active\s*\)\s*\{[^}]*\.turq-progress\s*\{[^}]*background-color:\s*Canvas;[^}]*border:\s*1px solid ButtonBorder;[^}]*\}[^}]*\.turq-progress::-webkit-progress-bar\s*\{[^}]*background-color:\s*Canvas;[^}]*\}[^}]*\.turq-progress::-webkit-progress-value\s*\{[^}]*background-color:\s*Highlight;[^}]*\}[^}]*\.turq-progress::-moz-progress-bar\s*\{[^}]*background-color:\s*Highlight;/s,
+    );
+    expect(baseCss).not.toContain("forced-color-adjust: none");
+  });
+
+  it("strengthens --on-surface-variant, --outline-variant, and root scrollbar tokens under prefers-contrast: more", () => {
+    expect(baseCss).toMatch(
+      /@media\s*\(\s*prefers-contrast:\s*more\s*\)\s*\{[\s\S]*:root\s*\{[^}]*--on-surface-variant:\s*light-dark\([^;]+\);[^}]*--outline-variant:\s*light-dark\([^;]+\);[^}]*--scrollbar-thumb:\s*var\(--on-surface\);[^}]*--scrollbar-track:\s*var\(--surface\);/s,
+    );
   });
 
   it("uses compositor-only transform transitions and explicit forced-colors Highlight styling on the WalletTour spotlight", () => {
