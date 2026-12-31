@@ -391,8 +391,8 @@ describe("WCAG 2.4.4 / 2.5.3 semantic lists and accessible link context for shar
 
     const receiptLinks = inspectLinks(listInner);
     expect(receiptLinks.map((l) => l.accessibleName)).toEqual([
-      "Open transaction receipt for Sent 10 XLM to Alice",
-      "Open transaction receipt for Received 25 XLM from Bob",
+      "Receipt for Sent 10 XLM to Alice",
+      "Receipt for Received 25 XLM from Bob",
     ]);
     expect(new Set(receiptLinks.map((l) => l.accessibleName)).size).toBe(2);
   });

@@ -1,14 +1,14 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, ExternalLink, Send, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ExternalLink, Send, ShieldCheck, X } from "lucide-react";
 import { useMemo } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../context/platform-adapter";
 import { useWalletActions, useWalletData } from "../context/wallet-context";
 import type { ApprovalStatus, BalanceEntry } from "../types";
 import { AccessibleDialog } from "./accessible-dialog";
-import { CompactActionLink } from "./compact-target";
 import { CopyButton } from "./copy-button";
 import { fluidButtonClassName } from "./fluid-button";
+import { TechDetails } from "./tech-details";
 
 interface TokenDetailSheetProps {
   token: BalanceEntry | null;
@@ -29,6 +29,41 @@ function statusColor(status: ApprovalStatus): string {
     default:
       return "text-muted";
   }
+}
+
+let cachedRelativeTimeFormatter: Intl.RelativeTimeFormat | null = null;
+
+function getRelativeTimeFormatter(): Intl.RelativeTimeFormat {
+  if (!cachedRelativeTimeFormatter) {
+    cachedRelativeTimeFormatter = new Intl.RelativeTimeFormat(undefined, {
+      numeric: "auto",
+      style: "long",
+    });
+  }
+  return cachedRelativeTimeFormatter;
+}
+
+export function formatRelativeActivityTime(iso: string, nowMs = Date.now()): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diffSeconds = Math.round((ts - nowMs) / 1000);
+  const absSeconds = Math.abs(diffSeconds);
+  if (absSeconds < 45) return "Just now";
+
+  const formatter = getRelativeTimeFormatter();
+  if (absSeconds < 3600) {
+    return formatter.format(Math.round(diffSeconds / 60), "minute");
+  }
+  if (absSeconds < 86400) {
+    return formatter.format(Math.round(diffSeconds / 3600), "hour");
+  }
+  if (absSeconds < 86400 * 30) {
+    return formatter.format(Math.round(diffSeconds / 86400), "day");
+  }
+  if (absSeconds < 86400 * 365) {
+    return formatter.format(Math.round(diffSeconds / (86400 * 30)), "month");
+  }
+  return formatter.format(Math.round(diffSeconds / (86400 * 365)), "year");
 }
 
 function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: () => void }) {
@@ -131,98 +166,122 @@ function TokenDetailDialog({ token, onClose }: { token: BalanceEntry; onClose: (
           </div>
         ) : (
           <ul className="list-none m-0 p-0 min-w-0 divide-y divide-hairline overflow-hidden rounded-2xl bg-well px-3.5 py-1 sm:px-4">
-            {tokenActivity.map((row) => (
-              <li
-                key={row.id}
-                className="flex min-w-0 items-center justify-between gap-2.5 py-2.5 text-xs sm:gap-3"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  {row.direction === "in" ? (
-                    <ArrowDownLeft
-                      className="h-3.5 w-3.5 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ArrowUpRight
-                      className="h-3.5 w-3.5 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="min-w-0 flex-1 truncate font-medium text-ink">
-                    {row.summary}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                  <span className={`font-semibold ${statusColor(row.status)}`}>
-                    {stroops.friendlyApprovalStatus(row.status)}
-                  </span>
-                  {row.tx_hash && (
-                    <CompactActionLink
-                      href={stroops.stellarLabTxUrl(row.tx_hash)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open transaction receipt for ${row.summary}`}
-                      className="-my-1 -mr-1.5 text-primary hover:bg-container-high"
-                    >
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </CompactActionLink>
-                  )}
-                </div>
-              </li>
-            ))}
+            {tokenActivity.map((row) => {
+              const hasAmount = BigInt(row.amount_stroops || "0") > 0n;
+              const prefix = row.direction === "in" ? "+" : row.direction === "out" ? "-" : "";
+              const amountSymbol = row.symbol || meta.symbol;
+              const relativeTime = formatRelativeActivityTime(row.created_at);
+              return (
+                <li
+                  key={row.id}
+                  className="flex min-w-0 items-center justify-between gap-2.5 py-2.5 text-xs sm:gap-3"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    {row.direction === "in" ? (
+                      <ArrowDownLeft
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    ) : row.direction === "self" ? (
+                      <ShieldCheck
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ArrowUpRight
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-ink">{row.summary}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted">
+                        {relativeTime && <time dateTime={row.created_at}>{relativeTime}</time>}
+                        {row.tx_hash && (
+                          <a
+                            href={stroops.stellarExpertTxUrl(row.tx_hash)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                          >
+                            Receipt
+                            <span className="sr-only"> for {row.summary}</span>
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    {hasAmount && (
+                      <p className="text-xs font-semibold tabular-nums text-ink">
+                        {prefix}
+                        {stroops.formatFriendlyAmount(row.amount_stroops)} {amountSymbol}
+                      </p>
+                    )}
+                    <p className={`text-caption font-semibold ${statusColor(row.status)}`}>
+                      {stroops.friendlyApprovalStatus(row.status)}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
 
-      <div className="min-w-0 space-y-2 rounded-2xl bg-well p-3.5 text-xs sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium text-muted">Token contract</span>
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <CopyButton
-              text={token.sac_address}
-              data-testid="token-detail-copy-contract"
-              label="Copy"
-              copiedLabel="Copied"
-              errorLabel="Copy failed"
-              iconClassName="h-3 w-3"
-              idleIconClassName="text-muted"
-              copiedIconClassName="text-success"
-              errorIconClassName="text-danger"
-              errorClassName="text-danger"
-              onCopySuccess={() =>
-                announceNotice("success", "Token contract address copied.", { durationMs: 2400 })
-              }
-              onCopyError={() =>
-                announceNotice(
-                  "error",
-                  "Could not copy token contract address. Select and copy it manually.",
-                )
-              }
-              liveStatus={{
-                copiedMessage: "Token contract address copied.",
-                errorMessage: "Could not copy token contract address. Select and copy it manually.",
-              }}
-              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
-            />
-            <a
-              href={stroops.stellarExpertContractUrl(token.sac_address)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
-            >
-              Explorer
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </a>
+      <TechDetails label="Technical details" testId="token-detail-tech-details">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-muted">Token contract</span>
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <CopyButton
+                text={token.sac_address}
+                data-testid="token-detail-copy-contract"
+                label="Copy"
+                copiedLabel="Copied"
+                errorLabel="Copy failed"
+                iconClassName="h-3 w-3"
+                idleIconClassName="text-muted"
+                copiedIconClassName="text-success"
+                errorIconClassName="text-danger"
+                errorClassName="text-danger"
+                onCopySuccess={() =>
+                  announceNotice("success", "Token contract address copied.", { durationMs: 2400 })
+                }
+                onCopyError={() =>
+                  announceNotice(
+                    "error",
+                    "Could not copy token contract address. Select and copy it manually.",
+                  )
+                }
+                liveStatus={{
+                  copiedMessage: "Token contract address copied.",
+                  errorMessage:
+                    "Could not copy token contract address. Select and copy it manually.",
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-ink transition-colors duration-150 hover:bg-container-high"
+              />
+              <a
+                href={stroops.stellarExpertContractUrl(token.sac_address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-1 text-caption font-semibold text-primary transition-colors duration-150 hover:bg-container-high"
+              >
+                Explorer
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
           </div>
+          <p
+            data-testid="token-detail-contract-address"
+            className="break-all font-mono text-caption leading-relaxed text-ink"
+            translate="no"
+          >
+            {token.sac_address}
+          </p>
         </div>
-        <p
-          data-testid="token-detail-contract-address"
-          className="break-all font-mono text-caption leading-relaxed text-ink"
-          translate="no"
-        >
-          {token.sac_address}
-        </p>
-      </div>
+      </TechDetails>
     </AccessibleDialog>
   );
 }
