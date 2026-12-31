@@ -783,12 +783,7 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
       return blocks;
     };
 
-    const files = [
-      "../views/approve-detail-view.tsx",
-      "../full-approval-screen.tsx",
-      "../dapp-approval-review.tsx",
-      "../soroban-auth-review.tsx",
-    ];
+    const files = ["../approval-review-shell.tsx", "../soroban-auth-review.tsx"];
     for (const relPath of files) {
       const source = readFileSync(new URL(relPath, import.meta.url), "utf8");
       const childBlocks = extractSummaryWellChildren(source);

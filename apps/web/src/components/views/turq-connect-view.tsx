@@ -1,17 +1,14 @@
 "use client";
 
-import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ApprovalTerminalState } from "@turq/wallet-ui/approval-review-shell";
 import { useWalletActions, useWalletAuth } from "@turq/wallet-ui/context/wallet-context";
 import { DappApprovalReview, executeDappApproval } from "@turq/wallet-ui/dapp-approval-review";
 import { FullReviewScaffold } from "@turq/wallet-ui/full-approval-screen";
 import { fluidButtonClassName } from "@turq/wallet-ui/primitives";
 import { ReviewErrorBox, ReviewInlineGateCard } from "@turq/wallet-ui/review-card";
-import { ScrollableRegion } from "@turq/wallet-ui/scrollable-region";
-import { StatusMessage } from "@turq/wallet-ui/status-message";
-import { TechDetails } from "@turq/wallet-ui/tech-details";
 import { formatActionableError, turqApi } from "@/lib/api-client";
 import { cryptoWorker } from "@/lib/crypto/worker-client";
 import { getStellarRpcUrl } from "@/lib/runtime-config";
@@ -40,6 +37,7 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
   const [signedOutput, setSignedOutput] = useState<unknown>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [rejected, setRejected] = useState(false);
+  const [isPopupReply, setIsPopupReply] = useState(false);
   const lockedPostMsgRef = useRef<BoundPostMessageRequest | null>(null);
   const terminalStateRef = useRef(false);
 
@@ -125,8 +123,9 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
 
   const handleReject = () => {
     terminalStateRef.current = true;
-    setRejected(true);
     const reply = resolveReplyTarget();
+    setIsPopupReply(Boolean(reply));
+    setRejected(true);
     if (reply) {
       reply.target.postMessage(
         {
@@ -136,13 +135,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
         },
         reply.origin,
       );
-      setTimeout(() => {
-        try {
-          window.close();
-        } catch {
-          // Ignore close failures
-        }
-      }, 250);
     }
   };
 
@@ -167,9 +159,10 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       });
 
       terminalStateRef.current = true;
+      const reply = resolveReplyTarget();
+      setIsPopupReply(Boolean(reply));
       setSignedOutput(result);
       announceNotice("success", "Request approved and signed.");
-      const reply = resolveReplyTarget();
       if (reply) {
         reply.target.postMessage(
           {
@@ -179,13 +172,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
           },
           reply.origin,
         );
-        setTimeout(() => {
-          try {
-            window.close();
-          } catch {
-            // Ignore close failures
-          }
-        }, 300);
       } else if (callbackValidation.safeUrl) {
         setRedirectUrl(buildCallbackResultUrl(callbackValidation.safeUrl, result));
       }
@@ -261,6 +247,35 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
     );
   }
 
+  const terminalState: ApprovalTerminalState | null = rejected
+    ? {
+        outcome: "rejected",
+        title: "Request declined",
+        subtitle: isPopupReply ? "Your response was sent to the app." : "Nothing was signed.",
+        message: "Declined. Nothing was signed.",
+        backToWalletHref: isPopupReply ? null : "/",
+        onCloseWindow: isPopupReply ? () => window.close() : undefined,
+        autoCloseMs: isPopupReply ? 2500 : undefined,
+      }
+    : signedOutput !== null
+      ? {
+          outcome: "approved",
+          title: "Approved & Signed",
+          subtitle: isPopupReply
+            ? "Your response was sent to the app."
+            : redirectUrl
+              ? "Your response is ready to return to the app."
+              : "Your request has been approved and signed.",
+          message: "Approved & Signed",
+          resultTestId: "turq-connect-result",
+          signedOutput,
+          returnUrl: redirectUrl,
+          backToWalletHref: isPopupReply ? null : "/",
+          onCloseWindow: isPopupReply ? () => window.close() : undefined,
+          autoCloseMs: isPopupReply ? 2500 : undefined,
+        }
+      : null;
+
   return (
     <DappApprovalReview
       request={activeRequest}
@@ -271,9 +286,11 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
       onReject={handleReject}
       approveTestId="turq-connect-approve-btn"
       originTestId="connect-origin"
-      showFooter={!signedOutput && !rejected}
+      showFooter={!terminalState}
       confirmDisabled={Boolean(callbackValidation.blockedError)}
-      hideWarningBanner={Boolean(callbackValidation.blockedError || signedOutput || rejected)}
+      hideWarningBanner={Boolean(callbackValidation.blockedError || terminalState)}
+      terminalState={terminalState}
+      rejectedStatusTestId="turq-connect-rejected"
       beforeReview={
         <>
           {callbackValidation.blockedError && (
@@ -282,46 +299,6 @@ export function TurqConnectView({ defaultMode }: { defaultMode: "connect" | "sig
             </ReviewErrorBox>
           )}
           {urlParsed.parseError && <ReviewErrorBox>{urlParsed.parseError}</ReviewErrorBox>}
-        </>
-      }
-      afterReview={
-        <>
-          <StatusMessage
-            data-testid="turq-connect-rejected"
-            className="rounded-2xl border border-caution/35 bg-well p-3.5 text-xs text-caution"
-          >
-            {rejected ? "Declined. Nothing was signed." : null}
-          </StatusMessage>
-
-          {Boolean(signedOutput) && (
-            <div
-              data-testid="turq-connect-result"
-              className="min-w-0 space-y-3 overflow-clip rounded-2xl border border-success/30 bg-secondary-container p-4 text-xs text-on-secondary-container"
-            >
-              <div className="flex items-center gap-2 font-semibold">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Approved &amp; Signed
-              </div>
-              <TechDetails label="View signed response">
-                <ScrollableRegion
-                  as="pre"
-                  code
-                  label="Signed response JSON"
-                  className="max-h-40 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-card p-2.5 font-mono text-caption text-ink"
-                >
-                  {JSON.stringify(signedOutput, null, 2)}
-                </ScrollableRegion>
-              </TechDetails>
-              {redirectUrl && (
-                <a
-                  href={redirectUrl}
-                  className="inline-flex items-center rounded-full bg-primary px-4 py-2 font-semibold text-on-primary"
-                >
-                  Return to app
-                </a>
-              )}
-            </div>
-          )}
         </>
       }
     />
