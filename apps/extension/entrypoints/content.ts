@@ -1,3 +1,5 @@
+import { isAllowedDappOrigin } from "@/lib/dapp-origin";
+
 export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_start",
@@ -7,8 +9,18 @@ export default defineContentScript({
       return;
     }
 
+    const expectedOrigin = isAllowedDappOrigin(window.location.origin);
+    if (!expectedOrigin) {
+      return;
+    }
+
     window.addEventListener("message", (event) => {
-      if (event.source !== window || !event.data || typeof event.data !== "object") {
+      if (
+        event.source !== window ||
+        event.origin !== expectedOrigin ||
+        !event.data ||
+        typeof event.data !== "object"
+      ) {
         return;
       }
       const data = event.data as {
@@ -24,8 +36,6 @@ export default defineContentScript({
       ) {
         return;
       }
-
-      const targetOrigin = window.location.origin === "null" ? "*" : window.location.origin;
 
       void browser.runtime
         .sendMessage({
@@ -43,7 +53,7 @@ export default defineContentScript({
                 result: resp?.result,
                 error: resp?.error,
               },
-              targetOrigin,
+              expectedOrigin,
             );
           },
         )
@@ -58,7 +68,7 @@ export default defineContentScript({
                 message: err instanceof Error ? err.message : "Turq Wallet extension unavailable.",
               },
             },
-            targetOrigin,
+            expectedOrigin,
           );
         });
     });
@@ -67,14 +77,13 @@ export default defineContentScript({
       if (!message || typeof message !== "object") return;
       const msg = message as { type?: string; event?: string; data?: unknown };
       if (msg.type === "TURQ_DAPP_EVENT" && typeof msg.event === "string") {
-        const targetOrigin = window.location.origin === "null" ? "*" : window.location.origin;
         window.postMessage(
           {
             channel: "turq:content->inpage:event",
             event: msg.event,
             data: msg.data,
           },
-          targetOrigin,
+          expectedOrigin,
         );
       }
     });

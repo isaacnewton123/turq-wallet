@@ -313,11 +313,7 @@ function saveState(state) {
 function redactSecrets(line) {
   return line
     .replace(/turq_tok_[A-Za-z0-9_-]+/g, "turq_tok_[REDACTED]")
-    .replace(/(secret|private_key|mnemonic|seed)\s*[:=]\s*["']?[^\s"',}]+/gi, "$1=[REDACTED]")
-    .replace(/\b[0-9a-f]{64}\b/gi, (hex) => {
-      // Preserve common transaction/contract hashes referenced in structured logs unless labeled secret above.
-      return hex;
-    });
+    .replace(/(secret|private_key|mnemonic|seed)\s*[:=]\s*["']?[^\s"',}]+/gi, "$1=[REDACTED]");
 }
 
 function sha256File(filePath) {
@@ -613,6 +609,71 @@ async function collectOnchain(opts, capturedAt, discoveredWallets) {
   };
 }
 
+function parseWebE2eReportFile(reportPath) {
+  const relPath = path.relative(REPO_ROOT, reportPath).replaceAll("\\", "/");
+  try {
+    const rawReport = JSON.parse(readFileSync(reportPath, "utf8"));
+    const run = rawReport?.run;
+    if (run && typeof run === "object") {
+      return {
+        schemaVersion: rawReport.schemaVersion ?? null,
+        id: run.id ?? null,
+        status: run.status ?? null,
+        exitCode: run.exitCode ?? null,
+        startedAt: run.startedAt ?? null,
+        finishedAt: run.finishedAt ?? null,
+        durationMs: run.durationMs ?? null,
+        vcs: run.vcs ?? null,
+        summary: run.summary ?? null,
+        errors: Array.isArray(run.errors) ? run.errors : [],
+        results: Array.isArray(run.results)
+          ? run.results.map((r) => {
+              const lastAttempt =
+                Array.isArray(r.attempts) && r.attempts.length > 0
+                  ? r.attempts[r.attempts.length - 1]
+                  : null;
+              return {
+                titlePath: r.titlePath ?? null,
+                file: r.file ?? null,
+                status: r.status ?? null,
+                durationMs: lastAttempt?.durationMs ?? null,
+                error: lastAttempt?.error?.message ?? lastAttempt?.error ?? null,
+              };
+            })
+          : [],
+      };
+    }
+    return rawReport;
+  } catch {
+    return { error: `failed to parse ${relPath}` };
+  }
+}
+
+function collectLocalWebE2eReport() {
+  const e2eDir = path.join(REPO_ROOT, "apps", "web", ".e2e");
+  const splitReportPaths = {
+    parallel: path.join(e2eDir, "parallel", "report.json"),
+    recovery: path.join(e2eDir, "recovery", "report.json"),
+  };
+  const passes = {};
+  for (const [passName, reportPath] of Object.entries(splitReportPaths)) {
+    if (existsSync(reportPath)) {
+      passes[passName] = parseWebE2eReportFile(reportPath);
+    }
+  }
+  if (Object.keys(passes).length > 0) {
+    return {
+      mode: "split",
+      passes,
+    };
+  }
+  const legacyReportPath = path.join(e2eDir, "report.json");
+  if (existsSync(legacyReportPath)) {
+    return parseWebE2eReportFile(legacyReportPath);
+  }
+  return null;
+}
+
 function collectCi(capturedAt) {
   const runsRes = spawnSync(
     "gh",
@@ -663,47 +724,7 @@ function collectCi(capturedAt) {
     };
   }
 
-  const e2eReportPath = path.join(REPO_ROOT, "apps", "web", ".e2e", "report.json");
-  let localWebE2eReport = null;
-  if (existsSync(e2eReportPath)) {
-    try {
-      const rawReport = JSON.parse(readFileSync(e2eReportPath, "utf8"));
-      const run = rawReport?.run;
-      if (run && typeof run === "object") {
-        localWebE2eReport = {
-          schemaVersion: rawReport.schemaVersion ?? null,
-          id: run.id ?? null,
-          status: run.status ?? null,
-          exitCode: run.exitCode ?? null,
-          startedAt: run.startedAt ?? null,
-          finishedAt: run.finishedAt ?? null,
-          durationMs: run.durationMs ?? null,
-          vcs: run.vcs ?? null,
-          summary: run.summary ?? null,
-          errors: Array.isArray(run.errors) ? run.errors : [],
-          results: Array.isArray(run.results)
-            ? run.results.map((r) => {
-                const lastAttempt =
-                  Array.isArray(r.attempts) && r.attempts.length > 0
-                    ? r.attempts[r.attempts.length - 1]
-                    : null;
-                return {
-                  titlePath: r.titlePath ?? null,
-                  file: r.file ?? null,
-                  status: r.status ?? null,
-                  durationMs: lastAttempt?.durationMs ?? null,
-                  error: lastAttempt?.error?.message ?? lastAttempt?.error ?? null,
-                };
-              })
-            : [],
-        };
-      } else {
-        localWebE2eReport = rawReport;
-      }
-    } catch {
-      localWebE2eReport = { error: "failed to parse apps/web/.e2e/report.json" };
-    }
-  }
+  const localWebE2eReport = collectLocalWebE2eReport();
 
   return {
     dataSource: "turq-ci-e2e-telemetry",
