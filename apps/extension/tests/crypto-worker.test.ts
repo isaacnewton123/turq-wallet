@@ -9,7 +9,7 @@ import type {
   VaultStatusWithSeed,
   WorkerResponseMessage,
 } from "@turq/wallet-core/crypto/worker-protocol";
-import { readStoredVault } from "@turq/wallet-core/crypto/vault-db";
+import { readStoredVault, writeStoredVault } from "@turq/wallet-core/crypto/vault-db";
 import { deriveBootstrapFactoryId, STELLAR_TESTNET_PASSPHRASE } from "@turq/wallet-core";
 
 let storedVault: StoredVaultRecord | null = null;
@@ -26,14 +26,25 @@ vi.mock("@turq/wallet-core/crypto/vault-db", () => ({
   }),
 }));
 
+vi.mock("@turq/wallet-core/wasm", async () => {
+  const actual =
+    await vi.importActual<typeof import("@turq/wallet-core/wasm")>("@turq/wallet-core/wasm");
+  return {
+    ...actual,
+    wasm_export_mnemonic: vi.fn(actual.wasm_export_mnemonic),
+  };
+});
+
 const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
+const SECOND_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const PASSPHRASE = "extension-worker-passphrase";
 
 type HandleRequestFn = typeof import("@/lib/crypto/crypto.worker").handleRequest;
 let handleRequest: HandleRequestFn;
 let WasmUnlockedSignerClass: typeof import("@turq/wallet-core/wasm").WasmUnlockedSigner;
 let verifyOffchainMessage: typeof import("@turq/wallet-core/wasm").wasm_verify_offchain_message;
+let exportMnemonicMock: ReturnType<typeof vi.fn>;
 
 beforeAll(async () => {
   (
@@ -49,6 +60,7 @@ beforeAll(async () => {
   const wasmMod = await import("@turq/wallet-core/wasm");
   WasmUnlockedSignerClass = wasmMod.WasmUnlockedSigner;
   verifyOffchainMessage = wasmMod.wasm_verify_offchain_message;
+  exportMnemonicMock = vi.mocked(wasmMod.wasm_export_mnemonic);
   const workerMod = await import("@/lib/crypto/crypto.worker");
   handleRequest = workerMod.handleRequest;
 
@@ -81,10 +93,12 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     })) as string;
 
     const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
+    const importAndUnlockSpy = vi.spyOn(WasmUnlockedSignerClass, "import_and_unlock");
     const sorobanSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_soroban_auth");
     const offchainSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_offchain_message");
     const adminSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "sign_admin_proof");
     const lockSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "lock");
+    exportMnemonicMock.mockClear();
 
     const created = (await handleRequest({
       id: "2",
@@ -95,7 +109,9 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
       networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
     })) as VaultStatusSnapshot;
     expect(created.status).toBe("unlocked");
-    expect(unlockSpy).toHaveBeenCalledTimes(1);
+    expect(importAndUnlockSpy).toHaveBeenCalledTimes(1);
+    expect(unlockSpy).not.toHaveBeenCalled();
+    expect(exportMnemonicMock).not.toHaveBeenCalled();
 
     // Hydrate session replaces and locks the previous signer
     const hydrated = (await handleRequest({
@@ -105,10 +121,10 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
       autoLockMinutes: 15,
     })) as VaultStatusSnapshot;
     expect(hydrated.status).toBe("unlocked");
-    expect(unlockSpy).toHaveBeenCalledTimes(2);
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
     expect(lockSpy).toHaveBeenCalledTimes(1);
 
-    // Perform all 3 signing operations: unlock count must stay at 2
+    // Perform all 3 signing operations: unlock count must stay at 1
     const sorobanSig = (await handleRequest({
       id: "4",
       type: "SIGN_SOROBAN_AUTH",
@@ -147,7 +163,7 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(adminProof.address).toBe(hydrated.identity?.c_address);
 
     // Zero additional unlocks during signing
-    expect(unlockSpy).toHaveBeenCalledTimes(2);
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
     expect(sorobanSpy).toHaveBeenCalledTimes(1);
     expect(offchainSpy).toHaveBeenCalledTimes(1);
     expect(adminSpy).toHaveBeenCalledTimes(1);
@@ -396,5 +412,131 @@ describe("extension crypto.worker cached WasmUnlockedSigner lifecycle", () => {
         signaturePayloadHex: "ee".repeat(32),
       }),
     ).rejects.toThrow("Wallet is locked");
+  }, 20_000);
+
+  it("rebinds factory in a single pass without unlock or export_mnemonic", async () => {
+    const mnemonic = (await handleRequest({
+      id: "ext-rebind-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    const unlockSpy = vi.spyOn(WasmUnlockedSignerClass, "unlock");
+    const rebindSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "rebind_factory");
+    const commitSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "commit_rebind");
+    exportMnemonicMock.mockClear();
+
+    const created = (await handleRequest({
+      id: "ext-rebind-2",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: mnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(created.status).toBe("unlocked");
+
+    const rebound = (await handleRequest({
+      id: "ext-rebind-3",
+      type: "REBIND_FACTORY",
+      factoryCAddress: SECOND_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(rebound.status).toBe("unlocked");
+    expect(rebound.identity?.factory_contract_id).toBe(SECOND_FACTORY);
+    expect(rebound.identity?.c_address).not.toBe(created.identity?.c_address);
+    expect(rebound.identity?.public_key_hex).toBe(created.identity?.public_key_hex);
+    expect(rebindSpy).toHaveBeenCalledTimes(1);
+    expect(commitSpy).toHaveBeenCalledTimes(1);
+    expect(unlockSpy).not.toHaveBeenCalled();
+    expect(exportMnemonicMock).not.toHaveBeenCalled();
+
+    const offchain = (await handleRequest({
+      id: "ext-rebind-4",
+      type: "SIGN_OFFCHAIN_MESSAGE",
+      domain: "https://example.org",
+      message: "rebound extension message",
+      timestamp: 1_790_000_002,
+    })) as SignedOffchainMessageResult;
+    expect(offchain.cAddress).toBe(rebound.identity?.c_address);
+    expect(
+      verifyOffchainMessage(
+        offchain.publicKeyHex,
+        offchain.domain,
+        offchain.cAddress,
+        BigInt(offchain.timestamp),
+        offchain.message,
+        offchain.signatureHex,
+      ),
+    ).toBe(true);
+
+    await handleRequest({ id: "ext-rebind-5", type: "LOCK_VAULT" });
+    const unlockedAfterRebind = (await handleRequest({
+      id: "ext-rebind-6",
+      type: "UNLOCK_VAULT",
+      passphrase: PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(unlockedAfterRebind.status).toBe("unlocked");
+    expect(unlockedAfterRebind.identity?.c_address).toBe(rebound.identity?.c_address);
+  }, 20_000);
+
+  it("locks and frees unattached signer on writeStoredVault failure during CREATE_OR_IMPORT_VAULT and preserves session on REBIND_FACTORY failure", async () => {
+    const mnemonic = (await handleRequest({
+      id: "ext-fail-1",
+      type: "GENERATE_MNEMONIC",
+    })) as string;
+
+    const writeMock = vi.mocked(writeStoredVault);
+    const lockSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "lock");
+    const freeSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "free");
+    const abortRebindSpy = vi.spyOn(WasmUnlockedSignerClass.prototype, "abort_rebind");
+
+    writeMock.mockRejectedValueOnce(new Error("IndexedDB quota exceeded"));
+    await expect(
+      handleRequest({
+        id: "ext-fail-2",
+        type: "CREATE_OR_IMPORT_VAULT",
+        mnemonicPhrase: mnemonic,
+        passphrase: PASSPHRASE,
+        factoryCAddress: TEST_FACTORY,
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }),
+    ).rejects.toThrow("IndexedDB quota exceeded");
+
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(freeSpy).toHaveBeenCalledTimes(1);
+    const statusAfterCreateFail = (await handleRequest({
+      id: "ext-fail-3",
+      type: "GET_STATUS",
+    })) as VaultStatusSnapshot;
+    expect(statusAfterCreateFail.status).toBe("no_vault");
+
+    const created = (await handleRequest({
+      id: "ext-fail-4",
+      type: "CREATE_OR_IMPORT_VAULT",
+      mnemonicPhrase: mnemonic,
+      passphrase: PASSPHRASE,
+      factoryCAddress: TEST_FACTORY,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })) as VaultStatusSnapshot;
+    expect(created.status).toBe("unlocked");
+
+    writeMock.mockRejectedValueOnce(new Error("IndexedDB write error"));
+    await expect(
+      handleRequest({
+        id: "ext-fail-5",
+        type: "REBIND_FACTORY",
+        factoryCAddress: SECOND_FACTORY,
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }),
+    ).rejects.toThrow("IndexedDB write error");
+
+    expect(abortRebindSpy).toHaveBeenCalledTimes(1);
+    const statusAfterRebindFail = (await handleRequest({
+      id: "ext-fail-6",
+      type: "GET_STATUS",
+    })) as VaultStatusSnapshot;
+    expect(statusAfterRebindFail.status).toBe("unlocked");
+    expect(statusAfterRebindFail.identity?.c_address).toBe(created.identity?.c_address);
+    expect(statusAfterRebindFail.identity?.factory_contract_id).toBe(TEST_FACTORY);
   }, 20_000);
 });
