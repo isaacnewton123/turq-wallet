@@ -163,11 +163,40 @@ fn risk_flags_trigger_at_exact_integer_boundaries() {
         contract_id: NATIVE_XLM_SAC_TESTNET.to_owned(),
         estimated_value_stroops: StroopAmount::ZERO,
         is_verified_dapp: false,
+        recipients: Vec::new(),
+        has_unknown_recipient: false,
+        is_regulated_asset: false,
     };
     assert_eq!(
         validate_contract_call_policy(&policy, &call_input).unwrap(),
         vec![RiskFlag::UnverifiedContract]
     );
+
+    // SEP-41 contract call enforces allowed_recipients and emits NewRecipient / RegulatedAssetFlag
+    let sep41_call_input = ContractCallEvaluationInput {
+        contract_id: NATIVE_XLM_SAC_TESTNET.to_owned(),
+        estimated_value_stroops: StroopAmount::ZERO,
+        is_verified_dapp: true,
+        recipients: vec![USDC_ISSUER_TESTNET.to_owned()],
+        has_unknown_recipient: true,
+        is_regulated_asset: true,
+    };
+    assert_eq!(
+        validate_contract_call_policy(&policy, &sep41_call_input).unwrap(),
+        vec![RiskFlag::NewRecipient, RiskFlag::RegulatedAssetFlag]
+    );
+
+    policy.allowed_recipients = vec![NATIVE_XLM_SAC_TESTNET.to_owned()];
+    assert_eq!(
+        validate_contract_call_policy(&policy, &sep41_call_input),
+        Err(McpErrorCode::RecipientNotAllowlisted)
+    );
+    // Non-SEP-41 contract call (no recipients) remains allowed even when allowed_recipients is non-empty
+    assert_eq!(
+        validate_contract_call_policy(&policy, &call_input).unwrap(),
+        vec![RiskFlag::UnverifiedContract]
+    );
+    policy.allowed_recipients.clear();
 
     policy.allowed_contracts =
         vec!["CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned()];
