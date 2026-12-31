@@ -439,7 +439,7 @@ export default function App() {
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       <SkipLink label="Skip to main content" />
       <header className="sticky top-0 z-30 border-b border-hairline bg-surface">
-        <div className="mx-auto flex h-16 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex min-h-16 max-w-[820px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandLogoPicture
               src={theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png"}
