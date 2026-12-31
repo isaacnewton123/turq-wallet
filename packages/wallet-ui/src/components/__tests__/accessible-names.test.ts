@@ -922,12 +922,8 @@ describe("Semantic <time> and <dl>/<dt>/<dd> markup", () => {
       new URL("../views/approve-detail-view.tsx", import.meta.url),
       "utf8",
     );
-    expect(approveSource).toMatch(
-      /<code\b[^>]*translate="no"[^>]*>\s*\{item\.c_address\}\s*<\/code>/,
-    );
-    expect(approveSource).toMatch(
-      /<code\b[^>]*translate="no"[^>]*>\s*\{identity\.c_address\}\s*<\/code>/,
-    );
+    expect(approveSource).toMatch(/<InspectableAddress[\s\S]*?value=\{item\.c_address\}/);
+    expect(approveSource).toMatch(/<InspectableAddress[\s\S]*?value=\{identity\.c_address\}/);
     const approveLists = extractTechDetailsListBlocks(approveSource);
     expect(approveLists.length).toBeGreaterThan(0);
     const approveListInner = approveLists[0] ?? "";

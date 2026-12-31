@@ -2,6 +2,11 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  NATIVE_XLM_SAC_TESTNET,
+  USDC_SAC_TESTNET,
+  truncateStrKey,
+} from "@turq/wallet-core/stroops-format";
+import {
   AgentPairView,
   AgentSetupCard,
   AgentsView,
@@ -343,10 +348,26 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
     expect(dialog?.textContent).toContain("Claude Desktop");
     expect(dialog?.textContent).toContain("View balances");
     expect(dialog?.textContent).toContain("Propose transfers");
-    expect(dialog?.textContent).toContain(RECIPIENT_G);
-    expect(dialog?.textContent).toContain(CONTRACT_C);
+    expect(dialog?.textContent).toContain(truncateStrKey(RECIPIENT_G, 6, 5));
+    expect(dialog?.textContent).toContain(truncateStrKey(CONTRACT_C, 6, 5));
+    expect(dialog?.textContent).not.toContain(RECIPIENT_G);
+    expect(dialog?.textContent).not.toContain(CONTRACT_C);
     expect(dialog?.textContent).toContain("100.00 XLM");
     expect(dialog?.textContent).toContain("25.00 XLM");
+
+    // Expanding InspectableAddress buttons reveals full 56-character addresses
+    const inspectButtons = findElements(
+      dialog!,
+      (el) => el.tagName === "BUTTON" && el.getAttribute("aria-expanded") === "false",
+    );
+    expect(inspectButtons).toHaveLength(2);
+    await act(async () => {
+      for (const btn of inspectButtons) {
+        btn.dispatchEvent(new FakeEvent("click"));
+      }
+    });
+    expect(dialog?.textContent).toContain(RECIPIENT_G);
+    expect(dialog?.textContent).toContain(CONTRACT_C);
 
     // Reserved-space warning exists in layout before clicking Disconnect, hidden via visibility
     const warning = findElement(
@@ -470,5 +491,42 @@ describe("Shared AssistantPolicySummary, AgentsView inspector, and AgentSetupCar
     expect(text).toContain("Any app");
     const timeEl = findElement(dom.container, (el) => el.tagName === "TIME");
     expect(timeEl?.getAttribute("datetime")).toBe("2027-01-01T00:00:00Z");
+  });
+
+  it("AssistantPolicySummary renders friendly names for known contracts alongside InspectableAddress controls", () => {
+    mount(
+      <AssistantPolicySummary
+        scopes={["read:balances", "propose:transfer"]}
+        allowedRecipients={[RECIPIENT_G]}
+        allowedContracts={[NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET, CONTRACT_C]}
+      />,
+    );
+
+    const text = dom.container.textContent;
+    expect(text).toContain("Stellar Lumens (XLM)");
+    expect(text).toContain("USD Coin (USDC)");
+    expect(text).toContain(truncateStrKey(NATIVE_XLM_SAC_TESTNET, 6, 5));
+    expect(text).toContain(truncateStrKey(USDC_SAC_TESTNET, 6, 5));
+    expect(text).toContain(truncateStrKey(CONTRACT_C, 6, 5));
+    expect(text).toContain(truncateStrKey(RECIPIENT_G, 6, 5));
+    expect(text).not.toContain(NATIVE_XLM_SAC_TESTNET);
+    expect(text).not.toContain(USDC_SAC_TESTNET);
+    expect(text).not.toContain(CONTRACT_C);
+    expect(text).not.toContain(RECIPIENT_G);
+
+    const buttons = findElements(
+      dom.container,
+      (el) => el.tagName === "BUTTON" && el.getAttribute("aria-expanded") === "false",
+    );
+    expect(buttons).toHaveLength(4);
+    for (const btn of buttons) {
+      expect(btn.getAttribute("translate")).toBe("no");
+    }
+
+    act(() => {
+      buttons[1]?.dispatchEvent(new FakeEvent("click"));
+    });
+    expect(buttons[1]?.getAttribute("aria-expanded")).toBe("true");
+    expect(dom.container.textContent).toContain(NATIVE_XLM_SAC_TESTNET);
   });
 });

@@ -440,7 +440,11 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
 
     const txAlert = findByTestId(container, "invalid-soroban-tx-alert");
     expect(txAlert).not.toBeNull();
-    expect(txAlert?.textContent).toContain("XDR chunk load failed");
+    expect(txAlert?.textContent).toContain("Could not read transaction request");
+    expect(txAlert?.textContent).not.toContain("XDR chunk load failed");
+    expect(findByTestId(container, "dapp-inspection-error-detail")?.textContent).toContain(
+      "XDR chunk load failed",
+    );
     expect(findByTestId(container, "approve-btn")?.disabled).toBe(true);
   });
 
@@ -516,7 +520,11 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
 
     const authAlert = findByTestId(container, "invalid-auth-preimage-alert");
     expect(authAlert).not.toBeNull();
-    expect(authAlert?.textContent).toContain("256-node safety limit");
+    expect(authAlert?.textContent).toContain("Could not read approval request");
+    expect(authAlert?.textContent).not.toContain("256-node safety limit");
+    expect(findByTestId(container, "dapp-inspection-error-detail")?.textContent).toContain(
+      "256-node safety limit",
+    );
     expect(findByTestId(container, "approve-auth-btn")?.disabled).toBe(true);
 
     await renderReview(adapter, {
@@ -536,7 +544,11 @@ describe("DappApprovalReview lazy Stellar XDR inspection", () => {
 
     const txAlert = findByTestId(container, "invalid-soroban-tx-alert");
     expect(txAlert).not.toBeNull();
-    expect(txAlert?.textContent).toContain("256-node safety limit");
+    expect(txAlert?.textContent).toContain("Could not read transaction request");
+    expect(txAlert?.textContent).not.toContain("256-node safety limit");
+    expect(findByTestId(container, "dapp-inspection-error-detail")?.textContent).toContain(
+      "256-node safety limit",
+    );
     expect(findByTestId(container, "approve-tx-btn")?.disabled).toBe(true);
   });
 

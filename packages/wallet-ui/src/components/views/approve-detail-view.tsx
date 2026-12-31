@@ -14,6 +14,7 @@ import { FullReviewGateScaffold, FullReviewScaffold } from "../full-approval-scr
 import { ReviewErrorBox } from "../review-card";
 import { ScrollableRegion } from "../scrollable-region";
 import {
+  InspectableAddress,
   SorobanTxAuthReview,
   extractBundledActionsFromTxAuth,
   summarizeSorobanTxAuth,
@@ -374,31 +375,37 @@ export function ApproveDetailView() {
         beforeReview={
           addressMismatch ? (
             <ReviewErrorBox title="Wrong unlocked wallet" live={false}>
-              This request belongs to{" "}
-              <code className="break-all font-mono" translate="no">
-                {item.c_address}
-              </code>
-              , while your current unlocked wallet is{" "}
-              <code className="break-all font-mono" translate="no">
-                {identity.c_address}
-              </code>
-              .
+              <span>This request belongs to </span>
+              <InspectableAddress
+                value={item.c_address}
+                label="Requested wallet address"
+                align="start"
+                className="text-inherit"
+              />
+              <span>, while your current unlocked wallet is </span>
+              <InspectableAddress
+                value={identity.c_address}
+                label="Unlocked wallet address"
+                align="start"
+                className="text-inherit"
+              />
+              <span>.</span>
             </ReviewErrorBox>
           ) : null
         }
         errorBox={{
-          title: "Unable to decode transaction authorizations",
+          title: "Could not read transaction details",
           testId: "approval-auth-decode-error",
           message:
             inspectedTxAuth && !inspectedTxAuth.ok
-              ? `${inspectedTxAuth.error} Signing is disabled until the transaction can be decoded.`
+              ? "We could not verify what this transaction does. Signing is disabled until the request can be read. Open Technical details below to inspect the parser error."
               : null,
         }}
         statusMessage={{
           testId: "approval-auth-loading",
           className:
             "rounded-2xl border border-hairline bg-well p-3.5 text-center text-xs text-muted",
-          text: inspectingAuth ? "Decoding transaction authorizations…" : null,
+          text: inspectingAuth ? "Checking transaction details…" : null,
         }}
         review={{
           hero: {
@@ -449,6 +456,15 @@ export function ApproveDetailView() {
               )}
               <div className="min-w-0 space-y-2">
                 <TechDetailsList layout="inline">
+                  {inspectedTxAuth && !inspectedTxAuth.ok && (
+                    <TechDetailsRow
+                      label="Parser error"
+                      value={inspectedTxAuth.error}
+                      code
+                      breakAll
+                      testId="approval-auth-decode-error-detail"
+                    />
+                  )}
                   <TechDetailsRow label="Request ID" value={item.approval_id} code breakAll />
                   <TechDetailsRow
                     label="Contract / Method"

@@ -186,6 +186,7 @@ export {
 } from "./components/segmented-control";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
+  InspectableAddress,
   SorobanAuthReviewRows,
   SorobanAuthRiskBanners,
   SorobanTransactionReviewRows,
@@ -201,6 +202,7 @@ export {
   summarizeSorobanTransaction,
   summarizeSorobanTxAuth,
   type ApprovalBundledActionItem,
+  type InspectableAddressProps,
   type PlainLanguageSorobanSummary,
 } from "./components/soroban-auth-review";
 export {
