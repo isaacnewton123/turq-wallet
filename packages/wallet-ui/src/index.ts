@@ -102,6 +102,11 @@ export {
   ReviewTwoButtonFooter,
   ReviewWarningBox,
 } from "./components/review-card";
+export {
+  ScrollableRegion,
+  type ScrollableRegionElement,
+  type ScrollableRegionProps,
+} from "./components/scrollable-region";
 export { SkipLink, type SkipLinkProps } from "./components/skip-link";
 export {
   SorobanAuthReviewRows,

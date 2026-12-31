@@ -21,6 +21,7 @@ import { AddressPill } from "../address-pill";
 import { CompactCheckbox } from "../compact-target";
 import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field";
 import { PasswordInput } from "../password-input";
+import { ScrollableRegion } from "../scrollable-region";
 import { TechDetails } from "../tech-details";
 import { useTurqTheme, type TurqThemePreference } from "../theme-toggle";
 
@@ -700,12 +701,14 @@ export function SettingsView() {
                   aria-hidden="true"
                 />
               </summary>
-              <pre
+              <ScrollableRegion
+                as="pre"
                 id="full-public-key-hex"
+                label="Full ML-DSA-65 public key hex"
                 className="mt-2 max-h-32 w-full max-w-full overflow-auto break-all whitespace-pre-wrap rounded-xl border border-hairline bg-well p-2.5 font-mono text-[10px] text-muted"
               >
                 {identity.public_key_hex}
-              </pre>
+              </ScrollableRegion>
             </details>
           </div>
 
