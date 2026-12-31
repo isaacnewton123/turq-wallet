@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   WasmUnlockedSigner,
@@ -20,7 +19,7 @@ import { STELLAR_TESTNET_PASSPHRASE } from "../stroops-format";
 const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
 const TEST_PASSPHRASE = "correct horse battery staple 2026";
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 
 beforeAll(async () => {
   const wasmPath = path.resolve(currentDir, "../../wasm/turq_crypto_bg.wasm");

@@ -529,4 +529,103 @@ describe("StatusBanner", () => {
     expect(statusHtml).toContain('data-testid="pair-approved-banner"');
     expect(statusHtml).toContain("Connected!");
   });
+
+  it("renders an empty sr-only live region without data-testid when children are empty", () => {
+    for (const emptyChild of [null, undefined, false, true, "", "   \n\t "]) {
+      const alertHtml = renderToStaticMarkup(
+        createElement(
+          StatusBanner,
+          { tone: "alert", className: "visual-banner", "data-testid": "empty-alert" },
+          emptyChild,
+        ),
+      );
+      expect(alertHtml).toContain('role="alert"');
+      expect(alertHtml).toContain('aria-live="assertive"');
+      expect(alertHtml).toContain('aria-atomic="true"');
+      expect(alertHtml).toContain('class="sr-only"');
+      expect(alertHtml).not.toContain("visual-banner");
+      expect(alertHtml).not.toContain("empty-alert");
+
+      const statusHtml = renderToStaticMarkup(
+        createElement(
+          StatusBanner,
+          { tone: "status", className: "visual-banner", "data-testid": "empty-status" },
+          emptyChild,
+        ),
+      );
+      expect(statusHtml).toContain('role="status"');
+      expect(statusHtml).toContain('aria-live="polite"');
+      expect(statusHtml).toContain('aria-atomic="true"');
+      expect(statusHtml).toContain('class="sr-only"');
+      expect(statusHtml).not.toContain("visual-banner");
+      expect(statusHtml).not.toContain("empty-status");
+    }
+  });
+
+  it("keeps the same DOM node mounted across empty -> populated -> empty transitions", () => {
+    const dom = setupFakeDom();
+    let root: Root | null = null;
+    try {
+      root = createRoot(dom.container as unknown as Element);
+
+      act(() => {
+        root!.render(
+          createElement(
+            StatusBanner,
+            { tone: "alert", className: "banner-chrome", "data-testid": "wallet-paused-banner" },
+            null,
+          ),
+        );
+      });
+
+      const alertNode = findElement(dom.container, (el) => el.getAttribute("role") === "alert");
+      expect(alertNode).not.toBeNull();
+      expect(alertNode!.getAttribute("aria-live")).toBe("assertive");
+      expect(alertNode!.getAttribute("aria-atomic")).toBe("true");
+      expect(alertNode!.getAttribute("data-testid")).toBeNull();
+      expect(alertNode!.className).toBe("sr-only");
+      expect(alertNode!.textContent).toBe("");
+
+      act(() => {
+        root!.render(
+          createElement(
+            StatusBanner,
+            { tone: "alert", className: "banner-chrome", "data-testid": "wallet-paused-banner" },
+            "Wallet paused.",
+          ),
+        );
+      });
+
+      expect(findElement(dom.container, (el) => el.getAttribute("role") === "alert")).toBe(
+        alertNode,
+      );
+      expect(alertNode!.getAttribute("data-testid")).toBe("wallet-paused-banner");
+      expect(alertNode!.className).toBe("banner-chrome");
+      expect(alertNode!.textContent).toBe("Wallet paused.");
+
+      act(() => {
+        root!.render(
+          createElement(
+            StatusBanner,
+            { tone: "alert", className: "banner-chrome", "data-testid": "wallet-paused-banner" },
+            "   ",
+          ),
+        );
+      });
+
+      expect(findElement(dom.container, (el) => el.getAttribute("role") === "alert")).toBe(
+        alertNode,
+      );
+      expect(alertNode!.getAttribute("data-testid")).toBeNull();
+      expect(alertNode!.className).toBe("sr-only");
+      expect(alertNode!.textContent).toBe("");
+    } finally {
+      if (root) {
+        act(() => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
 });

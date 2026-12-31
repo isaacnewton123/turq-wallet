@@ -348,4 +348,96 @@ describe("turqApi approval read auth and SSE client", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("sends priority: 'low' on subscribeApprovalStream initial connect and reconnect", async () => {
+    vi.useFakeTimers();
+
+    const encoder = new TextEncoder();
+    const seenPriorities: Array<RequestInit["priority"]> = [];
+    let attempt = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      seenPriorities.push(init?.priority);
+      attempt += 1;
+
+      if (attempt === 1) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(": ping\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => {
+            try {
+              controller.close();
+            } catch {
+              // Already closed
+            }
+          });
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+
+    const signProof: AdminProofSigner = async () => ({
+      address: "C1",
+      timestamp: 1_700_000_000,
+      nonce: `nonce_${attempt + 1}`,
+      signatureHex: "dd".repeat(16),
+    });
+
+    const unsubscribe = turqApi.subscribeApprovalStream("C1", signProof, () => {});
+
+    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(1100);
+
+    expect(seenPriorities).toEqual(["low", "low"]);
+    unsubscribe();
+  });
+
+  it("forwards signal and priority from getHealth through fetchWithTimeout", async () => {
+    const capturedInits: Array<RequestInit | undefined> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      capturedInits.push(init);
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          rpc_healthy: true,
+          protocol_version: 30,
+          latest_ledger: 1000,
+          relayer_address: "G1",
+          relayer_balance_stroops: "10000000000",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    await turqApi.getHealth();
+    expect(capturedInits[0]?.priority).toBeUndefined();
+    expect(capturedInits[0]?.signal).toBeInstanceOf(AbortSignal);
+
+    const callerController = new AbortController();
+    await turqApi.getHealth("https://custom.turq.test", {
+      signal: callerController.signal,
+      priority: "low",
+    });
+
+    expect(capturedInits[1]?.priority).toBe("low");
+    expect(capturedInits[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(capturedInits[1]?.signal).not.toBe(callerController.signal);
+    expect(capturedInits[1]?.signal?.aborted).toBe(false);
+    callerController.abort();
+    expect(capturedInits[1]?.signal?.aborted).toBe(true);
+  });
 });

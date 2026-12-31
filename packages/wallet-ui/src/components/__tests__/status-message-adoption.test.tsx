@@ -10,9 +10,12 @@ import {
   AgentPairView,
   ApproveDetailView,
   DappApprovalReview,
+  FullTxApprovalView,
   PlatformAdapterProvider,
+  ReviewErrorBox,
   ReviewInlineGateCard,
   StatusMessage,
+  WalletShell,
   type ApprovalItemResponse,
   type PairingSessionPublic,
   type PlatformAdapter,
@@ -21,7 +24,7 @@ import {
 } from "../../index";
 import { StatusMessage as PrimitiveStatusMessage } from "../../primitives";
 import { setupFakeDom, type FakeElement } from "../../testing/dom-shim";
-import { createMockPlatformAdapter } from "../../testing/platform-adapter";
+import { createMockPlatformAdapter, makeAccountInfo } from "../../testing/platform-adapter";
 import {
   TEST_RELAYER_G,
   TEST_WALLET_C,
@@ -87,6 +90,15 @@ function findStatusNodes(container: FakeElement): FakeElement[] {
     (el) =>
       el.getAttribute("role") === "status" &&
       el.getAttribute("aria-live") === "polite" &&
+      el.getAttribute("aria-atomic") === "true",
+  );
+}
+
+function findAlertNodes(container: FakeElement): FakeElement[] {
+  return container.findAll(
+    (el) =>
+      el.getAttribute("role") === "alert" &&
+      el.getAttribute("aria-live") === "assertive" &&
       el.getAttribute("aria-atomic") === "true",
   );
 }
@@ -452,5 +464,306 @@ describe("persistent StatusMessage adoption in @turq/wallet-ui", () => {
     expect(findStatusNodes(dom.container)).toEqual([hoistedLiveNode]);
     expect(hoistedLiveNode.textContent).toBe("");
     expect(hoistedLiveNode.className).toBe("sr-only");
+  });
+
+  it("keeps ReviewErrorBox mounted as an sr-only assertive live region when empty and attaches testId only when populated", async () => {
+    await act(async () => {
+      root!.render(
+        <ReviewErrorBox title="Transaction check failed" testId="review-err-box">
+          {null}
+        </ReviewErrorBox>,
+      );
+    });
+
+    const alertNodes = findAlertNodes(dom.container);
+    expect(alertNodes).toHaveLength(1);
+    const alertNode = alertNodes[0]!;
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.getAttribute("data-testid")).toBeNull();
+    expect(alertNode.textContent).toBe("");
+    expect(alertNode.childNodes).toHaveLength(0);
+
+    await act(async () => {
+      root!.render(
+        <ReviewErrorBox title="Transaction check failed" testId="review-err-box">
+          Simulation failed: insufficient balance
+        </ReviewErrorBox>,
+      );
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.getAttribute("data-testid")).toBe("review-err-box");
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Transaction check failed");
+    expect(alertNode.textContent).toContain("Simulation failed: insufficient balance");
+
+    await act(async () => {
+      root!.render(
+        <ReviewErrorBox title="Transaction check failed" testId="review-err-box">
+          {"   "}
+        </ReviewErrorBox>,
+      );
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.getAttribute("data-testid")).toBeNull();
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+    expect(alertNode.childNodes).toHaveLength(0);
+  });
+
+  it("keeps ShellStatusBanners alert and status live regions mounted in WalletShell across async updates", async () => {
+    const adapter = createTestAdapter();
+    const renderShell = async (isFrozen: boolean, pendingCount: number) => {
+      await act(async () => {
+        root!.render(
+          <PlatformAdapterProvider adapter={adapter}>
+            <WalletTestProvider
+              value={createTestWallet({
+                accountInfo: makeAccountInfo({ is_frozen: isFrozen }),
+                pendingCount,
+              })}
+            >
+              <WalletShell>
+                <div data-testid="shell-body">Wallet body</div>
+              </WalletShell>
+            </WalletTestProvider>
+          </PlatformAdapterProvider>,
+        );
+      });
+    };
+
+    await renderShell(false, 0);
+
+    const initialAlerts = findAlertNodes(dom.container);
+    const initialStatuses = findStatusNodes(dom.container);
+    expect(initialAlerts).toHaveLength(1);
+    expect(initialStatuses).toHaveLength(1);
+    const alertNode = initialAlerts[0]!;
+    const statusNode = initialStatuses[0]!;
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+    expect(statusNode.className).toBe("sr-only");
+    expect(statusNode.textContent).toBe("");
+
+    await renderShell(true, 2);
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(findStatusNodes(dom.container)).toEqual([statusNode]);
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Wallet paused.");
+    expect(alertNode.textContent).toContain("Unpause wallet");
+    expect(statusNode.className).toContain("border-caution/30");
+    expect(statusNode.textContent).toContain("2 AI assistant requests waiting for your");
+    expect(statusNode.textContent).toContain("Review");
+
+    await renderShell(false, 0);
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(findStatusNodes(dom.container)).toEqual([statusNode]);
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+    expect(statusNode.className).toBe("sr-only");
+    expect(statusNode.textContent).toBe("");
+  });
+
+  it("keeps ReviewErrorBox mounted in FullTxApprovalView before async simulation fails", async () => {
+    const simDeferred =
+      createDeferred<Awaited<ReturnType<PlatformStellarXdr["runRecordingSimulation"]>>>();
+    const adapter = createTestAdapter({
+      loadStellarXdr: async () => ({
+        ...realStellarXdr,
+        runRecordingSimulation: () => simDeferred.promise,
+      }),
+    });
+
+    await act(async () => {
+      root!.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider
+            value={createTestWallet({
+              modalTarget: {
+                mode: "user",
+                contractId: NATIVE_XLM_SAC_TESTNET,
+                method: "transfer",
+                args: [],
+                summary: "Send 1 XLM",
+                balanceDeltaLabel: "-1 XLM",
+                originLabel: "Turq Wallet",
+                resolve: vi.fn(),
+              },
+            })}
+          >
+            <FullTxApprovalView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const initialAlerts = findAlertNodes(dom.container);
+    expect(initialAlerts).toHaveLength(1);
+    const alertNode = initialAlerts[0]!;
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+
+    await act(async () => {
+      simDeferred.reject(new Error("RPC simulation host error"));
+      await simDeferred.promise.catch(() => {});
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Transaction check failed");
+    expect(alertNode.textContent).toContain("RPC simulation host error");
+  });
+
+  it("keeps ReviewErrorBox mounted in DappApprovalReview before async XDR inspection fails while preserving warning box", async () => {
+    const authDeferred = createDeferred<PlatformStellarXdr>();
+    const authAdapter = createTestAdapter({ loadStellarXdr: () => authDeferred.promise });
+    const wallet = createTestWallet();
+
+    await act(async () => {
+      root!.render(
+        <PlatformAdapterProvider adapter={authAdapter}>
+          <WalletTestProvider value={wallet}>
+            <DappApprovalReview
+              request={{ method: "turq:sign_auth_entry", preimageXdr: "not-valid-xdr" }}
+              requestingOrigin="https://pulse.turqwallet.xyz"
+              walletCAddress={TEST_WALLET_C}
+              busy={false}
+              onApprove={() => {}}
+              onReject={() => {}}
+              approveTestId="approve-btn"
+              originTestId="origin"
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const initialAlerts = findAlertNodes(dom.container);
+    expect(initialAlerts).toHaveLength(1);
+    const alertNode = initialAlerts[0]!;
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+    expect(
+      dom.container.findAll(
+        (el) => el.getAttribute("data-testid") === "invalid-auth-preimage-alert",
+      ),
+    ).toHaveLength(0);
+    // Warning box still renders while no error is active
+    expect(dom.container.textContent).toContain("Verify the requested permission");
+
+    await act(async () => {
+      authDeferred.resolve(realStellarXdr);
+      await authDeferred.promise;
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.getAttribute("data-testid")).toBe("invalid-auth-preimage-alert");
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Invalid Authorization Preimage");
+
+    const txDeferred = createDeferred<PlatformStellarXdr>();
+    const txAdapter = createTestAdapter({ loadStellarXdr: () => txDeferred.promise });
+
+    await act(async () => {
+      root!.render(
+        <PlatformAdapterProvider adapter={txAdapter}>
+          <WalletTestProvider value={wallet}>
+            <DappApprovalReview
+              request={{ method: "turq:sign_transaction", unsignedXdr: "not-valid-tx-xdr" }}
+              requestingOrigin="https://pulse.turqwallet.xyz"
+              walletCAddress={TEST_WALLET_C}
+              busy={false}
+              onApprove={() => {}}
+              onReject={() => {}}
+              approveTestId="approve-btn"
+              originTestId="origin"
+            />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.getAttribute("data-testid")).toBeNull();
+
+    await act(async () => {
+      txDeferred.resolve(realStellarXdr);
+      await txDeferred.promise;
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.getAttribute("data-testid")).toBe("invalid-soroban-tx-alert");
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Invalid Soroban Transaction");
+  });
+
+  it("keeps ReviewErrorBox mounted in ApproveDetailView before async auth XDR decoding fails", async () => {
+    const xdrDeferred = createDeferred<PlatformStellarXdr>();
+    const adapter = createTestAdapter({
+      searchParams: new URLSearchParams("id=apr_bad_xdr"),
+      loadStellarXdr: () => xdrDeferred.promise,
+      api: {
+        getApprovalItem: vi.fn(async (): Promise<ApprovalItemResponse> => ({
+          approval_id: "apr_bad_xdr",
+          token_id: "tok_1",
+          c_address: TEST_WALLET_C,
+          kind: "transfer",
+          asset_or_contract: NATIVE_XLM_SAC_TESTNET,
+          method: "transfer",
+          recipient: TEST_RELAYER_G,
+          amount_stroops: "10000000",
+          summary: "Send 1 XLM",
+          args_json: {},
+          risk_flags: [],
+          status: "PENDING_APPROVAL",
+          unsigned_xdr: "not-valid-tx-xdr",
+          ml_dsa_pk_hex: "cd".repeat(32),
+          network_passphrase: STELLAR_TESTNET_PASSPHRASE,
+          tx_hash: null,
+          error_message: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-02T00:00:00Z",
+        })),
+      },
+    });
+
+    await act(async () => {
+      root!.render(
+        <PlatformAdapterProvider adapter={adapter}>
+          <WalletTestProvider value={createTestWallet({ status: "unlocked" })}>
+            <ApproveDetailView />
+          </WalletTestProvider>
+        </PlatformAdapterProvider>,
+      );
+    });
+
+    const initialAlerts = findAlertNodes(dom.container);
+    expect(initialAlerts).toHaveLength(1);
+    const alertNode = initialAlerts[0]!;
+    expect(alertNode.className).toBe("sr-only");
+    expect(alertNode.textContent).toBe("");
+    expect(
+      dom.container.findAll(
+        (el) => el.getAttribute("data-testid") === "approval-auth-decode-error",
+      ),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      xdrDeferred.resolve(realStellarXdr);
+      await xdrDeferred.promise;
+    });
+
+    expect(findAlertNodes(dom.container)).toEqual([alertNode]);
+    expect(alertNode.getAttribute("data-testid")).toBe("approval-auth-decode-error");
+    expect(alertNode.className).toContain("bg-danger-container");
+    expect(alertNode.textContent).toContain("Unable to decode transaction authorizations");
+    expect(alertNode.textContent).toContain(
+      "Signing is disabled until the transaction can be decoded.",
+    );
   });
 });

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
+import { UNIVERSAL_BASELINE_SECURITY_HEADERS } from "@turq/wallet-core/security-headers";
+import nextConfig from "../../../next.config";
 import {
   COOP_GENERAL_VALUE,
   CORP_HEADER_VALUE,
@@ -98,6 +100,35 @@ describe("apps/web security proxy", () => {
       expect(res.headers.get("Content-Security-Policy-Report-Only")).toContain(
         "require-trusted-types-for 'script'",
       );
+    }
+  });
+});
+
+describe("apps/web next.config.ts static security headers", () => {
+  it("matches the six shared universal baseline headers and omits Cross-Origin-Opener-Policy", async () => {
+    expect(nextConfig.headers).toBeTypeOf("function");
+
+    const rules = await nextConfig.headers?.();
+    const catchAllRule = rules?.find((rule) => rule.source === "/:path*");
+    expect(catchAllRule).toBeDefined();
+
+    const headerMap = new Map(
+      (catchAllRule?.headers ?? []).map((entry) => [entry.key, entry.value]),
+    );
+    const expectedEntries = Object.entries(UNIVERSAL_BASELINE_SECURITY_HEADERS);
+
+    expect(headerMap.size).toBe(expectedEntries.length);
+    for (const [key, expectedValue] of expectedEntries) {
+      expect(headerMap.get(key)).toBe(expectedValue);
+    }
+    expect(headerMap.has("Cross-Origin-Opener-Policy")).toBe(false);
+
+    // Verify runtime parity with proxy() for all six universal baseline headers.
+    for (const path of ["/", "/connect", "/sign"]) {
+      const res = proxy(new NextRequest(`https://app.turqwallet.xyz${path}`));
+      for (const [key, expectedValue] of expectedEntries) {
+        expect(res.headers.get(key)).toBe(expectedValue);
+      }
     }
   });
 });

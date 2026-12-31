@@ -7,7 +7,7 @@ import { useWalletActions } from "../context/wallet-context";
 import { BrandLogo } from "./brand-logo";
 import { fluidButtonClassName } from "./fluid-button";
 import { PasswordInput } from "./password-input";
-import { StatusMessage } from "./status-message";
+import { isEmptyStatusContent, StatusMessage } from "./status-message";
 
 interface ReviewCardProps {
   title: string;
@@ -168,20 +168,32 @@ export function ReviewErrorBox({
   testId,
 }: {
   title?: string;
-  children: ReactNode;
+  children?: ReactNode;
   testId?: string;
 }) {
+  const hasVisibleContent = !isEmptyStatusContent(children);
+
   return (
     <div
       role="alert"
-      data-testid={testId}
-      className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+      aria-live="assertive"
+      aria-atomic="true"
+      data-testid={hasVisibleContent ? testId : undefined}
+      className={
+        hasVisibleContent
+          ? "flex min-w-0 items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger-container p-3 text-xs text-on-danger-container sm:p-3.5"
+          : "sr-only"
+      }
     >
-      <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
-        {title && <p className="font-semibold">{title}</p>}
-        <div>{children}</div>
-      </div>
+      {hasVisibleContent ? (
+        <>
+          <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+            {title && <p className="font-semibold">{title}</p>}
+            <div>{children}</div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

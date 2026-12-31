@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoredVaultRecord } from "../crypto/vault-db";
 import type {
@@ -47,7 +46,7 @@ const TEST_RELAYER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const TEST_FACTORY = deriveBootstrapFactoryId(TEST_RELAYER, STELLAR_TESTNET_PASSPHRASE);
 const SECOND_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const PASSPHRASE = "worker-test-passphrase";
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 const exportMnemonicMock = vi.mocked(wasm_export_mnemonic);
 
 const handleRequest = createCryptoWorkerHandler({
@@ -541,4 +540,29 @@ describe("crypto.worker cached WasmUnlockedSigner lifecycle", () => {
     expect(statusAfterRebindFail.identity?.c_address).toBe(created.identity?.c_address);
     expect(statusAfterRebindFail.identity?.factory_contract_id).toBe(TEST_FACTORY);
   }, 20_000);
+
+  it("clears wasmReadyPromise when autoInitWasm rejects so subsequent calls retry cleanly", async () => {
+    const autoInitWasm = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("Transient WASM fetch failure"))
+      .mockResolvedValueOnce(undefined);
+
+    const retryHandler = createCryptoWorkerHandler({ autoInitWasm });
+
+    await expect(retryHandler({ id: "retry-1", type: "GET_STATUS" })).rejects.toThrow(
+      "Transient WASM fetch failure",
+    );
+    expect(autoInitWasm).toHaveBeenCalledTimes(1);
+
+    const snap = (await retryHandler({
+      id: "retry-2",
+      type: "GET_STATUS",
+    })) as VaultStatusSnapshot;
+    expect(autoInitWasm).toHaveBeenCalledTimes(2);
+    expect(snap.status).toBe("no_vault");
+
+    // Once initialized, subsequent calls reuse the cached promise without re-invoking autoInitWasm
+    await retryHandler({ id: "retry-3", type: "GET_STATUS" });
+    expect(autoInitWasm).toHaveBeenCalledTimes(2);
+  });
 });
