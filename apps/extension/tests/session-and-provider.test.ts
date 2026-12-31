@@ -3,7 +3,6 @@ import { mirrorPublicIdentity, PUBLIC_IDENTITY_STORAGE_KEY } from "@/lib/crypto/
 import { CONNECTED_SITES_KEY, SESSION_TOUCH_MIN_INTERVAL_MS } from "@/lib/extension-bridge";
 import {
   createIndexedDbSessionKeyStore,
-  createMemorySessionKeyStore,
   isAllowedDappOrigin,
   SEALED_SESSION_ENVELOPE_VERSION,
   sealSessionPassphrase,
@@ -11,6 +10,21 @@ import {
   type SessionKeyStore,
   unsealSessionPassphrase,
 } from "@/lib/session-seal";
+
+function createMemorySessionKeyStore(): SessionKeyStore {
+  let currentKey: CryptoKey | null = null;
+  return {
+    async get(): Promise<CryptoKey | null> {
+      return currentKey;
+    },
+    async set(key: CryptoKey): Promise<void> {
+      currentKey = key;
+    },
+    async clear(): Promise<void> {
+      currentKey = null;
+    },
+  };
+}
 
 interface FakeIdbHandle {
   closed: boolean;

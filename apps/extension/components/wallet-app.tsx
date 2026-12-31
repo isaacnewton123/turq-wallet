@@ -40,7 +40,7 @@ export const ROUTE_TITLES: Record<RoutePath, string> = {
   "/send": "Send",
   "/explore": "Explore",
   "/agents": "AI Assistants",
-  "/audit": "Upgrade Audit",
+  "/audit": "Safety Check & Upgrade",
   "/settings": "Settings",
   "/pair": "Pair Assistant",
   "/approve": "Approve Request",
