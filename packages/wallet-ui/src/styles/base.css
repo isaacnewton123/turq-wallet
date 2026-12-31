@@ -60,6 +60,15 @@ html[data-turq-surface="popup"] {
   --turq-scroll-pad-bottom: var(--turq-scroll-pad-baseline);
 }
 
+@media (prefers-contrast: more) {
+  :root {
+    --on-surface-variant: light-dark(#334155, #cbd5e1);
+    --outline-variant: light-dark(rgba(15, 23, 32, 0.55), rgba(255, 255, 255, 0.45));
+    --scrollbar-thumb: var(--on-surface);
+    --scrollbar-track: var(--surface);
+  }
+}
+
 @theme inline {
   --text-3xs: 0.5625rem;
   --text-2xs: 0.625rem;
@@ -99,8 +108,16 @@ html[data-turq-surface="popup"] {
   }
 
   html {
+    --scrollbar-thumb: var(--input-border);
+    --scrollbar-track: transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-gutter: stable;
     scroll-padding-top: var(--turq-scroll-pad-top);
     scroll-padding-bottom: var(--turq-scroll-pad-bottom);
+  }
+
+  html[data-turq-surface="popup"] {
+    scrollbar-gutter: auto;
   }
 
   html,
@@ -378,6 +395,25 @@ html[data-turq-surface="popup"] {
   .turq-progress::-moz-progress-bar {
     background-color: var(--primary);
     border-radius: 9999px;
+  }
+
+  @media (forced-colors: active) {
+    .turq-progress {
+      background-color: Canvas;
+      border: 1px solid ButtonBorder;
+    }
+
+    .turq-progress::-webkit-progress-bar {
+      background-color: Canvas;
+    }
+
+    .turq-progress::-webkit-progress-value {
+      background-color: Highlight;
+    }
+
+    .turq-progress::-moz-progress-bar {
+      background-color: Highlight;
+    }
   }
 
   .turq-scroll {

@@ -12,51 +12,22 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePlatformNavigation, usePlatformServices } from "../../context/platform-adapter";
 import { useWalletActions, useWalletAuth, useWalletData } from "../../context/wallet-context";
 import { useRovingTablist } from "../../lib/a11y-controls";
+import { ALL_SCOPES, toggleAgentScope, validateAgentPolicy } from "../../lib/agent-policy";
 import { NON_PROSE_INPUT_PROPS } from "../../lib/non-prose-input";
 import { useCopyToClipboard } from "../../lib/use-copy-to-clipboard";
 import type { CreateTokenResponse, ScopedTokenSummary, TokenScope } from "../../types";
+import { AgentPolicyFields } from "../agent-policy-fields";
 import { CopyButton } from "../copy-button";
-import {
-  FieldsetGroup,
-  FormField,
-  focusFirstInvalidField,
-  useFormErrors,
-  type FieldErrors,
-} from "../form-field";
+import { FormField, focusFirstInvalidField, useFormErrors, type FieldErrors } from "../form-field";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
 import { TechDetails } from "../tech-details";
 
 const EAGER_LIST_ROW_COUNT = 8;
-
-const ALL_SCOPES: Array<{ scope: TokenScope; label: string }> = [
-  { scope: "read:balances", label: "View balances" },
-  { scope: "read:policy", label: "View limits" },
-  { scope: "read:audit", label: "Check classic accounts" },
-  { scope: "read:dapps", label: "Browse apps" },
-  { scope: "read:activity", label: "View activity" },
-  { scope: "propose:transfer", label: "Request transfers" },
-  { scope: "propose:contract_call", label: "Request app actions" },
-];
-
-const EXPIRATION_OPTIONS = [
-  { label: "1 hour", seconds: 3600 },
-  { label: "24 hours", seconds: 86_400 },
-  { label: "7 days", seconds: 604_800 },
-  { label: "30 days", seconds: 2_592_000 },
-] as const;
 
 type AgentsTab = "requests" | "connected" | "new";
 const AGENTS_TABS: readonly AgentsTab[] = ["requests", "connected", "new"];
@@ -93,7 +64,6 @@ export function AgentsView() {
   const rawTab = navigation.searchParams.get("tab");
   const activeTab: AgentsTab =
     rawTab === "connected" || rawTab === "new" || rawTab === "requests" ? rawTab : "requests";
-  const expirationGroupName = useId();
   const [issuedToken, setIssuedToken] = useState<CreateTokenResponse | null>(null);
 
   const switchTab = useCallback(
@@ -222,11 +192,9 @@ export function AgentsView() {
 
   const isFrozen = accountInfo?.is_frozen ?? false;
 
-  const toggleScope = (scope: TokenScope) => {
+  const handleToggleScope = (scope: TokenScope) => {
     clearError("scopes");
-    setScopes((prev) =>
-      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
-    );
+    setScopes((prev) => toggleAgentScope(prev, scope));
   };
 
   const handleOpenPairing = (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -250,35 +218,24 @@ export function AgentsView() {
     e.preventDefault();
     if (createBusy) return;
 
+    const policy = validateAgentPolicy({
+      perTxXlm,
+      dailyXlm,
+      scopes,
+      parseUnits7ToStroops: services.stroops.parseUnits7ToStroops,
+      formatError: services.formatActionableError,
+      emptyScopesError: "Select at least one permission for this assistant.",
+    });
+
     const nextErrors: FieldErrors<
       "label" | "perTx" | "daily" | "scopes" | "recipients" | "contracts"
-    > = {};
+    > = {
+      ...policy.errors,
+    };
 
     const cleanLabel = label.trim();
     if (!cleanLabel) {
       nextErrors.label = "Enter a name for this assistant.";
-    }
-
-    let perTxStroops: bigint | null = null;
-    try {
-      perTxStroops = services.stroops.parseUnits7ToStroops(perTxXlm);
-    } catch (err) {
-      nextErrors.perTx = services.formatActionableError(err);
-    }
-
-    let dailyStroops: bigint | null = null;
-    try {
-      dailyStroops = services.stroops.parseUnits7ToStroops(dailyXlm);
-    } catch (err) {
-      nextErrors.daily = services.formatActionableError(err);
-    }
-
-    if (perTxStroops !== null && dailyStroops !== null && perTxStroops > dailyStroops) {
-      nextErrors.perTx = "Max per request cannot be higher than the daily limit.";
-    }
-
-    if (scopes.length === 0) {
-      nextErrors.scopes = "Select at least one permission for this assistant.";
     }
 
     const recipients = allowedRecipientsText
@@ -303,7 +260,7 @@ export function AgentsView() {
       }
     }
 
-    if (Object.keys(nextErrors).length > 0 || perTxStroops === null || dailyStroops === null) {
+    if (Object.keys(nextErrors).length > 0 || !policy.ok) {
       setErrors(nextErrors);
       if ((nextErrors.recipients || nextErrors.contracts) && restrictionsDetailsRef.current) {
         restrictionsDetailsRef.current.open = true;
@@ -322,6 +279,8 @@ export function AgentsView() {
       );
       return;
     }
+
+    const { perTxStroops, dailyStroops } = policy;
 
     clearAllErrors();
 
@@ -868,112 +827,61 @@ export function AgentsView() {
                   noValidate
                   className="space-y-4"
                 >
-                  <div className="grid grid-cols-1 gap-4 @sm/wallet:grid-cols-2 @lg/wallet:grid-cols-4">
-                    <FormField
-                      id="agent-label"
-                      label="Assistant name"
-                      error={errors.label}
-                      className="min-w-0 @lg/wallet:col-span-2"
-                    >
-                      {(fieldProps) => (
-                        <input
-                          {...fieldProps}
-                          ref={labelRef}
-                          name="label"
-                          type="text"
-                          enterKeyHint="next"
-                          value={label}
-                          onChange={(e) => {
-                            setLabel(e.target.value);
-                            clearError("label");
-                          }}
-                          required
-                          className={`mt-1.5 w-full rounded-2xl border bg-card px-4 py-2.5 text-xs text-ink ${
-                            errors.label ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField id="agent-pertx" label="Max per request (XLM)" error={errors.perTx}>
-                      {(fieldProps) => (
-                        <input
-                          {...fieldProps}
-                          {...NON_PROSE_INPUT_PROPS}
-                          ref={perTxRef}
-                          name="perTxXlm"
-                          type="text"
-                          inputMode="decimal"
-                          enterKeyHint="next"
-                          value={perTxXlm}
-                          onChange={(e) => {
-                            setPerTxXlm(e.target.value);
-                            clearError("perTx");
-                          }}
-                          className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
-                            errors.perTx ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField id="agent-daily" label="Daily budget (XLM)" error={errors.daily}>
-                      {(fieldProps) => (
-                        <input
-                          {...fieldProps}
-                          {...NON_PROSE_INPUT_PROPS}
-                          ref={dailyRef}
-                          name="dailyXlm"
-                          type="text"
-                          inputMode="decimal"
-                          enterKeyHint="next"
-                          value={dailyXlm}
-                          onChange={(e) => {
-                            setDailyXlm(e.target.value);
-                            clearError("daily");
-                          }}
-                          className={`mt-1.5 w-full rounded-2xl border bg-card px-3.5 py-2.5 font-mono text-xs tabular-nums text-ink ${
-                            errors.daily ? "border-danger" : "border-input-border"
-                          }`}
-                        />
-                      )}
-                    </FormField>
-                  </div>
-
-                  <FieldsetGroup legend="What this assistant can do" error={errors.scopes}>
-                    {ALL_SCOPES.map((item, idx) => (
-                      <label
-                        key={item.scope}
-                        htmlFor={`scope-${item.scope}`}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1.5 text-xs text-ink @sm/wallet:px-3.5"
+                  <AgentPolicyFields
+                    density="comfortable"
+                    sectionOrder="scopes-first"
+                    leadingLimitsSlot={
+                      <FormField
+                        id="agent-label"
+                        label="Assistant name"
+                        error={errors.label}
+                        className="min-w-0 @lg/wallet:col-span-2"
                       >
-                        <input
-                          ref={idx === 0 ? firstScopeRef : undefined}
-                          id={`scope-${item.scope}`}
-                          type="checkbox"
-                          checked={scopes.includes(item.scope)}
-                          onChange={() => toggleScope(item.scope)}
-                          className="h-3.5 w-3.5"
-                        />
-                        {item.label}
-                      </label>
-                    ))}
-                  </FieldsetGroup>
-
-                  {/* Dropdown-free Pill Selector for Access Expiration */}
-                  <SegmentedControl
-                    variant="radio"
-                    name={expirationGroupName}
-                    legend="Access expires after"
-                    legendClassName="mb-2 block text-xs font-medium text-ink"
-                    className="inline-flex flex-wrap gap-1.5 rounded-2xl p-1.5"
-                    itemClassName="px-3 py-1.5 text-xs font-semibold @sm/wallet:px-3.5"
-                    items={EXPIRATION_OPTIONS.map((opt) => ({
-                      value: opt.seconds,
-                      label: opt.label,
-                      checked: ttlSeconds === opt.seconds,
-                      onChange: () => setTtlSeconds(opt.seconds),
-                    }))}
+                        {(fieldProps) => (
+                          <input
+                            {...fieldProps}
+                            ref={labelRef}
+                            name="label"
+                            type="text"
+                            enterKeyHint="next"
+                            value={label}
+                            onChange={(e) => {
+                              setLabel(e.target.value);
+                              clearError("label");
+                            }}
+                            required
+                            className={`mt-1.5 w-full rounded-2xl border bg-card px-4 py-2.5 text-xs text-ink ${
+                              errors.label ? "border-danger" : "border-input-border"
+                            }`}
+                          />
+                        )}
+                      </FormField>
+                    }
+                    perTxId="agent-pertx"
+                    dailyId="agent-daily"
+                    dailyLabel="Daily budget (XLM)"
+                    dailyEnterKeyHint="next"
+                    expirationLegend="Access expires after"
+                    scopesLegend="What this assistant can do"
+                    scopeIdPrefix="scope"
+                    perTxXlm={perTxXlm}
+                    onPerTxXlmChange={(value) => {
+                      setPerTxXlm(value);
+                      clearError("perTx");
+                    }}
+                    dailyXlm={dailyXlm}
+                    onDailyXlmChange={(value) => {
+                      setDailyXlm(value);
+                      clearError("daily");
+                    }}
+                    ttlSeconds={ttlSeconds}
+                    onTtlSecondsChange={setTtlSeconds}
+                    scopes={scopes}
+                    onToggleScope={handleToggleScope}
+                    errors={errors}
+                    perTxRef={perTxRef}
+                    dailyRef={dailyRef}
+                    firstScopeRef={firstScopeRef}
                   />
 
                   <TechDetails

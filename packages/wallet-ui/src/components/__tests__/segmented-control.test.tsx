@@ -228,9 +228,9 @@ describe("SegmentedControl primitive", () => {
   it("replaces all raw bg-tab-active call sites across wallet-ui and apps/pulse", () => {
     const migratedFiles = [
       "packages/wallet-ui/src/components/wallet-shell.tsx",
+      "packages/wallet-ui/src/components/agent-policy-fields.tsx",
       "packages/wallet-ui/src/components/views/portfolio-view.tsx",
       "packages/wallet-ui/src/components/views/agents-view.tsx",
-      "packages/wallet-ui/src/components/views/agent-pair-view.tsx",
       "packages/wallet-ui/src/components/views/settings-view.tsx",
       "apps/pulse/src/App.tsx",
     ];
@@ -242,6 +242,13 @@ describe("SegmentedControl primitive", () => {
         "bg-tab-active",
       );
     }
+
+    const agentPairSource = readFileSync(
+      resolve(repoRoot, "packages/wallet-ui/src/components/views/agent-pair-view.tsx"),
+      "utf8",
+    );
+    expect(agentPairSource).toContain("AgentPolicyFields");
+    expect(agentPairSource).not.toContain("bg-tab-active");
 
     const pulseCss = readFileSync(resolve(repoRoot, "apps/pulse/src/index.css"), "utf8");
     expect(pulseCss).toContain(

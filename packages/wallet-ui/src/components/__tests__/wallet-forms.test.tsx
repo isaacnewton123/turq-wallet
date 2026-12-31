@@ -4,13 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ALL_SCOPES,
   AgentPairView,
   AgentsView,
   AuditView,
+  EXPIRATION_OPTIONS,
   ExploreView,
   FullReviewScaffold,
   NON_PROSE_INPUT_PROPS,
   OnboardingStudio,
+  PER_TX_EXCEEDS_DAILY_ERROR,
   PasswordInput,
   PlatformAdapterProvider,
   ReviewCard,
@@ -19,6 +22,8 @@ import {
   SendSignView,
   SettingsView,
   UnlockScreen,
+  toggleAgentScope,
+  validateAgentPolicy,
   type PairingSessionPublic,
   type PlatformAdapter,
   type PlatformApiClient,
@@ -1422,5 +1427,251 @@ describe("Wallet form hardening", () => {
     expect(css).toContain("-webkit-text-fill-color: FieldText");
     expect(css).toContain("@media (pointer: coarse)");
     expect(css).toContain("font-size: max(1rem, 1em)");
+  });
+
+  it("AgentPairView applies NON_PROSE_INPUT_PROPS to XLM inputs and matches AgentsView scope labels and checkbox id/htmlFor pairs", async () => {
+    const pairingSession: PairingSessionPublic = {
+      pairing_id: "pair_456",
+      user_code: "WXYZ-5678",
+      client_name: "Cursor",
+      client_type: "mcp",
+      c_address: WALLET_C,
+      token_id: null,
+      rejection_reason: null,
+      status: "PENDING",
+      requested_scopes: ["read:balances", "propose:transfer"],
+      requested_per_tx_limit_stroops: "250000000",
+      requested_daily_limit_stroops: "1000000000",
+      requested_ttl_seconds: 86_400,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+
+    const pairAdapter = makeAdapter({
+      params: { pairingId: "pair_456" },
+      api: {
+        getPairingSession: vi.fn(async () => pairingSession),
+      },
+    });
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: pairAdapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(AgentPairView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const pairPerTx = findElement(container, (el) => el.id === "pair-pertx-input");
+    const pairDaily = findElement(container, (el) => el.id === "pair-daily-input");
+
+    for (const input of [pairPerTx, pairDaily]) {
+      expect(input?.getAttribute("spellcheck")).toBe("false");
+      expect(input?.getAttribute("autocapitalize")).toBe("none");
+      expect(input?.getAttribute("autocorrect")).toBe("off");
+    }
+
+    const pairCheckboxes = findElements(
+      container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("type") === "checkbox",
+    );
+    expect(pairCheckboxes.length).toBe(ALL_SCOPES.length);
+
+    const pairScopeIds = new Set<string>();
+    const pairScopeLabels = pairCheckboxes.map((checkbox) => {
+      const id = checkbox.id;
+      expect(id).toMatch(/^pair-scope-/);
+      pairScopeIds.add(id);
+      const labelEl = findElement(
+        container,
+        (el) => el.tagName === "LABEL" && el.getAttribute("for") === id,
+      );
+      expect(labelEl).not.toBeNull();
+      return labelEl?.textContent?.trim() ?? "";
+    });
+    expect(pairScopeIds.size).toBe(ALL_SCOPES.length);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    const agentsAdapter = makeAdapter({
+      searchParams: new URLSearchParams("tab=new"),
+      extension: {},
+    });
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter: agentsAdapter },
+        React.createElement(WalletTestProvider, { value: wallet }, React.createElement(AgentsView)),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const agentCheckboxes = findElements(
+      container,
+      (el) => el.tagName === "INPUT" && el.getAttribute("type") === "checkbox",
+    );
+    expect(agentCheckboxes.length).toBe(ALL_SCOPES.length);
+
+    const agentScopeIds = new Set<string>();
+    const agentScopeLabels = agentCheckboxes.map((checkbox) => {
+      const id = checkbox.id;
+      expect(id).toMatch(/^scope-/);
+      agentScopeIds.add(id);
+      const labelEl = findElement(
+        container,
+        (el) => el.tagName === "LABEL" && el.getAttribute("for") === id,
+      );
+      expect(labelEl).not.toBeNull();
+      return labelEl?.textContent?.trim() ?? "";
+    });
+    expect(agentScopeIds.size).toBe(ALL_SCOPES.length);
+
+    const expectedLabels = ALL_SCOPES.map((item) => item.label);
+    expect(pairScopeLabels).toEqual(expectedLabels);
+    expect(agentScopeLabels).toEqual(expectedLabels);
+    expect(expectedLabels).toContain("Propose transfers");
+    expect(expectedLabels).toContain("Propose app actions");
+    expect(EXPIRATION_OPTIONS.map((opt) => opt.seconds)).toEqual([
+      3600, 86_400, 604_800, 2_592_000,
+    ]);
+  });
+
+  it("toggleAgentScope and validateAgentPolicy handle budget and scope edge cases consistently", () => {
+    const adapter = makeAdapter();
+    const { parseUnits7ToStroops } = adapter.services.stroops;
+    const formatError = adapter.services.formatActionableError;
+
+    const initial: Array<(typeof ALL_SCOPES)[number]["scope"]> = ["read:balances"];
+    const added = toggleAgentScope(initial, "propose:transfer");
+    expect(added).toEqual(["read:balances", "propose:transfer"]);
+    expect(initial).toEqual(["read:balances"]);
+    expect(toggleAgentScope(added, "read:balances")).toEqual(["propose:transfer"]);
+
+    // Valid equal per-tx and daily limits
+    const equalResult = validateAgentPolicy({
+      perTxXlm: "25",
+      dailyXlm: "25",
+      scopes: ["read:balances"],
+      parseUnits7ToStroops,
+      formatError,
+    });
+    expect(equalResult.ok).toBe(true);
+    if (equalResult.ok) {
+      expect(equalResult.perTxStroops).toBe(250_000_000n);
+      expect(equalResult.dailyStroops).toBe(250_000_000n);
+      expect(equalResult.errors).toEqual({});
+    }
+
+    // perTx > daily returns exact error message
+    const exceedsResult = validateAgentPolicy({
+      perTxXlm: "50",
+      dailyXlm: "25",
+      scopes: ["read:balances"],
+      parseUnits7ToStroops,
+      formatError,
+    });
+    expect(exceedsResult.ok).toBe(false);
+    expect(exceedsResult.errors).toEqual({
+      perTx: PER_TX_EXCEEDS_DAILY_ERROR,
+    });
+
+    // Invalid parse errors + empty scopes with custom message
+    const invalidResult = validateAgentPolicy({
+      perTxXlm: "abc",
+      dailyXlm: "-5",
+      scopes: [],
+      parseUnits7ToStroops,
+      formatError,
+      emptyScopesError: "Select at least one permission before connecting.",
+    });
+    expect(invalidResult.ok).toBe(false);
+    expect(invalidResult.perTxStroops).toBeNull();
+    expect(invalidResult.dailyStroops).toBeNull();
+    expect(invalidResult.errors.perTx).toBeTruthy();
+    expect(invalidResult.errors.daily).toBeTruthy();
+    expect(invalidResult.errors.scopes).toBe("Select at least one permission before connecting.");
+  });
+
+  it("AgentPairView opens details and focuses #pair-pertx-input when per-request limit exceeds daily limit", async () => {
+    const pairingSession: PairingSessionPublic = {
+      pairing_id: "pair_789",
+      user_code: "TEST-9999",
+      client_name: "Claude Desktop",
+      client_type: "mcp",
+      c_address: WALLET_C,
+      token_id: null,
+      rejection_reason: null,
+      status: "PENDING",
+      requested_scopes: ["read:balances"],
+      requested_per_tx_limit_stroops: "500000000",
+      requested_daily_limit_stroops: "100000000",
+      requested_ttl_seconds: 86_400,
+      expires_at: "2027-01-01T00:00:00Z",
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+    const approvePairing = vi.fn();
+
+    const adapter = makeAdapter({
+      params: { pairingId: "pair_789" },
+      api: {
+        getPairingSession: vi.fn(async () => pairingSession),
+        approvePairing,
+      },
+    });
+    const wallet = makeWalletContext();
+
+    mount(
+      React.createElement(
+        PlatformAdapterProvider,
+        { adapter },
+        React.createElement(
+          WalletTestProvider,
+          { value: wallet },
+          React.createElement(AgentPairView),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const form = findElement(
+      container,
+      (el) => el.tagName === "FORM" && el.id === "agent-pair-form",
+    );
+    const perTxInput = findElement(container, (el) => el.id === "pair-pertx-input");
+
+    await act(async () => {
+      form?.dispatchEvent(new FakeEvent("submit"));
+      await Promise.resolve();
+    });
+
+    expect(approvePairing).not.toHaveBeenCalled();
+    expect(perTxInput?.getAttribute("aria-invalid")).toBe("true");
+    expect(perTxInput?.focused).toBe(true);
+    expect(
+      findElement(container, (el) => el.id === "pair-pertx-input-error")?.textContent,
+    ).toContain(PER_TX_EXCEEDS_DAILY_ERROR);
   });
 });
