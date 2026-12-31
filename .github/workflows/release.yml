@@ -98,6 +98,26 @@ jobs:
 
           printf 'version=%s\n' "$PKG_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Verify GitHub release governance settings
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_GOVERNANCE_TOKEN: ${{ secrets.RELEASE_GOVERNANCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
+              echo "::warning::Skipping release governance drift check during workflow_dispatch dry-run because RELEASE_GOVERNANCE_TOKEN is not configured."
+              exit 0
+            fi
+            echo "Dry-run mode: verifying GitHub release governance settings with RELEASE_GOVERNANCE_TOKEN"
+          elif [[ -z "$RELEASE_GOVERNANCE_TOKEN" ]]; then
+            echo "ERROR: RELEASE_GOVERNANCE_TOKEN secret is required on tagged release pushes to verify GitHub release environment and v* tag ruleset settings. Configure a fine-grained token scoped only to Administration: read." >&2
+            exit 1
+          fi
+
+          node scripts/sync-release-governance.mjs --check
+
   build-wasm:
     name: Build Soroban, turq-crypto WASM & turq-server
     needs: validate-tag
