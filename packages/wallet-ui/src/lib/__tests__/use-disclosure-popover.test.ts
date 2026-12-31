@@ -289,6 +289,159 @@ describe("Native disclosure popover", () => {
     cleanup();
   });
 
+  it("registers passive resize and capture-passive scroll listeners, coalesces bursts via rAF, and cancels pending frames on close or cleanup", () => {
+    let triggerBottom = 48;
+    const triggerGetRect = vi.fn(() => ({
+      top: triggerBottom - 36,
+      right: 980,
+      bottom: triggerBottom,
+      left: 840,
+      width: 140,
+      height: 36,
+    }));
+    const popoverGetRect = vi.fn(() => ({
+      top: 0,
+      right: 288,
+      bottom: 240,
+      left: 0,
+      width: 288,
+      height: 240,
+    }));
+
+    const popover = createFakePopoverElement({
+      top: 0,
+      right: 288,
+      bottom: 240,
+      left: 0,
+      width: 288,
+      height: 240,
+    });
+    popover.getBoundingClientRect = popoverGetRect;
+
+    const trigger = { getBoundingClientRect: triggerGetRect };
+
+    const registered: Array<{
+      type: string;
+      listener: EventListener;
+      options?: boolean | AddEventListenerOptions;
+    }> = [];
+    const pendingRafs = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+
+    const requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      pendingRafs.set(id, cb);
+      return id;
+    });
+    const cancelAnimationFrame = vi.fn((id: number) => {
+      pendingRafs.delete(id);
+    });
+
+    const win: FallbackWindowLike & {
+      dispatch(type: string): void;
+      flushAnimationFrames(): void;
+    } = {
+      innerWidth: 1024,
+      innerHeight: 768,
+      addEventListener(type, listener, options) {
+        registered.push({ type, listener, options });
+      },
+      removeEventListener(type, listener) {
+        for (let i = registered.length - 1; i >= 0; i--) {
+          const entry = registered[i];
+          if (entry && entry.type === type && entry.listener === listener) {
+            registered.splice(i, 1);
+          }
+        }
+      },
+      requestAnimationFrame,
+      cancelAnimationFrame,
+      dispatch(type) {
+        for (const entry of [...registered]) {
+          if (entry.type === type) {
+            entry.listener({ type } as Event);
+          }
+        }
+      },
+      flushAnimationFrames() {
+        const callbacks = [...pendingRafs.entries()];
+        pendingRafs.clear();
+        for (const [, cb] of callbacks) {
+          cb(performance.now());
+        }
+      },
+    };
+
+    const cleanup = bindPopoverFallbackPositioning({
+      popover,
+      trigger,
+      win,
+      supportsAnchorPositioning: () => false,
+    });
+
+    // Synchronous positioning on beforetoggle and initial open toggle.
+    popover.dispatch("beforetoggle", { newState: "open" });
+    expect(popover.style.top).toBe("56px");
+    expect(triggerGetRect).toHaveBeenCalledTimes(1);
+
+    popover.dispatch("toggle", { newState: "open" });
+    expect(popover.style.top).toBe("56px");
+    expect(triggerGetRect).toHaveBeenCalledTimes(2);
+
+    // Passive options on resize and capture + passive options on scroll.
+    const resizeEntry = registered.find((r) => r.type === "resize");
+    const scrollEntry = registered.find((r) => r.type === "scroll");
+    expect(resizeEntry?.options).toEqual({ passive: true });
+    expect(scrollEntry?.options).toEqual({ capture: true, passive: true });
+
+    // Flush post-open rAF.
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    win.flushAnimationFrames();
+    expect(triggerGetRect).toHaveBeenCalledTimes(3);
+
+    // Rapid burst of scroll and resize events coalesces into a single rAF.
+    requestAnimationFrame.mockClear();
+    triggerGetRect.mockClear();
+    popoverGetRect.mockClear();
+    triggerBottom = 92;
+
+    for (let i = 0; i < 6; i++) {
+      win.dispatch("scroll");
+    }
+    for (let i = 0; i < 4; i++) {
+      win.dispatch("resize");
+    }
+
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(triggerGetRect).toHaveBeenCalledTimes(0);
+    expect(popoverGetRect).toHaveBeenCalledTimes(0);
+
+    win.flushAnimationFrames();
+    expect(triggerGetRect).toHaveBeenCalledTimes(1);
+    expect(popoverGetRect).toHaveBeenCalledTimes(1);
+    expect(popover.style.top).toBe("100px");
+
+    // Closing the popover cancels any pending animation frame and detaches listeners.
+    win.dispatch("scroll");
+    expect(pendingRafs.size).toBe(1);
+    const pendingCloseId = [...pendingRafs.keys()][0]!;
+
+    popover.dispatch("toggle", { newState: "closed" });
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(pendingCloseId);
+    expect(pendingRafs.size).toBe(0);
+    expect(registered).toHaveLength(0);
+
+    // Cleanup/unmount while open cancels any pending animation frame.
+    popover.dispatch("toggle", { newState: "open" });
+    expect(pendingRafs.size).toBe(1);
+    const pendingUnmountId = [...pendingRafs.keys()][0]!;
+
+    cleanup();
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(pendingUnmountId);
+    expect(pendingRafs.size).toBe(0);
+    expect(registered).toHaveLength(0);
+  });
+
   it("supports programmatic showNativePopover and hideNativePopover with trigger focus restoration", () => {
     const popover = createFakePopoverElement({
       top: 0,

@@ -156,25 +156,18 @@ describe("Named @container/wallet queries and 100dvw overlays", () => {
 
   it("uses @sm/wallet: and lg-to-xl-wallet across review primitives with zero viewport sm: utilities", () => {
     const reviewHtml = renderInSurface(
-      <ReviewCard
-        title="Approve transaction"
-        subtitle="Review details before signing."
-        accountAddress={TEST_C_ADDRESS}
-        onClose={vi.fn()}
-        footer={
-          <ReviewTwoButtonFooter
-            cancelLabel="Cancel"
-            onCancel={vi.fn()}
-            confirmLabel="Approve"
-            onConfirm={vi.fn()}
-          />
-        }
-      >
+      <ReviewCard title="Approve transaction" subtitle="Review details before signing.">
         <ReviewSummaryWell>
           <ReviewRow label="Action" value="transfer" mono />
         </ReviewSummaryWell>
         <ReviewWarningBox title="Heads up">Check recipient address.</ReviewWarningBox>
         <ReviewErrorBox title="Simulation failed">Insufficient balance.</ReviewErrorBox>
+        <ReviewTwoButtonFooter
+          cancelLabel="Cancel"
+          onCancel={vi.fn()}
+          confirmLabel="Approve"
+          onConfirm={vi.fn()}
+        />
       </ReviewCard>,
       "web",
     );

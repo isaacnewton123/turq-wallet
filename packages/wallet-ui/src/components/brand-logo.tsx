@@ -1,7 +1,6 @@
 "use client";
 
 import { usePlatformServices } from "../context/platform-adapter";
-import { useTurqTheme } from "./theme-toggle";
 
 export {
   BrandLogoPicture,
@@ -24,9 +23,8 @@ export function BrandLogo({
   alwaysShowSubtitle = false,
 }: BrandLogoProps) {
   const { assets, surface } = usePlatformServices();
-  const { theme } = useTurqTheme();
-  const relPath = theme === "dark" ? "/brand/dark-mode-logo.png" : "/brand/light-mode-logo.png";
-  const src = assets.resolveAssetUrl(relPath);
+  const lightSrc = assets.resolveAssetUrl("/brand/light-mode-logo.png");
+  const darkSrc = assets.resolveAssetUrl("/brand/dark-mode-logo.png");
   const ImageComponent = assets.Image;
   const isWeb = surface.surface === "web";
 
@@ -37,15 +35,30 @@ export function BrandLogo({
       }`}
       translate="no"
     >
-      <ImageComponent
-        data-testid="brand-logo-img"
-        src={src}
-        alt="Turq Wallet logo"
-        width={size}
-        height={size}
-        preload
-        className="shrink-0 rounded-lg object-contain"
-      />
+      <span data-testid="brand-logo-img" className="inline-flex shrink-0">
+        <span className="turq-brand-logo-light shrink-0">
+          <ImageComponent
+            data-testid="brand-logo-img-light"
+            src={lightSrc}
+            alt="Turq Wallet logo"
+            width={size}
+            height={size}
+            preload
+            className="shrink-0 rounded-lg object-contain"
+          />
+        </span>
+        <span className="turq-brand-logo-dark shrink-0">
+          <ImageComponent
+            data-testid="brand-logo-img-dark"
+            src={darkSrc}
+            alt="Turq Wallet logo"
+            width={size}
+            height={size}
+            preload
+            className="shrink-0 rounded-lg object-contain"
+          />
+        </span>
+      </span>
       {showWordmark && (
         <div
           className={`flex items-center ${

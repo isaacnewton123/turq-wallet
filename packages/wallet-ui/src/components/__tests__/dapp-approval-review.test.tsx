@@ -663,6 +663,12 @@ describe("Plain-language review copy and locked-state deduplication", () => {
       expect(combined).not.toContain("ML-DSA-65");
       expect(combined).not.toContain("Smart Account");
       expect(combined).not.toContain("off-chain");
+      expect(copy.title).toContain("TurqPulse");
+    }
+
+    for (const method of methods) {
+      const copyWithoutAppName = getDappReviewCopy({ method }, "https://pulse.turqwallet.xyz");
+      expect(copyWithoutAppName.title).toContain("https://pulse.turqwallet.xyz");
     }
   });
 
@@ -686,8 +692,12 @@ describe("Plain-language review copy and locked-state deduplication", () => {
 
     const headings = html.match(/<h[1-6]\b[^>]*>/g) ?? [];
     const logoMarks = html.match(/data-testid="brand-logo-img"/g) ?? [];
+    const lightLogos = html.match(/data-testid="brand-logo-img-light"/g) ?? [];
+    const darkLogos = html.match(/data-testid="brand-logo-img-dark"/g) ?? [];
     expect(headings.length).toBe(1);
     expect(html).toContain(">Unlock your wallet</h1>");
     expect(logoMarks.length).toBe(1);
+    expect(lightLogos.length).toBe(1);
+    expect(darkLogos.length).toBe(1);
   });
 });

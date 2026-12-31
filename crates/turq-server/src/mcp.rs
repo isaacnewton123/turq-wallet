@@ -85,10 +85,7 @@ impl McpSessionTracker {
         self: &Arc<Self>,
         token_id: &str,
     ) -> Result<McpSessionReservation, McpSessionCapError> {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = crate::lock_or_recover(&self.state);
         if guard.active_global >= self.max_global {
             return Err(McpSessionCapError::GlobalFull);
         }
@@ -111,10 +108,7 @@ impl McpSessionTracker {
     }
 
     fn bind_reservation(&self, mut reservation: McpSessionReservation, session_id: SessionId) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = crate::lock_or_recover(&self.state);
         reservation.bound = true;
         guard
             .session_owners
@@ -122,10 +116,7 @@ impl McpSessionTracker {
     }
 
     fn try_claim_unscoped(&self, session_id: SessionId) -> Result<(), McpSessionCapError> {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = crate::lock_or_recover(&self.state);
         if guard.active_global >= self.max_global {
             return Err(McpSessionCapError::GlobalFull);
         }
@@ -135,20 +126,14 @@ impl McpSessionTracker {
     }
 
     fn release_reservation(&self, token_id: &str) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = crate::lock_or_recover(&self.state);
         guard.active_global = guard.active_global.saturating_sub(1);
         Self::decrement_token_locked(&mut guard.active_by_token, token_id);
     }
 
     /// Idempotently releases the tracked slot for `session_id` when the session closes or expires.
     pub fn release_session(&self, session_id: &SessionId) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = crate::lock_or_recover(&self.state);
         if let Some(owner) = guard.session_owners.remove(session_id) {
             guard.active_global = guard.active_global.saturating_sub(1);
             if let Some(token_id) = owner {
@@ -160,10 +145,7 @@ impl McpSessionTracker {
     /// Returns the `token_id` that owns an active `session_id`, if tracked.
     #[must_use]
     pub fn session_owner(&self, session_id: &str) -> Option<String> {
-        let guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = crate::lock_or_recover(&self.state);
         guard
             .session_owners
             .get(session_id)
@@ -174,10 +156,7 @@ impl McpSessionTracker {
     /// Returns the current global active + in-flight session count.
     #[must_use]
     pub fn active_global_count(&self) -> usize {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .active_global
+        crate::lock_or_recover(&self.state).active_global
     }
 
     fn decrement_token_locked(active_by_token: &mut HashMap<String, usize>, token_id: &str) {
@@ -223,11 +202,7 @@ where
 
 fn take_current_reservation() -> Option<McpSessionReservation> {
     CURRENT_MCP_RESERVATION
-        .try_with(|slot| {
-            slot.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-        })
+        .try_with(|slot| crate::lock_or_recover(slot).take())
         .ok()
         .flatten()
 }

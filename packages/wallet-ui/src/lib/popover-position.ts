@@ -299,16 +299,35 @@ export function bindPopoverFallbackPositioning({
     );
   };
 
+  const cancelScheduledUpdate = () => {
+    if (rafId !== null) {
+      win?.cancelAnimationFrame?.(rafId);
+      rafId = null;
+    }
+  };
+
+  const schedulePositionUpdate = () => {
+    if (!win || supportsAnchorPositioning()) return;
+    if (!win.requestAnimationFrame) {
+      updatePosition();
+      return;
+    }
+    if (rafId !== null) return;
+    rafId = win.requestAnimationFrame(() => {
+      rafId = null;
+      if (isOpen) {
+        updatePosition();
+      }
+    });
+  };
+
   const handleViewportChange: EventListener = () => {
     if (!isOpen) return;
-    updatePosition();
+    schedulePositionUpdate();
   };
 
   const detachViewportListeners = () => {
-    if (rafId !== null && win?.cancelAnimationFrame) {
-      win.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    cancelScheduledUpdate();
     if (viewportListenersAttached && win) {
       win.removeEventListener("resize", handleViewportChange);
       win.removeEventListener("scroll", handleViewportChange, true);
@@ -318,8 +337,8 @@ export function bindPopoverFallbackPositioning({
 
   const attachViewportListeners = () => {
     if (!win || viewportListenersAttached || supportsAnchorPositioning()) return;
-    win.addEventListener("resize", handleViewportChange);
-    win.addEventListener("scroll", handleViewportChange, true);
+    win.addEventListener("resize", handleViewportChange, { passive: true });
+    win.addEventListener("scroll", handleViewportChange, { capture: true, passive: true });
     viewportListenersAttached = true;
   };
 
@@ -345,12 +364,7 @@ export function bindPopoverFallbackPositioning({
         updatePosition();
         attachViewportListeners();
         if (win?.requestAnimationFrame) {
-          rafId = win.requestAnimationFrame(() => {
-            rafId = null;
-            if (isOpen) {
-              updatePosition();
-            }
-          });
+          schedulePositionUpdate();
         }
       }
     } else if (nextState === "closed") {

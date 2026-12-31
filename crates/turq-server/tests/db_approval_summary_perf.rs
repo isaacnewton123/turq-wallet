@@ -167,6 +167,8 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         assert_eq!(s.approval_id, f.approval_id);
         assert_eq!(s.c_address, f.c_address);
         assert_eq!(s.token_id, f.token_id);
+        assert_eq!(s.token_label, f.token_label);
+        assert!(s.token_label.is_some());
         assert_eq!(s.kind, f.kind);
         assert_eq!(s.status, f.status);
         assert_eq!(s.asset_or_contract, f.asset_or_contract);
@@ -219,12 +221,14 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         &db,
         sqlx::query(
             "EXPLAIN QUERY PLAN
-             SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
-                    method, recipient, amount_stroops, risk_flags_json, summary,
-                    tx_hash, error_message, expires_at, created_at, updated_at
-             FROM approval_requests
-             WHERE c_address = ?
-             ORDER BY created_at DESC LIMIT ?",
+             SELECT ar.approval_id, ar.c_address, ar.token_id, st.label AS token_label,
+                    ar.kind, ar.status, ar.asset_or_contract, ar.method, ar.recipient,
+                    ar.amount_stroops, ar.risk_flags_json, ar.summary, ar.tx_hash,
+                    ar.error_message, ar.expires_at, ar.created_at, ar.updated_at
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.c_address = ?
+             ORDER BY ar.created_at DESC LIMIT ?",
         )
         .bind(TEST_WALLET)
         .bind(50i64),
@@ -244,12 +248,14 @@ async fn list_approval_summaries_parity_filtering_clamping_and_query_plans() {
         &db,
         sqlx::query(
             "EXPLAIN QUERY PLAN
-             SELECT approval_id, c_address, token_id, kind, status, asset_or_contract,
-                    method, recipient, amount_stroops, risk_flags_json, summary,
-                    tx_hash, error_message, expires_at, created_at, updated_at
-             FROM approval_requests
-             WHERE c_address = ? AND status = ?
-             ORDER BY created_at DESC LIMIT ?",
+             SELECT ar.approval_id, ar.c_address, ar.token_id, st.label AS token_label,
+                    ar.kind, ar.status, ar.asset_or_contract, ar.method, ar.recipient,
+                    ar.amount_stroops, ar.risk_flags_json, ar.summary, ar.tx_hash,
+                    ar.error_message, ar.expires_at, ar.created_at, ar.updated_at
+             FROM approval_requests ar
+             LEFT JOIN scoped_tokens st ON st.token_id = ar.token_id
+             WHERE ar.c_address = ? AND ar.status = ?
+             ORDER BY ar.created_at DESC LIMIT ?",
         )
         .bind(TEST_WALLET)
         .bind(ApprovalStatus::ApprovedSettled.as_str())

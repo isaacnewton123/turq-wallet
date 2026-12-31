@@ -209,7 +209,7 @@ export function FullReviewScaffold({
       {footer && (
         <footer
           ref={footerRef}
-          className={`sticky bottom-0 z-30 shrink-0 border-t border-hairline bg-card/95 backdrop-blur ${
+          className={`turq-sticky-footer sticky bottom-0 z-30 shrink-0 border-t border-hairline ${
             effectiveCompact
               ? "px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2"
               : "px-4 pb-[calc(0.875rem+env(safe-area-inset-bottom))] pt-3.5"
@@ -227,8 +227,6 @@ export interface FullReviewGateScaffoldProps {
   headerLabel: string;
   noVaultSubtitle: string;
   lockedSubtitle: string;
-  noVaultTitle?: string;
-  loadingTitle?: string;
   lockedTitle?: string;
   loadingText?: string;
   compact?: boolean;
@@ -239,14 +237,16 @@ export function FullReviewGateScaffold({
   headerLabel,
   noVaultSubtitle,
   lockedSubtitle,
-  noVaultTitle = "Set up your wallet first",
-  loadingTitle = "Loading request…",
   lockedTitle = "Unlock your wallet",
   loadingText,
   compact,
 }: FullReviewGateScaffoldProps) {
   const title =
-    status === "no_vault" ? noVaultTitle : status === "loading" ? loadingTitle : lockedTitle;
+    status === "no_vault"
+      ? "Set up your wallet first"
+      : status === "loading"
+        ? "Loading request…"
+        : lockedTitle;
   const subtitle =
     status === "no_vault" ? noVaultSubtitle : status === "loading" ? undefined : lockedSubtitle;
 

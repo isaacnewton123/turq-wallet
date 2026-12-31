@@ -25,6 +25,7 @@ import { FormField, focusFirstInvalidField, useFormErrors } from "../form-field"
 import { KeyRotationModal } from "../key-rotation-modal";
 import { PasswordInput } from "../password-input";
 import { RecoveryPhraseModal } from "../recovery-phrase-modal";
+import { ResetWalletModal } from "../reset-wallet-modal";
 import { ScrollableRegion } from "../scrollable-region";
 import { SegmentedControl } from "../segmented-control";
 import { TechDetails, TechDetailsList, TechDetailsRow } from "../tech-details";
@@ -117,8 +118,7 @@ export function SettingsView() {
   const endpointsForm = useFormErrors<EndpointField>();
   const maxPerTxRef = useRef<HTMLInputElement>(null);
   const revealPassphraseRef = useRef<HTMLInputElement>(null);
-  const removeWalletBtnRef = useRef<HTMLButtonElement>(null);
-  const cancelWipeBtnRef = useRef<HTMLButtonElement>(null);
+  const pendingRecoveryJumpRef = useRef(false);
   const connectedSitesHeadingRef = useRef<HTMLHeadingElement>(null);
   const disconnectSiteBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const pendingSiteDisconnectFocusRef = useRef<
@@ -177,12 +177,28 @@ export function SettingsView() {
     setRevealedMnemonic(null);
   }, [armMnemonicFocus]);
 
-  const { arm: armWipeFocus } = useFocusTransition({
-    transitionKey: confirmWipe,
-    requireArmed: true,
-    resolveTarget: (confirming) =>
-      confirming ? cancelWipeBtnRef.current : removeWalletBtnRef.current,
-  });
+  const handleViewRecoveryPhraseFromReset = useCallback(() => {
+    pendingRecoveryJumpRef.current = true;
+    setConfirmWipe(false);
+  }, []);
+
+  useEffect(() => {
+    if (confirmWipe || !pendingRecoveryJumpRef.current) return;
+    pendingRecoveryJumpRef.current = false;
+    if (typeof document === "undefined") return;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const heading = document.getElementById("settings-recovery-phrase-heading");
+    if (heading && typeof heading.scrollIntoView === "function") {
+      heading.scrollIntoView({
+        behavior: prefersReducedMotion ? "instant" : "smooth",
+        block: "start",
+      });
+    }
+    restoreFocus(revealPassphraseRef.current, document);
+  }, [confirmWipe]);
 
   useEffect(() => {
     const pending = pendingSiteDisconnectFocusRef.current;
@@ -999,43 +1015,26 @@ export function SettingsView() {
               words first.
             </p>
           </div>
-          {!confirmWipe ? (
-            <button
-              ref={removeWalletBtnRef}
-              type="button"
-              onClick={() => {
-                armWipeFocus();
-                setConfirmWipe(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-4 py-2 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Remove wallet
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="confirm-wipe-vault-btn"
-                onClick={() => void wipeVault()}
-                className="rounded-full bg-danger px-4 py-2 text-xs font-semibold text-on-danger"
-              >
-                Confirm removal
-              </button>
-              <button
-                ref={cancelWipeBtnRef}
-                type="button"
-                onClick={() => {
-                  armWipeFocus();
-                  setConfirmWipe(false);
-                }}
-                className="rounded-full bg-well px-4 py-2 text-xs font-semibold text-ink hover:bg-container-high"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setConfirmWipe(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-danger-container px-4 py-2 text-xs font-semibold text-on-danger-container transition-opacity duration-150 hover:opacity-90"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Remove wallet
+          </button>
         </div>
+        <ResetWalletModal
+          open={confirmWipe}
+          onClose={() => setConfirmWipe(false)}
+          onConfirm={wipeVault}
+          onViewRecoveryPhrase={handleViewRecoveryPhraseFromReset}
+          title="Remove wallet from this browser?"
+          confirmLabel="Confirm removal"
+          busyLabel="Removing…"
+          testId="settings-reset-modal"
+          confirmTestId="confirm-wipe-vault-btn"
+        />
       </section>
     </div>
   );
