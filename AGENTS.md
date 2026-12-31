@@ -141,7 +141,7 @@ Follow this behavioral loop when operating on a user's Turq Wallet:
 
 ### Pre-Commit Verification Gate
 
-Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged `.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, and `.mdx` files, `actionlint` (`workflow-lint`, with `shellcheck` integration when installed) for staged `.github/workflows/*.{yml,yaml}` files, and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, `apps/pulse`, and root scripts (`scripts/` and `eslint.config.mjs`):
+Running `pnpm install` automatically configures the repository's Lefthook `pre-commit` hook (`lefthook.yml`) via the root `prepare` script—no global `lefthook` binary is required. Before every commit, the hook runs `cargo fmt --all -- --check` for staged Rust files, `pnpm exec prettier --check` (`frontend-fmt`) for staged `.ts`, `.tsx`, `.mts`, `.mjs`, `.js`, `.json`, `.css`, `.html`, `.yml`, `.yaml`, `.md`, and `.mdx` files, `actionlint` (`workflow-lint`, with `shellcheck` integration when installed) for staged `.github/workflows/*.{yml,yaml}` files, `node scripts/verify-ci-path-filters.mjs` (`ci-path-filters`) for staged CI workflow, workspace manifest, or app script changes, `node scripts/verify-api-docs-parity.mjs` (`api-docs-parity`) for staged Mintlify API reference, OpenAPI, or checked Rust source changes, and strict ESLint checks for staged `.ts`, `.tsx`, `.js`, and `.mjs` files (plus `.mts` in `apps/web`) across `packages/wallet-core`, `packages/wallet-ui`, `apps/web`, `apps/extension`, `apps/pulse`, and root scripts (`scripts/` and `eslint.config.mjs`):
 
 ```bash
 pnpm install
@@ -181,11 +181,13 @@ node scripts/verify-bundle-guardrails.mjs --target extension
 node scripts/verify-bundle-guardrails.mjs --target pulse
 pnpm verify:bundles # defaults to --target all; requires fresh builds for web, extension, and pulse
 
-# 6. Mintlify documentation validation (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
+# 6. Mintlify documentation validation & API docs parity (or without global install: npx --yes mint@4.3.206 validate && npx --yes mint@4.3.206 broken-links)
+pnpm verify:api-docs
 cd mintlify && mint validate && mint broken-links
 
-# 7. GitHub Actions workflow & inline shell linting (requires actionlint and shellcheck in PATH)
+# 7. GitHub Actions workflow, inline shell linting & CI path-filter parity (requires actionlint and shellcheck in PATH)
 actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
+pnpm verify:ci-filters
 ```
 
 #### Path-Scoped CI Job Matrix
