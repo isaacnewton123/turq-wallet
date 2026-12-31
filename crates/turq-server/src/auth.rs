@@ -137,25 +137,6 @@ pub async fn sync_deployed_wallet_pk_from_onchain(
     Ok(())
 }
 
-/// Syncs a deployed Smart Account's SQLite row strictly from its authoritative on-chain
-/// `DataKey::OwnerPk` (inserting if absent, updating if rotated), never trusting a
-/// caller-supplied public key to overwrite existing state.
-pub async fn sync_deployed_wallet_pk(
-    db: &TurqDb,
-    rpc: &StellarRpcClient,
-    c_address: &str,
-) -> Result<[u8; ML_DSA_65_PK_LEN], AppError> {
-    let start_gen = db.pk_sync_generation(c_address);
-    let onchain_pk = rpc.get_account_owner_pk(c_address).await?.ok_or_else(|| {
-        AppError::UpstreamRpc(format!(
-            "deployed smart account {c_address} is missing on-chain OwnerPk"
-        ))
-    })?;
-    sync_deployed_wallet_pk_from_onchain(db, c_address, &onchain_pk, start_gen).await?;
-
-    Ok(onchain_pk)
-}
-
 /// Verifies a browser-signed ML-DSA-65 administrative proof bound to method, canonical path+query,
 /// body SHA-256, timestamp skew (`<= 60s`), and a single-use SQLite nonce (`admin_nonces`).
 ///

@@ -1,6 +1,8 @@
 //! Concurrency, latency regression, and fallback-semantics tests for
 //! `AppState::fetch_account_snapshot` and `StellarRpcClient::read_turq_account_policy`.
 
+mod common;
+
 use std::{
     net::SocketAddr,
     sync::{
@@ -15,12 +17,17 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::{
     ContractDataDurability, ContractDataEntry, ContractExecutable, ExtensionPoint, Hash,
-    HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScAddress, ScMap,
-    ScMapEntry, ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
+    HostFunction, LedgerEntryData, LedgerKey, Limits, OperationBody, ReadXdr, ScMap, ScMapEntry,
+    ScSymbol, ScVal, ScVec, SorobanTransactionData, TransactionEnvelope, WriteXdr,
 };
 use tempfile::TempDir;
 use tokio::sync::{Barrier, RwLock};
-use turq_server::{build_router, config::ServerConfig, tx_builder::i128_to_scval, AppState};
+use turq_server::{
+    build_router,
+    config::ServerConfig,
+    tx_builder::{i128_to_scval, sc_address_to_strkey},
+    AppState,
+};
 use turq_types::{NATIVE_XLM_SAC_TESTNET, USDC_SAC_TESTNET};
 
 #[derive(Clone, Debug)]
@@ -66,7 +73,7 @@ struct MockRpcState {
     behavior: RwLock<MockRpcBehavior>,
     total_calls: AtomicUsize,
     policy_sim_calls: AtomicUsize,
-    in_flight: AtomicUsize,
+    in_flight: Arc<AtomicUsize>,
     max_in_flight: AtomicUsize,
 }
 
@@ -76,7 +83,7 @@ impl MockRpcState {
             behavior: RwLock::new(behavior),
             total_calls: AtomicUsize::new(0),
             policy_sim_calls: AtomicUsize::new(0),
-            in_flight: AtomicUsize::new(0),
+            in_flight: Arc::new(AtomicUsize::new(0)),
             max_in_flight: AtomicUsize::new(0),
         }
     }
@@ -89,51 +96,12 @@ impl MockRpcState {
     }
 }
 
-struct InFlightGuard {
-    state: Arc<MockRpcState>,
-}
-
-impl InFlightGuard {
-    fn enter(state: Arc<MockRpcState>) -> Self {
-        state.total_calls.fetch_add(1, Ordering::SeqCst);
-        let current = state.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        state.max_in_flight.fetch_max(current, Ordering::SeqCst);
-        Self { state }
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        self.state.in_flight.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 #[derive(Deserialize)]
 struct RpcReq {
     id: Value,
     method: String,
     #[serde(default)]
     params: Value,
-}
-
-fn sc_address_to_str(addr: &ScAddress) -> Option<String> {
-    match addr {
-        ScAddress::Contract(c) => Some(
-            stellar_strkey::Contract(c.0 .0)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-        ScAddress::Account(stellar_xdr::AccountId(
-            stellar_xdr::PublicKey::PublicKeyTypeEd25519(u),
-        )) => Some(
-            stellar_strkey::ed25519::PublicKey(u.0)
-                .to_string()
-                .as_str()
-                .to_owned(),
-        ),
-        _ => None,
-    }
 }
 
 fn mock_data_key(variant: &str) -> ScVal {
@@ -148,7 +116,9 @@ async fn delayed_mock_rpc_handler(
     State(rpc_state): State<Arc<MockRpcState>>,
     Json(req): Json<RpcReq>,
 ) -> impl IntoResponse {
-    let _guard = InFlightGuard::enter(rpc_state.clone());
+    rpc_state.total_calls.fetch_add(1, Ordering::SeqCst);
+    let _guard =
+        common::InFlightGuard::enter(rpc_state.in_flight.clone(), &rpc_state.max_in_flight);
     let cfg = rpc_state.behavior.read().await.clone();
 
     if !cfg.base_delay.is_zero() {
@@ -232,7 +202,7 @@ async fn delayed_mock_rpc_handler(
             let HostFunction::InvokeContract(invoke) = &ihf.host_function else {
                 panic!("expected InvokeContract");
             };
-            let target = sc_address_to_str(&invoke.contract_address).expect("contract address");
+            let target = sc_address_to_strkey(&invoke.contract_address).expect("contract address");
             let method = String::from_utf8_lossy(invoke.function_name.0.as_slice()).to_string();
 
             let sim_res: Result<ScVal, (i64, String)> = match method.as_str() {

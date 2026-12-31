@@ -13,10 +13,6 @@ import type {
   WalletActivityItem,
 } from "@turq/wallet-core";
 import {
-  createSseRefreshScheduler,
-  createWalletDataRefresher,
-} from "@turq/wallet-core/wallet-refresh";
-import {
   ApproveDetailView,
   PlatformAdapterProvider,
   SettingsView,
@@ -24,7 +20,6 @@ import {
   WalletProvider,
   useWallet,
   type PlatformAdapter,
-  type PlatformLinkProps,
   type RuntimeEndpointConfig,
   type WalletContextValue,
   type WalletSurface,
@@ -35,11 +30,21 @@ import {
   type FakeDocument,
   type FakeElement,
 } from "../../testing/dom-shim";
+import {
+  MOCK_C_ADDRESS,
+  MOCK_FACTORY_ID,
+  MOCK_PUBLIC_KEY_HEX,
+  createMockPlatformAdapter,
+  makeAccountInfo,
+  makeApproval as makeBaseApproval,
+  makeHealth as makeBaseHealth,
+  makeIdentity as makeBaseIdentity,
+} from "../../testing/platform-adapter";
 
-const TEST_C_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const TEST_C_OLD = MOCK_C_ADDRESS;
 const TEST_C_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ7Q7";
-const TEST_FACTORY = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCTY";
-const TEST_PK_HEX = "aa".repeat(64);
+const TEST_FACTORY = MOCK_FACTORY_ID;
+const TEST_PK_HEX = MOCK_PUBLIC_KEY_HEX;
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -75,39 +80,19 @@ function setupFakeDom(): TestDomEnv {
   };
 }
 function makeIdentity(cAddress: string, factoryId = TEST_FACTORY): PublicWalletIdentity {
-  return {
-    c_address: cAddress,
-    public_key_hex: TEST_PK_HEX,
-    public_key_sha256_hex: "bb".repeat(32),
-    deploy_salt_hex: "cc".repeat(32),
-    factory_contract_id: factoryId,
-  };
+  return makeBaseIdentity(cAddress, { factory_contract_id: factoryId });
 }
 
 function makeHealth(protocolVersion = 30): HealthResponse {
-  return {
-    status: "ok",
-    network: "testnet",
+  return makeBaseHealth({
     protocol_version: protocolVersion,
-    rpc_healthy: true,
     latest_ledger: 1000,
-    relayer_address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     relayer_balance_stroops: "10000000000",
-    factory_contract_id: TEST_FACTORY,
-    pulse_contract_id: null,
-  };
+  });
 }
 
 function makeAccount(cAddress: string, deployed = true): AccountInfoResponse {
-  return {
-    c_address: cAddress,
-    network: "testnet",
-    deployed,
-    is_frozen: false,
-    ml_dsa_public_key_hex: TEST_PK_HEX,
-    max_per_tx_stroops: null,
-    balances: [],
-  };
+  return makeAccountInfo({ c_address: cAddress, deployed });
 }
 
 function makeApproval(
@@ -116,26 +101,18 @@ function makeApproval(
   updatedAt: string,
   cAddress = TEST_C_OLD,
 ): ApprovalRecord {
-  return {
-    approval_id: id,
+  return makeBaseApproval(id, {
     c_address: cAddress,
-    token_id: "tok_1",
-    kind: "transfer",
     status,
     asset_or_contract: "CXLM",
-    method: "transfer",
     recipient: "CRECIPIENT",
-    amount_stroops: "10000000",
     args_json: [],
     unsigned_xdr: "AAAA",
-    risk_flags: [],
     summary: `Transfer ${id}`,
     tx_hash: status === "APPROVED_SETTLED" ? "tx_hash_123" : null,
-    error_message: null,
-    created_at: "2026-01-01T00:00:00Z",
     expires_at: "2026-01-01T01:00:00Z",
     updated_at: updatedAt,
-  };
+  });
 }
 
 function makeApprovalItem(
@@ -311,24 +288,15 @@ function createHarnessAdapter(options?: {
       }
     : undefined;
 
-  const adapter: PlatformAdapter = {
+  const adapter = createMockPlatformAdapter({
     navigation: {
       pathname: options?.approvalId ? `/approve/${options.approvalId}` : "/",
-      searchParams: new URLSearchParams(),
       fullPath: options?.approvalId ? `/approve/${options.approvalId}` : "/",
       params: options?.approvalId ? { approvalId: options.approvalId } : {},
       push: vi.fn(),
       replace: vi.fn(),
-      Link: ({ href, children, ...props }: PlatformLinkProps) =>
-        React.createElement("a", { href, ...props }, children),
-      approvalHref: (id: string) => `/approve/${id}`,
-      pairingHref: (id: string) => `/pair/${id}`,
     },
     surface: { surface, isCompact: surface !== "web" },
-    assets: {
-      resolveAssetUrl: (p: string) => p,
-      Image: ({ alt }: { alt: string }) => React.createElement("img", { alt }),
-    },
     extension: endpointsAdapter ? { endpoints: endpointsAdapter } : undefined,
     services: {
       api: {
@@ -353,7 +321,6 @@ function createHarnessAdapter(options?: {
         rejectPairing: vi.fn(),
         subscribeApprovalStream,
       },
-      formatActionableError: (err: unknown) => (err instanceof Error ? err.message : String(err)),
       isApiError: (err: unknown): err is { message: string; status: number; code?: string } => {
         void err;
         return false;
@@ -414,31 +381,6 @@ function createHarnessAdapter(options?: {
         generateQrMatrix: vi.fn(async () => ({ size: 1, margin: 2, rows: [[true]] })),
       },
       agentPrompt: { buildOneLineAgentPrompt: vi.fn(() => "") },
-      stroops: {
-        NATIVE_XLM_SAC_TESTNET: "CXLM",
-        USDC_ISSUER_TESTNET: "GUSDC",
-        STELLAR_TESTNET_PASSPHRASE: "Test SDF Network ; September 2015",
-        STELLAR_LAB_TESTNET_IMPORT_URL: "https://lab.stellar.org",
-        parseUnits7ToStroops: vi.fn(() => 10_000_000n),
-        formatStroopsToUnits7: (s: string | bigint) => String(s),
-        formatFriendlyAmount: (s: string | bigint) => String(s),
-        friendlyAssetMeta: () => ({ symbol: "XLM", name: "Stellar Lumens" }),
-        friendlyApprovalStatus: (s: ApprovalRecord["status"]) => s,
-        friendlyRiskMeta: (f: string) => ({ title: f, description: f }),
-        orderedWalletBalances: (b) => b,
-        truncateStrKey: (s: string) => s,
-        ACCOUNT_MENU_SR_LABEL: "Account",
-        formatAddressPillLabel: (s: string) => s,
-        formatAddressPillActionText: () => "Copy",
-        formatAccountMenuLabel: (s: string) => s,
-        isValidCAddress: () => true,
-        isValidGAddress: () => true,
-        isValidRecipientAddress: () => true,
-        stellarLabTxUrl: (h: string) => `https://stellar.expert/${h}`,
-        stellarExpertTxUrl: (h: string) => `https://stellar.expert/${h}`,
-        stellarExpertContractUrl: (c: string) => `https://stellar.expert/${c}`,
-        stellarExpertAccountUrl: (g: string) => `https://stellar.expert/${g}`,
-      },
       toastQueue: {
         enqueueToast: (queue: ToastMessage[], next) => {
           toastsRecorded.push({ kind: next.kind, text: next.text });
@@ -446,12 +388,8 @@ function createHarnessAdapter(options?: {
         },
         removeToast: (queue: ToastMessage[], id: string) => queue.filter((t) => t.id !== id),
       },
-      walletRefresh: {
-        createWalletDataRefresher,
-        createSseRefreshScheduler,
-      },
     },
-  };
+  });
 
   return {
     adapter,

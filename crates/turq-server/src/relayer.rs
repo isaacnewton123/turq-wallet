@@ -610,19 +610,6 @@ impl Relayer {
         })
     }
 
-    /// Checks whether a deterministic `TurqAccount` already exists on-chain without touching rate limits.
-    pub async fn check_account_deployed_or_resolve(
-        &self,
-        ml_dsa_pk: &[u8; ML_DSA_65_PK_LEN],
-    ) -> Result<(String, String, bool), AppError> {
-        let preflight = self.preflight_deploy_account(ml_dsa_pk).await?;
-        Ok((
-            preflight.c_address,
-            preflight.factory_contract_id,
-            preflight.already_deployed.is_some(),
-        ))
-    }
-
     /// Deploys a deterministic `TurqAccount` via `TurqFactory::deploy_account` and registers it in SQLite.
     pub async fn deploy_turq_account(
         &self,
